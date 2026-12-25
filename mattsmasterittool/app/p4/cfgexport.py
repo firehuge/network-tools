@@ -894,3 +894,152 @@ def run_json(rid: int, u=Depends(user)):
     r = q("SELECT * FROM cfg_export_runs WHERE id=?", (rid,), one=True)
     if not r: raise HTTPException(404, "no such run")
     return JSONResponse(r)
+
+
+# ---------------------------------------------------------------------------
+# Pillar 75: Automated Config Export Encryption, Destination Health & Backup Freshness Auditor
+# ---------------------------------------------------------------------------
+def audit_config_export_hygiene(org_id=None) -> dict:
+    """Audit config export destination TLS/hostkey security, recent run errors, and freshness."""
+    from datetime import datetime, timezone
+    from app.db import q as _q
+
+    now = datetime.now(timezone.utc)
+
+    def _safe(sql, p=()):
+        try:
+            return _q(sql, p) or []
+        except Exception:
+            return []
+
+    dests = _safe("SELECT id, label, kind, enabled, tls_mode, tls_verify, host_fp FROM cfg_export_dests", ())
+    runs = _safe("SELECT id, dest_id, dest_label, status, errors, finished, error_summary FROM cfg_export_runs ORDER BY id DESC LIMIT 200", ())
+
+    findings = []
+    score = 100
+    enabled_dests = 0
+
+    last_ok_by_dest = {}
+    for r in runs:
+        did = r.get("dest_id")
+        st = (r.get("status") or "").lower()
+        errs = int(r.get("errors") or 0)
+        if st in ("ok", "success", "completed") and errs == 0 and did not in last_ok_by_dest:
+            last_ok_by_dest[did] = r.get("finished") or ""
+
+    for d in dests:
+        if not int(d.get("enabled") or 0):
+            continue
+        enabled_dests += 1
+        kind = (d.get("kind") or "").lower()
+        if int(d.get("tls_verify") if d.get("tls_verify") is not None else 1) == 0:
+            score -= 20
+            findings.append({
+                "severity": "critical",
+                "code": "CFGEXPORT_TLS_VERIFY_DISABLED",
+                "destination": d.get("label"),
+                "detail": f"Config export destination '{d.get('label')}' has TLS certificate verification disabled.",
+                "remediation": "Enable tls_verify=1 to prevent MITM interception of exported device configs.",
+            })
+        if kind == "ftp" and (d.get("tls_mode") or "").lower() in ("", "none", "off"):
+            score -= 15
+            findings.append({
+                "severity": "high",
+                "code": "CFGEXPORT_CLEARTEXT_FTP",
+                "destination": d.get("label"),
+                "detail": f"Config export destination '{d.get('label')}' uses cleartext FTP without TLS.",
+                "remediation": "Switch to SFTP, FTPS (explicit TLS), or Git over HTTPS/SSH.",
+            })
+        if kind == "sftp" and not (d.get("host_fp") or "").strip():
+            score -= 10
+            findings.append({
+                "severity": "medium",
+                "code": "CFGEXPORT_SFTP_UNPINNED_HOSTKEY",
+                "destination": d.get("label"),
+                "detail": f"SFTP config export destination '{d.get('label')}' has no pinned SSH host key fingerprint.",
+                "remediation": "Pin the SFTP server SSH host key fingerprint to prevent MITM.",
+            })
+
+        last_ok = (last_ok_by_dest.get(d["id"]) or "").strip()
+        if not last_ok:
+            score -= 12
+            findings.append({
+                "severity": "high",
+                "code": "CFGEXPORT_NO_SUCCESSFUL_RUN",
+                "destination": d.get("label"),
+                "detail": f"Enabled config export destination '{d.get('label')}' has no recorded successful backup run.",
+                "remediation": "Run and verify an initial config export backup to confirm destination reachability.",
+            })
+        else:
+            try:
+                dt = datetime.fromisoformat(last_ok.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                age_d = (now - dt).days
+                if age_d > 14:
+                    score -= 12
+                    findings.append({
+                        "severity": "high",
+                        "code": "CFGEXPORT_BACKUP_STALE",
+                        "destination": d.get("label"),
+                        "detail": f"Last successful config export to '{d.get('label')}' was {age_d}d ago (>14d).",
+                        "remediation": "Investigate export schedule and restore automated config backup cadence.",
+                    })
+            except Exception:
+                pass
+
+    failed_runs = 0
+    for r in runs[:25]:
+        st = (r.get("status") or "").lower()
+        errs = int(r.get("errors") or 0)
+        if st in ("error", "failed") or errs > 0:
+            failed_runs += 1
+    if failed_runs > 0:
+        score -= min(24, failed_runs * 12)
+        findings.append({
+            "severity": "high",
+            "code": "CFGEXPORT_RECENT_RUN_ERRORS",
+            "count": failed_runs,
+            "detail": f"{failed_runs} recent config export run(s) recorded errors.",
+            "remediation": "Review export run error summaries and fix failing credentials or endpoints.",
+        })
+
+    score = max(0, min(100, score))
+    return {
+        "audited_at": now.isoformat(),
+        "frameworks": ["NIST SP 800-53 CP-9", "NIST SP 800-53 CM-3", "CIS Control 11", "SOC 2 A1.2"],
+        "summary": {
+            "score": score,
+            "grade": "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F"))),
+            "destinations": len(dests),
+            "enabled_destinations": enabled_dests,
+            "recent_runs": len(runs),
+            "recent_failed_runs": failed_runs,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/config-export-hygiene-audit")
+def api_v1_config_export_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4.tenancy import api_auth
+    tok = api_auth(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = audit_config_export_hygiene(org_id=org_id)
+    if (format or "").lower() == "md":
+        s = rep["summary"]
+        lines = [
+            "# Automated Config Export Encryption & Backup Hygiene Audit",
+            f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+            f"- **Destinations:** {s['destinations']} (Enabled: {s['enabled_destinations']}) | **Recent Failed Runs:** {s['recent_failed_runs']}",
+            "",
+            "## Findings",
+        ]
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}`: {f['detail']}")
+        if not rep["findings"]:
+            lines.append("- None (compliant)")
+        return PlainTextResponse("\n".join(lines))
+    return JSONResponse(rep)

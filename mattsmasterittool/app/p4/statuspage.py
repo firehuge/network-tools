@@ -650,3 +650,142 @@ def api_statuspage_upstream(request: Request, org: int = 0):
     items = [{k: r.get(k) for k in cols} for r in rows]
     col_specs = [(c, c, "int" if c == "active_incidents" else "text") for c in cols]
     return apiq.listing_py(request, tok, "sp_upstream_providers", items, col_specs, set(cols))
+
+
+# ---------------------------------------------------------------------------
+# Pillar 74: Status Page SLA, Incident Comms & Upstream Transparency Auditor
+# ---------------------------------------------------------------------------
+def audit_statuspage_sla_comms(org_id=None) -> dict:
+    """Audit status page component health, open incident update cadence, and upstream outages."""
+    from datetime import datetime, timezone
+    from app.db import q as _q
+
+    now = datetime.now(timezone.utc)
+    params = (org_id,) if org_id is not None else ()
+    where = " WHERE org_id=?" if org_id is not None else ""
+
+    def _safe(sql, p=()):
+        try:
+            return _q(sql, p) or []
+        except Exception:
+            return []
+
+    comps = _safe(f"SELECT id, name, grp, status, public FROM sp_components{where}", params)
+    incs = _safe(f"SELECT id, title, kind, impact, status, created, resolved FROM sp_incidents{where}", params)
+    upds = _safe("SELECT incident_id, MAX(ts) AS last_ts, COUNT(*) AS cnt FROM sp_updates GROUP BY incident_id", ())
+    upstreams = _safe(f"SELECT id, provider_key, provider_name, indicator, active_incidents, checked_at FROM sp_upstream_providers{where}", params)
+
+    upd_map = {int(u["incident_id"]): u for u in upds if u.get("incident_id") is not None}
+    findings = []
+    score = 100
+
+    degraded_comps = 0
+    for c in comps:
+        st = (c.get("status") or "operational").lower()
+        if st not in ("operational", "ok", "healthy", ""):
+            degraded_comps += 1
+            sev = "critical" if ("major" in st or "outage" in st or "down" in st) else "medium"
+            score -= 15 if sev == "critical" else 8
+            findings.append({
+                "severity": sev,
+                "code": "STATUSPAGE_COMPONENT_DEGRADED",
+                "component": c.get("name"),
+                "detail": f"Status page component '{c.get('name')}' is currently '{c.get('status')}'.",
+                "remediation": "Restore degraded service component and publish recovery notice.",
+            })
+
+    open_incs = 0
+    stale_incs = 0
+    for inc in incs:
+        st = (inc.get("status") or "").lower()
+        if (inc.get("resolved") or "").strip() or st in ("resolved", "completed", "closed"):
+            continue
+        open_incs += 1
+        uinfo = upd_map.get(int(inc["id"]))
+        if not uinfo or int(uinfo.get("cnt") or 0) == 0:
+            stale_incs += 1
+            score -= 12
+            findings.append({
+                "severity": "high",
+                "code": "STATUSPAGE_INCIDENT_NO_UPDATES",
+                "incident_id": inc.get("id"),
+                "detail": f"Open status incident '{inc.get('title')}' has zero published customer updates.",
+                "remediation": "Publish initial incident update per SOC 2 A1.2 / ITIL comms SLA.",
+            })
+        else:
+            ts_raw = (uinfo.get("last_ts") or "").strip()
+            try:
+                dt = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                hrs = (now - dt).total_seconds() / 3600.0
+                if hrs > 24.0:
+                    stale_incs += 1
+                    score -= 10
+                    findings.append({
+                        "severity": "medium",
+                        "code": "STATUSPAGE_INCIDENT_STALE_COMMS",
+                        "incident_id": inc.get("id"),
+                        "detail": f"Open status incident '{inc.get('title')}' has not been updated in {int(hrs)}h (>24h).",
+                        "remediation": "Post regular status cadence updates or resolve closed incident.",
+                    })
+            except Exception:
+                pass
+
+    impacted_upstreams = 0
+    for up in upstreams:
+        ind = (up.get("indicator") or "").lower()
+        act = int(up.get("active_incidents") or 0)
+        if act > 0 or ind in ("major", "critical"):
+            impacted_upstreams += 1
+            score -= 10
+            findings.append({
+                "severity": "high" if ind in ("major", "critical") else "medium",
+                "code": "STATUSPAGE_UPSTREAM_DEGRADED",
+                "provider": up.get("provider_name"),
+                "detail": f"Upstream provider '{up.get('provider_name')}' reports indicator='{up.get('indicator')}' ({act} active incidents).",
+                "remediation": "Assess blast radius and communicate upstream dependency impact to stakeholders.",
+            })
+
+    score = max(0, min(100, score))
+    return {
+        "audited_at": now.isoformat(),
+        "frameworks": ["SOC 2 A1.2", "ISO 22301", "ITIL v4 Incident Comms", "NIST SP 800-53 IR-6"],
+        "summary": {
+            "score": score,
+            "grade": "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F"))),
+            "components": len(comps),
+            "degraded_components": degraded_comps,
+            "open_incidents": open_incs,
+            "stale_incidents": stale_incs,
+            "upstream_providers": len(upstreams),
+            "impacted_upstreams": impacted_upstreams,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/statuspage-sla-comms-audit")
+def api_v1_statuspage_sla_comms_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4.tenancy import api_auth
+    tok = api_auth(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = audit_statuspage_sla_comms(org_id=org_id)
+    if (format or "").lower() == "md":
+        s = rep["summary"]
+        lines = [
+            "# Status Page SLA, Incident Comms & Upstream Transparency Audit",
+            f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+            f"- **Components:** {s['components']} (Degraded: {s['degraded_components']}) | **Open Incidents:** {s['open_incidents']} (Stale/Un-updated: {s['stale_incidents']})",
+            f"- **Upstream Providers:** {s['upstream_providers']} (Impacted: {s['impacted_upstreams']})",
+            "",
+            "## Findings",
+        ]
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}`: {f['detail']}")
+        if not rep["findings"]:
+            lines.append("- None (compliant)")
+        return PlainTextResponse("\n".join(lines))
+    return JSONResponse(rep)

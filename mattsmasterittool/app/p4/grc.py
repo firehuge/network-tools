@@ -2388,7 +2388,7 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 70-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 75-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
@@ -2404,6 +2404,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import cmdbsync as _cmdb
     from . import chatops_itsm as _chatops
     from . import vendor_risk as _vrisk
+    from . import agent_telemetry as _agtel
+    from . import servicenow as _sn
+    from . import supplychain as _scrm
+    from . import statuspage as _spage
+    from . import cfgexport as _cfgexp
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2479,6 +2484,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("cmdb_sync_integrity", "CMDB Discovery Reconciliation & Sync Integrity", "CIS 1.1 / NIST CM-8 / ITIL SACM", "/api/v1/compliance/cmdb-sync-integrity-audit", lambda: _cmdb.audit_cmdb_sync_integrity()),
         ("chatops_itsm_delivery", "ChatOps & ITSM Incident Alert Delivery Reliability", "NIST IR-6 / SOC 2 CC7.4 / ITIL", "/api/v1/compliance/chatops-itsm-delivery-audit", lambda: _chatops.audit_chatops_itsm_delivery()),
         ("vendor_risk_attestation", "Third-Party Vendor Risk & Attestation Freshness", "NIST 800-161 SR-3/SR-6 / SOC 2 CC9.2", "/api/v1/compliance/vendor-risk-attestation-audit", lambda: _vrisk.audit_vendor_risk_attestation()),
+        ("agent_telemetry_hygiene", "Endpoint Agent Telemetry, Local Cert & SBOM Hygiene", "NIST SP 800-53 SI-7/CM-8 / CIS 1-2", "/api/v1/compliance/agent-telemetry-hygiene-audit", lambda: _agtel.audit_agent_telemetry_hygiene()),
+        ("servicenow_cmdb_itsm_sync", "ServiceNow CMDB & ITSM Integration Health", "NIST SP 800-53 CM-8/IR-6 / ITIL v4", "/api/v1/compliance/servicenow-sync-audit", lambda: _sn.audit_servicenow_sync()),
+        ("supply_chain_ndaa_taa", "Supply Chain NDAA 889, TAA & SCRM Waiver Governance", "NDAA Sec 889 / TAA / NIST 800-161 SR-3", "/api/v1/compliance/supply-chain-ndaa-taa-audit", lambda: _scrm.audit_supply_chain_ndaa_taa()),
+        ("statuspage_sla_incident_comms", "Status Page SLA, Incident Comms & Upstream Health", "SOC 2 A1.2 / ISO 22301 / ITIL v4", "/api/v1/compliance/statuspage-sla-comms-audit", lambda: _spage.audit_statuspage_sla_comms()),
+        ("config_export_backup_hygiene", "Automated Config Export Encryption & Backup Hygiene", "NIST SP 800-53 CP-9/CM-3 / CIS 11", "/api/v1/compliance/config-export-hygiene-audit", lambda: _cfgexp.audit_config_export_hygiene()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2559,7 +2569,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 70-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 75-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

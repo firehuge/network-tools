@@ -689,7 +689,7 @@ def render_prometheus_metrics(allowed_org_ids: set[int] | None = None) -> str:
 
 @router.get("/api/v1/metrics/prometheus")
 def api_metrics_prometheus(request: Request):
-    from fastapi.responses import PlainTextResponse
+    from fastapi.responses import JSONResponse, PlainTextResponse
     from . import apiq
     from .apiq import ApiError
 
@@ -1091,3 +1091,158 @@ def executive_posture_page(request: Request, org: int = 0, msg: str = "", u=Depe
         eol_rows=eol_rows,
         can_edit=u["role"] in EDIT,
     )
+
+
+# ---------------------------------------------------------------------------
+# Pillar 71: Endpoint Agent Telemetry Freshness, Local Cert & SBOM Hygiene Auditor
+# ---------------------------------------------------------------------------
+def audit_agent_telemetry_hygiene(org_id=None) -> dict:
+    """Audit endpoint agent hygiene findings, local certs, SBOM freshness, and EOL status."""
+    from datetime import datetime, timezone
+    from app.db import q as _q
+
+    now = datetime.now(timezone.utc)
+    params = (org_id,) if org_id is not None else ()
+    where = " WHERE org_id=?" if org_id is not None else ""
+
+    def _safe(sql, p=()):
+        try:
+            return _q(sql, p) or []
+        except Exception:
+            return []
+
+    hyg_rows = _safe(f"SELECT id, asset_id, kind, principal, detail, severity, collected_ts FROM agent_hygiene{where}", params)
+    cert_rows = _safe(f"SELECT id, asset_id, path, subject, not_after, days_left, collected_ts FROM agent_local_certs{where}", params)
+    sbom_rows = _safe(f"SELECT id, asset_id, pkg_manager, pkg_count, collected_ts FROM agent_sbom_snapshots{where}", params)
+    eol_rows = _safe(f"SELECT id, asset_id, asset_name, product, cycle, status, days_to_eol FROM asset_eol_status{where}", params)
+
+    findings = []
+    score = 100
+
+    for h in hyg_rows:
+        sev = (h.get("severity") or "").lower()
+        if sev == "critical":
+            score -= 20
+            findings.append({
+                "severity": "critical",
+                "code": "AGENT_HYGIENE_CRITICAL",
+                "asset_id": h.get("asset_id"),
+                "detail": f"Critical agent hygiene issue ({h.get('kind')}) on asset {h.get('asset_id')}: {h.get('detail') or h.get('principal')}",
+                "remediation": "Remediate critical endpoint hygiene finding and verify next telemetry heartbeat.",
+            })
+        elif sev == "high":
+            score -= 10
+            findings.append({
+                "severity": "high",
+                "code": "AGENT_HYGIENE_HIGH",
+                "asset_id": h.get("asset_id"),
+                "detail": f"High-severity agent hygiene issue ({h.get('kind')}) on asset {h.get('asset_id')}",
+                "remediation": "Address high-severity endpoint hygiene finding per CIS/NIST baseline.",
+            })
+
+    expired_certs = 0
+    expiring_certs = 0
+    for c in cert_rows:
+        dl = c.get("days_left")
+        if dl is None:
+            continue
+        if int(dl) <= 0:
+            expired_certs += 1
+            score -= 20
+            findings.append({
+                "severity": "critical",
+                "code": "AGENT_LOCAL_CERT_EXPIRED",
+                "asset_id": c.get("asset_id"),
+                "detail": f"Local host certificate {c.get('path')} expired ({dl}d left) on asset {c.get('asset_id')}.",
+                "remediation": "Rotate expired local certificate via automated PKI renewal immediately.",
+            })
+        elif int(dl) <= 14:
+            expiring_certs += 1
+            score -= 8
+            findings.append({
+                "severity": "medium",
+                "code": "AGENT_LOCAL_CERT_EXPIRING",
+                "asset_id": c.get("asset_id"),
+                "detail": f"Local host certificate {c.get('path')} expires in {dl}d on asset {c.get('asset_id')}.",
+                "remediation": "Schedule automated certificate renewal before expiry window.",
+            })
+
+    stale_sboms = 0
+    for s in sbom_rows:
+        ts_raw = (s.get("collected_ts") or "").strip()
+        if ts_raw:
+            try:
+                dt = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                age_d = (now - dt).days
+                if age_d > 30:
+                    stale_sboms += 1
+                    score -= 8
+                    findings.append({
+                        "severity": "medium",
+                        "code": "AGENT_SBOM_STALE",
+                        "asset_id": s.get("asset_id"),
+                        "detail": f"SBOM snapshot for asset {s.get('asset_id')} is {age_d}d old (>30d).",
+                        "remediation": "Verify endpoint agent connectivity and refresh package SBOM snapshot.",
+                    })
+            except Exception:
+                pass
+
+    eol_hosts = 0
+    for e in eol_rows:
+        st = (e.get("status") or "").lower()
+        if st == "eol" or (e.get("days_to_eol") is not None and int(e["days_to_eol"]) <= 0):
+            eol_hosts += 1
+            score -= 15
+            findings.append({
+                "severity": "high",
+                "code": "AGENT_HOST_OS_EOL",
+                "asset_id": e.get("asset_id"),
+                "detail": f"Host {e.get('asset_name') or e.get('asset_id')} runs end-of-life {e.get('product')} {e.get('cycle')}.",
+                "remediation": "Upgrade or decommission EOL operating system to maintain security patch support.",
+            })
+
+    score = max(0, min(100, score))
+    return {
+        "audited_at": now.isoformat(),
+        "frameworks": ["NIST SP 800-53 SI-7", "NIST SP 800-53 CM-8", "CIS Control 1 & 2", "CISA BOD 23-01"],
+        "summary": {
+            "score": score,
+            "grade": "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F"))),
+            "hygiene_records": len(hyg_rows),
+            "local_certs": len(cert_rows),
+            "expired_certs": expired_certs,
+            "expiring_certs": expiring_certs,
+            "sbom_snapshots": len(sbom_rows),
+            "stale_sboms": stale_sboms,
+            "eol_hosts": eol_hosts,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/agent-telemetry-hygiene-audit")
+def api_v1_agent_telemetry_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4.tenancy import api_auth
+    tok = api_auth(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = audit_agent_telemetry_hygiene(org_id=org_id)
+    if (format or "").lower() == "md":
+        s = rep["summary"]
+        lines = [
+            "# Endpoint Agent Telemetry, Local Cert & SBOM Hygiene Audit",
+            f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+            f"- **Local Certs:** {s['local_certs']} (Expired: {s['expired_certs']}, Expiring <=14d: {s['expiring_certs']})",
+            f"- **SBOM Snapshots:** {s['sbom_snapshots']} (Stale >30d: {s['stale_sboms']}) | **EOL Hosts:** {s['eol_hosts']}",
+            "",
+            "## Findings",
+        ]
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}`: {f['detail']}")
+        if not rep["findings"]:
+            lines.append("- None (compliant)")
+        return PlainTextResponse("\n".join(lines))
+    return JSONResponse(rep)

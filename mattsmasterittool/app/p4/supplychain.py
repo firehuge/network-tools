@@ -244,3 +244,167 @@ def simulate(request: Request, u=Depends(user), lines: str = Form(""), org_id: s
     if charge_type not in ("Direct", "Indirect"): raise HTTPException(400)
     res = screen_request(oid, _lines(lines), charge_type, bool(taa), bool(export_flag))
     return _page(request, u, "", res, {"lines": lines, "org_id": oid, "charge_type": charge_type, "taa": bool(taa), "export_flag": bool(export_flag)})
+
+
+# ---------------------------------------------------------------------------
+# Pillar 73: Supply Chain NDAA Section 889, TAA & SCRM Waiver Governance Auditor
+# ---------------------------------------------------------------------------
+def audit_supply_chain_ndaa_taa(org_id=None) -> dict:
+    """Audit NDAA 889 / TAA vendor reviews, artifact prohibited hits, and SCRM waiver expiry/SoD."""
+    import json
+    from datetime import datetime, timezone
+    from app.db import q as _q
+
+    now = datetime.now(timezone.utc)
+    today_iso = now.date().isoformat()
+    params = (org_id,) if org_id is not None else ()
+    where = " WHERE org_id=?" if org_id is not None else ""
+
+    def _safe(sql, p=()):
+        try:
+            return _q(sql, p) or []
+        except Exception:
+            return []
+
+    reviews = _safe(f"SELECT id, vendor_id, score, rating, next_due FROM sc_reviews{where}", params)
+    artifacts = _safe(f"SELECT id, vendor_id, kind, product, filename, sha256, hits, expires FROM sc_artifacts{where}", params)
+    waivers = _safe(f"SELECT id, subject, rule, expires, status, requested_by, decided_by, esign_id FROM sc_waivers{where}", params)
+
+    findings = []
+    score = 100
+
+    overdue_reviews = 0
+    high_risk_reviews = 0
+    for r in reviews:
+        rating = (r.get("rating") or "").lower()
+        if rating in ("prohibited", "critical", "high", "fail", "blocked"):
+            high_risk_reviews += 1
+            score -= 20
+            findings.append({
+                "severity": "critical",
+                "code": "SCRM_HIGH_RISK_VENDOR_REVIEW",
+                "review_id": r.get("id"),
+                "detail": f"Supply chain review #{r.get('id')} (vendor {r.get('vendor_id')}) rated '{r.get('rating')}'.",
+                "remediation": "Quarantine prohibited or high-risk vendor components under NDAA 889 / NIST 800-161.",
+            })
+        nd = (r.get("next_due") or "").strip()[:10]
+        if nd and nd < today_iso:
+            overdue_reviews += 1
+            score -= 10
+            findings.append({
+                "severity": "medium",
+                "code": "SCRM_REVIEW_OVERDUE",
+                "review_id": r.get("id"),
+                "detail": f"Supply chain review #{r.get('id')} (vendor {r.get('vendor_id')}) overdue since {nd}.",
+                "remediation": "Complete scheduled periodic supply chain risk re-assessment.",
+            })
+
+    hit_artifacts = 0
+    for a in artifacts:
+        raw_hits = a.get("hits") or "[]"
+        try:
+            hits_list = json.loads(raw_hits) if isinstance(raw_hits, str) else list(raw_hits)
+        except Exception:
+            hits_list = []
+        if hits_list:
+            hit_artifacts += 1
+            score -= 20
+            findings.append({
+                "severity": "critical",
+                "code": "SCRM_ARTIFACT_PROHIBITED_HIT",
+                "artifact_id": a.get("id"),
+                "detail": f"Artifact '{a.get('filename') or a.get('product')}' matched {len(hits_list)} prohibited NDAA/TAA rule(s).",
+                "remediation": "Block deployment of flagged artifact or obtain executive authority waiver.",
+            })
+        if not (a.get("sha256") or "").strip():
+            score -= 8
+            findings.append({
+                "severity": "medium",
+                "code": "SCRM_ARTIFACT_UNHASHED",
+                "artifact_id": a.get("id"),
+                "detail": f"Artifact '{a.get('filename') or a.get('id')}' lacks SHA-256 integrity digest.",
+                "remediation": "Compute and store SHA-256 digest for all supply chain attestations and SBOMs.",
+            })
+        exp = (a.get("expires") or "").strip()[:10]
+        if exp and exp < today_iso:
+            score -= 10
+            findings.append({
+                "severity": "high",
+                "code": "SCRM_ARTIFACT_EXPIRED",
+                "artifact_id": a.get("id"),
+                "detail": f"Supply chain artifact '{a.get('filename') or a.get('id')}' expired on {exp}.",
+                "remediation": "Collect renewed vendor attestation or SBOM.",
+            })
+
+    expired_waivers = 0
+    sod_violations = 0
+    for w in waivers:
+        st = (w.get("status") or "").lower()
+        exp = (w.get("expires") or "").strip()[:10]
+        req_by = (w.get("requested_by") or "").strip().lower()
+        dec_by = (w.get("decided_by") or "").strip().lower()
+        if st == "approved" and exp and exp < today_iso:
+            expired_waivers += 1
+            score -= 18
+            findings.append({
+                "severity": "high",
+                "code": "SCRM_WAIVER_EXPIRED",
+                "waiver_id": w.get("id"),
+                "detail": f"Approved SCRM waiver #{w.get('id')} for '{w.get('subject')}' expired on {exp}.",
+                "remediation": "Revoke expired waiver or execute formal re-approval with e-signature.",
+            })
+        if st == "approved" and req_by and dec_by and req_by == dec_by:
+            sod_violations += 1
+            score -= 20
+            findings.append({
+                "severity": "critical",
+                "code": "SCRM_WAIVER_SOD_VIOLATION",
+                "waiver_id": w.get("id"),
+                "detail": f"SCRM waiver #{w.get('id')} for '{w.get('subject')}' was self-approved by '{w.get('decided_by')}'.",
+                "remediation": "Enforce separation of duties so waiver approver differs from requester.",
+            })
+
+    score = max(0, min(100, score))
+    return {
+        "audited_at": now.isoformat(),
+        "frameworks": ["NDAA Section 889", "TAA (19 U.S.C. 2501)", "NIST SP 800-161 SR-3", "EO 14028"],
+        "summary": {
+            "score": score,
+            "grade": "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F"))),
+            "reviews": len(reviews),
+            "high_risk_reviews": high_risk_reviews,
+            "overdue_reviews": overdue_reviews,
+            "artifacts": len(artifacts),
+            "prohibited_artifact_hits": hit_artifacts,
+            "waivers": len(waivers),
+            "expired_waivers": expired_waivers,
+            "sod_violations": sod_violations,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/supply-chain-ndaa-taa-audit")
+def api_v1_supply_chain_ndaa_taa_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4.tenancy import api_auth
+    tok = api_auth(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = audit_supply_chain_ndaa_taa(org_id=org_id)
+    if (format or "").lower() == "md":
+        s = rep["summary"]
+        lines = [
+            "# Supply Chain NDAA Section 889, TAA & SCRM Waiver Audit",
+            f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+            f"- **Reviews:** {s['reviews']} (High-Risk: {s['high_risk_reviews']}, Overdue: {s['overdue_reviews']})",
+            f"- **Artifacts:** {s['artifacts']} (Prohibited Hits: {s['prohibited_artifact_hits']}) | **Waivers:** {s['waivers']} (Expired: {s['expired_waivers']}, SoD Violations: {s['sod_violations']})",
+            "",
+            "## Findings",
+        ]
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}`: {f['detail']}")
+        if not rep["findings"]:
+            lines.append("- None (compliant)")
+        return PlainTextResponse("\n".join(lines))
+    return JSONResponse(rep)

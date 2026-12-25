@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 7.8.0-beta.1 (2026-12-25)
+- **Sovereign Cloud Data-Residency, FedRAMP High / DoD IL4–IL6 Boundary & ITAR Geo-Fencing Auditor (`v750-sovereign-cloud-il5-boundary-audit`):** Added `GET /api/v1/contracts/sovereign-cloud-il5-boundary-audit` (JSON + `?format=md`), `k_sovereign_cloud_enclaves`, BYOK/FIPS HSM & ITAR geo-fencing posture checks, and 6 seeded sovereign enclaves.
+
 ## 7.7.0-beta.1 (2026-12-25)
 - **SASE/SSE/CASB/SWG, API Gateway WAF OWASP & PQC Crypto-Agility Auditors (`v760-fw-sase-api-pqc-suite`):** Added `fw_sase_sse_casb_swg_auditor.py` (per-app ZTNA, SWG TLS inspection, CASB tenant restrictions, SaaS DLP, RBI, split-tunnel bypass), `fw_api_gateway_waf_owasp_auditor.py` (OWASP API Security Top 10 2023 & PCI-DSS 4.0 Req 6.4.2 WAF blocking, mTLS/OAuth2, OpenAPI schema validation, shadow APIs), and `fw_pqc_crypto_agility_inventory_auditor.py` (NSA CNSA 2.0 & NIST FIPS 203/204 TLS 1.3, hybrid ML-KEM, IKEv2 RFC 8784 PPK, >=3072b transition keys, ACME agility).
 

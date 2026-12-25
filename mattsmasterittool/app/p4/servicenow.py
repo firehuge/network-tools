@@ -724,3 +724,132 @@ def sn_change_ref(c):
 
 
 JINJA = {"sn_alert_refs": sn_alert_refs, "sn_change_ref": sn_change_ref}
+
+
+# ---------------------------------------------------------------------------
+# Pillar 72: ServiceNow CMDB & ITSM Integration Health & Sync Auditor
+# ---------------------------------------------------------------------------
+def audit_servicenow_sync(org_id=None) -> dict:
+    """Audit ServiceNow connection transport/auth security, broken links, and recent sync failures."""
+    from datetime import datetime, timezone
+    from app.db import q as _q
+
+    now = datetime.now(timezone.utc)
+    params = (org_id,) if org_id is not None else ()
+    where = " WHERE org_id=?" if org_id is not None else ""
+
+    def _safe(sql, p=()):
+        try:
+            return _q(sql, p) or []
+        except Exception:
+            return []
+
+    conns = _safe(f"SELECT id, scope_key, enabled, instance_url, auth_type, secret_enc FROM sn_connections{where}", params)
+    links = _safe(f"SELECT id, conn_id, kind, local_id, number, last_sync, last_error FROM sn_links{where}", params)
+    logs = _safe(f"SELECT id, ts, conn_id, action, ok, status, message FROM sn_log{where} ORDER BY id DESC LIMIT 200", params)
+
+    findings = []
+    score = 100
+    enabled_conns = 0
+
+    for c in conns:
+        if not int(c.get("enabled") or 0):
+            continue
+        enabled_conns += 1
+        url = (c.get("instance_url") or "").strip().lower()
+        if url and not url.startswith("https://"):
+            score -= 25
+            findings.append({
+                "severity": "critical",
+                "code": "SN_INSECURE_INSTANCE_URL",
+                "connection": c.get("scope_key"),
+                "detail": f"ServiceNow connection '{c.get('scope_key')}' uses non-HTTPS endpoint.",
+                "remediation": "Require HTTPS TLS 1.2+ for all ServiceNow API endpoints.",
+            })
+        if (c.get("auth_type") or "").lower() == "basic":
+            score -= 8
+            findings.append({
+                "severity": "medium",
+                "code": "SN_BASIC_AUTH_ENABLED",
+                "connection": c.get("scope_key"),
+                "detail": f"ServiceNow connection '{c.get('scope_key')}' uses basic auth instead of OAuth 2.0.",
+                "remediation": "Migrate ServiceNow integration from Basic Auth to OAuth 2.0 client credentials.",
+            })
+        if not (c.get("secret_enc") or "").strip():
+            score -= 15
+            findings.append({
+                "severity": "high",
+                "code": "SN_MISSING_SECRET",
+                "connection": c.get("scope_key"),
+                "detail": f"Enabled ServiceNow connection '{c.get('scope_key')}' has no encrypted credential stored.",
+                "remediation": "Provision encrypted OAuth/API credentials or disable unused connection.",
+            })
+
+    errored_links = 0
+    for lk in links:
+        if (lk.get("last_error") or "").strip():
+            errored_links += 1
+            score -= 10
+            findings.append({
+                "severity": "high",
+                "code": "SN_LINK_SYNC_ERROR",
+                "link_id": lk.get("id"),
+                "detail": f"ServiceNow link {lk.get('kind')}:{lk.get('local_id')} ({lk.get('number') or 'unnumbered'}) failed last sync: {lk.get('last_error')}",
+                "remediation": "Resolve API/ACL error and re-sync failed CMDB or incident link.",
+            })
+
+    failed_logs = 0
+    for lg in logs:
+        if int(lg.get("ok") if lg.get("ok") is not None else 1) == 0:
+            failed_logs += 1
+    if failed_logs > 0:
+        score -= min(24, failed_logs * 8)
+        findings.append({
+            "severity": "high" if failed_logs >= 3 else "medium",
+            "code": "SN_RECENT_SYNC_FAILURES",
+            "count": failed_logs,
+            "detail": f"{failed_logs} recent ServiceNow integration log entries recorded failures.",
+            "remediation": "Inspect ServiceNow integration logs and restore bidirectional sync reliability.",
+        })
+
+    score = max(0, min(100, score))
+    return {
+        "audited_at": now.isoformat(),
+        "frameworks": ["NIST SP 800-53 CM-8", "NIST SP 800-53 IR-6", "ITIL v4 CMDB", "SOC 2 CC7.4"],
+        "summary": {
+            "score": score,
+            "grade": "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F"))),
+            "connections": len(conns),
+            "enabled_connections": enabled_conns,
+            "links": len(links),
+            "errored_links": errored_links,
+            "recent_log_failures": failed_logs,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/servicenow-sync-audit")
+def api_v1_servicenow_sync_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4.tenancy import api_auth
+    tok = api_auth(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = audit_servicenow_sync(org_id=org_id)
+    if (format or "").lower() == "md":
+        s = rep["summary"]
+        lines = [
+            "# ServiceNow CMDB & ITSM Integration Health Audit",
+            f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+            f"- **Connections:** {s['connections']} (Enabled: {s['enabled_connections']}) | **Links:** {s['links']} (Errored: {s['errored_links']})",
+            f"- **Recent Log Failures:** {s['recent_log_failures']}",
+            "",
+            "## Findings",
+        ]
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}`: {f['detail']}")
+        if not rep["findings"]:
+            lines.append("- None (compliant)")
+        return PlainTextResponse("\n".join(lines))
+    return JSONResponse(rep)

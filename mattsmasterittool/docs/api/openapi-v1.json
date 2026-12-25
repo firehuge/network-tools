@@ -11077,6 +11077,83 @@
         ]
       }
     },
+    "/api/v1/compliance/agent-telemetry-hygiene-audit": {
+      "get": {
+        "operationId": "auditAgentTelemetryHygiene",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NIST SI-7 / CM-8 Endpoint Agent Telemetry Hygiene, Local Host Cert Expiry, SBOM Freshness & OS EOL",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/agent-update-integrity-audit": {
       "get": {
         "operationId": "auditAgentUpdateIntegrity",
@@ -16586,6 +16663,83 @@
           }
         ],
         "summary": "Pin a golden configuration baseline with optional initial SHA-256 drift check (NIST CM-2 / CM-6)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/config-export-hygiene-audit": {
+      "get": {
+        "operationId": "auditConfigExportHygiene",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NIST CP-9 / CM-3 Automated Config Export TLS Verification, SFTP Host Key Pinning & Backup Freshness",
         "tags": [
           "Compliance"
         ]
@@ -26249,6 +26403,83 @@
         ]
       }
     },
+    "/api/v1/compliance/servicenow-sync-audit": {
+      "get": {
+        "operationId": "auditServiceNowSync",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NIST CM-8 / IR-6 / ITIL ServiceNow CMDB & Incident Integration Transport, Auth & Sync Reliability",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/siem-syslog-forwarding-audit": {
       "get": {
         "operationId": "auditSiemSyslogForwarding",
@@ -27195,6 +27426,160 @@
           }
         ],
         "summary": "Create or update a versioned SSP control narrative and append an immutable revision",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/statuspage-sla-comms-audit": {
+      "get": {
+        "operationId": "auditStatuspageSlaComms",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SOC 2 A1.2 / ISO 22301 Status Page Component Health, Open Incident Update Cadence & Upstream Outages",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/supply-chain-ndaa-taa-audit": {
+      "get": {
+        "operationId": "auditSupplyChainNdaaTaa",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NDAA Section 889 / TAA / NIST SP 800-161 Supply Chain Vendor Reviews, Prohibited Hits & SCRM Waiver SoD",
         "tags": [
           "Compliance"
         ]
@@ -33629,6 +34014,74 @@
           }
         ],
         "summary": "FAR Part 19 / SBA small business subcontracting plan (ISR/SSR) & socioeconomic goal compliance auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/sovereign-cloud-il5-boundary-audit": {
+      "get": {
+        "description": "Audits k_sovereign_cloud_enclaves against the DoD Cloud Computing Security Requirements Guide (CC SRG) IL4-IL6, the FedRAMP High baseline and NIST SP 800-53 SC-7 boundary protection, ITAR 22 CFR Parts 120-130 US-person technical data controls and FIPS 140-3 Level 3 customer-managed HSM key custody; flags high-impact or ITAR workloads placed outside a verified sovereign cloud partition or in commercial cloud, non-US-person administrative access on ITAR or IL4-IL6 enclaves, unapproved cross-region or non-sovereign egress data flows, expired DoD CC SRG Provisional Authorizations or FedRAMP ATO records, missing BYOK/HYOK FIPS 140-3 Level 3 HSM key custody, DoD Cloud Access Point / BCAP egress mediation not enforced on IL4-IL6 enclaves, authorizations expiring within 60 days, annual enclave penetration tests missing or older than 365 days, authorization renewals approaching within 120 days and enclaves in active boundary remediation; returns per-enclave days to authorization expiry, days since penetration test, compliance score and PASS/WARN/FAIL risk grade, summary KPIs, overall grade and prioritized remediation (?cloud_provider=aws_govcloud|azure_gov|gcp_assured|oci_gov|eu_sovereign|commercial_cloud&impact_level=dod_il6|dod_il5|dod_il4|fedramp_high|fedramp_moderate|eu_sovereign&status=active|remediation|quarantined|decommissioned&itar_only=1|true|0|false&boundary_drift_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getSovereignCloudIl5BoundaryAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon sovereign cloud data-residency, FedRAMP High / DoD IL4-IL6 boundary, BYOK/FIPS HSM & ITAR geo-fencing auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -55224,6 +55677,97 @@
         ]
       }
     },
+    "/api/v1/network/campus-nac-8021x-mab/audit": {
+      "post": {
+        "description": "Audits campus access/distribution switches against NIST AC-17 and CIS Network Switch Benchmarks.",
+        "operationId": "auditCampusNac8021xMab",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "missing_dhcp_dai": {
+                      "description": "Switches without DHCP Snooping & Dynamic ARP Inspection",
+                      "type": "integer"
+                    },
+                    "missing_dot1x_closed": {
+                      "description": "Switches lacking 802.1X closed-mode enforcement",
+                      "type": "integer"
+                    },
+                    "nac_compliant": {
+                      "description": "True when score >= 85 and zero missing 802.1X/DAI criticals",
+                      "type": "boolean"
+                    },
+                    "nac_score": {
+                      "description": "Campus L2/802.1X NAC security score (0-100)",
+                      "type": "integer"
+                    },
+                    "switches_evaluated": {
+                      "description": "Total campus switch/IDF profiles audited",
+                      "type": "integer"
+                    },
+                    "unshut_unused_ports": {
+                      "description": "Switches with unused access ports left administratively up",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit campus switches for 802.1X closed-mode NAC, MAB quarantine, DHCP Snooping/DAI & port security",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/cdn-edge-bot-shield/audit": {
       "post": {
         "description": "Audits Cloudflare, Akamai, CloudFront, Fastly, and Azure Front Door for origin mTLS/SiteShield lockdown, Full (strict) TLS 1.2+/1.3, bot management & L7 rate limiting, managed OWASP WAF blocking, HSTS/cache-bypass, and Logpush SIEM streaming.",
@@ -64915,6 +65459,97 @@
         ]
       }
     },
+    "/api/v1/network/oob-bmc-console-airgap/audit": {
+      "post": {
+        "description": "Audits management-plane enclaves against NIST AC-3/AC-17 and CISA Management Interface Hardening Guidance.",
+        "operationId": "auditOobBmcConsoleAirgap",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "enclaves_evaluated": {
+                      "description": "Total OOB/management enclaves audited",
+                      "type": "integer"
+                    },
+                    "internet_exposed_mgmt": {
+                      "description": "Enclaves with internet-routable management/BMC interfaces",
+                      "type": "integer"
+                    },
+                    "missing_mfa_bastion": {
+                      "description": "Enclaves lacking MFA bastion/PAM enforcement",
+                      "type": "integer"
+                    },
+                    "oob_hardened": {
+                      "description": "True when score >= 85 and zero internet-exposed/default-cred criticals",
+                      "type": "boolean"
+                    },
+                    "oob_score": {
+                      "description": "Management-plane & OOB air-gap security score (0-100)",
+                      "type": "integer"
+                    },
+                    "unrotated_default_creds": {
+                      "description": "Enclaves with unrotated default BMC/console credentials",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OOB console, BMC/iDRAC/iLO & management-plane air-gap isolation and MFA bastion controls",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/oob-console-bmc-security/audit": {
       "post": {
         "description": "Audits Opengear, Avocent/Digi, Dell iDRAC, and HPE iLO for IPMI v1.5/cipher-0 removal, dedicated OOB VRF & jump-host isolation, TACACS+/RADIUS/MFA auth, Redfish HTTPS/signed firmware, encrypted cellular failover, and SIEM console logging.",
@@ -68991,6 +69626,97 @@
           }
         ],
         "summary": "Audit multi-vendor SD-WAN, SASE & Cloud-Edge security against NIST SP 800-207 & CISA Cloud TRA",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/sdwan-overlay-sla-ipsec/audit": {
+      "post": {
+        "description": "Evaluates SD-WAN branch edges for overlay crypto, VRF isolation, Direct Internet Access inspection, and sub-second failover.",
+        "operationId": "auditSdwanOverlaySlaIpsec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "branches_evaluated": {
+                      "description": "Total SD-WAN branch edges audited",
+                      "type": "integer"
+                    },
+                    "sdwan_compliant": {
+                      "description": "True when score >= 85 and zero unencrypted/uninspected criticals",
+                      "type": "boolean"
+                    },
+                    "sdwan_score": {
+                      "description": "SD-WAN overlay security & resilience score (0-100)",
+                      "type": "integer"
+                    },
+                    "single_underlay_branches": {
+                      "description": "Branches lacking dual-underlay active transport",
+                      "type": "integer"
+                    },
+                    "unencrypted_overlays": {
+                      "description": "Branches lacking AES-256-GCM IPsec overlay encryption",
+                      "type": "integer"
+                    },
+                    "uninspected_dia_branches": {
+                      "description": "Branches with uninspected Direct Internet Access breakout",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SD-WAN branch overlays for AES-256-GCM IPsec, VRF segmentation, DIA inspection & dual-underlay SLA",
         "tags": [
           "Firewall"
         ]

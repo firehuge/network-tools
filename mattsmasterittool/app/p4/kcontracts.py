@@ -535,6 +535,7 @@ def migrate():
         c.executescript(NISPOM_FCL_FACILITY_SCHEMA)
         c.executescript(INSIDER_THREAT_SCHEMA)
         c.executescript(SCRM_FLOWDOWN_SCHEMA)
+        c.executescript(SOVEREIGN_CLOUD_ENCLAVE_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -15222,5 +15223,386 @@ def api_contracts_scrm_subcontractor_flowdown_audit(request: Request):
             render_scrm_subcontractor_flowdown_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-scrm-subcontractor-flowdown-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+SOVEREIGN_CLOUD_ENCLAVE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_sovereign_cloud_enclaves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    enclave_code TEXT UNIQUE NOT NULL,
+    enclave_name TEXT NOT NULL,
+    cloud_provider TEXT NOT NULL,
+    region_code TEXT NOT NULL,
+    impact_level TEXT NOT NULL,
+    contract_id INTEGER,
+    handles_itar_tdp INTEGER NOT NULL DEFAULT 0,
+    sovereign_partition_verified INTEGER NOT NULL DEFAULT 1,
+    us_person_admin_only INTEGER NOT NULL DEFAULT 1,
+    byok_fips140_3_hsm INTEGER NOT NULL DEFAULT 1,
+    dod_cap_egress_enforced INTEGER NOT NULL DEFAULT 1,
+    unapproved_cross_region_flows INTEGER NOT NULL DEFAULT 0,
+    pa_ato_expiry_date TEXT,
+    last_pentest_date TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+SCB_PROVIDERS = ("aws_govcloud", "azure_gov", "gcp_assured", "oci_gov", "eu_sovereign", "commercial_cloud")
+
+
+SCB_IMPACTS = ("dod_il6", "dod_il5", "dod_il4", "fedramp_high", "fedramp_moderate", "eu_sovereign")
+
+
+SCB_STATUSES = ("active", "remediation", "quarantined", "decommissioned")
+
+
+SCB_HIGH_IMPACT = ("dod_il6", "dod_il5", "dod_il4", "fedramp_high")
+
+
+SCB_DOD_IMPACT = ("dod_il6", "dod_il5", "dod_il4")
+
+
+SCB_ATO_EXPIRING_DAYS = 60
+
+
+SCB_ATO_APPROACHING_DAYS = 120
+
+
+SCB_PENTEST_MAX_DAYS = 365
+
+
+SCB_REFERENCES = [
+    {"citation": "DoD Cloud Computing Security Requirements Guide (CC SRG) IL4\u2013IL6", "title": "Department of Defense Cloud Computing Security Requirements Guide", "relevance": "Impact Level 4 to 6 boundary requirements, sovereign and dedicated infrastructure, US-person administration, Cloud Access Point egress mediation and annual assessment"},
+    {"citation": "FedRAMP High Baseline & Boundary Protection (NIST SC-7)", "title": "FedRAMP High Baseline and NIST SP 800-53 SC-7 Boundary Protection", "relevance": "Authorization boundary protection, controlled external connections, continuous monitoring and authorization expiry for high-impact federal workloads"},
+    {"citation": "ITAR 22 CFR Part 120\u2013130 US-Person Technical Data Controls", "title": "International Traffic in Arms Regulations, 22 CFR Parts 120 through 130", "relevance": "Technical data and defense services may only be accessed by authorized US persons, including cloud administrators and support personnel"},
+    {"citation": "FIPS 140-3 Level 3 Customer-Managed HSM Key Custody", "title": "FIPS 140-3 Security Requirements for Cryptographic Modules", "relevance": "Customer-managed keys (BYOK/HYOK) held in FIPS 140-3 Level 3 validated hardware security modules under customer custody"},
+]
+
+
+SCB_REMEDIATION = {
+    "high_impact_outside_sovereign_partition": ("Relocate the high-impact or ITAR workload into a verified sovereign cloud partition (government or assured region) and record the partition verification", "DoD Cloud Computing Security Requirements Guide (CC SRG) IL4\u2013IL6"),
+    "non_us_person_admin_access": ("Restrict administrative and support access on the ITAR or IL4\u2013IL6 enclave to verified US persons and remove non-US-person administrator roles", "ITAR 22 CFR Part 120\u2013130 US-Person Technical Data Controls"),
+    "unapproved_cross_region_flows": ("Block the unapproved cross-region or non-sovereign egress data flows, route remaining egress through the approved boundary and document any approved exceptions", "FedRAMP High Baseline & Boundary Protection (NIST SC-7)"),
+    "ato_expired": ("Renew the expired DoD CC SRG Provisional Authorization or FedRAMP ATO, or move the workload to an authorized enclave before further processing", "DoD Cloud Computing Security Requirements Guide (CC SRG) IL4\u2013IL6"),
+    "missing_byok_fips140_3_hsm": ("Move customer-managed encryption keys into a FIPS 140-3 Level 3 HSM under customer custody (BYOK/HYOK) and record the key custody evidence", "FIPS 140-3 Level 3 Customer-Managed HSM Key Custody"),
+    "dod_cap_egress_not_enforced": ("Enforce DoD Cloud Access Point (CAP/BCAP) boundary egress mediation for the IL4\u2013IL6 enclave and verify that direct internet egress is blocked", "DoD Cloud Computing Security Requirements Guide (CC SRG) IL4\u2013IL6"),
+    "ato_expiring_within_60_days": ("Start the Provisional Authorization or ATO renewal package now so the authorization is renewed before it expires within 60 days", "FedRAMP High Baseline & Boundary Protection (NIST SC-7)"),
+    "annual_pentest_overdue": ("Schedule and complete the annual FedRAMP / DoD SRG enclave penetration test and record the completion date", "FedRAMP High Baseline & Boundary Protection (NIST SC-7)"),
+    "ato_renewal_within_120_days": ("Plan the Provisional Authorization or ATO renewal package ahead of the expiry date, which is within 120 days", "FedRAMP High Baseline & Boundary Protection (NIST SC-7)"),
+    "enclave_in_boundary_remediation": ("Track the active boundary remediation plan to closure and return the enclave to active status with evidence", "FedRAMP High Baseline & Boundary Protection (NIST SC-7)"),
+}
+
+
+SCB_ORDER = list(SCB_REMEDIATION)
+
+
+def ensure_sovereign_cloud_enclave_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SOVEREIGN_CLOUD_ENCLAVE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _scb_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _scb_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _scb_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_sovereign_cloud_il5_boundary_audit(cloud_provider: str = "", impact_level: str = "", status: str = "", itar_only=None, boundary_drift_only=None, contract_id: int = 0) -> dict:
+    """Audit sovereign cloud data residency, FedRAMP High / DoD IL4-IL6 boundaries, BYOK/FIPS HSM key custody and ITAR geo-fencing."""
+    ensure_sovereign_cloud_enclave_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    provider_filter = _scb_norm(cloud_provider)
+    if provider_filter not in SCB_PROVIDERS:
+        provider_filter = ""
+    impact_filter = _scb_norm(impact_level)
+    if impact_filter not in SCB_IMPACTS:
+        impact_filter = ""
+    status_filter = _scb_norm(status)
+    if status_filter not in SCB_STATUSES:
+        status_filter = ""
+    itar_filter = _vt_bool_filter(itar_only) == 1
+    drift_filter = _vt_bool_filter(boundary_drift_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, enclave_code, enclave_name, cloud_provider, region_code, impact_level, contract_id, handles_itar_tdp, "
+        "sovereign_partition_verified, us_person_admin_only, byok_fips140_3_hsm, dod_cap_egress_enforced, "
+        "unapproved_cross_region_flows, pa_ato_expiry_date, last_pentest_date, status, notes, created_at, updated_at "
+        "FROM k_sovereign_cloud_enclaves ORDER BY enclave_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if provider_filter:
+        rows = [r for r in rows if _scb_norm(r.get("cloud_provider")) == provider_filter]
+    if impact_filter:
+        rows = [r for r in rows if _scb_norm(r.get("impact_level")) == impact_filter]
+    if status_filter:
+        rows = [r for r in rows if _scb_norm(r.get("status")) == status_filter]
+
+    findings: list[dict] = []
+    enclaves: list[dict] = []
+
+    for r in rows:
+        eid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("enclave_code") or "").strip()
+        name = str(r.get("enclave_name") or "").strip()
+        provider = _scb_norm(r.get("cloud_provider"))
+        region = str(r.get("region_code") or "").strip()
+        impact = _scb_norm(r.get("impact_level"))
+        st = _scb_norm(r.get("status")) or "active"
+        itar = _bcp_flag(r.get("handles_itar_tdp"), 0)
+        partition = _bcp_flag(r.get("sovereign_partition_verified"), 1)
+        us_admin = _bcp_flag(r.get("us_person_admin_only"), 1)
+        byok = _bcp_flag(r.get("byok_fips140_3_hsm"), 1)
+        cap = _bcp_flag(r.get("dod_cap_egress_enforced"), 1)
+        flows = max(0, _ci_int(r.get("unapproved_cross_region_flows"), 0))
+        ato_raw = str(r.get("pa_ato_expiry_date") or "").strip()
+        ato = _vt_date(ato_raw)
+        pentest_raw = str(r.get("last_pentest_date") or "").strip()
+        pentest = _vt_date(pentest_raw)
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        days_to_ato = (ato - today).days if ato is not None else None
+        days_since_pentest = (today - pentest).days if pentest is not None else None
+        high_or_itar = impact in SCB_HIGH_IMPACT or itar
+        dod_or_itar = impact in SCB_DOD_IMPACT or itar
+        partition_drift = (not partition) or provider == "commercial_cloud"
+        non_us_admin_drift = not us_admin
+        boundary_drift = (high_or_itar and partition_drift) or (dod_or_itar and non_us_admin_drift) or flows > 0 or (not partition)
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "enclave_id": eid, "enclave_code": code, "enclave_name": name,
+                "cloud_provider": provider, "impact_level": impact, "status": st, "contract_id": cid or None,
+                "detail": detail, "clause": SCB_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if high_or_itar and partition_drift:
+            add("CRITICAL", "high_impact_outside_sovereign_partition", f"{label}: high-impact or ITAR workload placed outside a verified sovereign cloud partition (provider {provider or 'unknown'}, partition verified {'yes' if partition else 'no'})")
+        if dod_or_itar and non_us_admin_drift:
+            add("CRITICAL", "non_us_person_admin_access", f"{label}: non-US-person administrative access permitted on an ITAR or IL4\u2013IL6 enclave")
+        if flows > 0:
+            add("CRITICAL", "unapproved_cross_region_flows", f"{label}: {flows} unapproved cross-region or non-sovereign egress data flow(s) detected")
+        if days_to_ato is not None and days_to_ato < 0:
+            add("CRITICAL", "ato_expired", f"{label}: DoD CC SRG Provisional Authorization / FedRAMP ATO expired {-days_to_ato} day(s) ago")
+
+        if not byok:
+            add("HIGH", "missing_byok_fips140_3_hsm", f"{label}: customer-managed FIPS 140-3 Level 3 HSM BYOK/HYOK key custody missing")
+        if impact in SCB_DOD_IMPACT and not cap:
+            add("HIGH", "dod_cap_egress_not_enforced", f"{label}: DoD Cloud Access Point / BCAP boundary egress mediation not enforced")
+        if days_to_ato is not None and 0 <= days_to_ato <= SCB_ATO_EXPIRING_DAYS:
+            add("HIGH", "ato_expiring_within_60_days", f"{label}: Provisional Authorization / ATO expiring in {days_to_ato} day(s), within 60 days")
+        if days_since_pentest is None or days_since_pentest > SCB_PENTEST_MAX_DAYS:
+            if days_since_pentest is None:
+                add("HIGH", "annual_pentest_overdue", f"{label}: annual FedRAMP / DoD SRG enclave penetration test date is missing or invalid")
+            else:
+                add("HIGH", "annual_pentest_overdue", f"{label}: last enclave penetration test was {days_since_pentest} days ago, annual test overdue by more than 365 days")
+
+        if days_to_ato is not None and SCB_ATO_EXPIRING_DAYS < days_to_ato <= SCB_ATO_APPROACHING_DAYS:
+            add("MEDIUM", "ato_renewal_within_120_days", f"{label}: Provisional Authorization / ATO renewal approaching in {days_to_ato} day(s), within 120 days")
+        if st == "remediation":
+            add("MEDIUM", "enclave_in_boundary_remediation", f"{label}: enclave currently in active boundary remediation")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _scb_grade(score, crit, high)
+
+        enclaves.append({
+            "enclave_id": eid, "contract_id": cid or None, "enclave_code": code, "enclave_name": name,
+            "cloud_provider": provider, "region_code": region, "impact_level": impact, "status": st,
+            "handles_itar_tdp": 1 if itar else 0,
+            "sovereign_partition_verified": 1 if partition else 0,
+            "us_person_admin_only": 1 if us_admin else 0,
+            "byok_fips140_3_hsm": 1 if byok else 0,
+            "dod_cap_egress_enforced": 1 if cap else 0,
+            "unapproved_cross_region_flows": flows,
+            "pa_ato_expiry_date": ato_raw or None, "days_to_ato_expiry": days_to_ato,
+            "last_pentest_date": pentest_raw or None, "days_since_pentest": days_since_pentest,
+            "sovereign_partition_drift": partition_drift,
+            "non_us_admin_drift": non_us_admin_drift,
+            "boundary_drift": boundary_drift,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if itar_filter:
+        enclaves = [x for x in enclaves if x["handles_itar_tdp"]]
+    if drift_filter:
+        enclaves = [x for x in enclaves if x["boundary_drift"]]
+    keep = {x["enclave_id"] for x in enclaves}
+    findings = [f for f in findings if f["enclave_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["enclave_code"], f["enclave_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    average = round(sum(x["compliance_score"] for x in enclaves) / len(enclaves), 1) if enclaves else 100.0
+    overall = _scb_grade(average, crit, high)
+
+    remediation = []
+    for fcode in SCB_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = SCB_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "enclaves": sorted({h["enclave_code"] or h["enclave_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "cloud_provider": provider_filter or None,
+            "impact_level": impact_filter or None,
+            "status": status_filter or None,
+            "itar_only": itar_filter,
+            "boundary_drift_only": drift_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_enclaves": len(enclaves),
+            "pass_count": sum(1 for x in enclaves if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in enclaves if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in enclaves if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "itar_enclave_count": sum(1 for x in enclaves if x["handles_itar_tdp"]),
+            "sovereign_partition_drift_count": sum(1 for x in enclaves if x["sovereign_partition_drift"]),
+            "non_us_admin_drift_count": sum(1 for x in enclaves if x["non_us_admin_drift"]),
+            "unapproved_egress_flows_total": sum(x["unapproved_cross_region_flows"] for x in enclaves),
+            "missing_byok_hsm_count": sum(1 for x in enclaves if not x["byok_fips140_3_hsm"]),
+            "expired_or_expiring_ato_count": sum(1 for x in enclaves if x["days_to_ato_expiry"] is not None and x["days_to_ato_expiry"] <= SCB_ATO_EXPIRING_DAYS),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "enclaves": enclaves,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "days_to_ato_expiry = pa_ato_expiry_date - local date.today(), or null when the date is missing or invalid",
+            "days_since_pentest = local date.today() - last_pentest_date, or null when the date is missing or invalid",
+            "sovereign_partition_drift is true when sovereign_partition_verified is false or cloud_provider is commercial_cloud; non_us_admin_drift is true when us_person_admin_only is false",
+            "boundary_drift_only keeps enclaves where a high-impact or ITAR workload sits outside a verified sovereign partition, an ITAR or IL4-IL6 enclave allows non-US-person administrators, unapproved cross-region flows are above 0, or the sovereign partition is not verified",
+            "itar_only keeps enclaves with handles_itar_tdp set",
+            "expired_or_expiring_ato_count counts enclaves whose authorization is expired or expires within 60 days",
+            "score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered enclaves",
+        ],
+        "standards_references": [dict(x) for x in SCB_REFERENCES],
+    }
+
+
+def render_sovereign_cloud_il5_boundary_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Sovereign Cloud Data-Residency, FedRAMP High / DoD IL4\u2013IL6 Boundary, BYOK/FIPS HSM & ITAR Geo-Fencing Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Enclaves audited: {s['total_enclaves']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- ITAR technical data enclaves: {s['itar_enclave_count']}",
+        f"- Sovereign partition drift: {s['sovereign_partition_drift_count']}",
+        f"- Non-US-person administrator drift: {s['non_us_admin_drift_count']}",
+        f"- Unapproved cross-region egress flows: {s['unapproved_egress_flows_total']}",
+        f"- Enclaves missing BYOK FIPS 140-3 HSM key custody: {s['missing_byok_hsm_count']}",
+        f"- Expired or expiring (within 60 days) authorizations: {s['expired_or_expiring_ato_count']}",
+        "",
+        "## Enclaves",
+        "",
+    ]
+    if rep["enclaves"]:
+        lines.append("| Enclave | Name | Provider | Region | Impact | Status | ITAR | Partition | US-person admin | BYOK HSM | DoD CAP | Cross-region flows | Days to ATO | Days since pentest | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["enclaves"]:
+            ato = x["days_to_ato_expiry"] if x["days_to_ato_expiry"] is not None else "n/a"
+            pt = x["days_since_pentest"] if x["days_since_pentest"] is not None else "n/a"
+            lines.append(
+                f"| {_scb_md(x['enclave_code'])} | {_scb_md(x['enclave_name'])} | {x['cloud_provider']} | {_scb_md(x['region_code'])} | {x['impact_level']} | {x['status']} | "
+                f"{'yes' if x['handles_itar_tdp'] else 'no'} | {'yes' if x['sovereign_partition_verified'] else 'no'} | {'yes' if x['us_person_admin_only'] else 'no'} | "
+                f"{'yes' if x['byok_fips140_3_hsm'] else 'no'} | {'yes' if x['dod_cap_egress_enforced'] else 'no'} | {x['unapproved_cross_region_flows']} | "
+                f"{ato} | {pt} | {x['compliance_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No enclaves matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Enclave | Impact | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_scb_md(f['enclave_code'])} | {f['impact_level']} | {_scb_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Enclaves meet the audited sovereign partition, US-person administration, egress, authorization, BYOK HSM, DoD CAP and penetration test checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/sovereign-cloud-il5-boundary-audit")
+def api_contracts_sovereign_cloud_il5_boundary_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_sovereign_cloud_il5_boundary_audit(
+        cloud_provider=p.get("cloud_provider") or "", impact_level=p.get("impact_level") or "", status=p.get("status") or "",
+        itar_only=p.get("itar_only"), boundary_drift_only=p.get("boundary_drift_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_sovereign_cloud_il5_boundary_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-sovereign-cloud-il5-boundary-audit.md"'},
         )
     return JSONResponse(rep)
