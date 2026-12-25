@@ -51991,6 +51991,101 @@
         ]
       }
     },
+    "/api/v1/network/deception-honeypot/audit": {
+      "post": {
+        "description": "Audits Thinkst Canary, FortiDeceptor, Illusive, and open-source honeypot deployments for decoy egress-deny with zero internet escape, lateral-movement containment ACLs, zero real production credentials on decoys, automated NAC/SOAR quarantine on decoy touch, OOB deception management separation, and high-fidelity SIEM/webhook alerting.",
+        "operationId": "auditNetworkDeceptionHoneypot",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control egress-deny, containment, credential, quarantine & alerting check outcomes",
+                      "type": "array"
+                    },
+                    "deception_grade": {
+                      "description": "Network deception containment letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "deception_score": {
+                      "description": "MITRE Engage / NIST SC-26 network deception containment score (0-100)",
+                      "type": "integer"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "mitre_engage_ready": {
+                      "description": "Whether deception deployment meets MITRE Engage & NIST SC-26 containment baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized network deception hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified network deception / honeypot platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Network Deception, Canary Tokens & Internal Honeypot Containment (MITRE Engage / NIST SC-26)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dhcp-ipam-security/audit": {
       "post": {
         "description": "Audits Cisco IOS-XE, Juniper Junos, Infoblox IPAM, and ISC Kea/DHCPd for DHCP snooping trust/rate-limits, Dynamic ARP Inspection, IP Source Guard, IPv6 RA-Guard/DHCPv6-Guard, DHCP HA failover, IPAM conflict governance, and SIEM logging.",
@@ -60962,6 +61057,101 @@
           }
         ],
         "summary": "Audit SASE, SSE, CASB & Inline Cloud-DLP Edge Security (NIST SC-7 / CISA ZTMM)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/satellite-wan-security/audit": {
+      "post": {
+        "description": "Audits Starlink/LEO satellite, 4G/5G cellular failover, and hybrid remote WAN edges for mandatory end-to-end IPsec/WireGuard/SD-WAN overlay encryption, zero exposed management on WAN/CGNAT, automated BGP/SD-WAN SLA path failover, remote kit tamper and rogue-AP isolation, backup-path egress DNS/SWG inspection, and WAN failover SIEM logging.",
+        "operationId": "auditSatelliteStarlinkWan",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control overlay-encryption, WAN-management, failover, tamper & inspection check outcomes",
+                      "type": "array"
+                    },
+                    "cisa_satwan_ready": {
+                      "description": "Whether satellite / cellular hybrid WAN meets CISA & NIST SC-8 remote WAN baseline",
+                      "type": "boolean"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized satellite & hybrid remote WAN hardening actions",
+                      "type": "array"
+                    },
+                    "satellite_wan_grade": {
+                      "description": "Satellite & hybrid remote WAN security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "satellite_wan_score": {
+                      "description": "CISA / NIST SC-8 satellite & hybrid remote WAN security score (0-100)",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified LEO satellite / cellular / hybrid WAN platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit LEO Satellite / Starlink, Cellular Failover & Hybrid Remote WAN Security (CISA / NIST SC-8)",
         "tags": [
           "Firewall"
         ]
