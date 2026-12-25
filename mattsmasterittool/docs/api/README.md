@@ -161,6 +161,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/checklists/imported/{cid}` | `compliance:read` | Get one imported agency checklist with items and rollup |
 | `GET /api/v1/compliance/cloud-posture` | `compliance:read` | List deterministic multi-cloud posture findings across AWS, Azure, and GCP inventory |
 | `GET /api/v1/compliance/cmmc-sprs-readiness-audit` | `compliance:read` | Audit 32 CFR Part 170 CMMC 2.0 SSP Presence, SPRS Conditional Score Floor, 180-Day POA&M Closeout & Executive Affirmation SoD |
+| `GET /api/v1/compliance/config-baseline-drift-audit` | `compliance:read` | Audit NIST CM-2/CM-3 Golden Configuration Baseline Pinning, Unacknowledged Drift & SHA-256 Digest Integrity |
 | `GET /api/v1/compliance/config-baselines` | `compliance:read` | List golden configuration baselines and drift evaluation results (NIST CM-2 / CM-6) |
 | `POST /api/v1/compliance/config-baselines` | `compliance:write` | Pin a golden configuration baseline with optional initial SHA-256 drift check (NIST CM-2 / CM-6) |
 | `GET /api/v1/compliance/conmon` | `compliance:read` | Get FedRAMP / NIST CA-7 Continuous Monitoring (ConMon) readiness rollup |
@@ -210,10 +211,13 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/pii-dlp-guardrail-audit` | `compliance:read` | Audit PII/PCI Data-Loss Prevention Guardrail Telemetry & Unredacted Sensitive Data Exposure in Tickets/Notes (NIST PT-2/SI-12, GDPR Art. 32) |
 | `GET /api/v1/compliance/pki-tls-audit` | `compliance:read` | Audit PKI and TLS certificate lifecycle compliance (NIST SP 800-52r2, CA/B Forum 47-day, PQC readiness) |
 | `GET /api/v1/compliance/privacy-training-ato-audit` | `compliance:read` | Audit Privacy Impact Assessments (PIA), Security Awareness Training & ATO System Readiness (NIST AT-2/PT-2/CA-6, E-Gov Act, GDPR Art 35, SOC 2) |
+| `GET /api/v1/compliance/quarterly-access-review-audit` | `compliance:read` | Audit SOX / NIST AC-2(3) Quarterly Access Review Overdue Campaigns, Self-Certification SoD & Unapplied Revocations |
+| `GET /api/v1/compliance/risk-waiver-expiry-audit` | `compliance:read` | Audit NIST CA-5/PM-9 Risk Waiver Expiration, Self-Approval SoD & High-Risk Compensating Control Completeness |
 | `GET /api/v1/compliance/risk-waivers` | `compliance:read` | List policy exceptions, risk waivers, and NIST PM-9/CA-5 summary |
 | `POST /api/v1/compliance/risk-waivers` | `compliance:write` | Create a pending policy exception or risk waiver request |
 | `GET /api/v1/compliance/security-training` | `compliance:read` | List security awareness and role-based training completions (NIST AT-2 / AT-3) |
 | `POST /api/v1/compliance/security-training` | `compliance:write` | Record a security awareness or role-based training completion (NIST AT-2 / AT-3) |
+| `GET /api/v1/compliance/security-training-audit` | `compliance:read` | Audit NIST AT-2/AT-3 & FedRAMP Annual Security Awareness Training Course Coverage & Expired Completions |
 | `GET /api/v1/compliance/self-backup-resilience-audit` | `compliance:read` | Audit Platform Self-Backup Schedule, Snapshot Retention, Artifact Size & Recent Failure Telemetry (NIST CP-9/CP-9(1), SOC 2 A1.2, ISO 27001 A.8.13) |
 | `GET /api/v1/compliance/server-readiness-bundle` | `compliance:read` | Unified 5-pillar CISO/ISSO server & infrastructure audit readiness bundle (Fleet, PKI/TLS, Containers 800-190, Zero Trust Identity, CP-9 Backups) |
 | `GET /api/v1/compliance/service-dependency-spof-audit` | `compliance:read` | Audit Service Dependency Single Points of Failure (SPOF), Circular Recovery Deadlocks & Unbacked Critical Nodes (NIST CP-2/CP-10, ISO 22301) |

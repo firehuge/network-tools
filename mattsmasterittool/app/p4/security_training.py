@@ -1782,3 +1782,92 @@ def api_create_security_training(
 
 
 migrate()
+
+
+def audit_security_awareness_training() -> dict:
+    """NIST SP 800-53 AT-2 / AT-3 & FedRAMP Annual Security Awareness & Role-Based Training Auditor."""
+    from datetime import date, datetime, timezone
+    from ..db import q as _q
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    today = now_dt.date()
+
+    try:
+        courses = _q("SELECT id, course_code, title, required, status FROM training_courses WHERE LOWER(COALESCE(status,'active'))='active'")
+    except Exception:
+        courses = []
+    try:
+        comps = _q("SELECT id, course_id, learner_name, expires_at FROM training_completions")
+    except Exception:
+        comps = []
+
+    comp_courses = {c.get("course_id") for c in comps}
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append({"severity": severity, "control": control, "code": code, "resource": resource, "detail": detail, "remediation": remediation})
+
+    for co in courses:
+        if int(co.get("required") or 0) and co.get("id") not in comp_courses:
+            _add("medium", "NIST AT-2 / AT-3", "TRAINING_COURSE_NO_COMPLETIONS", f"training_course:{co.get('id')}:{co.get('course_code')}",
+                 f"Required security training course '{co.get('title')}' has zero recorded completions.",
+                 "Assign required personnel to complete the course and upload completion certificates.")
+
+    for cp in comps:
+        exp = str(cp.get("expires_at") or "").strip()[:10]
+        if exp:
+            try:
+                if today > date.fromisoformat(exp):
+                    _add("high", "NIST AT-2 / FedRAMP Annual Training", "TRAINING_COMPLETION_EXPIRED", f"training_completion:{cp.get('id')}:{cp.get('learner_name')}",
+                         f"Security training completion for '{cp.get('learner_name')}' (course #{cp.get('course_id')}) expired on {exp}.",
+                         "Complete annual refresher training and suspend privileged access if overdue past grace period.")
+            except Exception:
+                pass
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {s: sum(1 for f in findings if f["severity"] == s) for s in ("critical", "high", "medium", "low")}
+    return {
+        "audited_at": now_iso,
+        "frameworks": ["NIST SP 800-53 AT-2 / AT-3", "FedRAMP Annual Role-Based Security Training", "HIPAA 164.308(a)(5) / PCI-DSS 12.6"],
+        "summary": {"score": score, "grade": grade, "active_courses": len(courses), "completions_audited": len(comps), "findings_total": len(findings), "severity_counts": sev_counts},
+        "findings": findings,
+    }
+
+
+def _security_training_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Security Awareness & Role-Based Training Compliance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** active_courses={s['active_courses']}, completions={s['completions_audited']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "", "| Severity | Control | Code | Resource | Detail |", "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | NIST AT-2 / AT-3 | CLEAN | security_training | Zero expired completions or uncovered required courses |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/security-training-audit")
+def api_security_training_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require, user
+    from . import apiq
+    if (request.headers.get("authorization") or "").lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        require(user(request), "Admin", "ISSO", "Auditor", "Server", "Network")
+    report = audit_security_awareness_training()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_security_training_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

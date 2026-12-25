@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 6.5.0-beta.1 (2026-12-25)
+- **Ed25519-Signed Milestone `6.5.0-beta.1` — 144+ Combined Posture Domains & Pillars (84+ Network + 60 Server):** Upgraded `/api/v1/compliance/enterprise-server-posture` to **60 pillars** (`quarterly_access_review_sod`, `config_baseline_drift`, `security_awareness_training`, `risk_waiver_expiry_sod`, plus `pia_sorn_privacy`, `dr_tabletop_cadence`, `ssp_ato_freshness`, `mcp_tool_governance`), joining **84+ Network Posture Domains**, **SAM/License True-Up**, **Cyber Insurance/Liability Cap**, and **SBOM/EO 14028/OMB M-22-18 Software Assurance**.
+
 ## 6.4.0-beta.1 (2026-12-25)
 - **Enterprise & GovCon Supply-Chain SBOM, EO 14028 / OMB M-22-18 / M-23-16 Self-Attestation & NIST SSDF Software Assurance Auditor:** Added `GET /api/v1/contracts/sbom-eo14028-assurance-audit` (JSON & `?format=md`, `k_sbom_software_attestations`).
 

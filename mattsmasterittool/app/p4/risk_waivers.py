@@ -1296,3 +1296,94 @@ def api_create_risk_waiver(
 
 
 migrate()
+
+
+def audit_risk_waiver_expiry_sod() -> dict:
+    """NIST SP 800-53 CA-5 / PM-9 & SOC 2 CC3.2 Risk Waiver Expiry, Compensating Controls & SoD Auditor."""
+    from datetime import date, datetime, timezone
+    from ..db import q as _q
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    today = now_dt.date()
+
+    try:
+        waivers = _q("SELECT id, title, risk_severity, compensating_controls, expires_at, status, requested_by, decided_by FROM risk_waivers")
+    except Exception:
+        waivers = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append({"severity": severity, "control": control, "code": code, "resource": resource, "detail": detail, "remediation": remediation})
+
+    for w in waivers:
+        wid = w.get("id")
+        wt = str(w.get("title") or f"waiver-{wid}")
+        st = str(w.get("status") or "pending").strip().lower()
+        exp = str(w.get("expires_at") or "").strip()[:10]
+        if st == "approved" and exp:
+            try:
+                if today > date.fromisoformat(exp):
+                    _add("critical", "NIST CA-5 / PM-9", "RISK_WAIVER_EXPIRED", f"risk_waiver:{wid}:{wt}",
+                         f"Approved risk waiver '{wt}' expired on {exp} without remediation or formal renewal.",
+                         "Remediate the underlying finding immediately or submit a new time-bounded AO risk acceptance.")
+            except Exception:
+                pass
+        req = str(w.get("requested_by") or "").strip().lower()
+        dec = str(w.get("decided_by") or "").strip().lower()
+        if req and dec and req == dec and req != "system":
+            _add("critical", "NIST AC-5 / Risk SoD", "RISK_WAIVER_SOD_SELF_APPROVAL", f"risk_waiver:{wid}:{wt}",
+                 f"Risk waiver '{wt}' was self-approved by requester '{req}'.",
+                 "Require an independent Authorizing Official (AO) or CISO sign-off on all risk waivers.")
+        if str(w.get("risk_severity") or "").strip().lower() in ("high", "critical") and not str(w.get("compensating_controls") or "").strip():
+            _add("high", "NIST PM-9 / SOC 2 CC3.2", "RISK_WAIVER_NO_COMPENSATING_CONTROLS", f"risk_waiver:{wid}:{wt}",
+                 f"High/Critical risk waiver '{wt}' has no documented compensating controls.",
+                 "Specify enforceable compensating controls and monitoring before granting risk acceptance.")
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {s: sum(1 for f in findings if f["severity"] == s) for s in ("critical", "high", "medium", "low")}
+    return {
+        "audited_at": now_iso,
+        "frameworks": ["NIST SP 800-53 CA-5 / PM-9 / AC-5", "SOC 2 CC3.2 Risk Acceptance Governance", "FedRAMP Deviation & Risk Waiver Policy"],
+        "summary": {"score": score, "grade": grade, "waivers_audited": len(waivers), "findings_total": len(findings), "severity_counts": sev_counts},
+        "findings": findings,
+    }
+
+
+def _risk_waiver_expiry_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Risk Waiver Expiry, Compensating Controls & SoD Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** waivers={s['waivers_audited']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "", "| Severity | Control | Code | Resource | Detail |", "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | NIST CA-5 / PM-9 | CLEAN | risk_waivers | Zero expired risk waivers, self-approvals, or uncompensated high-risk waivers |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/risk-waiver-expiry-audit")
+def api_risk_waiver_expiry_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require, user
+    from . import apiq
+    if (request.headers.get("authorization") or "").lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        require(user(request), "Admin", "ISSO", "Auditor", "Server", "Network")
+    report = audit_risk_waiver_expiry_sod()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_risk_waiver_expiry_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

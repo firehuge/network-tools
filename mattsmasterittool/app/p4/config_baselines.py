@@ -1883,3 +1883,93 @@ def api_create_config_baseline(
 
 
 migrate()
+
+
+def audit_config_baseline_drift() -> dict:
+    """NIST SP 800-53 CM-2 / CM-3 & CIS Controls v8 Golden Configuration Baseline & Drift Integrity Auditor."""
+    from datetime import datetime, timezone
+    from ..db import q as _q
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    try:
+        baselines = _q("SELECT id, name, pinned_sha256 FROM config_baselines")
+    except Exception:
+        baselines = []
+    try:
+        checks = _q("SELECT id, baseline_id, observed_sha256, drift_status, ack_by FROM config_baseline_checks ORDER BY id DESC LIMIT 500")
+    except Exception:
+        checks = []
+
+    pin_by_id = {b.get("id"): str(b.get("pinned_sha256") or "").strip().lower() for b in baselines}
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append({"severity": severity, "control": control, "code": code, "resource": resource, "detail": detail, "remediation": remediation})
+
+    for b in baselines:
+        if not str(b.get("pinned_sha256") or "").strip():
+            _add("medium", "NIST CM-2", "CONFIG_BASELINE_UNPINNED", f"config_baseline:{b.get('id')}:{b.get('name')}",
+                 f"Configuration baseline '{b.get('name')}' has no pinned_sha256 digest.",
+                 "Pin a verified SHA-256 golden configuration digest for automated drift detection.")
+
+    for ck in checks:
+        ds = str(ck.get("drift_status") or "aligned").strip().lower()
+        ack = str(ck.get("ack_by") or "").strip()
+        obs = str(ck.get("observed_sha256") or "").strip().lower()
+        pin = pin_by_id.get(ck.get("baseline_id"), "")
+        if ds not in ("aligned", "clean", "ok") and not ack:
+            _add("high", "NIST CM-3 / CIS v8", "CONFIG_BASELINE_UNACKED_DRIFT", f"config_baseline_check:{ck.get('id')}",
+                 f"Configuration drift check #{ck.get('id')} (baseline #{ck.get('baseline_id')}) is unacknowledged (status={ds}).",
+                 "Investigate unauthorized configuration change, rollback or approve via change control, and acknowledge.")
+        if ds == "aligned" and pin and obs and obs != pin:
+            _add("critical", "NIST SI-7 / CM-2", "CONFIG_BASELINE_HASH_MISMATCH", f"config_baseline_check:{ck.get('id')}",
+                 f"Check #{ck.get('id')} claims aligned but observed_sha256 disagrees with pinned_sha256.",
+                 "Re-run baseline verification and investigate potential drift-check tampering.")
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {s: sum(1 for f in findings if f["severity"] == s) for s in ("critical", "high", "medium", "low")}
+    return {
+        "audited_at": now_iso,
+        "frameworks": ["NIST SP 800-53 CM-2 / CM-3 / SI-7", "CIS Controls v8 Secure Configuration", "SOC 2 CC8.1"],
+        "summary": {"score": score, "grade": grade, "baselines_audited": len(baselines), "checks_audited": len(checks), "findings_total": len(findings), "severity_counts": sev_counts},
+        "findings": findings,
+    }
+
+
+def _config_baseline_drift_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Golden Configuration Baseline & Drift Integrity Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** baselines={s['baselines_audited']}, checks={s['checks_audited']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "", "| Severity | Control | Code | Resource | Detail |", "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | NIST CM-2 / CM-3 | CLEAN | config_baselines | All golden configuration baselines are pinned and drift-free |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/config-baseline-drift-audit")
+def api_config_baseline_drift_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require, user
+    from . import apiq
+    if (request.headers.get("authorization") or "").lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        require(user(request), "Admin", "ISSO", "Auditor", "Server", "Network")
+    report = audit_config_baseline_drift()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_config_baseline_drift_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
