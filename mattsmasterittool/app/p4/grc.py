@@ -1642,3 +1642,164 @@ def api_change_control_cm3_audit(request: Request, format: str = "json"):
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_change_control_cm3_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_incident_ir_sla(circia_hours: int = 72, crit_vuln_days: int = 15, high_vuln_days: int = 30) -> dict:
+    """Audit Incident Response SLAs & Vulnerability Remediation Windows against DFARS 252.204-7012 / CISA CIRCIA 72h, FedRAMP, and NIST SP 800-53 IR-4/IR-6."""
+    now_dt = datetime.now(timezone.utc)
+    c_hrs = max(1, min(int(circia_hours or 72), 720))
+    c_days = max(1, min(int(crit_vuln_days or 15), 180))
+    h_days = max(1, min(int(high_vuln_days or 30), 365))
+
+    tickets = []
+    try:
+        tickets = [
+            dict(r)
+            for r in q(
+                "SELECT id, title, group_name, priority, status, created, due, closed "
+                "FROM tickets ORDER BY id ASC"
+            )
+        ]
+    except Exception:
+        tickets = []
+
+    findings_rows = []
+    try:
+        findings_rows = [
+            dict(r)
+            for r in q(
+                "SELECT id, asset_id, source, title, severity, status, cve, ts "
+                "FROM findings ORDER BY id ASC"
+            )
+        ]
+    except Exception:
+        findings_rows = []
+
+    audit_findings = []
+    penalty = 0
+
+    open_statuses = {"open", "new", "in progress", "pending", "investigating", "assigned"}
+    open_tickets = [t for t in tickets if str(t.get("status") or "open").strip().lower() in open_statuses]
+
+    circia_breaches = []
+    sla_overdue_tickets = []
+    for t in open_tickets:
+        prio = str(t.get("priority") or "").strip().lower()
+        cr = _parse_iso_dt(t.get("created") or "")
+        due = _parse_iso_dt(t.get("due") or "")
+        if due is not None and due < now_dt:
+            sla_overdue_tickets.append(t["id"])
+        if prio in ("critical", "p1", "high", "urgent") and cr is not None:
+            age_h = (now_dt - cr).total_seconds() / 3600.0
+            if age_h > c_hrs:
+                circia_breaches.append(t["id"])
+
+    if circia_breaches:
+        audit_findings.append({
+            "severity": "critical",
+            "control": "IR-6 / DFARS 7012",
+            "code": "CIRCIA_72H_BREACH",
+            "detail": f"{len(circia_breaches)} open Critical/High incident ticket(s) exceed the {c_hrs}-hour DFARS 7012 / CISA CIRCIA reporting window",
+        })
+        penalty += min(35, 15 * len(circia_breaches))
+
+    if sla_overdue_tickets:
+        audit_findings.append({
+            "severity": "high",
+            "control": "IR-4",
+            "code": "INCIDENT_SLA_OVERDUE",
+            "detail": f"{len(sla_overdue_tickets)} open ticket(s) are past their target due date",
+        })
+        penalty += min(20, 6 * len(sla_overdue_tickets))
+
+    open_findings = [f for f in findings_rows if str(f.get("status") or "open").strip().lower() not in ("closed", "resolved", "remediated", "false positive")]
+    overdue_crit_vulns = []
+    overdue_high_vulns = []
+    for f in open_findings:
+        sev = str(f.get("severity") or "").strip().lower()
+        ts_dt = _parse_iso_dt(f.get("ts") or "")
+        if ts_dt is None:
+            continue
+        age_d = (now_dt - ts_dt).total_seconds() / 86400.0
+        if sev == "critical" and age_d > c_days:
+            overdue_crit_vulns.append(f["id"])
+        elif sev == "high" and age_d > h_days:
+            overdue_high_vulns.append(f["id"])
+
+    if overdue_crit_vulns:
+        audit_findings.append({
+            "severity": "critical",
+            "control": "SI-2 / BOD 22-01",
+            "code": "CRITICAL_VULN_SLA_BREACH",
+            "detail": f"{len(overdue_crit_vulns)} open Critical finding(s) exceed the {c_days}-day remediation SLA",
+        })
+        penalty += min(30, 10 * len(overdue_crit_vulns))
+
+    if overdue_high_vulns:
+        audit_findings.append({
+            "severity": "high",
+            "control": "SI-2 / FedRAMP",
+            "code": "HIGH_VULN_SLA_BREACH",
+            "detail": f"{len(overdue_high_vulns)} open High finding(s) exceed the {h_days}-day remediation SLA",
+        })
+        penalty += min(18, 5 * len(overdue_high_vulns))
+
+    score = max(0, 100 - penalty)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["DFARS 252.204-7012 (72h Reporting)", "CISA CIRCIA", "NIST SP 800-53 IR-4/IR-6/SI-2", "FedRAMP Vulnerability SLA"],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "circia_72h_compliant": len(circia_breaches) == 0,
+            "open_tickets": len(open_tickets),
+            "circia_72h_breaches": len(circia_breaches),
+            "sla_overdue_tickets": len(sla_overdue_tickets),
+            "open_findings": len(open_findings),
+            "overdue_critical_findings": len(overdue_crit_vulns),
+            "overdue_high_findings": len(overdue_high_vulns),
+            "finding_count": len(audit_findings),
+        },
+        "thresholds": {"circia_hours": c_hrs, "critical_vuln_days": c_days, "high_vuln_days": h_days},
+        "findings": audit_findings,
+    }
+
+
+def _incident_ir_sla_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Incident Response & Breach-Notification SLA Audit (DFARS 7012 / CISA CIRCIA / NIST IR-6)",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **DFARS 7012 / CIRCIA 72h Compliant:** {'yes' if s['circia_72h_compliant'] else 'NO'}",
+        f"- **Open Tickets / 72h Breaches / Past-Due:** {s['open_tickets']} / {s['circia_72h_breaches']} / {s['sla_overdue_tickets']}",
+        f"- **Open Vuln Findings / Overdue Crit / Overdue High:** {s['open_findings']} / {s['overdue_critical_findings']} / {s['overdue_high_findings']}",
+        "",
+        "| Severity | Control | Code | Detail |",
+        "|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | IR-4/IR-6 | CLEAN | No incident SLA or vulnerability remediation breaches |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/incident-sla-audit")
+def api_incident_ir_sla_audit(request: Request, circia_hours: int = 72, crit_vuln_days: int = 15, high_vuln_days: int = 30, format: str = "json"):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_incident_ir_sla(circia_hours=circia_hours, crit_vuln_days=crit_vuln_days, high_vuln_days=high_vuln_days)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_incident_ir_sla_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

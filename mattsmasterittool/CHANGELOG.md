@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.92.0-beta.1 (2026-12-24)
+- Added Multi-Vendor Firewall TLS/SSL Inspection & NIST SP 800-52r2 Cipher Compliance Auditor (`POST /api/v1/network/tls-inspect/audit` and `/network/tls-inspect/audit.md`).
+
 ## 0.91.0-beta.1 (2026-12-24)
 - Added Multi-Vendor DNS Security, DoT/DoH & Egress Filtering Auditor (CISA Protective DNS / NIST SP 800-81-2: `POST /api/v1/network/dns-egress/audit` and `/network/dns-egress/audit.md`).
 

@@ -17994,6 +17994,110 @@
         ]
       }
     },
+    "/api/v1/compliance/incident-sla-audit": {
+      "get": {
+        "operationId": "auditIncidentIrSla",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "circia_hours",
+            "required": false,
+            "schema": {
+              "default": 72,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "crit_vuln_days",
+            "required": false,
+            "schema": {
+              "default": 15,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "high_vuln_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Incident Response SLAs, DFARS 7012 / CISA CIRCIA 72-hour reporting compliance, and FedRAMP vulnerability remediation windows",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/itil-iso20k": {
       "get": {
         "description": "Returns IDs, short factual topic labels, MMIT module crosswalks, NIST SP 800-53 tags, live org record counts, and optional org-scoped auditor notes (zero copyrighted prose). Supports optional framework (itil4|iso20000-1), status (evidenced|partial|gap), org_id, and q query parameters.",
@@ -54548,6 +54652,101 @@
           }
         ],
         "summary": "Audit multi-vendor firewall logging & SIEM telemetry against OMB M-21-31 & NIST SP 800-92",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/tls-inspect/audit": {
+      "post": {
+        "description": "Audits TLS 1.2/1.3 minimum protocol enforcement, weak cipher blocking (RC4/3DES/MD5), outbound SSL forward-proxy inspection, untrusted/expired cert blocking, and regulated privacy no-decrypt bypass hygiene across 6 firewall/ADC vendors.",
+        "operationId": "auditFirewallTlsInspection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control TLS inspection & cipher check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "nist_800_52_ready": {
+                      "description": "Whether the TLS inspection profile meets NIST SP 800-52r2 baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized TLS/SSL inspection hardening actions",
+                      "type": "array"
+                    },
+                    "tls_inspect_grade": {
+                      "description": "TLS inspection compliance letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "tls_inspect_score": {
+                      "description": "NIST SP 800-52r2 TLS inspection & cipher score (0-100)",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified firewall/ADC vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor firewall TLS/SSL decryption & cipher compliance against NIST SP 800-52r2",
         "tags": [
           "Firewall"
         ]
