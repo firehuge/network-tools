@@ -50216,6 +50216,74 @@
         ]
       }
     },
+    "/api/v1/contracts/ndaa-889-fasc-ict-supply-audit": {
+      "get": {
+        "description": "Audits k_ndaa_889_fasc_vendors of federal and enterprise telecom, network hardware, video surveillance, endpoint software, cloud SaaS and facility IoT vendors against NDAA FY2019 Section 889 Part A and Part B (FAR 52.204-24 and FAR 52.204-25), the annual SAM.gov FAR 52.204-26 representation, documented reasonable inquiry, FASC / FAR 52.204-30 exclusion and removal order screening, prohibited OEM, MAC and component hits, agency or ODNI waivers and the FAR 52.204-25 sub-tier flowdown clause; stores only framework and crosswalk identifiers, with no licensed text; flags a Part A or Part B representation gap without an active waiver, prohibited OEM hits without an active waiver and missing FASC order screening as critical, flags an annual SAM.gov representation missing or older than 365 days, an incomplete reasonable inquiry and a missing sub-tier flowdown clause as high, and flags prohibited OEM hits operating under an active waiver as medium; returns per-vendor readiness score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since SAM representation, summary rollups and crosswalk identifiers (?supply_category=telecom_carrier|network_hardware|video_surveillance|endpoint_software|cloud_saas|facility_iot&status=pass|warn|fail&part_a_does_not_provide=true|false&part_b_does_not_use=true|false&has_prohibited_oem=true|false&q=&format=md).",
+        "operationId": "getNdaa889FascIctSupplyAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NDAA Section 889 (FAR 52.204-24 / 52.204-25 Part A & Part B) & FASC / ICTS Prohibited Telecom & Hardware Supply-Chain Attestation auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/nerc-cip-bes-esp-audit": {
       "get": {
         "description": "Audits k_nerc_cip_bes_systems of Bulk Electric System Cyber Systems against NERC CIP-002 through CIP-014, including CIP-002 impact ratings, CIP-003 CIP Senior Manager approval, CIP-004 personnel risk assessments, access reviews and 24-hour termination revocation, CIP-005 Electronic Security Perimeter and Interactive Remote Access MFA with encryption, CIP-006 Physical Security Perimeter badge logging, CIP-007 R2 35-day security patch evaluation and mitigation plans, CIP-008 E-ISAC incident reporting, CIP-009 15-month restoration plan testing, CIP-010 configuration baseline verification and Transient Cyber Asset / removable media controls, and CIP-013 15-month vendor supply-chain risk plan review; stores only framework and crosswalk identifiers, with no licensed NERC text; flags for high, medium with external routable connectivity and medium impact systems an ESP that is not isolated, PSP access that is not badge logged and Interactive Remote Access without MFA or encryption, a patch evaluation missing or older than 35 days, overdue patch mitigations, terminated access not revoked, unapproved Transient Cyber Asset or removable media events, a restoration plan test, CIP-013 supply-chain review or CIP Senior Manager approval missing or older than 455 days, an incident reporting time above 24 hours, a patch evaluation older than 28 days, a restoration test or CIP-013 review older than 395 days, a personnel risk assessment review missing or older than 395 days, a baseline change verification missing or older than 30 days, and an incident reporting time above 1 hour; returns per-system score (100 minus 25 per fail finding and 8 per warn finding, floor 0), pass/warn/fail status, findings, days since patch evaluation, restoration test and CIP-013 review, summary rollups with impact breakdown, and crosswalk identifiers (?impact_rating=high|medium_erc|medium|low&regional_entity=WECC|SERC|RF|MRO|NPCC|TRE&status=pass|warn|fail&high_impact_only=1|true|0|false&patch_overdue_only=1|true|0|false&contract_id=&format=md).",
@@ -73910,6 +73978,113 @@
         ]
       }
     },
+    "/api/v1/network/anycast-ddos-scrubbing-gre-pni-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise Anycast edge DDoS scrubbing and return-tunnel resilience against CISA DDoS Mitigation Guide and NIST SC-5.",
+        "operationId": "auditAnycastDdosScrubbingGrePniSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "always_on_or_sub30s_bgp_divert": {
+                      "description": "Always-on inline Anycast or automated sub-30s BGP volumetric DDoS diversion active",
+                      "type": "boolean"
+                    },
+                    "ddos_divert_bypass_siem": {
+                      "description": "Volumetric BGP diversions, syn-flood drops & origin-bypass attempts alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "ddos_scrubbing_edge": {
+                      "description": "Enterprise Anycast BGP DDoS scrubbing edge & return-tunnel domain",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified Anycast DDoS scrubbing & GRE/PNI return-tunnel findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "origin_ip_cloaked_antibypass": {
+                      "description": "Origin transit routers enforce strict anti-bypass ACLs permitting only scrubbing IPs",
+                      "type": "boolean"
+                    },
+                    "quarterly_ddos_failover_drill": {
+                      "description": "Live BGP diversion & clean-return failover drills verified quarterly with runbooks",
+                      "type": "boolean"
+                    },
+                    "redundant_gre_pni_mss_probed": {
+                      "description": "Redundant dual-POP GRE/IPsec/PNI clean-return tunnels with MSS clamp & active probes",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "scrubbing_provider_stack": {
+                      "description": "Scrubbing Stack (Cloudflare Magic Transit, Akamai Prolexic, Radware + GRE/PNI)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit BGP Anycast DDoS scrubbing (Magic Transit/Prolexic/Radware) for always-on/sub-30s diversion, origin anti-bypass ACLs, redundant GRE/PNI return tunnels & quarterly drills",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/anycast-ddos-scrubbing-gre-return/audit": {
       "post": {
         "description": "Evaluates enterprise Anycast BGP DDoS scrubbing and clean-pipe return controls against NIST SC-5 and CISA DDoS Guidance.",
@@ -91757,6 +91932,113 @@
         ]
       }
     },
+    "/api/v1/network/ipv6-dualstack-ra-guard-parity-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise IPv6 dual-stack firewall and First-Hop Security posture against NIST SP 800-119 and RFC 7112.",
+        "operationId": "auditIpv6DualstackRaGuardParitySec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "fhs_ra_guard_dhcpv6_guard": {
+                      "description": "First-Hop Security (RA Guard, DHCPv6 Guard & NDP inspection) blocks rogue mitm6 RAs",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified IPv6 dual-stack firewall parity & First-Hop Security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ipv4_ipv6_policy_parity": {
+                      "description": "Firewall ACLs, IDS/IPS, URL filtering & TLS inspection enforce 100% IPv6/IPv4 parity",
+                      "type": "boolean"
+                    },
+                    "ipv6_enforcement_stack": {
+                      "description": "IPv6 Stack (PAN-OS/FortiOS Dual-Stack + Cisco/Aruba FHS RA Guard + DHCPv6 Guard)",
+                      "type": "string"
+                    },
+                    "ipv6_network_domain": {
+                      "description": "Enterprise IPv6 dual-stack firewall & access-layer security domain",
+                      "type": "string"
+                    },
+                    "rfc7112_ext_header_filter": {
+                      "description": "IPv6 extension-header chain, RH0 & atomic-fragment evasion drops enforced at edge",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rogue_ra_ipv6_siem_alerts": {
+                      "description": "Rogue Router Advertisements, NDP floods & IPv6 policy-bypass spikes alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "teredo_6to4_tunnel_blocked": {
+                      "description": "Unsanctioned IPv6 transition tunnels (Teredo, 6to4, ISATAP) blocked on perimeter FWs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IPv6 dual-stack firewall policy parity, First-Hop Security (RA Guard, DHCPv6 Guard & NDP inspection), RFC 7112 extension-header filters & Teredo/6to4 tunnel blocking",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ipv6-dualstack-raguard-dhcpv6-parity/audit": {
       "post": {
         "description": "Evaluates dual-stack IPv6 firewall parity and First-Hop Security controls against NIST SP 800-119, OMB M-21-07 and RFC 4890.",
@@ -99467,6 +99749,113 @@
         ]
       }
     },
+    "/api/v1/network/net-time-nts-rfc8915-stratum1-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise firewall and SIEM authenticated time synchronization against RFC 8915 NTS, NIST AU-8 and PCI DSS 10.6.",
+        "operationId": "auditNetTimeNtsRfc8915Stratum1Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "clock_skew_stratum_loss_siem": {
+                      "description": "Clock-skew excursions, NTS handshake failures & stratum-loss events alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "drift_under_50ms_forensic_sla": {
+                      "description": "Measured fleet clock offset stays <50ms ensuring Kerberos, TLS & SIEM forensic accuracy",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified authenticated network time sync (NTS / Stratum-1) findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "noquery_monlist_ddos_hardened": {
+                      "description": "NTP restrict default noquery/nomodify/notrap blocks mode-6/monlist DDoS reflection",
+                      "type": "boolean"
+                    },
+                    "nts_rfc8915_or_auth_ntp": {
+                      "description": "RFC 8915 NTS or SHA-256 symmetric-key authenticated NTP enforced across FWs & SIEM",
+                      "type": "boolean"
+                    },
+                    "redundant_diverse_stratum1_2": {
+                      "description": "At least 4 diverse Stratum-1/2 sources prevent falseticker spoofing & single-source drift",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "time_server_stack": {
+                      "description": "Time Stack (Chrony NTS RFC 8915, Meinberg/Microchip Stratum-1, AWS Time Sync)",
+                      "type": "string"
+                    },
+                    "time_sync_domain": {
+                      "description": "Enterprise authenticated NTP / NTS Stratum-1 time-sync domain",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit authenticated network time sync for RFC 8915 NTS / SHA-256 NTP, 4+ diverse Stratum-1/2 sources, noquery/monlist DDoS hardening & <50ms forensic clock SLA",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/netdevops-gitops-security/audit": {
       "post": {
         "description": "Audits Ansible, Nornir, Terraform, CI/CD, and vendor controller network automation pipelines for vault/OIDC secret injection with zero hardcoded credentials, pre-merge Batfish/dry-run diff validation, signed commits and two-person PR/CAB approval, automated config-drift detection and reconciliation, scoped least-privilege RBAC with ephemeral tokens, and immutable change-audit SIEM logging.",
@@ -101407,6 +101796,113 @@
           }
         ],
         "summary": "Audit out-of-band (OOB) management networks, serial consoles & BMC/iDRAC/iLO isolation against NIST SC-7 & CISA OOB",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/oob-console-opengear-5g-bastion-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise OOB network management and breakglass resilience against NIST SP 800-53 SC-32/AC-17.",
+        "operationId": "auditOobConsoleOpengear5gBastionSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cellular_5g_failover_tested": {
+                      "description": "Dual-carrier 4G/5G cellular OOB failover verified monthly for WAN-cut/ransomware DR",
+                      "type": "boolean"
+                    },
+                    "encrypted_offline_cfg_vault": {
+                      "description": "Encrypted golden configs & signed firmware images staged locally on OOB console vault",
+                      "type": "boolean"
+                    },
+                    "fido2_mfa_recorded_ssh_serial": {
+                      "description": "Hardware-MFA (FIDO2/PIV) + full session recording enforced on SSH/serial consoles",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Out-of-Band (OOB) console & 5G breakglass bastion findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "oob_breakglass_siem_alerts": {
+                      "description": "Every OOB console login, breakglass checkout & cellular failover alerts SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "oob_hardware_stack": {
+                      "description": "OOB Stack (Opengear OM2200, Digi Connect IT 48 + Dual-SIM 5G/LTE + PAM Bastion)",
+                      "type": "string"
+                    },
+                    "oob_management_site": {
+                      "description": "Enterprise Out-of-Band (OOB) console server & breakglass bastion site",
+                      "type": "string"
+                    },
+                    "oob_physically_vrf_isolated": {
+                      "description": "OOB management plane physically/VRF isolated from production LAN & AD domain",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Out-of-Band (OOB) serial console servers & 5G/LTE bastions for physical/VRF air-gapping, FIDO2/PIV recorded SSH/serial access, monthly cellular failover & encrypted offline vaults",
         "tags": [
           "Firewall"
         ]

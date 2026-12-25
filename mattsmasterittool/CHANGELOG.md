@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 15.1.0-beta.1 (2026-12-25) — NDAA Section 889 / FASC ICTS Supply-Chain Auditor & IPv6/Anycast-DDoS/NTS/OOB-5G FW Suite
+
+### Highlights
+- **NDAA Section 889 & FASC / ICTS Prohibited Telecom Supply-Chain Auditor (`v1510-ndaa-889-fasc-ict-supply-audit`):**
+  - Added FAR 52.204-24 / 52.204-25 Part A & Part B & FASC/ICTS hardware supply-chain attestation auditor (`GET /api/v1/contracts/ndaa-889-fasc-ict-supply-audit`, `k_ndaa_889_fasc_vendors` seeded with 6 Federal/Enterprise vendors).
+- **Enterprise Network & Firewall v15.1.0 Suite (`v1510-fw-ipv6-anycast-nts-oob-suite`, `FWV55A`–`FWV55D`):**
+  - IPv6 Dual-Stack NDP RA Guard & DHCPv6 Policy Parity (`POST /api/v1/network/ipv6-dualstack-ndp-ra-guard-parity/audit` + `.md`).
+  - Anycast Edge BGP DDoS Scrubbing GRE / Direct-Connect PNI (`POST /api/v1/network/anycast-ddos-scrubbing-gre-pni-sec/audit` + `.md`).
+  - Authenticated Network Time NTS RFC 8915 & Stratum-1 Chrony (`POST /api/v1/network/ntp-stratum1-nts-rfc8915-time-sec/audit` + `.md`).
+  - Out-of-Band (OOB) 5G Cellular Serial Console Bastion Break-Glass (`POST /api/v1/network/oob-5g-serial-console-bastion-sec/audit` + `.md`).
+
 ## 15.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 380 Combined Posture Pillars, Certification Pack v12 & Network DLP/Clos-BGP/HSM-KMIP/Campus-802.1X FW Suite
 
 ### Highlights

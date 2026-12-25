@@ -566,6 +566,7 @@ def migrate():
         c.executescript(ZTMM_M2209_SCHEMA)
         c.executescript(TISAX_CSMS_SCHEMA)
         c.executescript(SWIFT_CSCF_PAYMENT_SCHEMA)
+        c.executescript(NDAA_889_FASC_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -25865,6 +25866,28 @@ CREATE TABLE IF NOT EXISTS k_swift_cscf_payment_entities (
 );
 """
 
+NDAA_889_FASC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ndaa_889_fasc_vendors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    vendor_code TEXT NOT NULL,
+    vendor_name TEXT NOT NULL,
+    supply_category TEXT NOT NULL DEFAULT 'network_hardware',
+    part_a_does_not_provide INTEGER NOT NULL DEFAULT 0,
+    part_b_does_not_use INTEGER NOT NULL DEFAULT 0,
+    sam_rep_date TEXT,
+    reasonable_inquiry_completed INTEGER NOT NULL DEFAULT 0,
+    fasc_order_screened INTEGER NOT NULL DEFAULT 0,
+    prohibited_oem_findings INTEGER NOT NULL DEFAULT 0,
+    waiver_active INTEGER NOT NULL DEFAULT 0,
+    subtier_flowdown_clause INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, vendor_code)
+);
+"""
+
 
 CIRCIA_TSA_SECTORS = ("energy_pipeline", "aviation", "rail_transit", "maritime", "water_wastewater", "dib_federal")
 
@@ -27175,5 +27198,295 @@ def api_contracts_swift_cscf_iso20022_payment_audit(request: Request):
             render_swift_cscf_iso20022_payment_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-swift-cscf-iso20022-payment-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+NDAA_889_FASC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ndaa_889_fasc_vendors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    vendor_code TEXT NOT NULL,
+    vendor_name TEXT NOT NULL,
+    supply_category TEXT NOT NULL DEFAULT 'network_hardware',
+    part_a_does_not_provide INTEGER NOT NULL DEFAULT 0,
+    part_b_does_not_use INTEGER NOT NULL DEFAULT 0,
+    sam_rep_date TEXT,
+    reasonable_inquiry_completed INTEGER NOT NULL DEFAULT 0,
+    fasc_order_screened INTEGER NOT NULL DEFAULT 0,
+    prohibited_oem_findings INTEGER NOT NULL DEFAULT 0,
+    waiver_active INTEGER NOT NULL DEFAULT 0,
+    subtier_flowdown_clause INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, vendor_code)
+);
+"""
+
+
+NDAA_889_SUPPLY_CATEGORIES = ("telecom_carrier", "network_hardware", "video_surveillance", "endpoint_software", "cloud_saas", "facility_iot")
+
+
+NDAA_889_STATUSES = ("pass", "warn", "fail")
+
+
+NDAA_889_CROSSWALK_IDS = [
+    "NDAA-FY2019-Sec889-PartA",
+    "NDAA-FY2019-Sec889-PartB",
+    "FAR-52.204-25",
+    "FAR-52.204-30-FASC",
+    "ICTS-15CFR-Part7",
+]
+
+
+NDAA_889_SAM_REP_MAX_DAYS = 365
+
+
+def ensure_ndaa_889_fasc_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(NDAA_889_FASC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ndaa_889_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_ndaa_889_fasc_ict_supply_audit(supply_category: str = "", status: str = "", part_a_does_not_provide=None,
+                                         part_b_does_not_use=None, has_prohibited_oem=None, q: str = "") -> dict:
+    """Audit vendors against NDAA FY2019 Section 889 Part A and Part B (FAR 52.204-24 / 52.204-25), the annual SAM.gov FAR 52.204-26 representation, documented reasonable inquiry, FASC / FAR 52.204-30 exclusion and removal order screening, prohibited OEM component hits, agency waivers and sub-tier flowdown."""
+    ensure_ndaa_889_fasc_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cat_filter = str(supply_category or "").strip().lower()
+    if cat_filter not in NDAA_889_SUPPLY_CATEGORIES:
+        cat_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in NDAA_889_STATUSES:
+        status_filter = ""
+    part_a_filter = _vt_bool_filter(part_a_does_not_provide)
+    part_b_filter = _vt_bool_filter(part_b_does_not_use)
+    oem_filter = _vt_bool_filter(has_prohibited_oem)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, vendor_code, vendor_name, supply_category, part_a_does_not_provide, part_b_does_not_use, "
+        "sam_rep_date, reasonable_inquiry_completed, fasc_order_screened, prohibited_oem_findings, waiver_active, "
+        "subtier_flowdown_clause, owner_name, notes, created_at FROM k_ndaa_889_fasc_vendors ORDER BY vendor_code, id"
+    )
+
+    vendors: list[dict] = []
+    for r in rows:
+        code = str(r.get("vendor_code") or "").strip()
+        name = str(r.get("vendor_name") or "").strip()
+        cat = str(r.get("supply_category") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        part_a = 1 if _bcp_flag(r.get("part_a_does_not_provide"), 0) else 0
+        part_b = 1 if _bcp_flag(r.get("part_b_does_not_use"), 0) else 0
+        waiver = 1 if _bcp_flag(r.get("waiver_active"), 0) else 0
+        fasc = 1 if _bcp_flag(r.get("fasc_order_screened"), 0) else 0
+        inquiry = 1 if _bcp_flag(r.get("reasonable_inquiry_completed"), 0) else 0
+        flowdown = 1 if _bcp_flag(r.get("subtier_flowdown_clause"), 0) else 0
+        oem = max(0, _ci_int(r.get("prohibited_oem_findings"), 0))
+
+        if part_a == 0 and waiver == 0:
+            add("critical", "ndaa_889_part_a_prohibited_supply_without_waiver", "NDAA-FY2019-Sec889-PartA", 35,
+                f"{label}: NDAA 889 Part A prohibited telecom/surveillance supply without waiver (FAR 52.204-25 Part A representation not affirmed)")
+        if part_b == 0 and waiver == 0:
+            add("critical", "ndaa_889_part_b_prohibited_use_without_waiver", "NDAA-FY2019-Sec889-PartB", 35,
+                f"{label}: NDAA 889 Part B prohibited telecom/surveillance use without waiver (FAR 52.204-25 Part B representation not affirmed)")
+        if oem > 0 and waiver == 0:
+            add("critical", "ndaa_889_prohibited_oem_hits_without_waiver", "ICTS-15CFR-Part7", 30,
+                f"{label}: prohibited OEM/component inventory hits detected without waiver ({oem} hit{'s' if oem != 1 else ''})")
+        elif oem > 0 and waiver == 1:
+            add("medium", "ndaa_889_prohibited_oem_hits_under_active_waiver", "ICTS-15CFR-Part7", 10,
+                f"{label}: prohibited OEM/component hits operating under active waiver ({oem} hit{'s' if oem != 1 else ''}); track waiver sunset")
+        if fasc == 0:
+            add("critical", "far_52_204_30_fasc_screening_missing", "FAR-52.204-30-FASC", 25,
+                f"{label}: FAR 52.204-30 FASC exclusion/removal order screening missing")
+
+        sam_raw = str(r.get("sam_rep_date") or "").strip()
+        sam_d = _vt_date(sam_raw)
+        days_sam = max(0, (today - sam_d).days) if sam_d is not None else None
+        overdue_sam = days_sam is None or days_sam > NDAA_889_SAM_REP_MAX_DAYS
+        if days_sam is None:
+            add("high", "sam_far_52_204_26_representation_overdue", "FAR-52.204-25", 20,
+                f"{label}: annual SAM.gov FAR 52.204-26 representation overdue > 365 days (representation date missing)")
+        elif days_sam > NDAA_889_SAM_REP_MAX_DAYS:
+            add("high", "sam_far_52_204_26_representation_overdue", "FAR-52.204-25", 20,
+                f"{label}: annual SAM.gov FAR 52.204-26 representation overdue > 365 days (last represented {days_sam} days ago)")
+        if inquiry == 0:
+            add("high", "ndaa_889_reasonable_inquiry_incomplete", "NDAA-FY2019-Sec889-PartB", 20,
+                f"{label}: NDAA 889 documented reasonable inquiry incomplete")
+        if flowdown == 0:
+            add("high", "far_52_204_25_subtier_flowdown_missing", "FAR-52.204-25", 15,
+                f"{label}: FAR 52.204-25 sub-tier flowdown clause missing")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        vendors.append({
+            "vendor_id": int(r["id"]), "org_id": r.get("org_id"),
+            "vendor_code": code, "vendor_name": name,
+            "supply_category": cat,
+            "part_a_does_not_provide": part_a,
+            "part_b_does_not_use": part_b,
+            "sam_rep_date": sam_raw or None,
+            "days_since_sam_rep": days_sam,
+            "overdue_sam_rep": bool(overdue_sam),
+            "reasonable_inquiry_completed": inquiry,
+            "fasc_order_screened": fasc,
+            "prohibited_oem_findings": oem,
+            "has_prohibited_oem": bool(oem > 0),
+            "waiver_active": waiver,
+            "subtier_flowdown_clause": flowdown,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if cat_filter:
+        vendors = [x for x in vendors if x["supply_category"] == cat_filter]
+    if status_filter:
+        vendors = [x for x in vendors if x["status"] == status_filter]
+    if part_a_filter is not None:
+        vendors = [x for x in vendors if x["part_a_does_not_provide"] == part_a_filter]
+    if part_b_filter is not None:
+        vendors = [x for x in vendors if x["part_b_does_not_use"] == part_b_filter]
+    if oem_filter is not None:
+        vendors = [x for x in vendors if (1 if x["has_prohibited_oem"] else 0) == oem_filter]
+    if q_filter:
+        vendors = [x for x in vendors if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("vendor_code", "vendor_name", "owner_name"))]
+
+    n = len(vendors)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "supply_category": cat_filter or None,
+            "status": status_filter or None,
+            "part_a_does_not_provide": None if part_a_filter is None else bool(part_a_filter),
+            "part_b_does_not_use": None if part_b_filter is None else bool(part_b_filter),
+            "has_prohibited_oem": None if oem_filter is None else bool(oem_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_vendors": n,
+            "pass_count": sum(1 for x in vendors if x["status"] == "pass"),
+            "warn_count": sum(1 for x in vendors if x["status"] == "warn"),
+            "fail_count": sum(1 for x in vendors if x["status"] == "fail"),
+            "part_a_gap_count": sum(1 for x in vendors if x["part_a_does_not_provide"] == 0),
+            "part_b_gap_count": sum(1 for x in vendors if x["part_b_does_not_use"] == 0),
+            "prohibited_oem_total": sum(x["prohibited_oem_findings"] for x in vendors),
+            "active_waiver_count": sum(1 for x in vendors if x["waiver_active"] == 1),
+            "fasc_unscreened_count": sum(1 for x in vendors if x["fasc_order_screened"] == 0),
+            "overdue_sam_rep_count": sum(1 for x in vendors if x["overdue_sam_rep"]),
+            "missing_inquiry_count": sum(1 for x in vendors if x["reasonable_inquiry_completed"] == 0),
+            "missing_flowdown_count": sum(1 for x in vendors if x["subtier_flowdown_clause"] == 0),
+            "avg_readiness_score": round(sum(x["score"] for x in vendors) / n, 1) if n else 100.0,
+        },
+        "vendors": vendors,
+        "crosswalk_ids": list(NDAA_889_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "NDAA 889 Part A prohibited supply, NDAA 889 Part B prohibited use and prohibited OEM/component hits without an active waiver, and missing FAR 52.204-30 FASC exclusion/removal order screening are critical",
+            "prohibited OEM/component hits operating under an active waiver are medium and should be tracked to the waiver sunset",
+            "an annual SAM.gov FAR 52.204-26 representation missing or more than 365 days old, an incomplete documented NDAA 889 reasonable inquiry and a missing FAR 52.204-25 sub-tier flowdown clause are high",
+            "has_prohibited_oem matches vendors with one or more prohibited OEM, MAC or component hits",
+        ],
+    }
+
+
+def render_ndaa_889_fasc_ict_supply_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ndaa_889_md
+    lines = [
+        "# NDAA Section 889 (FAR 52.204-24 / 52.204-25 Part A & Part B) & FASC / ICTS Prohibited Telecom & Hardware Supply-Chain Attestation Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Vendors audited: {s['total_vendors']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Part A representation gaps: {s['part_a_gap_count']}",
+        f"- Part B representation gaps: {s['part_b_gap_count']}",
+        f"- Prohibited OEM/component hits: {s['prohibited_oem_total']}",
+        f"- Active waivers: {s['active_waiver_count']}",
+        f"- FASC exclusion/removal order screening missing: {s['fasc_unscreened_count']}",
+        f"- Overdue or missing annual SAM.gov representations: {s['overdue_sam_rep_count']}",
+        f"- Documented reasonable inquiry incomplete: {s['missing_inquiry_count']}",
+        f"- Sub-tier flowdown clause missing: {s['missing_flowdown_count']}",
+        "",
+        "## Vendors",
+        "",
+        "| Vendor | Name | Category | Score | Status | Part A | Part B | Days since SAM rep | OEM hits | Waiver | FASC screened |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["vendors"]:
+        lines.append(
+            f"| {md(x['vendor_code'])} | {md(x['vendor_name'])} | {md(x['supply_category'])} | {x['score']} | {x['status']} | "
+            f"{x['part_a_does_not_provide']} | {x['part_b_does_not_use']} | {dv(x['days_since_sam_rep'])} | "
+            f"{x['prohibited_oem_findings']} | {x['waiver_active']} | {x['fasc_order_screened']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["vendors"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['vendor_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ndaa-889-fasc-ict-supply-audit")
+def api_contracts_ndaa_889_fasc_ict_supply_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ndaa_889_fasc_ict_supply_audit(
+        supply_category=p.get("supply_category") or "", status=p.get("status") or "",
+        part_a_does_not_provide=p.get("part_a_does_not_provide"),
+        part_b_does_not_use=p.get("part_b_does_not_use"),
+        has_prohibited_oem=p.get("has_prohibited_oem"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ndaa_889_fasc_ict_supply_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ndaa-889-fasc-ict-supply-audit.md"'},
         )
     return JSONResponse(rep)
