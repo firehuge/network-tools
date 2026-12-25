@@ -30199,6 +30199,74 @@
         ]
       }
     },
+    "/api/v1/contracts/ma-novation-legal-hold-audit": {
+      "get": {
+        "description": "Audits k_ma_novation_legal_holds against FAR 42.1204 novation and change-of-name agreements, FAR Subpart 9.5 OCI firewall transition, FRCP Rule 37(e) ESI preservation and spoliation prevention and the Sedona Conference legal hold guidelines; flags spoliation risk, active legal holds with automatic deletion not suspended, FAR 42.1204 novations missing Contracting Officer consent, unverified OCI firewalls on M&A or divestiture matters, incomplete novation or change-of-name packages, custodian acknowledgement below 100%, litigation collection SLA breaches, overdue preservation dates while the hold or collection is incomplete, Contracting Officer consent awaiting approval and missing counsel owners; returns per-matter compliance score and PASS/WARN/FAIL risk grade, summary KPIs, overall portfolio readiness score and prioritized remediation (?matter_type=FAR_42_1204_NOVATION|CHANGE_OF_NAME|DIVESTITURE_CARVEOUT|FRCP_37E_LEGAL_HOLD|REGULATORY_SUBPOENA&status=PASS|WARN|FAIL&spoliation_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getMaNovationLegalHoldAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon M&A / novation (FAR 42.1204), divestiture, legal hold (FRCP 37(e)) & litigation ePreservation readiness auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/past-performance": {
       "get": {
         "description": "List tenant-scoped Past Performance & CPARS citations for Proposal Volume III.",

@@ -512,6 +512,7 @@ def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
         c.executescript(BCP_COOP_SCHEMA)
+        c.executescript(MA_NOVATION_LEGAL_HOLD_SCHEMA)
         c.executescript(AI_GOVERNANCE_SCHEMA)
         c.executescript(PRIVACY_DATA_GOVERNANCE_SCHEMA)
         c.executescript(CYBER_INCIDENT_SLA_SCHEMA)
@@ -12037,3 +12038,404 @@ def api_contracts_bcp_coop_resilience_audit(request: Request):
         )
     return JSONResponse(rep)
 
+
+
+MA_NOVATION_LEGAL_HOLD_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ma_novation_legal_holds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL DEFAULT 1,
+    contract_id INTEGER,
+    matter_code TEXT NOT NULL UNIQUE,
+    matter_name TEXT NOT NULL,
+    matter_type TEXT NOT NULL DEFAULT 'FAR_42_1204_NOVATION',
+    business_unit TEXT,
+    contract_ref TEXT,
+    counterparty_role TEXT NOT NULL DEFAULT 'INTERNAL',
+    novation_pkg_complete INTEGER NOT NULL DEFAULT 0,
+    co_consent_status TEXT NOT NULL DEFAULT 'not_applicable',
+    oci_firewall_verified INTEGER NOT NULL DEFAULT 0,
+    legal_hold_issued INTEGER NOT NULL DEFAULT 0,
+    custodians_total INTEGER NOT NULL DEFAULT 0,
+    custodians_acked INTEGER NOT NULL DEFAULT 0,
+    auto_delete_suspended INTEGER NOT NULL DEFAULT 0,
+    preservation_due_date TEXT,
+    collection_sla_days INTEGER NOT NULL DEFAULT 15,
+    actual_collection_days INTEGER,
+    spoliation_risk_flag INTEGER NOT NULL DEFAULT 0,
+    counsel_owner TEXT,
+    notes TEXT,
+    updated_ts TEXT
+);
+"""
+
+MA_MATTER_TYPES = ("FAR_42_1204_NOVATION", "CHANGE_OF_NAME", "DIVESTITURE_CARVEOUT", "FRCP_37E_LEGAL_HOLD", "REGULATORY_SUBPOENA")
+
+
+MA_COUNTERPARTY_ROLES = ("TRANSFEROR", "TRANSFEREE", "LITIGANT", "REGULATOR", "INTERNAL")
+
+
+MA_CO_CONSENT_STATUSES = ("approved", "submitted", "missing", "not_applicable")
+
+
+MA_NOVATION_TYPES = ("FAR_42_1204_NOVATION", "CHANGE_OF_NAME")
+
+
+MA_MA_DIVESTITURE_TYPES = ("FAR_42_1204_NOVATION", "CHANGE_OF_NAME", "DIVESTITURE_CARVEOUT")
+
+
+MA_RISK_GRADES = ("PASS", "WARN", "FAIL")
+
+
+MA_WEIGHTS = {"CRITICAL": 25.0, "HIGH": 12.0, "MEDIUM": 5.0, "LOW": 2.0}
+
+
+MA_REFERENCES = [
+    {"citation": "FAR 42.1204", "title": "Applicability of novation agreements and change-of-name agreements", "relevance": "Novation and change-of-name agreement packages, transferor and transferee documents, and Contracting Officer consent before the Government recognizes a successor in interest"},
+    {"citation": "FAR Subpart 42.12", "title": "Novation and Change-of-Name Agreements", "relevance": "Submission, evaluation and execution of novation and change-of-name agreements when contracts are transferred or the contractor is renamed"},
+    {"citation": "FAR Subpart 9.5", "title": "Organizational and Consultant Conflicts of Interest", "relevance": "OCI firewall and mitigation transition when an acquisition, merger or divestiture changes the competitive position of the contractor"},
+    {"citation": "FRCP Rule 37(e)", "title": "Failure to Preserve Electronically Stored Information", "relevance": "Duty to preserve ESI when litigation is reasonably anticipated, suspension of routine auto-deletion, and sanctions for spoliation"},
+    {"citation": "Sedona Conference Commentary on Legal Holds", "title": "The Sedona Conference Commentary on Legal Holds, Second Edition: The Trigger & The Process", "relevance": "Timely legal hold issuance, custodian identification and acknowledgement, preservation notices and documented hold release"},
+]
+
+
+MA_REMEDIATION = {
+    "spoliation_risk": ("Escalate to counsel immediately, image and quarantine the affected ESI sources, suspend routine deletion and document the preservation steps taken", "FRCP Rule 37(e)"),
+    "legal_hold_auto_delete_active": ("Suspend auto-delete, retention purge and mailbox expiry jobs for every custodian and system under the active legal hold and record the suspension evidence", "FRCP Rule 37(e)"),
+    "novation_co_consent_missing": ("Prepare and submit the FAR 42.1204 novation package to the Contracting Officer and obtain written consent before recognizing the successor", "FAR 42.1204"),
+    "oci_firewall_not_verified": ("Verify and document the OCI firewall and mitigation plan for the acquisition, merger or divestiture transition", "FAR Subpart 9.5"),
+    "novation_package_incomplete": ("Complete the novation or change-of-name agreement package, including transferor and transferee documents, and submit it to the Contracting Officer", "FAR 42.1204"),
+    "custodian_ack_incomplete": ("Re-issue the legal hold notice and follow up until every identified custodian has acknowledged the preservation duty", "Sedona Conference Commentary on Legal Holds"),
+    "collection_sla_breach": ("Prioritize the outstanding litigation collection, assign additional reviewers and bring collection within the collection SLA", "FRCP Rule 37(e)"),
+    "preservation_overdue_incomplete": ("Complete the overdue preservation and collection steps before the matter proceeds and record the completion date", "Sedona Conference Commentary on Legal Holds"),
+    "co_consent_pending": ("Track the submitted novation or change-of-name request with the Contracting Officer until written approval is recorded", "FAR 42.1204"),
+    "counsel_owner_missing": ("Assign a named counsel owner accountable for the matter, its legal hold and its novation or litigation timeline", "Sedona Conference Commentary on Legal Holds"),
+}
+
+
+MA_ORDER = list(MA_REMEDIATION)
+
+
+def ensure_ma_novation_legal_hold_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(MA_NOVATION_LEGAL_HOLD_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ma_grade(score: float, crit: int, high: int, med: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if high > 0 or med > 0 or score < 85.0:
+        return "WARN"
+    return "PASS"
+
+
+def _ma_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Critical \u2014 Novation, OCI or Spoliation Exposure"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_ma_novation_legal_hold_audit(matter_type: str = "", status: str = "", spoliation_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and GovCon M&A / novation (FAR 42.1204), divestiture, legal hold (FRCP 37(e)) and litigation ePreservation readiness."""
+    ensure_ma_novation_legal_hold_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    type_filter = str(matter_type or "").strip().upper().replace("-", "_").replace(" ", "_")
+    if type_filter not in MA_MATTER_TYPES:
+        type_filter = ""
+    status_filter = str(status or "").strip().upper()
+    if status_filter not in MA_RISK_GRADES:
+        status_filter = ""
+    spol_filter = _vt_bool_filter(spoliation_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, matter_code, matter_name, matter_type, business_unit, contract_ref, counterparty_role, "
+        "novation_pkg_complete, co_consent_status, oci_firewall_verified, legal_hold_issued, custodians_total, custodians_acked, "
+        "auto_delete_suspended, preservation_due_date, collection_sla_days, actual_collection_days, spoliation_risk_flag, "
+        "counsel_owner, notes, updated_ts FROM k_ma_novation_legal_holds ORDER BY matter_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if type_filter:
+        rows = [r for r in rows if str(r.get("matter_type") or "").strip().upper() == type_filter]
+
+    findings: list[dict] = []
+    matters: list[dict] = []
+
+    for r in rows:
+        mid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("matter_code") or "").strip()
+        name = str(r.get("matter_name") or "").strip() or code or f"Matter #{mid}"
+        mtype = str(r.get("matter_type") or "").strip().upper()
+        bu = str(r.get("business_unit") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        role = str(r.get("counterparty_role") or "").strip().upper()
+        pkg_ok = _bcp_flag(r.get("novation_pkg_complete"), 0)
+        co_status = str(r.get("co_consent_status") or "not_applicable").strip().lower()
+        oci_ok = _bcp_flag(r.get("oci_firewall_verified"), 0)
+        hold_on = _bcp_flag(r.get("legal_hold_issued"), 0)
+        cust_total = max(0, _ci_int(r.get("custodians_total"), 0))
+        cust_acked = max(0, _ci_int(r.get("custodians_acked"), 0))
+        auto_susp = _bcp_flag(r.get("auto_delete_suspended"), 0)
+        due_raw = str(r.get("preservation_due_date") or "").strip()
+        due = _vt_date(due_raw)
+        sla_days = _ci_int(r.get("collection_sla_days"), 15) if r.get("collection_sla_days") not in (None, "") else 15
+        raw_actual = r.get("actual_collection_days")
+        actual_days = _ci_int(raw_actual, 0) if raw_actual not in (None, "") else None
+        spol = _bcp_flag(r.get("spoliation_risk_flag"), 0)
+        counsel = str(r.get("counsel_owner") or "").strip()
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        ack_gap = cust_acked < cust_total
+        sla_breach = actual_days is not None and actual_days > sla_days
+        hold_delete_gap = hold_on and not auto_susp
+        due_overdue = due is not None and due < today
+        incomplete = ack_gap or (hold_on and not auto_susp) or actual_days is None or (not hold_on and mtype in ("FRCP_37E_LEGAL_HOLD", "REGULATORY_SUBPOENA"))
+        overdue_incomplete = due_overdue and incomplete
+        spoliation_alert = spol or hold_delete_gap
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "matter_id": mid, "matter_code": code, "matter_name": name,
+                "matter_type": mtype, "business_unit": bu, "contract_ref": cref, "contract_id": cid or None,
+                "detail": detail, "clause": MA_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if spol:
+            add("CRITICAL", "spoliation_risk", f"{label}: spoliation risk flag is set for preserved ESI")
+        if hold_delete_gap:
+            add("CRITICAL", "legal_hold_auto_delete_active", f"{label}: legal hold is active but automatic deletion is not suspended")
+        if mtype == "FAR_42_1204_NOVATION" and co_status == "missing":
+            add("CRITICAL", "novation_co_consent_missing", f"{label}: FAR 42.1204 novation has no Contracting Officer consent on file")
+        if mtype in MA_MA_DIVESTITURE_TYPES and not oci_ok:
+            add("CRITICAL", "oci_firewall_not_verified", f"{label}: OCI firewall transition is not verified for a {mtype} matter")
+
+        if mtype in MA_NOVATION_TYPES and not pkg_ok:
+            add("HIGH", "novation_package_incomplete", f"{label}: novation or change-of-name agreement package is incomplete")
+        if ack_gap:
+            add("HIGH", "custodian_ack_incomplete", f"{label}: {cust_acked} of {cust_total} custodians have acknowledged the legal hold")
+        if sla_breach:
+            add("HIGH", "collection_sla_breach", f"{label}: litigation collection took {actual_days} days against a {sla_days}-day SLA")
+        if overdue_incomplete:
+            add("HIGH", "preservation_overdue_incomplete",
+                f"{label}: preservation due date {due.isoformat()} is before {today.isoformat()} and the hold or collection is incomplete")
+
+        if co_status == "submitted":
+            add("MEDIUM", "co_consent_pending", f"{label}: Contracting Officer consent is submitted and awaiting approval")
+        if not counsel:
+            add("MEDIUM", "counsel_owner_missing", f"{label}: no counsel owner is assigned")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        low = sum(1 for f in row_findings if f["severity"] == "LOW")
+        score = round(max(0.0, 100.0 - sum(MA_WEIGHTS.get(f["severity"], 0.0) for f in row_findings)), 1)
+        grade = _ma_grade(score, crit, high, med)
+        ack_rate = round(100.0 * min(cust_acked, cust_total) / cust_total, 1) if cust_total else 100.0
+
+        matters.append({
+            "matter_id": mid, "org_id": _ci_int(r.get("org_id"), 0), "contract_id": cid or None,
+            "matter_code": code, "matter_name": name, "matter_type": mtype, "business_unit": bu, "contract_ref": cref,
+            "counterparty_role": role,
+            "novation_pkg_complete": 1 if pkg_ok else 0, "co_consent_status": co_status,
+            "oci_firewall_verified": 1 if oci_ok else 0, "legal_hold_issued": 1 if hold_on else 0,
+            "custodians_total": cust_total, "custodians_acked": cust_acked, "custodian_ack_rate_pct": ack_rate,
+            "unacknowledged_custodians": max(0, cust_total - cust_acked),
+            "auto_delete_suspended": 1 if auto_susp else 0,
+            "preservation_due_date": due_raw or None, "preservation_overdue": due_overdue,
+            "collection_sla_days": sla_days, "actual_collection_days": actual_days, "collection_sla_breach": sla_breach,
+            "spoliation_risk_flag": 1 if spol else 0, "spoliation_alert": spoliation_alert,
+            "counsel_owner": counsel, "notes": str(r.get("notes") or ""),
+            "updated_ts": str(r.get("updated_ts") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if spol_filter:
+        matters = [x for x in matters if x["spoliation_alert"]]
+    if status_filter:
+        matters = [x for x in matters if x["risk_grade"] == status_filter]
+    keep = {x["matter_id"] for x in matters}
+    findings = [f for f in findings if f["matter_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["matter_code"], f["matter_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low = sum(1 for f in findings if f["severity"] == "LOW")
+    portfolio = round(sum(x["compliance_score"] for x in matters) / len(matters), 1) if matters else 100.0
+    grade = _ma_grade(portfolio, crit, high, med)
+    grades = {g: sum(1 for x in matters if x["risk_grade"] == g) for g in MA_RISK_GRADES}
+
+    remediation = []
+    for fcode in MA_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = MA_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "matters": sorted({h["matter_code"] or h["matter_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    by_type: dict[str, dict] = {}
+    for x in matters:
+        val = x["matter_type"] or "UNKNOWN"
+        g = by_type.setdefault(val, {"matter_type": val, "matters": 0, "matters_with_findings": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "_score_sum": 0.0})
+        g["matters"] += 1
+        g["matters_with_findings"] += 1 if x["has_findings"] else 0
+        g["critical"] += x["critical_findings"]
+        g["high"] += x["high_findings"]
+        g["medium"] += x["medium_findings"]
+        g["_score_sum"] += x["compliance_score"]
+    rank = {t: i for i, t in enumerate(MA_MATTER_TYPES)}
+    by_type_out = []
+    for g in sorted(by_type.values(), key=lambda g: (rank.get(g["matter_type"], 9), g["matter_type"])):
+        g["score"] = round(g.pop("_score_sum") / g["matters"], 1) if g["matters"] else 100.0
+        g["risk_grade"] = _ma_grade(g["score"], g["critical"], g["high"], g["medium"])
+        by_type_out.append(g)
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "contract_id_filter": cid_filter or None,
+        "matter_type_filter": type_filter or None,
+        "status_filter": status_filter or None,
+        "spoliation_only_filter": spol_filter,
+        "summary": {
+            "total_matters": len(matters),
+            "novation_gaps": sum(1 for x in matters if "novation_package_incomplete" in x["finding_codes"] or "novation_co_consent_missing" in x["finding_codes"]),
+            "oci_firewall_gaps": sum(1 for x in matters if "oci_firewall_not_verified" in x["finding_codes"]),
+            "spoliation_alerts": sum(1 for x in matters if x["spoliation_alert"]),
+            "unacknowledged_custodians": sum(x["unacknowledged_custodians"] for x in matters),
+            "collection_sla_breaches": sum(1 for x in matters if x["collection_sla_breach"]),
+            "matters_passing": grades["PASS"],
+            "matters_warning": grades["WARN"],
+            "matters_failing": grades["FAIL"],
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+            "low_findings": low,
+            "overall_portfolio_readiness_score": portfolio,
+            "score": portfolio,
+            "risk_grade": grade,
+            "risk_level": _ma_risk_level(crit, high, med),
+        },
+        "by_matter_type": by_type_out,
+        "matters": matters,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": MA_REFERENCES,
+    }
+
+
+def _ma_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def render_ma_novation_legal_hold_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive M&A / Novation, Divestiture, Legal Hold & Litigation ePreservation Readiness Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        f"**Risk grade {s['risk_grade']} ({s['overall_portfolio_readiness_score']}/100) \u2014 Risk level: {s['risk_level']}**",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Total matters | {s['total_matters']} |",
+        f"| Novation gaps | {s['novation_gaps']} |",
+        f"| OCI firewall gaps | {s['oci_firewall_gaps']} |",
+        f"| Spoliation alerts | {s['spoliation_alerts']} |",
+        f"| Unacknowledged custodians | {s['unacknowledged_custodians']} |",
+        f"| Collection SLA breaches | {s['collection_sla_breaches']} |",
+        f"| Matters PASS / WARN / FAIL | {s['matters_passing']} / {s['matters_warning']} / {s['matters_failing']} |",
+        f"| Critical / High / Medium findings | {s['critical_findings']} / {s['high_findings']} / {s['medium_findings']} |",
+        f"| Overall portfolio readiness score | {s['overall_portfolio_readiness_score']} ({s['risk_grade']}) |",
+        "",
+        "## By Matter Type",
+        "",
+        "| Matter Type | Matters | With Findings | Critical | High | Medium | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for g in rep["by_matter_type"]:
+        lines.append(f"| {g['matter_type']} | {g['matters']} | {g['matters_with_findings']} | {g['critical']} | {g['high']} | {g['medium']} | {g['score']} | {g['risk_grade']} |")
+    if not rep["by_matter_type"]:
+        lines.append("| \u2014 | 0 | 0 | 0 | 0 | 0 | 100.0 | PASS |")
+    lines.extend([
+        "",
+        "## Matters",
+        "",
+        "| Matter | Name | Type | Role | Novation Pkg | CO Consent | OCI Firewall | Legal Hold | Custodians Acked/Total | Auto-Delete Suspended | Preservation Due | Collection Days/SLA | Spoliation | Counsel | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ])
+    for x in rep["matters"]:
+        actual = x["actual_collection_days"] if x["actual_collection_days"] is not None else "\u2014"
+        lines.append(
+            f"| {_ma_md(x['matter_code'])} | {_ma_md(x['matter_name'])} | {x['matter_type']} | {x['counterparty_role']} | "
+            f"{x['novation_pkg_complete']} | {x['co_consent_status']} | {x['oci_firewall_verified']} | {x['legal_hold_issued']} | "
+            f"{x['custodians_acked']}/{x['custodians_total']} | {x['auto_delete_suspended']} | {x['preservation_due_date'] or '\u2014'} | "
+            f"{actual}/{x['collection_sla_days']} | {x['spoliation_risk_flag']} | {_ma_md(x['counsel_owner']) or '\u2014'} | "
+            f"{x['compliance_score']} | {x['risk_grade']} |"
+        )
+    if not rep["matters"]:
+        lines.append("| \u2014 | No matters recorded | | | | | | | | | | | | | 100.0 | PASS |")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.extend(["| Severity | Code | Matter | Type | Detail | Reference |", "| --- | --- | --- | --- | --- | --- |"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_ma_md(f['matter_code'])} | {f['matter_type']} | {_ma_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Matters meet the audited novation, OCI firewall, legal hold, custodian acknowledgement, preservation and collection SLA checks.")
+    lines.extend(["", "## Remediation Checklist", ""])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References", ""])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ma-novation-legal-hold-audit")
+def api_contracts_ma_novation_legal_hold_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ma_novation_legal_hold_audit(
+        matter_type=p.get("matter_type") or "", status=p.get("status") or "",
+        spoliation_only=p.get("spoliation_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ma_novation_legal_hold_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ma-novation-legal-hold-audit.md"'},
+        )
+    return JSONResponse(rep)

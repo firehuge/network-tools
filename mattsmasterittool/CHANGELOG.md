@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 5.8.0-beta.1 (2026-12-25)
+- Added **Enterprise & GovCon M&A / FAR 42.1204 Novation, Divestiture, FRCP 37(e) Legal Hold & Litigation ePreservation Auditor** (`GET /api/v1/contracts/ma-novation-legal-hold-audit` JSON & `?format=md`, `k_ma_novation_legal_holds` table).
+
 ## 5.7.0-beta.1 (2026-12-25)
 - **70-Domain Network Posture Milestone:** Added **Precision Time Protocol (PTP / IEEE 1588v2) & PNT Timing Security Auditor** (`POST /api/v1/network/ptp-ieee1588-timing/audit` & `.md`), **Cloud-Native eBPF / Cilium Host-Firewall & Tetragon Runtime Network Security Auditor** (`POST /api/v1/network/ebpf-cilium-runtime/audit` & `.md`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **70 domains**.
 - **Enterprise Certification Pack v5 & Buyer GTM/Testing Matrix Refresh:** Updated `execsummary` certification pack (130 attestation endpoints, dynamic 70 Network / 46 Server / 116 combined posture + live FinOps/AI/Privacy/BCP metrics) and refreshed `GOVCON-CAPTURE-TO-DELIVERY.md`, `EXECUTIVE-OVERVIEW.md`, `COMPETITIVE-BATTLECARD.md`, and `TESTING-MATRIX.md`.
