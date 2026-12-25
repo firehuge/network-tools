@@ -525,10 +525,20 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-custom-reports-audit` | `compliance:read` | Audit custom reports for empty columns, empty role scopes, and missing ownership. |
 | `GET /api/v1/compliance/server-customer-contact-roles-audit` | `compliance:read` | Audit customer contact role links for orphaned contact or role definition references. |
 | `GET /api/v1/compliance/server-customer-contacts-audit` | `compliance:read` | Audit active customer contacts for missing reachability info and missing update attribution. |
+| `GET /api/v1/compliance/server-customer-setup-audit` | `compliance:read` | Audit customer onboarding wizard runs for incomplete steps, missing org bindings, and missing admin users. |
+| `GET /api/v1/compliance/server-cve-cpes-audit` | `compliance:read` | Audit CVE-to-CPE vulnerability mappings for missing CVE IDs, vendor/product fields, and version bounds. |
 | `GET /api/v1/compliance/server-cve-kev-sla-audit` | `compliance:read` | CISA KEV due-date & open critical CVE patch SLA auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/server-dcim-cables-audit` | `compliance:read` | Audit DCIM physical cables for unterminated endpoints, missing port labels, and invalid lengths. |
+| `GET /api/v1/compliance/server-dcim-circuits-audit` | `compliance:read` | Audit DCIM electrical circuits for missing room/panel bindings and invalid voltage/amperage ratings. |
+| `GET /api/v1/compliance/server-dcim-models-audit` | `compliance:read` | Audit DCIM hardware models for missing identity, invalid U-sizes, and negative power ratings. |
+| `GET /api/v1/compliance/server-dcim-mounts-audit` | `compliance:read` | Audit DCIM rack mounts for missing rack bindings, invalid U-positions, and unlinked CMDB assets. |
 | `GET /api/v1/compliance/server-dcim-pdu-feed-and-circuit-binding-audit` | `compliance:read` | Audit DCIM PDUs for electrical circuit bindings and A/B power feed designations |
 | `GET /api/v1/compliance/server-dcim-pdu-poll-snmpv3-tls-and-thermal-audit` | `compliance:read` | Audit DCIM PDU polling for SNMPv3, TLS verification, poll errors, and thermal alerts |
+| `GET /api/v1/compliance/server-dcim-pdu-readings-audit` | `compliance:read` | Audit DCIM PDU telemetry readings for missing PDU IDs, missing timestamps, and invalid wattage. |
 | `GET /api/v1/compliance/server-dcim-rack-power-budget-and-height-audit` | `compliance:read` | Audit DCIM racks for defined power budgets and valid U-height bounds |
+| `GET /api/v1/compliance/server-dcim-rooms-audit` | `compliance:read` | Audit DCIM data center rooms for missing site bindings, blank names, and missing cooling capacity. |
+| `GET /api/v1/compliance/server-dcim-rows-audit` | `compliance:read` | Audit DCIM rack rows for missing room bindings and blank names. |
+| `GET /api/v1/compliance/server-dcim-sites-audit` | `compliance:read` | Audit DCIM facility sites for blank names, missing physical addresses, and missing org scopes. |
 | `GET /api/v1/compliance/server-device-cred-tls-sha1-and-test-health-audit` | `compliance:read` | Audit device credentials for TLS verification, legacy SHA-1 KEX, and health |
 | `GET /api/v1/compliance/server-dfars-incident-72h-dibnet-and-image-audit` | `compliance:read` | Audit DFARS 7012 incidents for 72-hour DIBNet reporting and 90-day image preservation |
 | `GET /api/v1/compliance/server-domain-email-auth-bod1801-posture-audit` | `compliance:read` | Audit domain DNSSEC signing, DMARC enforcement, and CISA BOD 18-01 posture |
@@ -747,6 +757,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/cyber-incident-sla-audit` | `compliance:read` | DFARS 252.204-7012 (72-hour DIBNet), CIRCIA/CISA (72-hour incident / 24-hour ransomware), SEC Form 8-K Item 1.05 (4-business-day materiality) & breach notification SLA auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/cyber-insurance-liability-audit` | `compliance:read` | Enterprise & GovCon cyber insurance, contractual liability cap & underwriting warranty auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/cyber-insurance-underwriting-audit` | `compliance:read` | Cyber Insurance Policy Underwriting Readiness, Ransomware Control Attestation & Sublimit / Warranty-Risk auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/data-residency-sovereign-cmek-audit` | `compliance:read` | Enterprise Data Residency, Sovereign Cloud Zone, Customer-Managed Key (CMEK/HYOK) Encryption, US-Person Support & Cross-Border Transfer auditor (NIST SP 800-53 SC-7 / SC-12 / SC-28 / MP-5 / SA-9 / DFARS 252.204-7012 / ITAR 22 CFR 120-130 / FedRAMP High / DoD IL4-IL5 / EU GDPR Chapter V Arts. 44-49 / ISO 27001 A.5.31 / A.5.34 / A.8.24 / SOC 2 CC6.1 / CC6.7 / P4.1) (JSON or Markdown) |
 | `GET /api/v1/contracts/data-rights-ip-audit` | `compliance:read` | FAR 52.227 / DFARS 252.227-7013 & 7014 intellectual property, technical data rights (GPR/LR/RR), pre-award assertions & SBIR data protection auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/db-security-tde-masking-dba-audit` | `compliance:read` | Enterprise Database Security, TDE Encryption-at-Rest, Dynamic Data Masking, Privileged DBA Audit-Logging & Non-Prod PII Anonymization Governance auditor (NIST SP 800-53 SC-28 / AU-9 / AC-6 / PCI DSS v4.0 Req 3.5 / 10.2 / HIPAA 164.312(a)(2)(iv) / (b) / SOX ITGC DB Access / DISA Database STIG) (JSON or Markdown) |
 | `GET /api/v1/contracts/dcaa-timekeeping-audit` | `compliance:read` | DCAA timekeeping, labor distribution, floor-check & uncompensated overtime (FAR 52.237-10) compliance auditor (JSON or Markdown) |
@@ -947,6 +958,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/attack-path-lateral/analyze` | `compliance:read` | Firewall zone & east-west transitive attack-path / lateral-movement graph analyzer with Mermaid export |
 | `POST /api/v1/network/b2b-partner-extranet-vpn-isolation/audit` | `compliance:read` | Audit B2B third-party partner extranet VPNs for isolated DMZ VRF termination, Double-NAT hiding, IKEv2 AES-256-GCM crypto & annual contract recertification |
 | `POST /api/v1/network/b2b-vendor-extranet-vpn/audit` | `compliance:read` | Audit third-party B2B partner VPNs for dedicated VRF/DMZ, /32 scoping, IKEv2 AES-256-GCM & 90d recertification |
+| `POST /api/v1/network/babel-rfc8966-hmac-mesh-routing-sec/audit` | `compliance:read` | Enterprise Babel (RFC 8966 / RFC 8967) & Mesh Routing HMAC-SHA256 / DTLS Peer-Auth & Rogue-Prefix Guard |
 | `POST /api/v1/network/backup-airgap-vault-isolation/audit` | `compliance:read` | Audit immutable backup cyber-vaults for pull-only replication, zero prod inbound, non-AD auth & <=90d restore drills |
 | `POST /api/v1/network/bastion-jumpbox-pam-session/audit` | `compliance:read` | Audit PAM bastions for zero direct SSH/RDP, JIT ephemeral creds, immutable recording & break-glass |
 | `POST /api/v1/network/bastion-ssh-ca-session-rec-audit/audit` | `compliance:read` | Audit network bastions/jump-hosts for <=8h ephemeral SSH-CA certs, FIDO2 MFA+JIT approval, immutable session recording & zero direct prod SSH/RDP |
@@ -1075,6 +1087,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/enterprise-posture/audit` | `compliance:read` | Unified 25-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index |
 | `POST /api/v1/network/enterprise-wifi-8021x-wips/audit` | `compliance:read` | Audit enterprise wireless SSIDs for WPA3-Enterprise/802.1X EAP-TLS, 802.11w PMF, WIPS & guest isolation |
 | `POST /api/v1/network/erp-sap-financial-enclave/audit` | `compliance:read` | Audit SOX financial ERP enclaves for dedicated zone, SNC/TLS RFC encryption, zero internet, DMZ MFT & PAM bastion |
+| `POST /api/v1/network/erps-g8032-metro-ring-raps-spoof-sec/audit` | `compliance:read` | Enterprise ITU-T G.8032 ERPS Metro Ring Protection & R-APS Control-VLAN Spoofing Guard |
 | `POST /api/v1/network/est-acme-eab-device-enroll-sec/audit` | `compliance:read` | Enterprise Automated Network-Device PKI Enrollment (EST RFC 7030 / ACME-EAB RFC 8555 / SCEP Sunset) Auditor |
 | `POST /api/v1/network/evpn-mpls-esi-multihoming-sec/audit` | `compliance:read` | Enterprise BGP EVPN-MPLS / Multihoming ESI (RFC 7432) & Split-Horizon Loop-Guard Firewall Auditor |
 | `POST /api/v1/network/evpn-vxlan-fabric/audit` | `compliance:read` | Audit data-center spine-leaf, EVPN-VXLAN & overlay fabric security (NIST SC-7/SC-8 / RFC 7432) |
@@ -1232,6 +1245,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/multicloud-tgw-vwan-hub-inspection/audit` | `compliance:read` | Audit multi-cloud hub-and-spoke transit backbones (AWS TGW, Azure vWAN, GCP NCC) for symmetric NGFW inspection, zero bypass VPC peerings, Appliance Mode & prod/non-prod RT isolation |
 | `POST /api/v1/network/multicloud-transit-gwlb-vwan-ngfw-sec/audit` | `compliance:read` | Multi-Cloud Transit Inspection (AWS Network Firewall/GWLB, Azure Firewall/vWAN & GCP Cloud NGFW) Auditor |
 | `POST /api/v1/network/multicloud-transit-hub-ew-inspect/audit` | `compliance:read` | Audit AWS TGW, Azure vWAN & GCP NCC transit hubs for inline NGFW east-west inspection, appliance-mode symmetry & anti-peering-bypass guardrails |
+| `POST /api/v1/network/mvrp-gvrp-8021q-dynamic-vlan-hijack-sec/audit` | `compliance:read` | Enterprise IEEE 802.1Q MVRP / GVRP / MMRP Dynamic VLAN & Multicast Registration Hijack Guard |
 | `POST /api/v1/network/nac-8021x-eaptls-posture-quarantine/audit` | `compliance:read` | Audit campus/branch 802.1X NAC (ISE/ClearPass) for closed-mode EAP-TLS, profiled MAB anti-spoofing, MDM/EDR CoA quarantine & zero open lobby wall-jacks |
 | `POST /api/v1/network/nac-8021x-mab-closedmode-ise-sec/audit` | `compliance:read` | Campus NAC (IEEE 802.1X / ISE / ClearPass), MAB-Spoofing & Switchport Closed-Mode Auditor |
 | `POST /api/v1/network/nac-8021x-mab-quarantine/audit` | `compliance:read` | Audit enterprise NAC, IEEE 802.1X EAP-TLS, MAB spoofing defense & quarantine VLANs against NIST 800-207 |
@@ -1296,6 +1310,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/packet-broker-tap/audit` | `compliance:read` | Audit Network Packet Broker (NPB), Passive TAP/SPAN & Visibility Fabric (NIST SI-4 / TIC 3.0) |
 | `POST /api/v1/network/pacs-lenel-genetec-onvif-vlan-sec/audit` | `compliance:read` | Audit Physical Security PACS (LenelS2 / Genetec / CCURE) & exterior ONVIF PoE camera VRF isolation, 802.1X/MACsec cable-tap defense & OSDP v2/TLS comms |
 | `POST /api/v1/network/pam-bastion-ssh-rdp-session-rec/audit` | `compliance:read` | Audit PAM bastion/jump-host zones for 100% brokered SSH/RDP, ephemeral CA-signed SSH certs, WORM session recording & JIT privilege elevation |
+| `POST /api/v1/network/pbr-route-map-nexthop-redirect-sec/audit` | `compliance:read` | Enterprise Policy-Based Routing (PBR) Next-Hop Redirect Integrity, Fail-Closed & Firewall-Bypass Guard |
 | `POST /api/v1/network/pci-cde-hsm-network-segmentation/audit` | `compliance:read` | Audit PCI-DSS CDE and payment HSM enclaves for stateful isolation, zero direct internet, switch mTLS & OOB HSM admin |
 | `POST /api/v1/network/pci-cde-pos-network-segmentation/audit` | `compliance:read` | Audit PCI-DSS v4.0 CDE & retail POS enclaves for default-deny isolation, semi-annual Req 11.4.5 pentesting, processor-only egress & WIPS rogue-AP guard |
 | `POST /api/v1/network/pci-dss-v4-cde-segmentation-sec/audit` | `compliance:read` | Audit PCI DSS v4.0 Cardholder Data Environment (CDE) firewall segmentation for default-deny corp isolation, DMZ mediation, strict outbound egress & semi-annual Req 11.4.5 pen-testing |

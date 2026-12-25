@@ -551,7 +551,7 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_cmmc_catalog",
         "server_cmmc_objectives",
         "server_cmp_audit_dates",
-        "server_cmp_cdrl_log", "server_cmp_policies", "server_cmp_policy_acks", "server_cmp_qbr_snapshots", "server_conmon_poam_links", "server_conmon_runs", "server_contact_role_defs", "server_control_class", "server_control_class_hist", "server_control_evidence_policy", "server_crosswalk_custom_text", "server_crosswalk_org_settings", "server_csf_elements", "server_csf_import", "server_csf_profile", "server_csf_xref", "server_csl_entries", "server_csl_screenings", "server_custom_reports", "server_customer_contact_roles", "server_customer_contacts",
+        "server_cmp_cdrl_log", "server_cmp_policies", "server_cmp_policy_acks", "server_cmp_qbr_snapshots", "server_conmon_poam_links", "server_conmon_runs", "server_contact_role_defs", "server_control_class", "server_control_class_hist", "server_control_evidence_policy", "server_crosswalk_custom_text", "server_crosswalk_org_settings", "server_csf_elements", "server_csf_import", "server_csf_profile", "server_csf_xref", "server_csl_entries", "server_csl_screenings", "server_custom_reports", "server_customer_contact_roles", "server_customer_contacts", "server_customer_setup", "server_cve_cpes", "server_dcim_cables", "server_dcim_circuits", "server_dcim_models", "server_dcim_mounts", "server_dcim_pdu_readings", "server_dcim_rooms", "server_dcim_rows", "server_dcim_sites",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

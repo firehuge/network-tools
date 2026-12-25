@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 19.8.0-beta.1 (2026-12-25) — 660 Combined Posture (560 Server + 100 Network), Data Residency/Sovereign CMEK & ERPS/PBR/Babel/MVRP Suite
+
+### Highlights
+- **Enterprise Server Posture 560-Pillar Milestone (`v1970-server-posture-560p-milestone`):**
+  - Added Server Posture Pillars 551–560, advancing MMIT to **660 Combined Posture Domains & Pillars (560 Server + 100 Network)**.
+- **Enterprise Data Residency, Sovereign Cloud & CMEK Auditor (`v1930-data-residency-sovereign-cmek-audit`):**
+  - Added data residency, sovereign-cloud geo-fencing, and customer-managed encryption key (CMEK) auditor under `/api/v1/contracts/`.
+- **ERPS, PBR, Babel Mesh & MVRP/GVRP Suite (`v1970-fw-erps-pbr-babel-mvrp-suite`, `FWV90A`–`FWV90D`):**
+  - Added four enterprise network/firewall auditors covering ITU-T G.8032 ERPS R-APS spoof guard, PBR next-hop redirect integrity, Babel (RFC 8966/8967) HMAC-SHA256/DTLS mesh routing guard, and IEEE 802.1Q MVRP/GVRP/MMRP dynamic VLAN hijack guard.
+
 ## 19.7.0-beta.1 (2026-12-25) — 650 Combined Posture (550 Server + 100 Network) & PPTP/SAVI/PVLAN/CFM Suite
 
 ### Highlights

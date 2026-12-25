@@ -2970,6 +2970,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_custom_reports", "Server Custom Report Visibility & Governance Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-custom-reports-audit", lambda: audit_server_custom_reports()),
         ("server_customer_contact_roles", "Server Customer Contact Role Assignment Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-customer-contact-roles-audit", lambda: audit_server_customer_contact_roles()),
         ("server_customer_contacts", "Server Customer Contact Directory & Attribution Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-customer-contacts-audit", lambda: audit_server_customer_contacts()),
+        ("server_customer_setup", "Server Customer Onboarding Wizard & Stale Draft Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-customer-setup-audit", lambda: audit_server_customer_setup()),
+        ("server_cve_cpes", "Server CVE-to-CPE Mapping Completeness Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cve-cpes-audit", lambda: audit_server_cve_cpes()),
+        ("server_dcim_cables", "Server DCIM Physical Cable Endpoint & Labeling Audit", "Infrastructure & Operations", "/api/v1/compliance/server-dcim-cables-audit", lambda: audit_server_dcim_cables()),
+        ("server_dcim_circuits", "Server DCIM Electrical Circuit Rating & Panel Audit", "Infrastructure & Operations", "/api/v1/compliance/server-dcim-circuits-audit", lambda: audit_server_dcim_circuits()),
+        ("server_dcim_models", "Server DCIM Hardware Model Specification & Power Profile Audit", "Infrastructure & Operations", "/api/v1/compliance/server-dcim-models-audit", lambda: audit_server_dcim_models()),
+        ("server_dcim_mounts", "Server DCIM Rack Mount Placement & Asset Linkage Audit", "Infrastructure & Operations", "/api/v1/compliance/server-dcim-mounts-audit", lambda: audit_server_dcim_mounts()),
+        ("server_dcim_pdu_readings", "Server DCIM PDU Power Telemetry Anomaly & Freshness Audit", "Infrastructure & Operations", "/api/v1/compliance/server-dcim-pdu-readings-audit", lambda: audit_server_dcim_pdu_readings()),
+        ("server_dcim_rooms", "Server DCIM Data Center Room Cooling & Site Binding Audit", "Infrastructure & Operations", "/api/v1/compliance/server-dcim-rooms-audit", lambda: audit_server_dcim_rooms()),
+        ("server_dcim_rows", "Server DCIM Rack Row Room-Binding & Naming Audit", "Infrastructure & Operations", "/api/v1/compliance/server-dcim-rows-audit", lambda: audit_server_dcim_rows()),
+        ("server_dcim_sites", "Server DCIM Facility Site Address & Org Scope Audit", "Infrastructure & Operations", "/api/v1/compliance/server-dcim-sites-audit", lambda: audit_server_dcim_sites()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -22482,7 +22492,6 @@ async def api_server_crosswalk_custom_text_audit(request: Request, format: str =
         return PlainTextResponse(_render_core_ops_md("Server Crosswalk Custom Text Attribution & Integrity Audit", data), media_type="text/markdown")
     return JSONResponse(data)
 
-
 # ── Enterprise Server Posture Pillars 541-550 (v19.6.0-beta.1: 550p Milestone) ──
 
 
@@ -22812,4 +22821,337 @@ async def api_server_customer_contacts_audit(request: Request, format: str = "js
     data = audit_server_customer_contacts()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Customer Contact Directory & Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+# ── Enterprise Server Posture Pillars 551-560 (v19.7.0-beta.1: 560p Milestone) ──
+
+
+def audit_server_customer_setup() -> dict:
+    """Pillar 551: Customer onboarding wizard completeness, org binding, and admin assignment audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, actor, step, org_id, org_name, admin_username, ts, updated FROM customer_setup ORDER BY id")
+    findings = []
+    for r in rows:
+        sid = r["id"]
+        if (r["step"] or "").strip().lower() not in ("done", "complete", "completed"):
+            findings.append({"severity": "medium", "code": "CUSTOMER_SETUP_INCOMPLETE", "resource": f"customer_setup:{sid}", "detail": f"Customer setup wizard {sid} ({r['org_name']!r}) is still at step={r['step']!r}."})
+        if r["org_id"] is None:
+            findings.append({"severity": "medium", "code": "CUSTOMER_SETUP_NO_ORG", "resource": f"customer_setup:{sid}", "detail": f"Customer setup wizard {sid} has no org_id bound."})
+        if not (r["admin_username"] or "").strip():
+            findings.append({"severity": "medium", "code": "CUSTOMER_SETUP_NO_ADMIN", "resource": f"customer_setup:{sid}", "detail": f"Customer setup wizard {sid} lacks admin_username."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_customer_setup",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_setups": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-customer-setup-audit")
+async def api_server_customer_setup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_customer_setup()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Customer Onboarding Wizard & Stale Draft Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_cve_cpes() -> dict:
+    """Pillar 552: CVE-to-CPE vulnerability mapping vendor, product, and version range completeness audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, cve_id, vendor, product, version, vsi, vse, vei, vee FROM cve_cpes ORDER BY id")
+    findings = []
+    for r in rows:
+        cid = r["id"]
+        if not (r["cve_id"] or "").strip():
+            findings.append({"severity": "medium", "code": "CVE_CPE_NO_CVE_ID", "resource": f"cve_cpe:{cid}", "detail": f"CVE CPE row {cid} has blank cve_id."})
+        if not (r["vendor"] or "").strip() or not (r["product"] or "").strip():
+            findings.append({"severity": "medium", "code": "CVE_CPE_NO_VENDOR_PRODUCT", "resource": f"cve_cpe:{cid}", "detail": f"CVE CPE row {cid} ({r['cve_id']!r}) lacks vendor or product."})
+        if not any((r[k] or "").strip() for k in ("version", "vsi", "vse", "vei", "vee")):
+            findings.append({"severity": "medium", "code": "CVE_CPE_NO_VERSION_BOUNDS", "resource": f"cve_cpe:{cid}", "detail": f"CVE CPE row {cid} ({r['cve_id']!r}) has no version or range bounds."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_cve_cpes",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_mappings": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cve-cpes-audit")
+async def api_server_cve_cpes_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cve_cpes()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server CVE-to-CPE Mapping Completeness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_dcim_cables() -> dict:
+    """Pillar 553: DCIM physical cable A/B endpoint termination, port labeling, and cable-type audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, a_mount, a_port, b_mount, b_port, label, ctype, length_m, who FROM dcim_cables ORDER BY id")
+    findings = []
+    for r in rows:
+        cid = r["id"]
+        if r["a_mount"] is None or r["b_mount"] is None:
+            findings.append({"severity": "medium", "code": "DCIM_CABLE_UNTERMINATED", "resource": f"dcim_cable:{cid}", "detail": f"DCIM cable {cid} is missing A-side or B-side mount termination."})
+        if not (r["a_port"] or "").strip() or not (r["b_port"] or "").strip():
+            findings.append({"severity": "medium", "code": "DCIM_CABLE_NO_PORTS", "resource": f"dcim_cable:{cid}", "detail": f"DCIM cable {cid} is missing A-side or B-side port identifier."})
+        if not (r["label"] or "").strip():
+            findings.append({"severity": "medium", "code": "DCIM_CABLE_NO_LABEL", "resource": f"dcim_cable:{cid}", "detail": f"DCIM cable {cid} has no physical label."})
+        if r["length_m"] is not None and float(r["length_m"]) <= 0:
+            findings.append({"severity": "medium", "code": "DCIM_CABLE_INVALID_LENGTH", "resource": f"dcim_cable:{cid}", "detail": f"DCIM cable {cid} has non-positive length_m={r['length_m']}."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_dcim_cables",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_cables": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-cables-audit")
+async def api_server_dcim_cables_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_cables()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server DCIM Physical Cable Endpoint & Labeling Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_dcim_circuits() -> dict:
+    """Pillar 554: DCIM electrical circuit voltage, amperage, panel labeling, and room binding audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, room_id, panel, name, volts, amps, phase, org_id FROM dcim_circuits ORDER BY id")
+    findings = []
+    for r in rows:
+        cid = r["id"]
+        if r["room_id"] is None:
+            findings.append({"severity": "medium", "code": "DCIM_CIRCUIT_NO_ROOM", "resource": f"dcim_circuit:{cid}", "detail": f"DCIM circuit {cid} ({r['name']!r}) is missing room_id."})
+        if not (r["panel"] or "").strip():
+            findings.append({"severity": "medium", "code": "DCIM_CIRCUIT_NO_PANEL", "resource": f"dcim_circuit:{cid}", "detail": f"DCIM circuit {cid} ({r['name']!r}) is missing electrical panel ID."})
+        if (r["volts"] or 0) <= 0 or (r["amps"] or 0) <= 0:
+            findings.append({"severity": "medium", "code": "DCIM_CIRCUIT_INVALID_RATING", "resource": f"dcim_circuit:{cid}", "detail": f"DCIM circuit {cid} has invalid volts={r['volts']} or amps={r['amps']}."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_dcim_circuits",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_circuits": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-circuits-audit")
+async def api_server_dcim_circuits_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_circuits()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server DCIM Electrical Circuit Rating & Panel Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_dcim_models() -> dict:
+    """Pillar 555: DCIM hardware model catalog U-size, manufacturer, power profile, and weight audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, manufacturer, model, kind, u_size, power_w, weight_kg FROM dcim_models ORDER BY id")
+    findings = []
+    for r in rows:
+        mid = r["id"]
+        if not (r["manufacturer"] or "").strip() or not (r["model"] or "").strip():
+            findings.append({"severity": "medium", "code": "DCIM_MODEL_NO_IDENTITY", "resource": f"dcim_model:{mid}", "detail": f"DCIM model {mid} lacks manufacturer or model name."})
+        if (r["u_size"] or 0) <= 0:
+            findings.append({"severity": "medium", "code": "DCIM_MODEL_INVALID_USIZE", "resource": f"dcim_model:{mid}", "detail": f"DCIM model {mid} has non-positive u_size={r['u_size']}."})
+        if (r["power_w"] or 0) < 0:
+            findings.append({"severity": "medium", "code": "DCIM_MODEL_NEG_POWER", "resource": f"dcim_model:{mid}", "detail": f"DCIM model {mid} has negative power_w={r['power_w']}."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_dcim_models",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_models": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-models-audit")
+async def api_server_dcim_models_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_models()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server DCIM Hardware Model Specification & Power Profile Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_dcim_mounts() -> dict:
+    """Pillar 556: DCIM rack mount placement, U-position validity, and CMDB asset linkage audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, rack_id, asset_id, label, kind, u_start, u_size, power_w FROM dcim_mounts ORDER BY id")
+    findings = []
+    for r in rows:
+        mid = r["id"]
+        if r["rack_id"] is None:
+            findings.append({"severity": "medium", "code": "DCIM_MOUNT_NO_RACK", "resource": f"dcim_mount:{mid}", "detail": f"DCIM mount {mid} ({r['label']!r}) has no rack_id."})
+        if r["u_start"] is None or int(r["u_start"]) <= 0 or (r["u_size"] or 0) <= 0:
+            findings.append({"severity": "medium", "code": "DCIM_MOUNT_INVALID_U", "resource": f"dcim_mount:{mid}", "detail": f"DCIM mount {mid} has invalid u_start={r['u_start']} or u_size={r['u_size']}."})
+        if (r["kind"] or "device") == "device" and r["asset_id"] is None:
+            findings.append({"severity": "medium", "code": "DCIM_MOUNT_UNLINKED_ASSET", "resource": f"dcim_mount:{mid}", "detail": f"DCIM device mount {mid} ({r['label']!r}) is not linked to a CMDB asset_id."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_dcim_mounts",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_mounts": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-mounts-audit")
+async def api_server_dcim_mounts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_mounts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server DCIM Rack Mount Placement & Asset Linkage Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_dcim_pdu_readings() -> dict:
+    """Pillar 557: DCIM PDU telemetry wattage sanity, negative-load, and timestamp completeness audit."""
+    from ..db import q as _q
+    rows = _q("SELECT rowid, pdu_id, ts, w FROM dcim_pdu_readings ORDER BY rowid")
+    findings = []
+    for r in rows:
+        rid = r["rowid"]
+        if r["pdu_id"] is None:
+            findings.append({"severity": "medium", "code": "DCIM_PDU_NO_ID", "resource": f"dcim_pdu_reading:{rid}", "detail": f"PDU reading {rid} has NULL pdu_id."})
+        if not (r["ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "DCIM_PDU_NO_TS", "resource": f"dcim_pdu_reading:{rid}", "detail": f"PDU reading {rid} is missing telemetry timestamp."})
+        if r["w"] is None or float(r["w"]) < 0:
+            findings.append({"severity": "medium", "code": "DCIM_PDU_INVALID_WATTS", "resource": f"dcim_pdu_reading:{rid}", "detail": f"PDU reading {rid} has invalid wattage w={r['w']}."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_dcim_pdu_readings",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_readings": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-pdu-readings-audit")
+async def api_server_dcim_pdu_readings_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_pdu_readings()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server DCIM PDU Power Telemetry Anomaly & Freshness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_dcim_rooms() -> dict:
+    """Pillar 558: DCIM data center room cooling capacity, site binding, and naming audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, site_id, name, cooling_kw, org_id FROM dcim_rooms ORDER BY id")
+    findings = []
+    for r in rows:
+        rid = r["id"]
+        if r["site_id"] is None:
+            findings.append({"severity": "medium", "code": "DCIM_ROOM_NO_SITE", "resource": f"dcim_room:{rid}", "detail": f"DCIM room {rid} ({r['name']!r}) has no site_id."})
+        if not (r["name"] or "").strip():
+            findings.append({"severity": "medium", "code": "DCIM_ROOM_BLANK_NAME", "resource": f"dcim_room:{rid}", "detail": f"DCIM room {rid} has blank name."})
+        if (r["cooling_kw"] or 0) <= 0:
+            findings.append({"severity": "medium", "code": "DCIM_ROOM_NO_COOLING", "resource": f"dcim_room:{rid}", "detail": f"DCIM room {rid} ({r['name']!r}) has cooling_kw={r['cooling_kw']} (expected > 0)."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_dcim_rooms",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_rooms": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-rooms-audit")
+async def api_server_dcim_rooms_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_rooms()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server DCIM Data Center Room Cooling & Site Binding Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_dcim_rows() -> dict:
+    """Pillar 559: DCIM rack row room-binding, org scoping, and naming governance audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, room_id, name, org_id FROM dcim_rows ORDER BY id")
+    findings = []
+    for r in rows:
+        rid = r["id"]
+        if r["room_id"] is None:
+            findings.append({"severity": "medium", "code": "DCIM_ROW_NO_ROOM", "resource": f"dcim_row:{rid}", "detail": f"DCIM row {rid} ({r['name']!r}) is missing room_id."})
+        if not (r["name"] or "").strip():
+            findings.append({"severity": "medium", "code": "DCIM_ROW_BLANK_NAME", "resource": f"dcim_row:{rid}", "detail": f"DCIM row {rid} has blank name."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_dcim_rows",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_rows": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-rows-audit")
+async def api_server_dcim_rows_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_rows()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server DCIM Rack Row Room-Binding & Naming Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_dcim_sites() -> dict:
+    """Pillar 560: DCIM facility site physical address, naming, and org scoping audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, address, org_id FROM dcim_sites ORDER BY id")
+    findings = []
+    for r in rows:
+        sid = r["id"]
+        if not (r["name"] or "").strip():
+            findings.append({"severity": "medium", "code": "DCIM_SITE_BLANK_NAME", "resource": f"dcim_site:{sid}", "detail": f"DCIM site {sid} has blank name."})
+        if not (r["address"] or "").strip():
+            findings.append({"severity": "medium", "code": "DCIM_SITE_NO_ADDRESS", "resource": f"dcim_site:{sid}", "detail": f"DCIM site {sid} ({r['name']!r}) is missing physical address."})
+        if r["org_id"] is None:
+            findings.append({"severity": "medium", "code": "DCIM_SITE_NO_ORG", "resource": f"dcim_site:{sid}", "detail": f"DCIM site {sid} ({r['name']!r}) has no org_id assigned."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_dcim_sites",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_sites": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-sites-audit")
+async def api_server_dcim_sites_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_sites()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server DCIM Facility Site Address & Org Scope Audit", data), media_type="text/markdown")
     return JSONResponse(data)

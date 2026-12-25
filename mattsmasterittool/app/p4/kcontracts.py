@@ -637,6 +637,7 @@ def migrate():
 
         c.executescript(NHI_SECRET_VAULT_DOMAINS_SCHEMA)
         c.executescript(SEC_AWARENESS_BOARD_PROGRAMS_SCHEMA)
+        c.executescript(DATA_RESIDENCY_SOVEREIGN_ZONES_SCHEMA)
 
 
 # ---------------- access ----------------
@@ -39315,5 +39316,349 @@ def api_contracts_sec_awareness_training_board_gov_audit(request: Request):
             render_sec_awareness_training_board_gov_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-sec-awareness-training-board-gov-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v19.30 enterprise data residency, sovereign cloud zone, customer-managed key (CMEK/HYOK) & cross-border transfer auditor ----------------
+
+DATA_RESIDENCY_SOVEREIGN_ZONES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_data_residency_sovereign_zones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    zone_code TEXT NOT NULL,
+    zone_name TEXT NOT NULL,
+    jurisdiction_regime TEXT NOT NULL DEFAULT 'us_commercial',
+    status TEXT NOT NULL DEFAULT 'active',
+    total_data_stores INTEGER NOT NULL DEFAULT 0,
+    approved_region_pinned_pct REAL NOT NULL DEFAULT 0.0,
+    cmek_hyok_encrypted_pct REAL NOT NULL DEFAULT 0.0,
+    us_person_support_enforced INTEGER NOT NULL DEFAULT 0,
+    unauthorized_crossborder_flows INTEGER NOT NULL DEFAULT 0,
+    backup_residency_parity_verified INTEGER NOT NULL DEFAULT 0,
+    geo_fencing_scp_enforced INTEGER NOT NULL DEFAULT 0,
+    scc_tia_review_date TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (org_id, zone_code)
+);
+"""
+
+
+DATA_RESIDENCY_SOVEREIGN_REGIMES = ("itar_dfars_il5", "fedramp_govcloud", "eu_gdpr_schrems2", "uk_gdpr", "us_commercial")
+
+
+DATA_RESIDENCY_SOVEREIGN_STATUSES = ("active", "remediating", "migrating")
+
+
+DATA_RESIDENCY_SOVEREIGN_US_PERSON_REGIMES = ("itar_dfars_il5", "fedramp_govcloud")
+
+
+DATA_RESIDENCY_SOVEREIGN_TIA_WARN_DAYS = 270
+
+
+DATA_RESIDENCY_SOVEREIGN_TIA_FAIL_DAYS = 365
+
+
+DATA_RESIDENCY_SOVEREIGN_CROSSWALK = [
+    "NIST-SP-800-53-SC-7",
+    "NIST-SP-800-53-SC-12",
+    "NIST-SP-800-53-SC-28",
+    "NIST-SP-800-53-MP-5",
+    "NIST-SP-800-53-SA-9",
+    "DFARS-252.204-7012",
+    "ITAR-22-CFR-120-130",
+    "FEDRAMP-HIGH",
+    "DOD-CC-SRG-IL4-IL5",
+    "EU-GDPR-CH5-ART-44-49",
+    "ISO-27001-A.5.31",
+    "ISO-27001-A.5.34",
+    "ISO-27001-A.8.24",
+    "SOC2-CC6.1",
+    "SOC2-CC6.7",
+    "SOC2-P4.1",
+]
+
+
+def ensure_data_residency_sovereign_zones_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(DATA_RESIDENCY_SOVEREIGN_ZONES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _drs_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _drs_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_data_residency_sovereign_cmek_audit(jurisdiction_regime: str = "", status: str = "", residency_pin_gap=None,
+                                              cmek_sovereign_gap=None, crossborder_egress_gap=None, tia_review_gap=None) -> dict:
+    """Audit sovereign data residency zones for approved-region pinning, geo-fencing service control policies, backup residency parity, customer-managed or hold-your-own key encryption, US-person support enforcement, unauthorized cross-border data flows and the SCC / transfer impact assessment review cadence."""
+    ensure_data_residency_sovereign_zones_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    regime_filter = str(jurisdiction_regime or "").strip().lower()
+    if regime_filter not in DATA_RESIDENCY_SOVEREIGN_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in DATA_RESIDENCY_SOVEREIGN_STATUSES:
+        status_filter = ""
+    pin_filter = _vt_bool_filter(residency_pin_gap)
+    cmek_filter = _vt_bool_filter(cmek_sovereign_gap)
+    cross_filter = _vt_bool_filter(crossborder_egress_gap)
+    tia_filter = _vt_bool_filter(tia_review_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, zone_code, zone_name, jurisdiction_regime, status, total_data_stores, "
+        "approved_region_pinned_pct, cmek_hyok_encrypted_pct, us_person_support_enforced, "
+        "unauthorized_crossborder_flows, backup_residency_parity_verified, geo_fencing_scp_enforced, "
+        "scc_tia_review_date, notes "
+        "FROM k_data_residency_sovereign_zones ORDER BY zone_code, id"
+    )
+
+    zones: list[dict] = []
+    for r in rows:
+        code = str(r.get("zone_code") or "").strip()
+        name = str(r.get("zone_name") or "").strip()
+        label = f"{code} {name}".strip()
+        regime = str(r.get("jurisdiction_regime") or "").strip().lower() or "us_commercial"
+        zstatus = str(r.get("status") or "active").strip().lower() or "active"
+        stores = max(0, _ci_int(r.get("total_data_stores"), 0))
+        pinned = _drs_float(r.get("approved_region_pinned_pct"), 0.0)
+        cmek = _drs_float(r.get("cmek_hyok_encrypted_pct"), 0.0)
+        us_person = 1 if _bcp_flag(r.get("us_person_support_enforced"), 0) else 0
+        flows = max(0, _ci_int(r.get("unauthorized_crossborder_flows"), 0))
+        backup = 1 if _bcp_flag(r.get("backup_residency_parity_verified"), 0) else 0
+        geo = 1 if _bcp_flag(r.get("geo_fencing_scp_enforced"), 0) else 0
+
+        tia_raw = str(r.get("scc_tia_review_date") or "").strip()
+        tia_d = _vt_date(tia_raw)
+        tia_age = (today - tia_d).days if tia_d is not None else None
+        tia_missing = tia_age is None
+        us_person_regime = regime in DATA_RESIDENCY_SOVEREIGN_US_PERSON_REGIMES
+        us_person_missing = us_person_regime and us_person == 0
+
+        pin_gap = pinned < 99.0 or geo == 0 or backup == 0
+        cmek_gap = cmek < 95.0 or us_person_missing
+        cross_gap = flows > 0
+        tia_gap = tia_missing or tia_age > DATA_RESIDENCY_SOVEREIGN_TIA_WARN_DAYS
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if pinned < 95.0:
+            add("critical", "data_residency_region_pinned_below_95_pct", "NIST-SP-800-53-SC-7",
+                f"{label}: {pinned}% of data stores are pinned to an approved region, below 95%")
+        elif pinned < 99.0:
+            add("medium", "data_residency_region_pinned_below_99_pct", "NIST-SP-800-53-SC-7",
+                f"{label}: {pinned}% of data stores are pinned to an approved region, below the 99% target")
+        if geo == 0:
+            add("critical", "data_residency_geo_fencing_scp_not_enforced", "NIST-SP-800-53-SC-7",
+                f"{label}: geo-fencing service control policies restricting resource creation to approved regions are not enforced")
+        if backup == 0:
+            add("critical", "data_residency_backup_residency_parity_not_verified", "NIST-SP-800-53-MP-5",
+                f"{label}: backup, snapshot and replica residency parity with the approved region has not been verified")
+        if cmek < 85.0:
+            add("critical", "data_residency_cmek_hyok_below_85_pct", "NIST-SP-800-53-SC-28",
+                f"{label}: {cmek}% of data stores are encrypted with customer-managed or hold-your-own keys, below 85%")
+        elif cmek < 95.0:
+            add("medium", "data_residency_cmek_hyok_below_95_pct", "NIST-SP-800-53-SC-28",
+                f"{label}: {cmek}% of data stores are encrypted with customer-managed or hold-your-own keys, below the 95% target")
+        if us_person_missing:
+            add("critical", "data_residency_us_person_support_not_enforced", "ITAR-22-CFR-120-130",
+                f"{label}: US-person support and administration is not enforced for a {regime} zone")
+        if flows > 0:
+            add("critical", "data_residency_unauthorized_crossborder_flows", "EU-GDPR-CH5-ART-44-49",
+                f"{label}: {flows} unauthorized cross-border data flow(s) leave the approved jurisdiction")
+        if tia_missing:
+            add("critical", "data_residency_scc_tia_review_missing", "EU-GDPR-CH5-ART-44-49",
+                f"{label}: no SCC or transfer impact assessment review date is recorded")
+        elif tia_age > DATA_RESIDENCY_SOVEREIGN_TIA_FAIL_DAYS:
+            add("critical", "data_residency_scc_tia_review_older_than_365d", "EU-GDPR-CH5-ART-44-49",
+                f"{label}: last SCC or transfer impact assessment review was {tia_age} day(s) ago, more than 365 days")
+        elif tia_age > DATA_RESIDENCY_SOVEREIGN_TIA_WARN_DAYS:
+            add("medium", "data_residency_scc_tia_review_older_than_270d", "EU-GDPR-CH5-ART-44-49",
+                f"{label}: last SCC or transfer impact assessment review was {tia_age} day(s) ago, more than 270 days")
+
+        fail_hit = (pinned < 95.0 or cmek < 85.0 or flows > 0 or backup == 0 or geo == 0
+                    or us_person_missing
+                    or tia_missing or tia_age > DATA_RESIDENCY_SOVEREIGN_TIA_FAIL_DAYS)
+        if fail_hit:
+            verdict = "fail"
+        elif pin_gap or cmek_gap or cross_gap or tia_gap:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        zones.append({
+            "zone_id": int(r["id"]), "org_id": r.get("org_id"),
+            "zone_code": code, "zone_name": name,
+            "jurisdiction_regime": regime,
+            "status": zstatus,
+            "total_data_stores": stores,
+            "approved_region_pinned_pct": pinned,
+            "geo_fencing_scp_enforced": geo,
+            "backup_residency_parity_verified": backup,
+            "residency_pin_gap": bool(pin_gap),
+            "cmek_hyok_encrypted_pct": cmek,
+            "us_person_support_enforced": us_person,
+            "cmek_sovereign_gap": bool(cmek_gap),
+            "unauthorized_crossborder_flows": flows,
+            "crossborder_egress_gap": bool(cross_gap),
+            "scc_tia_review_date": tia_raw or None,
+            "tia_age_days": tia_age,
+            "tia_review_gap": bool(tia_gap),
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "findings": found,
+        })
+
+    if regime_filter:
+        zones = [x for x in zones if x["jurisdiction_regime"] == regime_filter]
+    if status_filter:
+        zones = [x for x in zones if x["status"] == status_filter]
+    if pin_filter is not None:
+        zones = [x for x in zones if int(x["residency_pin_gap"]) == pin_filter]
+    if cmek_filter is not None:
+        zones = [x for x in zones if int(x["cmek_sovereign_gap"]) == cmek_filter]
+    if cross_filter is not None:
+        zones = [x for x in zones if int(x["crossborder_egress_gap"]) == cross_filter]
+    if tia_filter is not None:
+        zones = [x for x in zones if int(x["tia_review_gap"]) == tia_filter]
+
+    n = len(zones)
+    pass_n = sum(1 for x in zones if x["verdict"] == "pass")
+    warn_n = sum(1 for x in zones if x["verdict"] == "warn")
+    fail_n = sum(1 for x in zones if x["verdict"] == "fail")
+    stores_total = sum(x["total_data_stores"] for x in zones)
+
+    def weighted(key):
+        if stores_total <= 0:
+            return 0.0
+        return round(sum(x[key] * x["total_data_stores"] for x in zones) / stores_total, 1)
+
+    if fail_n:
+        readiness = "fail"
+    elif warn_n:
+        readiness = "warn"
+    else:
+        readiness = "pass"
+    summary = {
+        "total_zones": n,
+        "total_data_stores": stores_total,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "residency_pin_gap_count": sum(1 for x in zones if x["residency_pin_gap"]),
+        "cmek_sovereign_gap_count": sum(1 for x in zones if x["cmek_sovereign_gap"]),
+        "crossborder_egress_gap_count": sum(1 for x in zones if x["crossborder_egress_gap"]),
+        "tia_review_gap_count": sum(1 for x in zones if x["tia_review_gap"]),
+        "total_unauthorized_crossborder_flows": sum(x["unauthorized_crossborder_flows"] for x in zones),
+        "weighted_region_pinned_pct": weighted("approved_region_pinned_pct"),
+        "weighted_cmek_hyok_pct": weighted("cmek_hyok_encrypted_pct"),
+        "overall_readiness_status": readiness,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "jurisdiction_regime": regime_filter or None,
+            "status": status_filter or None,
+            "residency_pin_gap": None if pin_filter is None else bool(pin_filter),
+            "cmek_sovereign_gap": None if cmek_filter is None else bool(cmek_filter),
+            "crossborder_egress_gap": None if cross_filter is None else bool(cross_filter),
+            "tia_review_gap": None if tia_filter is None else bool(tia_filter),
+        },
+        "summary": summary,
+        "zones": zones,
+        "crosswalk": list(DATA_RESIDENCY_SOVEREIGN_CROSSWALK),
+        "crosswalk_ids": list(DATA_RESIDENCY_SOVEREIGN_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when approved-region pinning is below 95%, CMEK or HYOK encryption is below 85%, any unauthorized cross-border data flow exists, backup residency parity is not verified, geo-fencing service control policies are not enforced, an ITAR/DFARS IL5 or FedRAMP GovCloud zone does not enforce US-person support, or the SCC / transfer impact assessment review date is missing or more than 365 days old",
+            "verdict is warn when not fail and any residency pinning, CMEK sovereign, cross-border egress or SCC/TIA review gap flag is true; otherwise pass",
+            "weighted percentages are weighted by total data stores of the zones returned",
+            "overall_readiness_status is fail when any zone fails, warn when none fail and any zone warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_data_residency_sovereign_cmek_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _drs_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise Data Residency, Sovereign Cloud Zone, CMEK/HYOK & Cross-Border Transfer Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Zones audited: {s['total_zones']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall readiness status: {s['overall_readiness_status']}",
+        f"- Total data stores: {s['total_data_stores']}",
+        f"- Zones with a residency pinning gap: {s['residency_pin_gap_count']}",
+        f"- Zones with a CMEK sovereign key gap: {s['cmek_sovereign_gap_count']}",
+        f"- Zones with a cross-border egress gap: {s['crossborder_egress_gap_count']}",
+        f"- Zones with an SCC/TIA review gap: {s['tia_review_gap_count']}",
+        f"- Unauthorized cross-border data flows: {s['total_unauthorized_crossborder_flows']}",
+        f"- Data-store-weighted approved-region pinning: {s['weighted_region_pinned_pct']}%",
+        f"- Data-store-weighted CMEK/HYOK encryption: {s['weighted_cmek_hyok_pct']}%",
+        "",
+        "## Zones",
+        "",
+        "| Zone | Name | Regime | Status | Data stores | Region pinned % | Geo-fencing SCP | Backup parity | CMEK/HYOK % | US-person support | Cross-border flows | Last SCC/TIA review | TIA age (days) | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["zones"]:
+        lines.append(
+            f"| {md(x['zone_code'])} | {md(x['zone_name'])} | {md(x['jurisdiction_regime'])} | {md(x['status'])} | "
+            f"{x['total_data_stores']} | {x['approved_region_pinned_pct']} | {x['geo_fencing_scp_enforced']} | "
+            f"{x['backup_residency_parity_verified']} | {x['cmek_hyok_encrypted_pct']} | {x['us_person_support_enforced']} | "
+            f"{x['unauthorized_crossborder_flows']} | {dv(x['scc_tia_review_date'])} | {dv(x['tia_age_days'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["zones"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['zone_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Zones meet the audited approved-region pinning, geo-fencing, backup residency parity, CMEK/HYOK encryption, US-person support, cross-border flow and SCC/TIA review checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/data-residency-sovereign-cmek-audit")
+def api_contracts_data_residency_sovereign_cmek_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_data_residency_sovereign_cmek_audit(
+        jurisdiction_regime=p.get("jurisdiction_regime") or "", status=p.get("status") or "",
+        residency_pin_gap=p.get("residency_pin_gap"),
+        cmek_sovereign_gap=p.get("cmek_sovereign_gap"),
+        crossborder_egress_gap=p.get("crossborder_egress_gap"),
+        tia_review_gap=p.get("tia_review_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_data_residency_sovereign_cmek_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-data-residency-sovereign-cmek-audit.md"'},
         )
     return JSONResponse(rep)
