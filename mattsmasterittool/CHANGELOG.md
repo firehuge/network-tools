@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 6.8.0-beta.1 (2026-12-25)
+- **100-Domain Enterprise Network & Firewall Security Posture Milestone (160 Combined Posture Domains & Pillars: 100 Network + 60 Server):** Added Domains 91–100 — Clientless ZTNA RDP/SSH Bastion, Enterprise WAF/OpenAPI/GraphQL/Bot Defense, Cloud Egress FQDN NAT Gateway, SD-WAN App-Aware Overlay Crypto, BGP FlowSpec/RTBH DDoS Scrubbing, Enterprise NAC 802.1X/MAB/Quarantine, East-West Microsegmentation & Host Firewall, Post-Quantum (PQC) Hybrid TLS/IPsec Readiness, OOB Console & BMC/iDRAC/iLO Isolation, and Firewall SOAR Automated Containment/EDL.
+
 ## 6.7.0-beta.1 (2026-12-25)
 - **Enterprise & GovCon Insider Threat Program, Trusted Workforce 2.0 Continuous Vetting (SEAD 3/4) & Privileged Offboarding Auditor:** Added `GET /api/v1/contracts/insider-threat-vetting-audit` (JSON & `?format=md`, `k_insider_threat_programs`, 6 seeded units), plus any newly landed network/server posture expansions.
 

@@ -1,6 +1,6 @@
-"""Unified 90-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
-Aggregates all 90 MMIT multi-vendor network and firewall security auditors into a single
+Aggregates all 100 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
 a domain subset, or per-domain exports via `configs_by_domain`):
 1. Zero-Trust Micro-Segmentation (NIST SP 800-207)
@@ -91,6 +91,16 @@ from . import (
     fw_k8s_gateway_api_ingress_security,
     fw_webrtc_turn_media_perimeter,
     fw_net_dr_golden_rollback_security,
+    fw_ztna_clientless_rdp_ssh_bastion,
+    fw_waf_api_schema_bot_defense,
+    fw_cloud_egress_fqdn_nat_gateway,
+    fw_sdwan_app_aware_overlay_security,
+    fw_bgp_flowspec_rtbh_ddos_scrubbing,
+    fw_nac_8021x_mab_quarantine_security,
+    fw_microsegmentation_host_firewall_policy,
+    fw_pqc_hybrid_tls_ipsec_readiness,
+    fw_out_of_band_console_bmc_security,
+    fw_soar_automated_containment_playbooks,
     fw_wifi_wpa3,
     fw_aaa_radius_tacacs,
     fw_adc_loadbalancer,
@@ -246,6 +256,16 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("k8s_gateway_api_ingress", "Kubernetes Gateway API, Ingress Controller & Service-Mesh Edge Security (NIST SP 800-190)", lambda t, v: fw_k8s_gateway_api_ingress_security.audit_k8s_gateway_api_ingress(t, vendor=v), "score", "k8s_gateway_hardened"),
     ("webrtc_turn_media_perimeter", "WebRTC TURN/STUN & Real-Time Media-Relay Perimeter Security (RFC 8656 / NIST SC-7/SC-8)", lambda t, v: fw_webrtc_turn_media_perimeter.audit_webrtc_turn_media_perimeter(t, vendor=v), "score", "turn_hardened"),
     ("net_dr_golden_rollback", "Network DR, Automated Commit-Confirmed Rollback & Golden-Baseline Attestation (NIST SP 800-34)", lambda t, v: fw_net_dr_golden_rollback_security.audit_net_dr_golden_rollback(t, vendor=v), "score", "dr_rollback_ready"),
+    ("ztna_clientless_bastion", "Clientless ZTNA, Browser-Isolated RDP/SSH Bastion & Session Recording (NIST 800-207 / AC-17)", lambda t, v: fw_ztna_clientless_rdp_ssh_bastion.audit_ztna_clientless_rdp_ssh_bastion(t, vendor=v), "score", "ztna_bastion_hardened"),
+    ("waf_api_schema_bot_defense", "Enterprise WAF, OpenAPI Schema Enforcement, GraphQL & Bot Defense (OWASP API / PCI 6.4.2)", lambda t, v: fw_waf_api_schema_bot_defense.audit_waf_api_schema_bot_defense(t, vendor=v), "score", "waf_hardened"),
+    ("cloud_egress_fqdn_nat_gateway", "Cloud Egress Firewall, FQDN-Allowlist NAT Gateway & C2 Exfil Defense (CISA Cloud TRA / SC-7)", lambda t, v: fw_cloud_egress_fqdn_nat_gateway.audit_cloud_egress_fqdn_nat_gateway(t, vendor=v), "score", "cloud_egress_hardened"),
+    ("sdwan_app_aware_overlay", "SD-WAN Overlay Crypto, Control-Plane Cert Pinning & Branch Segmentation (NIST 800-207 / RFC 7296)", lambda t, v: fw_sdwan_app_aware_overlay_security.audit_sdwan_app_aware_overlay(t, vendor=v), "score", "sdwan_hardened"),
+    ("bgp_flowspec_rtbh_ddos", "BGP FlowSpec, RFC 7999 RTBH & Volumetric DDoS Scrubbing Edge (RFC 8955 / CISA DDoS)", lambda t, v: fw_bgp_flowspec_rtbh_ddos_scrubbing.audit_bgp_flowspec_rtbh_ddos(t, vendor=v), "score", "ddos_edge_hardened"),
+    ("nac_8021x_mab_quarantine", "Enterprise NAC, IEEE 802.1X EAP-TLS, MAB Defense & Quarantine VLAN (NIST 800-207 / CIS 13)", lambda t, v: fw_nac_8021x_mab_quarantine_security.audit_nac_8021x_mab_quarantine(t, vendor=v), "score", "nac_hardened"),
+    ("microsegmentation_host_firewall", "East-West Workload Microsegmentation & Host Firewall Policy (NIST 800-207 / CISA ZTMM)", lambda t, v: fw_microsegmentation_host_firewall_policy.audit_microsegmentation_host_firewall(t, vendor=v), "score", "microseg_hardened"),
+    ("pqc_hybrid_tls_ipsec_readiness", "Post-Quantum (PQC) Hybrid TLS (ML-KEM) & IPsec IKEv2 Readiness (NSA CNSA 2.0 / FIPS 203)", lambda t, v: fw_pqc_hybrid_tls_ipsec_readiness.audit_pqc_hybrid_tls_ipsec_readiness(t, vendor=v), "score", "pqc_ready"),
+    ("oob_console_bmc_security", "Out-of-Band (OOB) Management Network, Serial Console & BMC/iDRAC/iLO Isolation (NIST SC-7/AC-17)", lambda t, v: fw_out_of_band_console_bmc_security.audit_out_of_band_console_bmc(t, vendor=v), "score", "oob_hardened"),
+    ("soar_automated_containment", "Firewall SOAR Automated Quarantine, Dynamic Address-Group & Threat-Feed Security (NIST IR-4)", lambda t, v: fw_soar_automated_containment_playbooks.audit_soar_automated_containment(t, vendor=v), "score", "soar_hardened"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -258,7 +278,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 90 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 100 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 
@@ -326,7 +346,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 90-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 100-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -378,7 +398,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 90-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 100-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",

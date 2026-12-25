@@ -186,6 +186,6 @@ assert (WF / "security.yml").is_file() and (WF / "release-provenance.yml").is_fi
 ok("workflow templates live in docs/security/workflows/ (copy/move into .github/workflows/ to activate once the token has the workflow scope)")
 
 ver = (ROOT / "VERSION").read_text().strip()
-assert ver == "6.7.0-beta.1", ver
-ok("VERSION 6.7.0-beta.1 unchanged")
+assert ver == "6.8.0-beta.1", ver
+ok("VERSION 6.8.0-beta.1 unchanged")
 print("ALL B-84 CHECKS PASSED")
