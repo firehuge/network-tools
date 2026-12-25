@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 24.4.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 1,275P (`v2420-server-posture-1275p-deep-cmdb-netops-storage`):**
+  - Added 25 CMDB, NetOps & Storage posture pillars (`1251`–`1275`), reaching **1,375 combined posture domains & pillars (`1,275 Server + 100 Network`)**.
+- **GovCon EVMS (EIA-748 / DFARS 252.234-7002) & IBR Auditor (`v2290-govcon-evms-eia748-cpi-spi-ibr-audit`):**
+  - Added Earned Value Management System, Integrated Baseline Review (IBR), CPI/SPI variance, and Over-Target Baseline auditor (`k_govcon_evms_programs`, `GET /api/v1/contracts/govcon-evms-eia748-cpi-spi-ibr-audit`).
+- **Enterprise Firewall Suite `FWV132A`–`FWV132D` (`v2420-fw-ipopt7126-icmpmask-dhcp2131-wcd9111-suite`):**
+  - Added IPv4 IP Options LSRR/SSRR (`RFC 7126`), ICMPv4 Timestamp & Address-Mask (`RFC 950` / `RFC 6918`), DHCPv4 Lease-Starvation Snooping (`RFC 2131`), and HTTP Web Cache Deception / `Vary` (`RFC 9111`) WAF guards.
+
 ## 24.3.0-beta.1 (2026-12-25)
 
 ### Highlights

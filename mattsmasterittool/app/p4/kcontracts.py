@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_evms_programs_table()
         ensure_govcon_cpars_evaluations_table()
         ensure_govcon_subcontracting_plans_table()
         ensure_ai_rmf_eu_ai_act_systems_table()
@@ -48970,3 +48971,261 @@ def api_contracts_govcon_cpars_fapiis_past_performance_cure_audit(request: Reque
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_govcon_cpars_fapiis_past_performance_cure_audit(org_id=org_id))
+
+
+
+# ---------------- v22.90 enterprise GovCon earned value management system (EVMS / EIA-748 / DFARS 252.234-7002), integrated baseline review (IBR), CPI/SPI variance and over-target baseline (OTB) auditor ----------------
+GOVCON_EVMS_PROGRAMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_evms_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    program_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    agency_name TEXT NOT NULL,
+    bac_usd REAL NOT NULL DEFAULT 0.0,
+    bcws_usd REAL NOT NULL DEFAULT 0.0,
+    bcwp_usd REAL NOT NULL DEFAULT 0.0,
+    acwp_usd REAL NOT NULL DEFAULT 0.0,
+    eac_usd REAL NOT NULL DEFAULT 0.0,
+    mgmt_reserve_usd REAL NOT NULL DEFAULT 0.0,
+    dcma_evms_validated INTEGER NOT NULL DEFAULT 1,
+    ibr_completed INTEGER NOT NULL DEFAULT 1,
+    ibr_due_date TEXT NOT NULL DEFAULT '',
+    ipmdar_current INTEGER NOT NULL DEFAULT 1,
+    var_submitted INTEGER NOT NULL DEFAULT 1,
+    otb_unapproved INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
+EVMS_DCMA_VALIDATION_BAC_USD = 50000000.0
+
+
+EVMS_MGMT_RESERVE_BAC_USD = 20000000.0
+
+
+EVMS_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2}
+
+
+EVMS_FRAMEWORKS = [
+    "ANSI/EIA-748-D Earned Value Management System (32 Guidelines)",
+    "DFARS 252.234-7002 Earned Value Management System",
+    "DCMA EVMS Compliance & Integrated Baseline Review (IBR)",
+    "DoD IPMDAR / IPMR Monthly Cost & Schedule Reporting",
+]
+
+
+def ensure_govcon_evms_programs_table() -> None:
+    """Create k_govcon_evms_programs if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_EVMS_PROGRAMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _evms_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _evms_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _evms_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _evms_iso_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_evms_eia748_cpi_spi_ibr_audit(org_id=None) -> dict:
+    """Audit GovCon EVMS programs for EIA-748 and DFARS 252.234-7002 compliance: unapproved over-target baselines, missing DCMA EVMS validation on contracts at or above 50 million USD, critical CPI and SPI performance, overdue integrated baseline reviews, material estimate-at-completion overruns, missing variance analysis reports, delinquent IPMDAR submissions, depleted management reserve and CPI/SPI watchlist performance."""
+    ensure_govcon_evms_programs_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _evms_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, program_code, contract_number, program_name, agency_name, bac_usd, bcws_usd, "
+            "bcwp_usd, acwp_usd, eac_usd, mgmt_reserve_usd, dcma_evms_validated, ibr_completed, ibr_due_date, "
+            "ipmdar_current, var_submitted, otb_unapproved, notes, created_at "
+            "FROM k_govcon_evms_programs WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    programs: list[dict] = []
+    findings: list[dict] = []
+    for r in rows:
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{code} {name}".strip()
+        bac = _evms_float(r.get("bac_usd"))
+        bcws = _evms_float(r.get("bcws_usd"))
+        bcwp = _evms_float(r.get("bcwp_usd"))
+        acwp = _evms_float(r.get("acwp_usd"))
+        eac = _evms_float(r.get("eac_usd"))
+        mr = _evms_float(r.get("mgmt_reserve_usd"))
+        validated = _evms_flag(r.get("dcma_evms_validated"), 1)
+        ibr_done = _evms_flag(r.get("ibr_completed"), 1)
+        ibr_raw = str(r.get("ibr_due_date") or "").strip()
+        ibr_d = _evms_iso_date(ibr_raw)
+        ipmdar = _evms_flag(r.get("ipmdar_current"), 1)
+        var_ok = _evms_flag(r.get("var_submitted"), 1)
+        otb = _evms_flag(r.get("otb_unapproved"), 0)
+
+        cpi = round(bcwp / acwp, 3) if acwp > 0 else 1.0
+        spi = round(bcwp / bcws, 3) if bcws > 0 else 1.0
+        vac = round(bac - eac, 2)
+        overrun_pct = round(((eac - bac) / bac) * 100, 2) if bac > 0 and eac > bac else 0.0
+        ibr_overdue = ibr_done == 0 and ibr_d is not None and ibr_d.isoformat() < today_s
+
+        found: list[dict] = []
+
+        def add(rule_code, severity, message, remediation):
+            found.append({"code": rule_code, "severity": severity, "program_code": code, "program_name": name,
+                          "message": message, "remediation": remediation})
+
+        if otb == 1:
+            add("EVMS_UNAPPROVED_OTB", "critical",
+                f"{label}: over-target baseline was set without customer approval (rubber-baselining) in violation of EIA-748 Guideline 28 and DFARS 252.234-7002",
+                "Withdraw the unauthorized over-target baseline, obtain written contracting officer approval and restore the approved performance measurement baseline.")
+        if bac >= EVMS_DCMA_VALIDATION_BAC_USD and validated == 0:
+            add("DCMA_EVMS_VALIDATION_MISSING", "critical",
+                f"{label}: contract budget at completion of {bac:.2f} USD is at or above 50,000,000 USD but lacks formal DCMA EVMS system validation",
+                "Schedule and complete the DCMA EVMS compliance validation review and record the validation acceptance.")
+        if acwp > 0 and cpi < 0.85:
+            add("CPI_CRITICAL_COST_OVERRUN", "critical",
+                f"{label}: cost performance index {cpi:.3f} is below 0.85, indicating severe and likely permanent cost overrun risk",
+                "Perform a root-cause cost analysis, re-estimate the remaining work and brief the program manager and contracting officer on corrective actions.")
+        if bcws > 0 and spi < 0.85:
+            add("SPI_SEVERE_SCHEDULE_SLIP", "high",
+                f"{label}: schedule performance index {spi:.3f} is below 0.85, threatening milestone delivery",
+                "Analyze the critical path, build a schedule get-well plan and update the integrated master schedule.")
+        if ibr_overdue:
+            add("IBR_STATUTORY_DEADLINE_OVERDUE", "high",
+                f"{label}: integrated baseline review due {ibr_raw} is overdue past the 180-day post-award window",
+                "Conduct the integrated baseline review with the customer and DCMA and record its completion.")
+        if bac > 0 and overrun_pct >= 10.0:
+            add("EAC_EXCEEDS_BAC_MATERIAL", "high",
+                f"{label}: estimate at completion exceeds budget at completion by {overrun_pct:.2f} percent (variance at completion {vac:.2f} USD)",
+                "Validate the estimate at completion, document the projected overrun and notify the contracting officer with a corrective action plan.")
+        if ((acwp > 0 and cpi < 0.90) or (bcws > 0 and spi < 0.90)) and var_ok == 0:
+            add("VAR_REPORT_MISSING", "high",
+                f"{label}: CPI {cpi:.3f} or SPI {spi:.3f} breached the 0.90 variance threshold without a formal variance analysis report",
+                "Prepare and submit the variance analysis report with root cause, impact and corrective action for each breached control account.")
+        if ipmdar == 0:
+            add("IPMDAR_SUBMISSION_DELINQUENT", "medium",
+                f"{label}: monthly IPMR / IPMDAR Format 1-5 data delivery is delinquent",
+                "Submit the delinquent IPMDAR Format 1-5 files and restore the monthly reporting cadence.")
+        if bac >= EVMS_MGMT_RESERVE_BAC_USD and mr <= 0.0:
+            add("MGMT_RESERVE_DEPLETED", "medium",
+                f"{label}: management reserve is fully exhausted on a major EVMS program",
+                "Review remaining risk exposure, document management reserve usage and assess whether an authorized baseline change is needed.")
+        cpi_watch = acwp > 0 and 0.85 <= cpi < 0.92
+        spi_watch = bcws > 0 and 0.85 <= spi < 0.92
+        if cpi_watch or spi_watch:
+            add("CPI_OR_SPI_WATCHLIST", "medium",
+                f"{label}: CPI {cpi:.3f} or SPI {spi:.3f} is in the 0.85 to 0.92 early-warning zone",
+                "Place the affected control accounts on the watchlist and track corrective actions before performance degrades further.")
+
+        findings.extend(found)
+        programs.append({
+            "id": int(r["id"]),
+            "org_id": _evms_org_int(r.get("org_id")),
+            "program_code": code,
+            "contract_number": str(r.get("contract_number") or ""),
+            "program_name": name,
+            "agency_name": str(r.get("agency_name") or ""),
+            "bac_usd": bac,
+            "bcws_usd": bcws,
+            "bcwp_usd": bcwp,
+            "acwp_usd": acwp,
+            "eac_usd": eac,
+            "mgmt_reserve_usd": mr,
+            "dcma_evms_validated": validated,
+            "ibr_completed": ibr_done,
+            "ibr_due_date": ibr_raw,
+            "ipmdar_current": ipmdar,
+            "var_submitted": var_ok,
+            "otb_unapproved": otb,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+            "cpi": cpi,
+            "spi": spi,
+            "vac_usd": vac,
+            "overrun_pct": overrun_pct,
+            "finding_count": len(found),
+            "status": "at_risk" if found else "healthy",
+            "_ibr_overdue": ibr_overdue,
+        })
+
+    findings.sort(key=lambda f: (EVMS_SEVERITY_ORDER.get(f["severity"], 9), f["program_code"], f["code"]))
+    crit_n = sum(1 for f in findings if f["severity"] == "critical")
+    high_n = sum(1 for f in findings if f["severity"] == "high")
+    med_n = sum(1 for f in findings if f["severity"] == "medium")
+    n = len(programs)
+    healthy = sum(1 for p in programs if p["finding_count"] == 0)
+    total_bac = round(sum(p["bac_usd"] for p in programs), 2)
+    total_eac = round(sum(p["eac_usd"] for p in programs), 2)
+    summary = {
+        "total_programs": n,
+        "healthy_programs": healthy,
+        "at_risk_programs": n - healthy,
+        "total_bac_usd": total_bac,
+        "total_eac_usd": total_eac,
+        "total_vac_usd": round(sum(p["vac_usd"] for p in programs), 2),
+        "unapproved_otb_programs": sum(1 for p in programs if p["otb_unapproved"] == 1),
+        "unvalidated_50m_programs": sum(
+            1 for p in programs if p["bac_usd"] >= EVMS_DCMA_VALIDATION_BAC_USD and p["dcma_evms_validated"] == 0),
+        "critical_cpi_programs": sum(1 for p in programs if p["acwp_usd"] > 0 and p["cpi"] < 0.85),
+        "overdue_ibr_programs": sum(1 for p in programs if p["_ibr_overdue"]),
+        "avg_cpi": round(sum(p["cpi"] for p in programs) / n, 3) if n else 0.0,
+        "avg_spi": round(sum(p["spi"] for p in programs) / n, 3) if n else 0.0,
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "total_findings": len(findings),
+        "evms_health_score": max(0, 100 - 18 * crit_n - 10 * high_n - 5 * med_n),
+    }
+    for p in programs:
+        p.pop("_ibr_overdue", None)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "summary": summary,
+        "programs": programs,
+        "findings": findings,
+        "frameworks": list(EVMS_FRAMEWORKS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-evms-eia748-cpi-spi-ibr-audit")
+def api_contracts_govcon_evms_eia748_cpi_spi_ibr_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_govcon_evms_eia748_cpi_spi_ibr_audit(org_id=org_id))
