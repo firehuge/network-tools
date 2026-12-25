@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 13.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone (315 Combined Posture Domains & Pillars + FERPA/COPPA EdTech DSA + Deception/DX-MACsec/Service-Mesh/NAT-PAT Suite)
+
+### Highlights
+- **215-Pillar Enterprise Server Posture Milestone — 315 Combined Posture Domains & Pillars (100 Network + 215 Server, `v1290-server-posture-215p-milestone`):**
+  - Added Server Pillars 211–215: Warranty/Lifecycle Exposure, CISA BOD/ISSO Readiness, Cloud Budget Governance, SNMPv3/DCIM Hygiene, and Alert Storm/Webhook Reliability.
+- **FERPA (34 CFR Part 99), COPPA (16 CFR Part 312) & Higher-Ed/EdTech Student DSA Auditor (`v1280-ferpa-coppa-edtech-dsa-audit`):**
+  - Added FERPA/COPPA Student Data-Sharing Agreement (DSA) & Subprocessor Auditor (`GET /api/v1/contracts/ferpa-coppa-edtech-dsa-audit` + `?format=md`), backed by `k_ferpa_coppa_edtech_dsas` and demo seed data.
+- **Enterprise Network & Firewall Milestone 13 Mega-Suite (`v1300-fw-milestone-13-mega-suite`):**
+  - Deception, Honeypot Canary & Lateral-Movement Traps Auditor.
+  - Cloud Direct Connect / ExpressRoute MACsec & Peering Auditor.
+  - Kubernetes Service Mesh (Istio/Cilium/Linkerd) STRICT mTLS & L7 AuthZ Auditor.
+  - Edge NAT/PAT Port-Exhaustion, Hairpin & Shadow-DNAT Exposure Auditor.
+
 ## 12.9.0-beta.1 (2026-12-25) — Triple-Bot Sweep (310 Combined Posture Domains & Pillars + EU NIS2/UK-CAF + PQC/MACsec/BMS/CDN Suite)
 
 ### Highlights

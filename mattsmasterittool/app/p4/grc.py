@@ -2630,6 +2630,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_vendor_sla_rma_escalation_audit", "Vendor RMA Escalation & Degraded Circuit Coverage", "ITIL Supplier Management / NIST SR-6", "/api/v1/compliance/server-vendor-sla-rma-escalation-audit", lambda: audit_server_vendor_sla_rma_escalation_audit()),
         ("server_timekeeping_project_effort_integrity", "IT Project Burn-Rate Overrun & Effort Integrity", "PMBOK Cost/Effort / DCAA Timekeeping", "/api/v1/compliance/server-timekeeping-project-effort-integrity-audit", lambda: audit_server_timekeeping_project_effort_integrity()),
         ("server_pki_key_crypto_hygiene_synthesis", "Server PKI Crypto Strength, ACME Deploy-Hook & CVE Risk", "NIST SP 800-52r2 / SC-12 / CNSA 2.0", "/api/v1/compliance/server-pki-key-crypto-hygiene-synthesis-audit", lambda: audit_server_pki_key_crypto_hygiene_synthesis()),
+        ("server_warranty_support_renewal_hygiene", "Server Warranty/Support Expiry & Public Exposure Governance", "ITIL Asset Lifecycle / NIST SA-22 / CM-8", "/api/v1/compliance/server-warranty-support-renewal-hygiene-audit", lambda: audit_server_warranty_support_renewal_hygiene()),
+        ("server_compliance_control_evidence_freshness", "Finding ISSO/Owner Attribution, BOD SLA & Control Hooks", "NIST CA-7 / FedRAMP ConMon / CISA BOD 22-01", "/api/v1/compliance/server-compliance-control-evidence-freshness-audit", lambda: audit_server_compliance_control_evidence_freshness()),
+        ("server_cloud_spend_budget_envelope_audit", "Cloud Account Sync, Orphan Cost & Budget Envelope Drift", "FinOps FOCUS / Cloud Cost Governance", "/api/v1/compliance/server-cloud-spend-budget-envelope-audit", lambda: audit_server_cloud_spend_budget_envelope_audit()),
+        ("server_snmpv3_exposure_and_inventory_hygiene", "SNMPv3 Migration Debt, Login Failures & DCIM Asset Tags", "CIS Control 1 / NIST SC-8 / DCIM Hygiene", "/api/v1/compliance/server-snmpv3-exposure-and-inventory-hygiene-audit", lambda: audit_server_snmpv3_exposure_and_inventory_hygiene()),
+        ("server_alert_storm_and_webhook_delivery_hygiene", "Alert Storm Suppression & Failed Webhook Delivery Audit", "SRE Alerting Hygiene / NIST IR-4", "/api/v1/compliance/server-alert-storm-and-webhook-delivery-hygiene-audit", lambda: audit_server_alert_storm_and_webhook_delivery_hygiene()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -7124,4 +7129,349 @@ def api_server_pki_key_crypto_hygiene_synthesis_audit(request: Request, format: 
     data = audit_server_pki_key_crypto_hygiene_synthesis()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Server PKI Crypto & ACME Deploy-Hook Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_warranty_support_renewal_hygiene() -> dict:
+    """Audit active CMDB assets for expired/imminent warranty/support without renewal_contract_id and undocumented public exposure."""
+    from ..db import q as _q
+    from datetime import date, timedelta
+    findings = []
+    horizon = date.today() + timedelta(days=30)
+    assets = _q("SELECT id, name, warranty_end, support_end, renewal_contract_id, public_exposed, exposure_note FROM assets")
+
+    expired_or_soon = 0
+    undocumented_public = 0
+    for a in assets:
+        for col, label in (("warranty_end", "warranty"), ("support_end", "support")):
+            dt_s = (a[col] or "").strip()[:10]
+            if dt_s and not a["renewal_contract_id"]:
+                try:
+                    if date.fromisoformat(dt_s) <= horizon:
+                        expired_or_soon += 1
+                        findings.append({
+                            "severity": "high",
+                            "code": "ASSET_SUPPORT_WARRANTY_RENEWAL_GAP",
+                            "resource": f"asset:{a['id']}",
+                            "detail": f"Asset '{a['name']}' {label} ends {dt_s} (<=30d) with no linked renewal_contract_id.",
+                        })
+                except ValueError:
+                    pass
+        if int(a["public_exposed"] or 0) == 1 and not (a["exposure_note"] or "").strip():
+            undocumented_public += 1
+            findings.append({
+                "severity": "high",
+                "code": "PUBLIC_EXPOSED_ASSET_MISSING_JUSTIFICATION",
+                "resource": f"asset:{a['id']}",
+                "detail": f"Publicly exposed asset '{a['name']}' has no documented exposure_note justification.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_warranty_support_renewal_hygiene",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "assets_total": len(assets),
+            "expired_or_soon": expired_or_soon,
+            "undocumented_public": undocumented_public,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_compliance_control_evidence_freshness() -> dict:
+    """Audit open Critical/High findings for missing owner/ISSO status, overdue BOD 22-01 deadlines, and unautomated high controls."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    today = date.today()
+    open_f = _q("SELECT id, title, severity, status, owner, isso_status, bod_due FROM findings")
+    controls = _q("SELECT id, control_id, severity, ansible_hook FROM controls")
+
+    overdue_bod = 0
+    unowned_high = 0
+    for f in open_f:
+        if (f["status"] or "").strip().lower() in ("closed", "fixed", "resolved", "remediated"):
+            continue
+        sev = (f["severity"] or "").strip().lower()
+        if sev in ("critical", "high") and not ((f["owner"] or "").strip() and (f["isso_status"] or "").strip()):
+            unowned_high += 1
+            findings.append({
+                "severity": "high",
+                "code": "OPEN_HIGH_FINDING_UNOWNED_OR_NO_ISSO",
+                "resource": f"finding:{f['id']}",
+                "detail": f"Open {f['severity']} finding '{f['title']}' lacks owner or isso_status attribution.",
+            })
+        bd = (f["bod_due"] or "").strip()[:10]
+        if bd:
+            try:
+                if date.fromisoformat(bd) < today:
+                    overdue_bod += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "CISA_BOD_REMEDIATION_OVERDUE",
+                        "resource": f"finding:{f['id']}",
+                        "detail": f"Open finding '{f['title']}' missed CISA BOD due date {bd}.",
+                    })
+            except ValueError:
+                pass
+
+    unautomated_controls = 0
+    for c in controls:
+        if (c["severity"] or "").strip().lower() in ("critical", "high") and not (c["ansible_hook"] or "").strip():
+            unautomated_controls += 1
+            findings.append({
+                "severity": "medium",
+                "code": "HIGH_CONTROL_MISSING_ANSIBLE_HOOK",
+                "resource": f"control:{c['control_id'] or c['id']}",
+                "detail": f"High/Critical control '{c['control_id']}' has no automated ansible_hook configured.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 8 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_compliance_control_evidence_freshness",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "findings_checked": len(open_f),
+            "unowned_high": unowned_high,
+            "overdue_bod": overdue_bod,
+            "unautomated_controls": unautomated_controls,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_cloud_spend_budget_envelope_audit() -> dict:
+    """Correlate cloud_accounts sync health, orphaned cloud_costs, and Cloud FY budget envelopes."""
+    from ..db import q as _q
+    findings = []
+    accts = _q("SELECT id, provider, name, status, last_sync FROM cloud_accounts")
+    costs = _q("SELECT id, account_id, cost FROM cloud_costs")
+    budgets = _q("SELECT fy, category, amount FROM budgets")
+
+    acct_ids = {a["id"] for a in accts}
+    unhealthy_accts = 0
+    for a in accts:
+        st = (a["status"] or "").strip().lower()
+        if st in ("error", "failed", "disconnected") or not (a["last_sync"] or "").strip():
+            unhealthy_accts += 1
+            findings.append({
+                "severity": "high",
+                "code": "CLOUD_ACCOUNT_SYNC_UNHEALTHY",
+                "resource": f"cloud_account:{a['id']}",
+                "detail": f"Cloud account '{a['name']}' ({a['provider']}) has status='{a['status']}' or empty last_sync.",
+            })
+
+    orphan_costs = 0
+    total_cloud_spend = 0.0
+    for c in costs:
+        total_cloud_spend += float(c["cost"] or 0.0)
+        if c["account_id"] not in acct_ids:
+            orphan_costs += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ORPHAN_CLOUD_COST_RECORD",
+                "resource": f"cloud_cost:{c['id']}",
+                "detail": f"Cloud cost row {c['id']} (${float(c['cost'] or 0):.2f}) references unknown account_id {c['account_id']}.",
+            })
+
+    cloud_budget = sum(float(b["amount"] or 0.0) for b in budgets if "cloud" in (b["category"] or "").strip().lower())
+    budget_overrun = False
+    if cloud_budget > 0 and total_cloud_spend > cloud_budget:
+        budget_overrun = True
+        findings.append({
+            "severity": "high",
+            "code": "CLOUD_SPEND_EXCEEDS_BUDGET_ENVELOPE",
+            "resource": "budget:Cloud",
+            "detail": f"Recorded cloud spend (${total_cloud_spend:,.2f}) exceeds Cloud budget envelope (${cloud_budget:,.2f}).",
+        })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_cloud_spend_budget_envelope_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "accounts_total": len(accts),
+            "unhealthy_accts": unhealthy_accts,
+            "orphan_costs": orphan_costs,
+            "total_cloud_spend": round(total_cloud_spend, 2),
+            "cloud_budget": round(cloud_budget, 2),
+            "budget_overrun": budget_overrun,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_snmpv3_exposure_and_inventory_hygiene() -> dict:
+    """Audit SNMPv3 migration debt, SNMP login failures, and physical asset site/asset_tag DCIM completeness."""
+    from ..db import q as _q
+    findings = []
+    assets = _q("SELECT id, name, site, is_virtual, asset_tag, snmp_v3, snmp_needs_v3, snmp_login_failed FROM assets")
+
+    snmpv3_debt = 0
+    snmp_login_fail = 0
+    missing_dcim = 0
+    for a in assets:
+        if int(a["snmp_needs_v3"] or 0) == 1 and int(a["snmp_v3"] or 0) == 0:
+            snmpv3_debt += 1
+            findings.append({
+                "severity": "high",
+                "code": "ASSET_SNMPV3_MIGRATION_DEBT",
+                "resource": f"asset:{a['id']}",
+                "detail": f"Asset '{a['name']}' is flagged snmp_needs_v3=1 but SNMPv3 is not enabled.",
+            })
+        if int(a["snmp_login_failed"] or 0) == 1:
+            snmp_login_fail += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ASSET_SNMP_LOGIN_FAILURE",
+                "resource": f"asset:{a['id']}",
+                "detail": f"Asset '{a['name']}' is reporting active SNMP authentication failures.",
+            })
+        if int(a["is_virtual"] or 0) == 0 and (not (a["site"] or "").strip() or not (a["asset_tag"] or "").strip()):
+            missing_dcim += 1
+            findings.append({
+                "severity": "medium",
+                "code": "PHYSICAL_ASSET_MISSING_DCIM_METADATA",
+                "resource": f"asset:{a['id']}",
+                "detail": f"Physical asset '{a['name']}' lacks site or asset_tag DCIM inventory metadata.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_snmpv3_exposure_and_inventory_hygiene",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "assets_total": len(assets),
+            "snmpv3_debt": snmpv3_debt,
+            "snmp_login_fail": snmp_login_fail,
+            "missing_dcim": missing_dcim,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_alert_storm_and_webhook_delivery_hygiene() -> dict:
+    """Detect unresolved alert storms (repeat_count>=5), unacked Critical/High alerts, and failed webhook deliveries."""
+    from ..db import q as _q
+    findings = []
+    alerts = _q("SELECT id, kind, severity, message, resolved_ts, acked_by, repeat_count FROM alerts")
+    deliveries = _q("SELECT id, hook_id, event, status, code FROM webhook_deliveries")
+
+    alert_storms = 0
+    unacked_high = 0
+    for al in alerts:
+        if (al["resolved_ts"] or "").strip():
+            continue
+        if int(al["repeat_count"] or 0) >= 5:
+            alert_storms += 1
+            findings.append({
+                "severity": "high",
+                "code": "UNRESOLVED_ALERT_STORM_REPEAT",
+                "resource": f"alert:{al['id']}",
+                "detail": f"Unresolved alert '{al['kind']}' has fired {al['repeat_count']} times without suppression.",
+            })
+        if (al["severity"] or "").strip().lower() in ("critical", "high") and not (al["acked_by"] or "").strip():
+            unacked_high += 1
+            findings.append({
+                "severity": "medium",
+                "code": "UNACKED_HIGH_SEVERITY_ALERT",
+                "resource": f"alert:{al['id']}",
+                "detail": f"Unresolved {al['severity']} alert '{al['kind']}' has not been acknowledged.",
+            })
+
+    failed_webhooks = 0
+    for d in deliveries:
+        code = int(d["code"] or 0)
+        st = (d["status"] or "").strip().lower()
+        if code >= 400 or st in ("failed", "error"):
+            failed_webhooks += 1
+            findings.append({
+                "severity": "high",
+                "code": "WEBHOOK_DELIVERY_FAILURE",
+                "resource": f"webhook_delivery:{d['id']}",
+                "detail": f"Webhook delivery {d['id']} for event '{d['event']}' failed (status={d['status']}, HTTP {code}).",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_alert_storm_and_webhook_delivery_hygiene",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "alerts_total": len(alerts),
+            "alert_storms": alert_storms,
+            "unacked_high": unacked_high,
+            "failed_webhooks": failed_webhooks,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-warranty-support-renewal-hygiene-audit")
+def api_server_warranty_support_renewal_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_warranty_support_renewal_hygiene()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Warranty, Support & Public Exposure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-compliance-control-evidence-freshness-audit")
+def api_server_compliance_control_evidence_freshness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_compliance_control_evidence_freshness()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Compliance Control & Finding Evidence Freshness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-cloud-spend-budget-envelope-audit")
+def api_server_cloud_spend_budget_envelope_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cloud_spend_budget_envelope_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Cloud Spend & Budget Envelope Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-snmpv3-exposure-and-inventory-hygiene-audit")
+def api_server_snmpv3_exposure_and_inventory_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_snmpv3_exposure_and_inventory_hygiene()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("SNMPv3 Migration & DCIM Inventory Hygiene Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-alert-storm-and-webhook-delivery-hygiene-audit")
+def api_server_alert_storm_and_webhook_delivery_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_alert_storm_and_webhook_delivery_hygiene()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Alert Storm & Webhook Delivery Hygiene Audit", data), media_type="text/markdown")
     return JSONResponse(data)

@@ -555,6 +555,7 @@ def migrate():
         c.executescript(EU_AI_ACT_SCHEMA)
         c.executescript(FDA_GXP_SCHEMA)
         c.executescript(NIS2_UKCAF_SCHEMA)
+        c.executescript(FERPA_DSA_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -23370,5 +23371,375 @@ def api_contracts_nis2_ukcaf_entity_audit(request: Request):
             render_nis2_ukcaf_entity_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nis2-ukcaf-entity-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+FERPA_DSA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ferpa_coppa_edtech_dsas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    dsa_code TEXT NOT NULL,
+    vendor_platform_name TEXT NOT NULL,
+    institution_tier TEXT NOT NULL DEFAULT 'k12_district',
+    regime_scope TEXT NOT NULL DEFAULT 'ferpa',
+    dsa_signed INTEGER NOT NULL DEFAULT 0,
+    dsa_expiry_date TEXT,
+    handles_under_13_pii INTEGER NOT NULL DEFAULT 0,
+    verifiable_parental_consent_active INTEGER NOT NULL DEFAULT 0,
+    no_targeted_ads_clause INTEGER NOT NULL DEFAULT 0,
+    subprocessor_list_current_date TEXT,
+    unapproved_subprocessors_count INTEGER NOT NULL DEFAULT 0,
+    data_deletion_sla_days INTEGER NOT NULL DEFAULT 30,
+    breach_notify_sla_hours INTEGER NOT NULL DEFAULT 72,
+    hecvat_assessment_date TEXT,
+    directory_optout_enforced INTEGER NOT NULL DEFAULT 0,
+    encryption_at_rest_transit INTEGER NOT NULL DEFAULT 0,
+    dsa_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+FERPA_DSA_TIERS = ("k12_district", "higher_ed_university", "state_ed_agency", "edtech_saas")
+
+
+FERPA_DSA_REGIMES = ("ferpa", "coppa", "dual_ferpa_coppa")
+
+
+FERPA_DSA_STATUSES = ("pass", "warn", "fail")
+
+
+FERPA_DSA_CROSSWALK_IDS = [
+    "FERPA (34 CFR Part 99)",
+    "COPPA (16 CFR Part 312)",
+    "SDPC National DPA",
+    "EDUCAUSE HECVAT",
+    "NIST SP 800-53 Rev 5",
+]
+
+
+FERPA_DSA_FAIL_PENALTY = 25
+
+
+FERPA_DSA_WARN_PENALTY = 8
+
+
+FERPA_DSA_EXPIRY_WARN_DAYS = 60
+
+
+FERPA_DSA_DELETION_FAIL_DAYS = 60
+
+
+FERPA_DSA_DELETION_WARN_DAYS = 30
+
+
+FERPA_DSA_BREACH_FAIL_HOURS = 72
+
+
+FERPA_DSA_ANNUAL_REVIEW_DAYS = 365
+
+
+def ensure_ferpa_coppa_edtech_dsa_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(FERPA_DSA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ferpa_dsa_age(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return max(0, (today - d).days)
+
+
+def _ferpa_dsa_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_ferpa_coppa_edtech_dsa_audit(institution_tier: str = "", regime_scope: str = "", status: str = "",
+                                      under_13_only=None, unsigned_or_expired_only=None, contract_id: int = 0) -> dict:
+    """Audit K-12, higher-ed, state education agency and EdTech student data-sharing agreements against FERPA (34 CFR Part 99), COPPA (16 CFR Part 312), subprocessor and deletion controls."""
+    ensure_ferpa_coppa_edtech_dsa_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(institution_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in FERPA_DSA_TIERS:
+        tier_filter = ""
+    regime_filter = str(regime_scope or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if regime_filter not in FERPA_DSA_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in FERPA_DSA_STATUSES:
+        status_filter = ""
+    under13_filter = _vt_bool_filter(under_13_only) == 1
+    unsigned_filter = _vt_bool_filter(unsigned_or_expired_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, dsa_code, vendor_platform_name, institution_tier, regime_scope, "
+        "dsa_signed, dsa_expiry_date, handles_under_13_pii, verifiable_parental_consent_active, "
+        "no_targeted_ads_clause, subprocessor_list_current_date, unapproved_subprocessors_count, "
+        "data_deletion_sla_days, breach_notify_sla_hours, hecvat_assessment_date, directory_optout_enforced, "
+        "encryption_at_rest_transit, dsa_owner, notes, created_at, updated_at "
+        "FROM k_ferpa_coppa_edtech_dsas ORDER BY dsa_code, id"
+    )
+
+    dsas: list[dict] = []
+    for r in rows:
+        did = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("dsa_code") or "").strip()
+        name = str(r.get("vendor_platform_name") or "").strip()
+        tier = str(r.get("institution_tier") or "").strip().lower()
+        regime = str(r.get("regime_scope") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, regime_id, detail):
+            found.append({"severity": severity, "code": fcode, "regime": regime_id, "detail": detail})
+
+        signed = 1 if _bcp_flag(r.get("dsa_signed"), 0) else 0
+        if signed == 0:
+            add("fail", "dsa_not_signed", "ferpa_99_31",
+                f"{label}: no written data-sharing agreement designating the vendor as a school official (34 CFR 99.31(a)(1)(i)(B))")
+
+        expiry_raw = str(r.get("dsa_expiry_date") or "").strip()
+        expiry_d = _vt_date(expiry_raw)
+        days_to_expiry = (expiry_d - today).days if expiry_d is not None else None
+        expired = days_to_expiry is None or days_to_expiry < 0
+        if days_to_expiry is None:
+            add("fail", "dsa_expired", "ferpa_99_31",
+                f"{label}: data-sharing agreement expiry date is missing or invalid")
+        elif days_to_expiry < 0:
+            add("fail", "dsa_expired", "ferpa_99_31",
+                f"{label}: data-sharing agreement expired {-days_to_expiry} day(s) ago")
+        elif days_to_expiry <= FERPA_DSA_EXPIRY_WARN_DAYS:
+            add("warn", "dsa_expiring_soon", "ferpa_99_31",
+                f"{label}: data-sharing agreement expires in {days_to_expiry} day(s), within 60 days")
+
+        under13 = 1 if _bcp_flag(r.get("handles_under_13_pii"), 0) else 0
+        vpc = 1 if _bcp_flag(r.get("verifiable_parental_consent_active"), 0) else 0
+        vpc_gap = under13 == 1 and vpc == 0
+        if vpc_gap:
+            add("fail", "coppa_vpc_missing", "coppa_312_5",
+                f"{label}: platform handles personal information from children under 13 without verifiable parental consent or school-authorized consent (16 CFR 312.5)")
+
+        ads = 1 if _bcp_flag(r.get("no_targeted_ads_clause"), 0) else 0
+        if ads == 0:
+            add("fail", "targeted_ads_clause_missing", "student_privacy_pledge",
+                f"{label}: agreement lacks a no-targeted-advertising clause; behavioral profiling or commercial use of student data is not prohibited")
+
+        sub_raw = str(r.get("subprocessor_list_current_date") or "").strip()
+        days_sub = _ferpa_dsa_age(sub_raw, today)
+        if days_sub is None:
+            add("warn", "subprocessor_list_stale", "ferpa_99_33",
+                f"{label}: annual subprocessor disclosure date is missing or invalid")
+        elif days_sub > FERPA_DSA_ANNUAL_REVIEW_DAYS:
+            add("warn", "subprocessor_list_stale", "ferpa_99_33",
+                f"{label}: last annual subprocessor disclosure was {days_sub} days ago, more than 365 days")
+
+        unapproved = max(0, _ci_int(r.get("unapproved_subprocessors_count"), 0))
+        if unapproved > 0:
+            add("fail", "unapproved_subprocessors", "ferpa_99_33",
+                f"{label}: {unapproved} subprocessor(s) receive student data without institutional approval (unauthorized redisclosure, 34 CFR 99.33)")
+
+        deletion = max(0, _ci_int(r.get("data_deletion_sla_days"), 0))
+        if deletion > FERPA_DSA_DELETION_FAIL_DAYS:
+            add("fail", "deletion_sla_excessive", "sdpc_dpa",
+                f"{label}: student data deletion SLA is {deletion} days after contract end or request, more than 60 days")
+        elif deletion > FERPA_DSA_DELETION_WARN_DAYS:
+            add("warn", "deletion_sla_elevated", "sdpc_dpa",
+                f"{label}: student data deletion SLA is {deletion} days, above the 30-day target")
+
+        breach = max(0, _ci_int(r.get("breach_notify_sla_hours"), 0))
+        if breach > FERPA_DSA_BREACH_FAIL_HOURS:
+            add("fail", "breach_notify_sla_excessive", "nist_800_53_ir6",
+                f"{label}: breach notification SLA is {breach} hours, more than 72 hours")
+
+        hecvat_raw = str(r.get("hecvat_assessment_date") or "").strip()
+        days_hecvat = _ferpa_dsa_age(hecvat_raw, today)
+        if days_hecvat is None:
+            add("warn", "hecvat_assessment_stale", "educause_hecvat",
+                f"{label}: HECVAT security assessment date is missing or invalid")
+        elif days_hecvat > FERPA_DSA_ANNUAL_REVIEW_DAYS:
+            add("warn", "hecvat_assessment_stale", "educause_hecvat",
+                f"{label}: last HECVAT security assessment was {days_hecvat} days ago, more than 365 days")
+
+        optout = 1 if _bcp_flag(r.get("directory_optout_enforced"), 0) else 0
+        if optout == 0:
+            add("fail", "directory_optout_not_enforced", "ferpa_99_37",
+                f"{label}: directory information opt-out requests are not enforced (34 CFR 99.37)")
+
+        enc = 1 if _bcp_flag(r.get("encryption_at_rest_transit"), 0) else 0
+        if enc == 0:
+            add("fail", "encryption_missing", "nist_800_53_sc28",
+                f"{label}: student data is not encrypted both at rest and in transit")
+
+        fails = sum(1 for f in found if f["severity"] == "fail")
+        warns = sum(1 for f in found if f["severity"] == "warn")
+        score = max(0, 100 - FERPA_DSA_FAIL_PENALTY * fails - FERPA_DSA_WARN_PENALTY * warns)
+        computed = "fail" if fails else ("warn" if warns else "pass")
+
+        dsas.append({
+            "dsa_id": did, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "dsa_code": code, "vendor_platform_name": name,
+            "institution_tier": tier, "regime_scope": regime,
+            "dsa_signed": signed,
+            "dsa_expiry_date": expiry_raw or None,
+            "days_to_dsa_expiry": days_to_expiry,
+            "expired": bool(expired),
+            "unsigned_or_expired": bool(signed == 0 or expired),
+            "handles_under_13_pii": under13,
+            "verifiable_parental_consent_active": vpc,
+            "coppa_vpc_gap": bool(vpc_gap),
+            "no_targeted_ads_clause": ads,
+            "subprocessor_list_current_date": sub_raw or None,
+            "days_since_subprocessor_list": days_sub,
+            "unapproved_subprocessors_count": unapproved,
+            "data_deletion_sla_days": deletion,
+            "breach_notify_sla_hours": breach,
+            "hecvat_assessment_date": hecvat_raw or None,
+            "days_since_hecvat": days_hecvat,
+            "directory_optout_enforced": optout,
+            "encryption_at_rest_transit": enc,
+            "dsa_owner": str(r.get("dsa_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "fail_findings": fails, "warn_findings": warns,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if cid_filter > 0:
+        dsas = [x for x in dsas if _ci_int(x.get("contract_id"), 0) == cid_filter]
+    if tier_filter:
+        dsas = [x for x in dsas if x["institution_tier"] == tier_filter]
+    if regime_filter:
+        dsas = [x for x in dsas if x["regime_scope"] == regime_filter]
+    if status_filter:
+        dsas = [x for x in dsas if x["status"] == status_filter]
+    if under13_filter:
+        dsas = [x for x in dsas if x["handles_under_13_pii"] == 1]
+    if unsigned_filter:
+        dsas = [x for x in dsas if x["unsigned_or_expired"]]
+
+    n = len(dsas)
+    breakdown = {k: sum(1 for x in dsas if x["institution_tier"] == k) for k in FERPA_DSA_TIERS}
+    other = sum(1 for x in dsas if x["institution_tier"] not in FERPA_DSA_TIERS)
+    if other:
+        breakdown["other"] = other
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "institution_tier": tier_filter or None,
+            "regime_scope": regime_filter or None,
+            "status": status_filter or None,
+            "under_13_only": under13_filter,
+            "unsigned_or_expired_only": unsigned_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_dsas": n,
+            "pass_count": sum(1 for x in dsas if x["status"] == "pass"),
+            "warn_count": sum(1 for x in dsas if x["status"] == "warn"),
+            "fail_count": sum(1 for x in dsas if x["status"] == "fail"),
+            "avg_score": round(sum(x["score"] for x in dsas) / n, 1) if n else 100.0,
+            "under_13_count": sum(1 for x in dsas if x["handles_under_13_pii"] == 1),
+            "unsigned_or_expired_count": sum(1 for x in dsas if x["unsigned_or_expired"]),
+            "coppa_vpc_gap_count": sum(1 for x in dsas if x["coppa_vpc_gap"]),
+            "unapproved_subprocessor_total": sum(x["unapproved_subprocessors_count"] for x in dsas),
+            "ad_clause_gap_count": sum(1 for x in dsas if x["no_targeted_ads_clause"] == 0),
+            "institution_breakdown": breakdown,
+        },
+        "dsas": dsas,
+        "crosswalk_ids": list(FERPA_DSA_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100, subtracts 25 per fail finding and 8 per warn finding, floored at 0",
+            "status is fail when any fail finding exists, warn when only warn findings exist, else pass",
+            "a missing or past data-sharing agreement expiry date fails; an expiry within 60 days warns",
+            "a deletion SLA above 60 days fails; a deletion SLA above 30 and up to 60 days warns",
+            "a missing subprocessor disclosure or HECVAT assessment, or one older than 365 days, warns",
+            "unsigned_or_expired_only includes agreements that are unsigned or whose expiry date is missing or past",
+        ],
+    }
+
+
+def render_ferpa_coppa_edtech_dsa_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ferpa_dsa_md
+    lines = [
+        "# Executive FERPA, COPPA & EdTech Student Data-Sharing Agreement Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Data-sharing agreements audited: {s['total_dsas']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average score: {s['avg_score']} / 100",
+        f"- Agreements handling under-13 personal information: {s['under_13_count']}",
+        f"- Unsigned or expired agreements: {s['unsigned_or_expired_count']}",
+        f"- COPPA verifiable parental consent gaps: {s['coppa_vpc_gap_count']}",
+        f"- Unapproved subprocessors: {s['unapproved_subprocessor_total']}",
+        f"- Agreements missing the no-targeted-advertising clause: {s['ad_clause_gap_count']}",
+        "- Institution tier breakdown: " + ", ".join(f"{k} {v}" for k, v in s["institution_breakdown"].items()),
+        "",
+        "## Agreements",
+        "",
+        "| DSA | Vendor platform | Institution tier | Regime | Score | Status | Days to DSA expiry | Days since HECVAT |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["dsas"]:
+        lines.append(
+            f"| {md(x['dsa_code'])} | {md(x['vendor_platform_name'])} | {md(x['institution_tier'])} | {md(x['regime_scope'])} | "
+            f"{x['score']} | {x['status']} | {dv(x['days_to_dsa_expiry'])} | {dv(x['days_since_hecvat'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["dsas"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['dsa_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ferpa-coppa-edtech-dsa-audit")
+def api_contracts_ferpa_coppa_edtech_dsa_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ferpa_coppa_edtech_dsa_audit(
+        institution_tier=p.get("institution_tier") or "", regime_scope=p.get("regime_scope") or "",
+        status=p.get("status") or "", under_13_only=p.get("under_13_only"),
+        unsigned_or_expired_only=p.get("unsigned_or_expired_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ferpa_coppa_edtech_dsa_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ferpa-coppa-edtech-dsa-audit.md"'},
         )
     return JSONResponse(rep)
