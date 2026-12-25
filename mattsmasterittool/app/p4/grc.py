@@ -2700,6 +2700,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_api_pii_grant_governance_and_staleness_audit", "API PII Disclosure Grant Governance & Staleness", "Privacy Governance / PII Access Control", "/api/v1/compliance/server-api-pii-grant-governance-and-staleness-audit", lambda: audit_server_api_pii_grant_governance_and_staleness_audit()),
         ("server_vuln_due_date_slip_and_sla_extension_audit", "Vulnerability Remediation Due-Date Slip & SLA Extensions", "Vulnerability Management / SLA Drift", "/api/v1/compliance/server-vuln-due-date-slip-and-sla-extension-audit", lambda: audit_server_vuln_due_date_slip_and_sla_extension_audit()),
         ("server_application_cmdb_ownership_and_mapping_audit", "Application CMDB Ownership & Asset Dependency Mapping", "CMDB Integrity / Service Ownership", "/api/v1/compliance/server-application-cmdb-ownership-and-mapping-audit", lambda: audit_server_application_cmdb_ownership_and_mapping_audit()),
+        ("server_ai_inference_redaction_and_provenance_audit", "AI Inference Prompt Redaction & Model Provenance", "AI Governance / Prompt Privacy", "/api/v1/compliance/server-ai-inference-redaction-and-provenance-audit", lambda: audit_server_ai_inference_redaction_and_provenance_audit()),
+        ("server_api_gateway_error_burst_and_latency_audit", "API Gateway 5xx Error Burst, Auth Failures & Latency", "API Resilience / Threat Telemetry", "/api/v1/compliance/server-api-gateway-error-burst-and-latency-audit", lambda: audit_server_api_gateway_error_burst_and_latency_audit()),
+        ("server_asset_tls_cert_watch_coverage_audit", "Asset TLS Certificate Watch Coverage & Orphan Hygiene", "PKI / Certificate Lifecycle", "/api/v1/compliance/server-asset-tls-cert-watch-coverage-audit", lambda: audit_server_asset_tls_cert_watch_coverage_audit()),
+        ("server_asset_package_sbom_provenance_and_staleness_audit", "Asset Package SBOM Provenance & Inventory Staleness", "Supply Chain / Endpoint SBOM", "/api/v1/compliance/server-asset-package-sbom-provenance-and-staleness-audit", lambda: audit_server_asset_package_sbom_provenance_and_staleness_audit()),
+        ("server_auth_event_anomaly_and_breakglass_audit", "Auth Event Anomaly, Break-Glass & Source IP Attribution", "Identity Telemetry / Break-Glass", "/api/v1/compliance/server-auth-event-anomaly-and-breakglass-audit", lambda: audit_server_auth_event_anomaly_and_breakglass_audit()),
+        ("server_cert_renewal_milestone_sla_and_ownership_audit", "Certificate Renewal Milestone SLA & Ticket Ownership", "PKI / Renewal Governance", "/api/v1/compliance/server-cert-renewal-milestone-sla-and-ownership-audit", lambda: audit_server_cert_renewal_milestone_sla_and_ownership_audit()),
+        ("server_cfg_export_destination_tls_and_secret_hygiene_audit", "Config Export Destination TLS Verify & Secret Hygiene", "Configuration Backup / Egress Security", "/api/v1/compliance/server-cfg-export-destination-tls-and-secret-hygiene-audit", lambda: audit_server_cfg_export_destination_tls_and_secret_hygiene_audit()),
+        ("server_cfg_target_legacy_ssh_and_tls_verify_audit", "Config Backup Target Legacy SHA-1 SSH & TLS Verify", "Configuration Management / Crypto", "/api/v1/compliance/server-cfg-target-legacy-ssh-and-tls-verify-audit", lambda: audit_server_cfg_target_legacy_ssh_and_tls_verify_audit()),
+        ("server_change_model_approval_and_backout_governance_audit", "Standard Change Model Backout, Test Plan & Approval", "ITSM / Change Governance", "/api/v1/compliance/server-change-model-approval-and-backout-governance-audit", lambda: audit_server_change_model_approval_and_backout_governance_audit()),
+        ("server_cloud_inv_connector_sync_and_posture_findings_audit", "Cloud Inventory Connector Sync & Posture Evidence Hash", "Multi-Cloud CSPM / Inventory", "/api/v1/compliance/server-cloud-inv-connector-sync-and-posture-findings-audit", lambda: audit_server_cloud_inv_connector_sync_and_posture_findings_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -11986,6 +11996,891 @@ async def api_server_application_cmdb_ownership_and_mapping_audit(request: Reque
     from . import tenancy as _ten
     _ten.api_auth(request, "compliance:read")
     data = audit_server_application_cmdb_ownership_and_mapping_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 281: AI Inference Redaction & Model Provenance ────────────────────
+
+def audit_server_ai_inference_redaction_and_provenance_audit() -> dict:
+    """NIST AI RMF / SP 800-53 SI-12 & ISO/IEC 42001 AI Inference Redaction & Provenance Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q(
+                """
+                SELECT id, ts, provider, model, model_digest, prompt_sha,
+                       prompt_redacted, state, reason, requested_by, tenant_id
+                FROM ai_runs ORDER BY id DESC LIMIT 500
+                """
+            )
+        ]
+    except Exception:
+        rows = []
+
+    unredacted = unpinned = errored = 0
+    for r in rows:
+        rid = r.get("id")
+        model = str(r.get("model") or "unknown")
+        provider = str(r.get("provider") or "unknown")
+        if int(r.get("prompt_redacted") or 0) == 0 or not str(r.get("prompt_sha") or "").strip():
+            unredacted += 1
+            findings.append({
+                "id": f"AI-REDACT-{rid}",
+                "code": f"AI-REDACT-{rid}",
+                "resource": f"AI-REDACT-{rid}",
+                "detail": f"AI inference run #{rid} ({provider}/{model}) lacks verified prompt redaction or SHA-256",
+                "severity": "critical",
+                "title": f"AI inference run #{rid} ({provider}/{model}) lacks verified prompt redaction or SHA-256",
+                "control": "NIST SP 800-53 SI-12 / NIST AI RMF GOVERN-1.5 / ISO 42001",
+                "remediation": "Enforce PII/secret prompt redaction and record prompt_sha before model invocation.",
+            })
+        if not str(r.get("model_digest") or "").strip():
+            unpinned += 1
+            findings.append({
+                "id": f"AI-DIGEST-{rid}",
+                "code": f"AI-DIGEST-{rid}",
+                "resource": f"AI-DIGEST-{rid}",
+                "detail": f"AI inference run #{rid} ({provider}/{model}) executed without pinned model_digest",
+                "severity": "high",
+                "title": f"AI inference run #{rid} ({provider}/{model}) executed without pinned model_digest",
+                "control": "NIST AI RMF MAP-2.3 / SLSA Provenance / ISO 42001",
+                "remediation": "Record cryptographic model_digest on every AI run for reproducible audit provenance.",
+            })
+        st = str(r.get("state") or "").lower()
+        if st in ("error", "failed"):
+            errored += 1
+            findings.append({
+                "id": f"AI-ERR-{rid}",
+                "code": f"AI-ERR-{rid}",
+                "resource": f"AI-ERR-{rid}",
+                "detail": f"AI inference run #{rid} ({provider}/{model}) ended in state '{st}'",
+                "severity": "medium",
+                "title": f"AI inference run #{rid} ({provider}/{model}) ended in state '{st}'",
+                "control": "NIST SP 800-53 SI-11 / AU-6",
+                "remediation": "Investigate provider timeout/failure and verify fallback handling.",
+            })
+
+    score = max(0, 100 - unredacted * 25 - unpinned * 15 - errored * 5)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_ai_inference_redaction_and_provenance_audit",
+        "title": "AI Inference Prompt Redaction & Model Provenance",
+        "score": score,
+        "status": status,
+        "summary": {
+            "runs_checked": len(rows),
+            "unredacted_runs": unredacted,
+            "unpinned_model_runs": unpinned,
+            "errored_runs": errored,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-ai-inference-redaction-and-provenance-audit")
+async def api_server_ai_inference_redaction_and_provenance_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ai_inference_redaction_and_provenance_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 282: API Gateway 5xx Error Burst, Auth Failures & Latency ─────────
+
+def audit_server_api_gateway_error_burst_and_latency_audit() -> dict:
+    """NIST SP 800-53 SI-4 / AU-6 & SOC 2 CC7.2 API Gateway Error Burst & Latency Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q("SELECT id, ts, client_id, method, path, status, ip, ms FROM api_requests ORDER BY id DESC LIMIT 500")
+        ]
+    except Exception:
+        rows = []
+
+    err_5xx = auth_fail = slow_req = 0
+    for r in rows:
+        rid = r.get("id")
+        st = int(r.get("status") or 0)
+        ms = int(r.get("ms") or 0)
+        path = str(r.get("path") or "/")
+        method = str(r.get("method") or "GET")
+        if st >= 500:
+            err_5xx += 1
+            findings.append({
+                "id": f"API-5XX-{rid}",
+                "code": f"API-5XX-{rid}",
+                "resource": f"API-5XX-{rid}",
+                "detail": f"API server error {st} on {method} {path} (req #{rid})",
+                "severity": "critical",
+                "title": f"API server error {st} on {method} {path} (req #{rid})",
+                "control": "NIST SP 800-53 SI-4 / SI-11 / SOC 2 A1.2",
+                "remediation": "Inspect server stack trace and add circuit-breaker/input validation.",
+            })
+        elif st in (401, 403):
+            auth_fail += 1
+        if ms >= 5000:
+            slow_req += 1
+            findings.append({
+                "id": f"API-SLOW-{rid}",
+                "code": f"API-SLOW-{rid}",
+                "resource": f"API-SLOW-{rid}",
+                "detail": f"API latency spike ({ms} ms) on {method} {path} (req #{rid})",
+                "severity": "high",
+                "title": f"API latency spike ({ms} ms) on {method} {path} (req #{rid})",
+                "control": "NIST SP 800-53 SC-5 / SOC 2 A1.2",
+                "remediation": "Profile slow query or add pagination/timeout enforcement.",
+            })
+    if auth_fail >= 3:
+        findings.append({
+            "id": "API-AUTH-BURST",
+                "code": "API-AUTH-BURST",
+                "resource": "API-AUTH-BURST",
+                "detail": f"Elevated API 401/403 authorization failures ({auth_fail} recent requests)",
+            "severity": "high",
+            "title": f"Elevated API 401/403 authorization failures ({auth_fail} recent requests)",
+            "control": "NIST SP 800-53 AC-7 / SI-4",
+            "remediation": "Review failing API tokens and block abusive client IPs.",
+        })
+
+    score = max(0, 100 - err_5xx * 20 - slow_req * 15 - (15 if auth_fail >= 3 else 0))
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_api_gateway_error_burst_and_latency_audit",
+        "title": "API Gateway 5xx Error Burst, Auth Failures & Latency",
+        "score": score,
+        "status": status,
+        "summary": {
+            "requests_checked": len(rows),
+            "server_5xx_count": err_5xx,
+            "auth_401_403_count": auth_fail,
+            "slow_requests_5s_plus": slow_req,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-api-gateway-error-burst-and-latency-audit")
+async def api_server_api_gateway_error_burst_and_latency_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_api_gateway_error_burst_and_latency_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 283: Asset TLS Certificate Watch Coverage & Orphan Hygiene ────────
+
+def audit_server_asset_tls_cert_watch_coverage_audit() -> dict:
+    """NIST SP 800-53 SC-12 / SC-17 & PCI-DSS v4.0 4.2.1 Asset TLS Cert Watch Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        asset_ids = {int(r["id"]) for r in _q("SELECT id FROM assets")}
+    except Exception:
+        asset_ids = set()
+    try:
+        rows = [dict(r) for r in _q("SELECT asset_id, ports, paths FROM asset_cert_watch ORDER BY asset_id")]
+    except Exception:
+        rows = []
+
+    empty_watch = orphaned = 0
+    for r in rows:
+        aid = int(r.get("asset_id") or 0)
+        ports = str(r.get("ports") or "").strip()
+        paths = str(r.get("paths") or "").strip()
+        if aid not in asset_ids:
+            orphaned += 1
+            findings.append({
+                "id": f"CERTWATCH-ORPHAN-{aid}",
+                "code": f"CERTWATCH-ORPHAN-{aid}",
+                "resource": f"CERTWATCH-ORPHAN-{aid}",
+                "detail": f"TLS certificate watch references non-existent asset #{aid}",
+                "severity": "high",
+                "title": f"TLS certificate watch references non-existent asset #{aid}",
+                "control": "NIST SP 800-53 CM-8 / SC-12",
+                "remediation": "Remove stale certificate watch entry or restore the CMDB asset record.",
+            })
+        if (not ports or ports in ("[]", "{}")) and (not paths or paths in ("[]", "{}")):
+            empty_watch += 1
+            findings.append({
+                "id": f"CERTWATCH-EMPTY-{aid}",
+                "code": f"CERTWATCH-EMPTY-{aid}",
+                "resource": f"CERTWATCH-EMPTY-{aid}",
+                "detail": f"Asset #{aid} TLS cert watch has no ports or certificate paths configured",
+                "severity": "critical",
+                "title": f"Asset #{aid} TLS cert watch has no ports or certificate paths configured",
+                "control": "NIST SP 800-53 SC-12 / SC-17 / PCI-DSS 4.2.1",
+                "remediation": "Configure explicit TLS ports (e.g. 443) or PEM file paths for expiration monitoring.",
+            })
+
+    score = max(0, 100 - empty_watch * 25 - orphaned * 15)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_asset_tls_cert_watch_coverage_audit",
+        "title": "Asset TLS Certificate Watch Coverage & Orphan Hygiene",
+        "score": score,
+        "status": status,
+        "summary": {
+            "watches_checked": len(rows),
+            "empty_watches": empty_watch,
+            "orphaned_watches": orphaned,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-asset-tls-cert-watch-coverage-audit")
+async def api_server_asset_tls_cert_watch_coverage_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_asset_tls_cert_watch_coverage_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 284: Asset Package SBOM Provenance & Inventory Staleness ──────────
+
+def audit_server_asset_package_sbom_provenance_and_staleness_audit() -> dict:
+    """NIST SP 800-53 CM-8 / SR-4 & EO 14028 Asset Package SBOM Provenance Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q("SELECT asset_id, name, version, kind, last_seen, publisher, arch, source FROM asset_packages ORDER BY asset_id, name LIMIT 500")
+        ]
+    except Exception:
+        rows = []
+
+    now_epoch = datetime.now(timezone.utc).timestamp()
+    missing_prov = stale_pkg = 0
+    for idx, r in enumerate(rows):
+        aid = r.get("asset_id")
+        name = str(r.get("name") or "unknown")
+        ver = str(r.get("version") or "").strip()
+        pub = str(r.get("publisher") or "").strip()
+        if not ver or not pub:
+            missing_prov += 1
+            findings.append({
+                "id": f"SBOM-PROV-{aid}-{idx}",
+                "code": f"SBOM-PROV-{aid}-{idx}",
+                "resource": f"SBOM-PROV-{aid}-{idx}",
+                "detail": f"Package '{name}' on asset #{aid} missing version or publisher metadata",
+                "severity": "high",
+                "title": f"Package '{name}' on asset #{aid} missing version or publisher metadata",
+                "control": "NIST SP 800-53 CM-8 / SR-4 / NTIA SBOM Minimum Elements",
+                "remediation": "Collect full package version and publisher/supplier metadata in agent inventory.",
+            })
+        ls = r.get("last_seen")
+        is_stale = False
+        if isinstance(ls, (int, float)) and ls > 0 and (now_epoch - float(ls)) > 30 * 86400:
+            is_stale = True
+        elif isinstance(ls, str) and ls.strip():
+            try:
+                if ls.strip().isdigit() and (now_epoch - float(ls.strip())) > 30 * 86400:
+                    is_stale = True
+                else:
+                    dt = datetime.fromisoformat(ls.strip().replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    if (now_epoch - dt.timestamp()) > 30 * 86400:
+                        is_stale = True
+            except Exception:
+                pass
+        if is_stale:
+            stale_pkg += 1
+            findings.append({
+                "id": f"SBOM-STALE-{aid}-{idx}",
+                "code": f"SBOM-STALE-{aid}-{idx}",
+                "resource": f"SBOM-STALE-{aid}-{idx}",
+                "detail": f"Package '{name}' on asset #{aid} inventory is stale (>30 days since last_seen)",
+                "severity": "medium",
+                "title": f"Package '{name}' on asset #{aid} inventory is stale (>30 days since last_seen)",
+                "control": "NIST SP 800-53 CM-8 / CA-7",
+                "remediation": "Re-run endpoint package inventory collection to refresh SBOM accuracy.",
+            })
+
+    score = max(0, 100 - missing_prov * 20 - stale_pkg * 10)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_asset_package_sbom_provenance_and_staleness_audit",
+        "title": "Asset Package SBOM Provenance & Inventory Staleness",
+        "score": score,
+        "status": status,
+        "summary": {
+            "packages_checked": len(rows),
+            "missing_provenance": missing_prov,
+            "stale_packages": stale_pkg,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-asset-package-sbom-provenance-and-staleness-audit")
+async def api_server_asset_package_sbom_provenance_and_staleness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_asset_package_sbom_provenance_and_staleness_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 285: Auth Event Anomaly, Break-Glass & Attribution Hygiene ────────
+
+def audit_server_auth_event_anomaly_and_breakglass_audit() -> dict:
+    """NIST SP 800-53 AU-2 / AC-7 / AC-6 & OMB M-21-31 Auth Event & Break-Glass Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q("SELECT id, ts, kind, ip, username, detail FROM auth_event ORDER BY id DESC LIMIT 500")
+        ]
+    except Exception:
+        rows = []
+
+    missing_ip = breakglass = failures = 0
+    for r in rows:
+        eid = r.get("id")
+        kind = str(r.get("kind") or "").lower()
+        ip = str(r.get("ip") or "").strip()
+        user = str(r.get("username") or "unknown")
+        if not ip:
+            missing_ip += 1
+            findings.append({
+                "id": f"AUTHEVT-NOIP-{eid}",
+                "code": f"AUTHEVT-NOIP-{eid}",
+                "resource": f"AUTHEVT-NOIP-{eid}",
+                "detail": f"Auth event #{eid} ({kind}, user '{user}') missing source IP attribution",
+                "severity": "high",
+                "title": f"Auth event #{eid} ({kind}, user '{user}') missing source IP attribution",
+                "control": "NIST SP 800-53 AU-3 / OMB M-21-31",
+                "remediation": "Preserve client IP via trusted proxy headers in authentication telemetry.",
+            })
+        if "breakglass" in kind or "elevat" in kind or "emergency" in kind:
+            breakglass += 1
+            findings.append({
+                "id": f"AUTHEVT-BG-{eid}",
+                "code": f"AUTHEVT-BG-{eid}",
+                "resource": f"AUTHEVT-BG-{eid}",
+                "detail": f"Break-glass / emergency auth event #{eid} ({kind}) for user '{user}'",
+                "severity": "critical",
+                "title": f"Break-glass / emergency auth event #{eid} ({kind}) for user '{user}'",
+                "control": "NIST SP 800-53 AC-6(2) / AU-6 / SOC 2 CC6.1",
+                "remediation": "Verify break-glass ticket authorization and rotate emergency credentials immediately.",
+            })
+        if "fail" in kind or "denied" in kind or "lock" in kind:
+            failures += 1
+    if failures >= 5:
+        findings.append({
+            "id": "AUTHEVT-FAIL-SPIKE",
+                "code": "AUTHEVT-FAIL-SPIKE",
+                "resource": "AUTHEVT-FAIL-SPIKE",
+                "detail": f"Repeated authentication failure burst ({failures} recent failure/denied events)",
+            "severity": "high",
+            "title": f"Repeated authentication failure burst ({failures} recent failure/denied events)",
+            "control": "NIST SP 800-53 AC-7 / SI-4",
+            "remediation": "Inspect source IPs for password-spray activity and enforce adaptive lockout.",
+        })
+
+    score = max(0, 100 - breakglass * 25 - missing_ip * 15 - (15 if failures >= 5 else 0))
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_auth_event_anomaly_and_breakglass_audit",
+        "title": "Auth Event Anomaly, Break-Glass & Source IP Attribution",
+        "score": score,
+        "status": status,
+        "summary": {
+            "events_checked": len(rows),
+            "missing_ip_events": missing_ip,
+            "breakglass_events": breakglass,
+            "failure_events": failures,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-auth-event-anomaly-and-breakglass-audit")
+async def api_server_auth_event_anomaly_and_breakglass_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_auth_event_anomaly_and_breakglass_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 286: Certificate Renewal Milestone SLA & Ownership ────────────────
+
+def audit_server_cert_renewal_milestone_sla_and_ownership_audit() -> dict:
+    """NIST SP 800-53 SC-12 / SC-17 & CA/B Forum Short-Lived Cert Renewal SLA Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q(
+                "SELECT id, cert_name, device_name, status, target_date, owner, ticket_ref FROM cert_renewal_milestones ORDER BY id DESC LIMIT 500"
+            )
+        ]
+    except Exception:
+        rows = []
+
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    overdue = unowned = no_ticket = 0
+    for r in rows:
+        mid = r.get("id")
+        cname = str(r.get("cert_name") or "unknown-cert")
+        st = str(r.get("status") or "open").lower()
+        if st in ("done", "completed", "closed", "renewed"):
+            continue
+        tdate = str(r.get("target_date") or "").strip()
+        if tdate and tdate < today_str:
+            overdue += 1
+            findings.append({
+                "id": f"CERTREN-OVERDUE-{mid}",
+                "code": f"CERTREN-OVERDUE-{mid}",
+                "resource": f"CERTREN-OVERDUE-{mid}",
+                "detail": f"Certificate renewal milestone #{mid} ('{cname}') past target date {tdate}",
+                "severity": "critical",
+                "title": f"Certificate renewal milestone #{mid} ('{cname}') past target date {tdate}",
+                "control": "NIST SP 800-53 SC-12 / SC-17 / PCI-DSS 4.2.1",
+                "remediation": "Execute immediate certificate rotation or ACME/EST auto-enrollment.",
+            })
+        if not str(r.get("owner") or "").strip():
+            unowned += 1
+            findings.append({
+                "id": f"CERTREN-OWNER-{mid}",
+                "code": f"CERTREN-OWNER-{mid}",
+                "resource": f"CERTREN-OWNER-{mid}",
+                "detail": f"Certificate renewal milestone #{mid} ('{cname}') has no assigned owner",
+                "severity": "high",
+                "title": f"Certificate renewal milestone #{mid} ('{cname}') has no assigned owner",
+                "control": "NIST SP 800-53 SC-12 / CM-3",
+                "remediation": "Assign an accountable engineering owner to every active certificate renewal.",
+            })
+        if not str(r.get("ticket_ref") or "").strip():
+            no_ticket += 1
+            findings.append({
+                "id": f"CERTREN-TICKET-{mid}",
+                "code": f"CERTREN-TICKET-{mid}",
+                "resource": f"CERTREN-TICKET-{mid}",
+                "detail": f"Certificate renewal milestone #{mid} ('{cname}') lacks change ticket_ref",
+                "severity": "medium",
+                "title": f"Certificate renewal milestone #{mid} ('{cname}') lacks change ticket_ref",
+                "control": "NIST SP 800-53 CM-3 / SOC 2 CC8.1",
+                "remediation": "Link an approved ITSM change ticket to track renewal cutover.",
+            })
+
+    score = max(0, 100 - overdue * 25 - unowned * 15 - no_ticket * 10)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_cert_renewal_milestone_sla_and_ownership_audit",
+        "title": "Certificate Renewal Milestone SLA & Ticket Ownership",
+        "score": score,
+        "status": status,
+        "summary": {
+            "milestones_checked": len(rows),
+            "overdue_milestones": overdue,
+            "unowned_milestones": unowned,
+            "missing_ticket_milestones": no_ticket,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-cert-renewal-milestone-sla-and-ownership-audit")
+async def api_server_cert_renewal_milestone_sla_and_ownership_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cert_renewal_milestone_sla_and_ownership_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 287: Config Export Destination TLS Verify & Secret Hygiene ────────
+
+def audit_server_cfg_export_destination_tls_and_secret_hygiene_audit() -> dict:
+    """NIST SP 800-53 SC-8 / CP-9 & ISO 27001 A.8.24 Config Export Destination Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q(
+                "SELECT id, label, kind, enabled, tls_verify, last_test_ok, include_secrets FROM cfg_export_dests ORDER BY id"
+            )
+        ]
+    except Exception:
+        rows = []
+
+    no_tls = leak_sec = test_fail = 0
+    for r in rows:
+        if int(r.get("enabled") or 0) == 0:
+            continue
+        did = r.get("id")
+        lbl = str(r.get("label") or f"dest-{did}")
+        if int(r.get("tls_verify") if r.get("tls_verify") is not None else 1) == 0:
+            no_tls += 1
+            findings.append({
+                "id": f"CFGEXP-TLS-{did}",
+                "code": f"CFGEXP-TLS-{did}",
+                "resource": f"CFGEXP-TLS-{did}",
+                "detail": f"Config export destination '{lbl}' (#{did}) has tls_verify disabled",
+                "severity": "critical",
+                "title": f"Config export destination '{lbl}' (#{did}) has tls_verify disabled",
+                "control": "NIST SP 800-53 SC-8 / SC-13",
+                "remediation": "Enable strict TLS certificate verification on all configuration export destinations.",
+            })
+        if int(r.get("include_secrets") or 0) == 1:
+            leak_sec += 1
+            findings.append({
+                "id": f"CFGEXP-SEC-{did}",
+                "code": f"CFGEXP-SEC-{did}",
+                "resource": f"CFGEXP-SEC-{did}",
+                "detail": f"Config export destination '{lbl}' (#{did}) exports unredacted secrets (include_secrets=1)",
+                "severity": "critical",
+                "title": f"Config export destination '{lbl}' (#{did}) exports unredacted secrets (include_secrets=1)",
+                "control": "NIST SP 800-53 SC-28 / IA-5 / SOC 2 CC6.1",
+                "remediation": "Disable include_secrets so exported device configs scrub passwords and keys.",
+            })
+        if r.get("last_test_ok") is not None and int(r.get("last_test_ok")) == 0:
+            test_fail += 1
+            findings.append({
+                "id": f"CFGEXP-FAIL-{did}",
+                "code": f"CFGEXP-FAIL-{did}",
+                "resource": f"CFGEXP-FAIL-{did}",
+                "detail": f"Config export destination '{lbl}' (#{did}) failed last connectivity test",
+                "severity": "high",
+                "title": f"Config export destination '{lbl}' (#{did}) failed last connectivity test",
+                "control": "NIST SP 800-53 CP-9 / CM-3",
+                "remediation": "Repair destination credentials/network path and re-verify export test.",
+            })
+
+    score = max(0, 100 - no_tls * 25 - leak_sec * 25 - test_fail * 15)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_cfg_export_destination_tls_and_secret_hygiene_audit",
+        "title": "Config Export Destination TLS Verify & Secret Hygiene",
+        "score": score,
+        "status": status,
+        "summary": {
+            "destinations_checked": len(rows),
+            "tls_verify_disabled": no_tls,
+            "include_secrets_enabled": leak_sec,
+            "failed_test_destinations": test_fail,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-cfg-export-destination-tls-and-secret-hygiene-audit")
+async def api_server_cfg_export_destination_tls_and_secret_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cfg_export_destination_tls_and_secret_hygiene_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 288: Config Backup Target Legacy SHA-1 SSH & TLS Verify ───────────
+
+def audit_server_cfg_target_legacy_ssh_and_tls_verify_audit() -> dict:
+    """NIST SP 800-53 SC-13 / CM-6 & FIPS 140-3 Config Backup Target Crypto Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q(
+                "SELECT asset_id, vendor, method, host, verify_tls, enabled, last_status, legacy_sha1_kex FROM cfg_targets ORDER BY asset_id"
+            )
+        ]
+    except Exception:
+        rows = []
+
+    sha1_cnt = no_tls = err_cnt = 0
+    for r in rows:
+        if int(r.get("enabled") or 0) == 0:
+            continue
+        aid = r.get("asset_id")
+        host = str(r.get("host") or f"asset-{aid}")
+        if int(r.get("legacy_sha1_kex") or 0) == 1:
+            sha1_cnt += 1
+            findings.append({
+                "id": f"CFGTGT-SHA1-{aid}",
+                "code": f"CFGTGT-SHA1-{aid}",
+                "resource": f"CFGTGT-SHA1-{aid}",
+                "detail": f"Config target {host} (asset #{aid}) permits deprecated legacy_sha1_kex SSH transport",
+                "severity": "critical",
+                "title": f"Config target {host} (asset #{aid}) permits deprecated legacy_sha1_kex SSH transport",
+                "control": "NIST SP 800-53 SC-13 / FIPS 140-3 / RFC 9142",
+                "remediation": "Upgrade device SSH KEX to curve25519-sha256 or ecdh-sha2-nistp256 and disable legacy_sha1_kex.",
+            })
+        if int(r.get("verify_tls") if r.get("verify_tls") is not None else 1) == 0:
+            no_tls += 1
+            findings.append({
+                "id": f"CFGTGT-TLS-{aid}",
+                "code": f"CFGTGT-TLS-{aid}",
+                "resource": f"CFGTGT-TLS-{aid}",
+                "detail": f"Config target {host} (asset #{aid}) has verify_tls disabled",
+                "severity": "high",
+                "title": f"Config target {host} (asset #{aid}) has verify_tls disabled",
+                "control": "NIST SP 800-53 SC-8 / SC-12",
+                "remediation": "Trust the device CA certificate and enforce verify_tls=1.",
+            })
+        st = str(r.get("last_status") or "").lower()
+        if st in ("error", "failed", "timeout"):
+            err_cnt += 1
+            findings.append({
+                "id": f"CFGTGT-ERR-{aid}",
+                "code": f"CFGTGT-ERR-{aid}",
+                "resource": f"CFGTGT-ERR-{aid}",
+                "detail": f"Config target {host} (asset #{aid}) last backup pull ended in '{st}'",
+                "severity": "medium",
+                "title": f"Config target {host} (asset #{aid}) last backup pull ended in '{st}'",
+                "control": "NIST SP 800-53 CP-9 / CM-3",
+                "remediation": "Verify management reachability and credential rotation for config backup pulls.",
+            })
+
+    score = max(0, 100 - sha1_cnt * 25 - no_tls * 15 - err_cnt * 10)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_cfg_target_legacy_ssh_and_tls_verify_audit",
+        "title": "Config Backup Target Legacy SHA-1 SSH & TLS Verify",
+        "score": score,
+        "status": status,
+        "summary": {
+            "targets_checked": len(rows),
+            "legacy_sha1_kex_targets": sha1_cnt,
+            "tls_verify_disabled": no_tls,
+            "failed_pull_targets": err_cnt,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-cfg-target-legacy-ssh-and-tls-verify-audit")
+async def api_server_cfg_target_legacy_ssh_and_tls_verify_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cfg_target_legacy_ssh_and_tls_verify_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 289: Standard Change Model Backout, Test Plan & Approval ──────────
+
+def audit_server_change_model_approval_and_backout_governance_audit() -> dict:
+    """NIST SP 800-53 CM-3 / CM-4 & SOC 2 CC8.1 Standard Change Model Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q(
+                "SELECT id, name, backout, test_plan, owner_group, status, approved_by, esign_id FROM change_models ORDER BY id"
+            )
+        ]
+    except Exception:
+        rows = []
+
+    no_backout = no_test = unapproved = 0
+    for r in rows:
+        st = str(r.get("status") or "active").lower()
+        if st in ("retired", "archived", "disabled"):
+            continue
+        mid = r.get("id")
+        name = str(r.get("name") or f"model-{mid}")
+        if not str(r.get("backout") or "").strip():
+            no_backout += 1
+            findings.append({
+                "id": f"CHGMOD-BACKOUT-{mid}",
+                "code": f"CHGMOD-BACKOUT-{mid}",
+                "resource": f"CHGMOD-BACKOUT-{mid}",
+                "detail": f"Standard change model '{name}' (#{mid}) missing documented backout/rollback plan",
+                "severity": "critical",
+                "title": f"Standard change model '{name}' (#{mid}) missing documented backout/rollback plan",
+                "control": "NIST SP 800-53 CM-3 / CM-4 / SOC 2 CC8.1",
+                "remediation": "Document verified rollback steps before allowing pre-approved standard changes.",
+            })
+        if not str(r.get("test_plan") or "").strip():
+            no_test += 1
+            findings.append({
+                "id": f"CHGMOD-TEST-{mid}",
+                "code": f"CHGMOD-TEST-{mid}",
+                "resource": f"CHGMOD-TEST-{mid}",
+                "detail": f"Standard change model '{name}' (#{mid}) missing post-change verification test_plan",
+                "severity": "high",
+                "title": f"Standard change model '{name}' (#{mid}) missing post-change verification test_plan",
+                "control": "NIST SP 800-53 CM-3(4) / SOC 2 CC8.1",
+                "remediation": "Add explicit validation checks to confirm change success prior to closure.",
+            })
+        if not str(r.get("approved_by") or "").strip():
+            unapproved += 1
+            findings.append({
+                "id": f"CHGMOD-APPR-{mid}",
+                "code": f"CHGMOD-APPR-{mid}",
+                "resource": f"CHGMOD-APPR-{mid}",
+                "detail": f"Standard change model '{name}' (#{mid}) lacks CAB approved_by attribution",
+                "severity": "high",
+                "title": f"Standard change model '{name}' (#{mid}) lacks CAB approved_by attribution",
+                "control": "NIST SP 800-53 CM-3 / ISO 27001 A.8.32",
+                "remediation": "Require formal CAB sign-off and esign_id before activating standard change models.",
+            })
+
+    score = max(0, 100 - no_backout * 25 - no_test * 15 - unapproved * 15)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_change_model_approval_and_backout_governance_audit",
+        "title": "Standard Change Model Backout, Test Plan & Approval",
+        "score": score,
+        "status": status,
+        "summary": {
+            "models_checked": len(rows),
+            "missing_backout": no_backout,
+            "missing_test_plan": no_test,
+            "unapproved_models": unapproved,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-change-model-approval-and-backout-governance-audit")
+async def api_server_change_model_approval_and_backout_governance_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_change_model_approval_and_backout_governance_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 290: Cloud Inventory Connector Sync & Posture Evidence Hash ───────
+
+def audit_server_cloud_inv_connector_sync_and_posture_findings_audit() -> dict:
+    """NIST SP 800-53 CA-7 / CM-8 & FedRAMP Multi-Cloud Inventory & Posture Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        conns = [
+            dict(r)
+            for r in _q("SELECT id, provider, label, enabled, last_status, last_message FROM cloud_inv_connectors ORDER BY id")
+        ]
+    except Exception:
+        conns = []
+    try:
+        pfinds = [
+            dict(r)
+            for r in _q(
+                "SELECT id, provider, resource_id, rule_id, severity, status, evidence_hash FROM cloud_inv_posture_findings ORDER BY id DESC LIMIT 500"
+            )
+        ]
+    except Exception:
+        pfinds = []
+
+    sync_fail = crit_open = no_hash = 0
+    for c in conns:
+        if int(c.get("enabled") or 0) == 0:
+            continue
+        st = str(c.get("last_status") or "").lower()
+        if st in ("error", "failed", "auth_error"):
+            sync_fail += 1
+            findings.append({
+                "id": f"CLDINV-SYNC-{c.get('id')}",
+                "code": f"CLDINV-SYNC-{c.get('id')}",
+                "resource": f"CLDINV-SYNC-{c.get('id')}",
+                "detail": f"Cloud inventory connector '{c.get('label')}' ({c.get('provider')}) sync failed ('{st}')",
+                "severity": "critical",
+                "title": f"Cloud inventory connector '{c.get('label')}' ({c.get('provider')}) sync failed ('{st}')",
+                "control": "NIST SP 800-53 CM-8 / CA-7",
+                "remediation": "Restore read-only IAM/OIDC role trust and re-run cloud inventory sync.",
+            })
+    for f in pfinds:
+        st = str(f.get("status") or "").lower()
+        sev = str(f.get("severity") or "").lower()
+        if st in ("fail", "failed", "open") and sev in ("critical", "high"):
+            crit_open += 1
+            findings.append({
+                "id": f"CLDINV-FIND-{f.get('id')}",
+                "code": f"CLDINV-FIND-{f.get('id')}",
+                "resource": f"CLDINV-FIND-{f.get('id')}",
+                "detail": f"Open {sev} cloud posture finding {f.get('rule_id')} on {f.get('provider')} resource '{f.get('resource_id')}'",
+                "severity": sev,
+                "title": f"Open {sev} cloud posture finding {f.get('rule_id')} on {f.get('provider')} resource '{f.get('resource_id')}'",
+                "control": "NIST SP 800-53 CA-7 / CM-6",
+                "remediation": "Remediate cloud misconfiguration via IaC and re-evaluate posture run.",
+            })
+        if not str(f.get("evidence_hash") or "").strip():
+            no_hash += 1
+            findings.append({
+                "id": f"CLDINV-HASH-{f.get('id')}",
+                "code": f"CLDINV-HASH-{f.get('id')}",
+                "resource": f"CLDINV-HASH-{f.get('id')}",
+                "detail": f"Cloud posture finding #{f.get('id')} ({f.get('rule_id')}) missing cryptographic evidence_hash",
+                "severity": "medium",
+                "title": f"Cloud posture finding #{f.get('id')} ({f.get('rule_id')}) missing cryptographic evidence_hash",
+                "control": "NIST SP 800-53 AU-9 / CA-7",
+                "remediation": "Compute and store SHA-256 evidence_hash for every evaluated cloud posture finding.",
+            })
+
+    score = max(0, 100 - sync_fail * 25 - crit_open * 15 - no_hash * 10)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_cloud_inv_connector_sync_and_posture_findings_audit",
+        "title": "Cloud Inventory Connector Sync & Posture Evidence Hash",
+        "score": score,
+        "status": status,
+        "summary": {
+            "connectors_checked": len(conns),
+            "posture_findings_checked": len(pfinds),
+            "failed_sync_connectors": sync_fail,
+            "open_high_crit_findings": crit_open,
+            "missing_evidence_hash": no_hash,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-cloud-inv-connector-sync-and-posture-findings-audit")
+async def api_server_cloud_inv_connector_sync_and_posture_findings_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cloud_inv_connector_sync_and_posture_findings_audit()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)

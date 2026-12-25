@@ -302,6 +302,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_api_pii_grant_governance_and_staleness_audit",
         "server_vuln_due_date_slip_and_sla_extension_audit",
         "server_application_cmdb_ownership_and_mapping_audit",
+        "server_ai_inference_redaction_and_provenance_audit",
+        "server_api_gateway_error_burst_and_latency_audit",
+        "server_asset_tls_cert_watch_coverage_audit",
+        "server_asset_package_sbom_provenance_and_staleness_audit",
+        "server_auth_event_anomaly_and_breakglass_audit",
+        "server_cert_renewal_milestone_sla_and_ownership_audit",
+        "server_cfg_export_destination_tls_and_secret_hygiene_audit",
+        "server_cfg_target_legacy_ssh_and_tls_verify_audit",
+        "server_change_model_approval_and_backout_governance_audit",
+        "server_cloud_inv_connector_sync_and_posture_findings_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

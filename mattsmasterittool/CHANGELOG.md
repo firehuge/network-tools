@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 15.3.0-beta.1 (2026-12-25) — 390 Combined Posture Domains & Pillars (290 Server + 100 Network), FinOps FOCUS v1.1 Multi-Cloud Spend Auditor & FW v15.3.0 + v15.4.0 Suites
+
+### Highlights
+- **290-Pillar Enterprise Server Posture Milestone (`v1510-server-posture-290p-milestone`):**
+  - Added Pillars 281–290 (AI Inference Redaction & Provenance, API Gateway Error Burst & Latency, Asset TLS Cert Watch Coverage, Asset Package SBOM Provenance, Auth Event Anomaly & Break-Glass, Cert Renewal Milestone SLA, Config Export Destination TLS/Secrets, Config Backup Target Legacy SSH, Standard Change Model Governance, Cloud Inventory Connector Sync & Findings), bringing MMIT to **390 Combined Posture Domains & Pillars** (100 Network + 290 Server — 10 away from 300 Server / 400 Combined!).
+- **FinOps FOCUS v1.1 Multi-Cloud Spend Governance Auditor (`v1530-finops-focus-cloud-spend-audit`):**
+  - `GET /api/v1/contracts/finops-focus-cloud-spend-audit` (`k_finops_focus_cloud_accounts`, 6 seeded Multi-Cloud accounts): tagging hygiene, commitment utilization, and budget-anomaly governance.
+- **Enterprise Network & Firewall v15.3.0 + v15.4.0 Suites (`FWV57A`–`FWV58D`):**
+  - NAC (ISE/ClearPass/Forescout) IoT & CoA Quarantine, Firewall Rule Hygiene & Shadow/Unused Pruning, Outbound TLS 1.3 Decrypt Privacy & WAN IPsec/WireGuard Crypto Auditors.
+  - BGP FlowSpec (RFC 8955) & RTBH Edge DDoS Filter, Firewall HA State-Sync & Split-Brain Failover, Network Management Plane (TACACS+/SNMPv3/NETCONF TLS) & Kubernetes eBPF CNI (Cilium/Calico) Default-Deny NetworkPolicy Auditors.
+
 ## 15.2.0-beta.1 (2026-12-25) — ISO 22301:2019 BCMS/BIA/DR Auditor & NDR/Protective-DNS/VoIP-SBC/Multi-Cloud Egress FW Suite
 
 ### Highlights
