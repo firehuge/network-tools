@@ -639,6 +639,7 @@ def migrate():
         c.executescript(SEC_AWARENESS_BOARD_PROGRAMS_SCHEMA)
         c.executescript(DATA_RESIDENCY_SOVEREIGN_ZONES_SCHEMA)
         c.executescript(CLOUD_CSPM_ACCOUNTS_SCHEMA)
+        c.executescript(RANSOMWARE_CLEANROOM_VAULTS_SCHEMA)
 
 
 # ---------------- access ----------------
@@ -40041,5 +40042,361 @@ def api_contracts_cloud_cspm_imds_bucket_drift_audit(request: Request):
             render_cloud_cspm_imds_bucket_drift_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-cloud-cspm-imds-bucket-drift-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v19.50 enterprise ransomware resilience, immutable WORM backup vault, isolated cleanroom & clean restore drill auditor ----------------
+
+RANSOMWARE_CLEANROOM_VAULTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ransomware_cleanroom_vaults (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    vault_code TEXT NOT NULL,
+    vault_name TEXT NOT NULL,
+    workload_tier TEXT NOT NULL DEFAULT 'tier1_mission',
+    status TEXT NOT NULL DEFAULT 'active',
+    protected_workloads INTEGER NOT NULL DEFAULT 0,
+    backup_job_success_pct REAL NOT NULL DEFAULT 0.0,
+    immutable_worm_vault_enabled INTEGER NOT NULL DEFAULT 0,
+    rule_32110_verified INTEGER NOT NULL DEFAULT 0,
+    backup_plane_isolated_mfa INTEGER NOT NULL DEFAULT 0,
+    pre_restore_malware_scan_enabled INTEGER NOT NULL DEFAULT 0,
+    ad_tier0_restore_tested INTEGER NOT NULL DEFAULT 0,
+    target_rto_hours REAL NOT NULL DEFAULT 4.0,
+    measured_cleanroom_rto_hours REAL NOT NULL DEFAULT 0.0,
+    last_cleanroom_drill_date TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (org_id, vault_code)
+);
+"""
+
+
+RANSOMWARE_CLEANROOM_TIERS = ("tier0_identity", "tier1_mission", "tier2_enterprise", "tier3_archive")
+
+
+RANSOMWARE_CLEANROOM_STATUSES = ("active", "remediating", "migrating")
+
+
+RANSOMWARE_CLEANROOM_RULE_TIERS = ("tier0_identity", "tier1_mission")
+
+
+RANSOMWARE_CLEANROOM_DRILL_WARN_DAYS = 180
+
+
+RANSOMWARE_CLEANROOM_DRILL_FAIL_DAYS = 365
+
+
+RANSOMWARE_CLEANROOM_CROSSWALK = [
+    "NIST-SP-800-53-CP-4",
+    "NIST-SP-800-53-CP-6",
+    "NIST-SP-800-53-CP-9",
+    "NIST-SP-800-53-CP-10",
+    "NIST-SP-800-53-SI-3",
+    "NIST-IR-8374-PR.DS",
+    "NIST-IR-8374-PR.IP",
+    "NIST-IR-8374-RS.MI",
+    "NIST-IR-8374-RC.RP",
+    "CISA-StopRansomware-Guide",
+    "DORA-Arts-11-12",
+    "SOC2-A1.2",
+    "SOC2-A1.3",
+    "SOC2-CC7.4",
+    "ISO-27001-A.8.13",
+    "ISO-27001-A.5.29",
+    "ISO-27001-A.5.30",
+]
+
+
+def ensure_ransomware_cleanroom_vaults_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(RANSOMWARE_CLEANROOM_VAULTS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _rnw_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _rnw_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_ransomware_immutable_cleanroom_audit(workload_tier: str = "", status: str = "", immutability_gap=None,
+                                               isolation_scan_gap=None, rto_drill_gap=None, backup_health_gap=None) -> dict:
+    """Audit ransomware resilience backup vaults for immutable WORM storage, the 3-2-1-1-0 backup rule, backup plane isolation with MFA, pre-restore malware scanning, Tier-0 Active Directory restore testing, backup job health and cleanroom restore drill RTO."""
+    ensure_ransomware_cleanroom_vaults_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(workload_tier or "").strip().lower()
+    if tier_filter not in RANSOMWARE_CLEANROOM_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in RANSOMWARE_CLEANROOM_STATUSES:
+        status_filter = ""
+    imm_filter = _vt_bool_filter(immutability_gap)
+    iso_filter = _vt_bool_filter(isolation_scan_gap)
+    rto_filter = _vt_bool_filter(rto_drill_gap)
+    health_filter = _vt_bool_filter(backup_health_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, vault_code, vault_name, workload_tier, status, protected_workloads, "
+        "backup_job_success_pct, immutable_worm_vault_enabled, rule_32110_verified, "
+        "backup_plane_isolated_mfa, pre_restore_malware_scan_enabled, ad_tier0_restore_tested, "
+        "target_rto_hours, measured_cleanroom_rto_hours, last_cleanroom_drill_date, notes "
+        "FROM k_ransomware_cleanroom_vaults ORDER BY vault_code, id"
+    )
+
+    vaults: list[dict] = []
+    for r in rows:
+        code = str(r.get("vault_code") or "").strip()
+        name = str(r.get("vault_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("workload_tier") or "").strip().lower() or "tier1_mission"
+        vstatus = str(r.get("status") or "active").strip().lower() or "active"
+        workloads = max(0, _ci_int(r.get("protected_workloads"), 0))
+        success = _rnw_float(r.get("backup_job_success_pct"), 0.0)
+        worm = 1 if _bcp_flag(r.get("immutable_worm_vault_enabled"), 0) else 0
+        rule = 1 if _bcp_flag(r.get("rule_32110_verified"), 0) else 0
+        isolated = 1 if _bcp_flag(r.get("backup_plane_isolated_mfa"), 0) else 0
+        scan = 1 if _bcp_flag(r.get("pre_restore_malware_scan_enabled"), 0) else 0
+        ad_tested = 1 if _bcp_flag(r.get("ad_tier0_restore_tested"), 0) else 0
+        target = _rnw_float(r.get("target_rto_hours"), 4.0)
+        measured = _rnw_float(r.get("measured_cleanroom_rto_hours"), 0.0)
+
+        drill_raw = str(r.get("last_cleanroom_drill_date") or "").strip()
+        drill_d = _vt_date(drill_raw)
+        drill_age = (today - drill_d).days if drill_d is not None else None
+        drill_missing = drill_age is None
+        rule_tier = tier in RANSOMWARE_CLEANROOM_RULE_TIERS
+        rule_missing = rule_tier and rule == 0
+        ad_missing = tier == "tier0_identity" and ad_tested == 0
+        rto_met = measured <= target
+
+        imm_gap = worm == 0 or rule_missing
+        iso_gap = isolated == 0 or scan == 0 or ad_missing
+        rto_gap = (not rto_met) or drill_missing or drill_age > RANSOMWARE_CLEANROOM_DRILL_WARN_DAYS
+        health_gap = success < 98.0
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if worm == 0:
+            add("critical", "ransomware_immutable_worm_vault_disabled", "NIST-SP-800-53-CP-9",
+                f"{label}: backups are not stored in an immutable WORM vault with object lock or retention lock")
+        if rule_missing:
+            add("critical", "ransomware_rule_32110_not_verified", "CISA-StopRansomware-Guide",
+                f"{label}: the 3-2-1-1-0 backup rule is not verified for a {tier} vault")
+        if isolated == 0:
+            add("critical", "ransomware_backup_plane_not_isolated_mfa", "NIST-SP-800-53-CP-9",
+                f"{label}: the backup management plane is not isolated from production or does not enforce phishing-resistant MFA")
+        if scan == 0:
+            add("critical", "ransomware_pre_restore_malware_scan_disabled", "NIST-SP-800-53-SI-3",
+                f"{label}: restore points are not scanned for malware before a cleanroom restore")
+        if ad_missing:
+            add("critical", "ransomware_ad_tier0_restore_not_tested", "NIST-SP-800-53-CP-10",
+                f"{label}: Tier-0 Active Directory forest restore has not been tested in the cleanroom")
+        if success < 95.0:
+            add("critical", "ransomware_backup_job_success_below_95_pct", "NIST-SP-800-53-CP-9",
+                f"{label}: backup job success rate is {success}%, below 95%")
+        elif success < 98.0:
+            add("medium", "ransomware_backup_job_success_below_98_pct", "NIST-SP-800-53-CP-9",
+                f"{label}: backup job success rate is {success}%, below the 98% target")
+        if measured > target * 1.5:
+            add("critical", "ransomware_cleanroom_rto_above_1_5x_target", "DORA-Arts-11-12",
+                f"{label}: measured cleanroom restore time of {measured} hours exceeds 1.5 times the {target}-hour target RTO")
+        elif not rto_met:
+            add("medium", "ransomware_cleanroom_rto_above_target", "DORA-Arts-11-12",
+                f"{label}: measured cleanroom restore time of {measured} hours exceeds the {target}-hour target RTO")
+        if drill_missing:
+            add("critical", "ransomware_cleanroom_drill_missing", "NIST-SP-800-53-CP-4",
+                f"{label}: no cleanroom restore drill date is recorded")
+        elif drill_age > RANSOMWARE_CLEANROOM_DRILL_FAIL_DAYS:
+            add("critical", "ransomware_cleanroom_drill_older_than_365d", "NIST-SP-800-53-CP-4",
+                f"{label}: last cleanroom restore drill was {drill_age} day(s) ago, more than 365 days")
+        elif drill_age > RANSOMWARE_CLEANROOM_DRILL_WARN_DAYS:
+            add("medium", "ransomware_cleanroom_drill_older_than_180d", "NIST-SP-800-53-CP-4",
+                f"{label}: last cleanroom restore drill was {drill_age} day(s) ago, more than 180 days")
+
+        fail_hit = (worm == 0 or rule_missing or isolated == 0 or scan == 0 or ad_missing
+                    or success < 95.0 or measured > target * 1.5
+                    or drill_missing or drill_age > RANSOMWARE_CLEANROOM_DRILL_FAIL_DAYS)
+        if fail_hit:
+            verdict = "fail"
+        elif imm_gap or iso_gap or rto_gap or health_gap:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        vaults.append({
+            "vault_id": int(r["id"]), "org_id": r.get("org_id"),
+            "vault_code": code, "vault_name": name,
+            "workload_tier": tier,
+            "status": vstatus,
+            "protected_workloads": workloads,
+            "backup_job_success_pct": success,
+            "backup_health_gap": bool(health_gap),
+            "immutable_worm_vault_enabled": worm,
+            "rule_32110_verified": rule,
+            "immutability_gap": bool(imm_gap),
+            "backup_plane_isolated_mfa": isolated,
+            "pre_restore_malware_scan_enabled": scan,
+            "ad_tier0_restore_tested": ad_tested,
+            "isolation_scan_gap": bool(iso_gap),
+            "target_rto_hours": target,
+            "measured_cleanroom_rto_hours": measured,
+            "rto_met": bool(rto_met),
+            "last_cleanroom_drill_date": drill_raw or None,
+            "drill_age_days": drill_age,
+            "rto_drill_gap": bool(rto_gap),
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "findings": found,
+        })
+
+    if tier_filter:
+        vaults = [x for x in vaults if x["workload_tier"] == tier_filter]
+    if status_filter:
+        vaults = [x for x in vaults if x["status"] == status_filter]
+    if imm_filter is not None:
+        vaults = [x for x in vaults if int(x["immutability_gap"]) == imm_filter]
+    if iso_filter is not None:
+        vaults = [x for x in vaults if int(x["isolation_scan_gap"]) == iso_filter]
+    if rto_filter is not None:
+        vaults = [x for x in vaults if int(x["rto_drill_gap"]) == rto_filter]
+    if health_filter is not None:
+        vaults = [x for x in vaults if int(x["backup_health_gap"]) == health_filter]
+
+    n = len(vaults)
+    pass_n = sum(1 for x in vaults if x["verdict"] == "pass")
+    warn_n = sum(1 for x in vaults if x["verdict"] == "warn")
+    fail_n = sum(1 for x in vaults if x["verdict"] == "fail")
+    workloads_total = sum(x["protected_workloads"] for x in vaults)
+    if workloads_total > 0:
+        weighted_success = round(sum(x["backup_job_success_pct"] * x["protected_workloads"] for x in vaults) / workloads_total, 1)
+    else:
+        weighted_success = 0.0
+    avg_rto = round(sum(x["measured_cleanroom_rto_hours"] for x in vaults) / n, 1) if n else 0.0
+
+    if fail_n:
+        readiness = "fail"
+    elif warn_n:
+        readiness = "warn"
+    else:
+        readiness = "pass"
+    summary = {
+        "total_vaults": n,
+        "total_protected_workloads": workloads_total,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "immutability_gap_count": sum(1 for x in vaults if x["immutability_gap"]),
+        "isolation_scan_gap_count": sum(1 for x in vaults if x["isolation_scan_gap"]),
+        "rto_drill_gap_count": sum(1 for x in vaults if x["rto_drill_gap"]),
+        "backup_health_gap_count": sum(1 for x in vaults if x["backup_health_gap"]),
+        "weighted_backup_success_pct": weighted_success,
+        "avg_measured_rto_hours": avg_rto,
+        "overall_readiness_status": readiness,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "workload_tier": tier_filter or None,
+            "status": status_filter or None,
+            "immutability_gap": None if imm_filter is None else bool(imm_filter),
+            "isolation_scan_gap": None if iso_filter is None else bool(iso_filter),
+            "rto_drill_gap": None if rto_filter is None else bool(rto_filter),
+            "backup_health_gap": None if health_filter is None else bool(health_filter),
+        },
+        "summary": summary,
+        "vaults": vaults,
+        "crosswalk": list(RANSOMWARE_CLEANROOM_CROSSWALK),
+        "crosswalk_ids": list(RANSOMWARE_CLEANROOM_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when the immutable WORM vault is disabled, a Tier-0 identity or Tier-1 mission vault has not verified the 3-2-1-1-0 backup rule, the backup plane is not isolated with MFA, pre-restore malware scanning is disabled, a Tier-0 identity vault has not tested Active Directory restore, backup job success is below 95%, measured cleanroom RTO exceeds 1.5 times the target RTO, or the cleanroom drill date is missing or more than 365 days old",
+            "verdict is warn when not fail and any immutability, isolation and scan, RTO and drill or backup health gap flag is true; otherwise pass",
+            "weighted_backup_success_pct is weighted by protected workloads of the vaults returned; avg_measured_rto_hours is the unweighted mean",
+            "overall_readiness_status is fail when any vault fails, warn when none fail and any vault warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_ransomware_immutable_cleanroom_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _rnw_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise Ransomware Resilience, Immutable WORM Backup Vault & Isolated Cleanroom Restore Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Vaults audited: {s['total_vaults']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall readiness status: {s['overall_readiness_status']}",
+        f"- Total protected workloads: {s['total_protected_workloads']}",
+        f"- Vaults with an immutability gap: {s['immutability_gap_count']}",
+        f"- Vaults with an isolation and scan gap: {s['isolation_scan_gap_count']}",
+        f"- Vaults with an RTO and drill gap: {s['rto_drill_gap_count']}",
+        f"- Vaults with a backup health gap: {s['backup_health_gap_count']}",
+        f"- Workload-weighted backup job success: {s['weighted_backup_success_pct']}%",
+        f"- Average measured cleanroom RTO: {s['avg_measured_rto_hours']} hours",
+        "",
+        "## Vaults",
+        "",
+        "| Vault | Name | Tier | Status | Workloads | Backup success % | WORM vault | 3-2-1-1-0 | Isolated + MFA | Pre-restore scan | AD Tier-0 tested | Target RTO (h) | Measured RTO (h) | RTO met | Last cleanroom drill | Drill age (days) | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["vaults"]:
+        lines.append(
+            f"| {md(x['vault_code'])} | {md(x['vault_name'])} | {md(x['workload_tier'])} | {md(x['status'])} | "
+            f"{x['protected_workloads']} | {x['backup_job_success_pct']} | {x['immutable_worm_vault_enabled']} | "
+            f"{x['rule_32110_verified']} | {x['backup_plane_isolated_mfa']} | {x['pre_restore_malware_scan_enabled']} | "
+            f"{x['ad_tier0_restore_tested']} | {x['target_rto_hours']} | {x['measured_cleanroom_rto_hours']} | "
+            f"{1 if x['rto_met'] else 0} | {dv(x['last_cleanroom_drill_date'])} | {dv(x['drill_age_days'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["vaults"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['vault_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Vaults meet the audited immutable WORM vault, 3-2-1-1-0 rule, backup plane isolation, pre-restore malware scan, Tier-0 Active Directory restore, backup job health and cleanroom drill RTO checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ransomware-immutable-cleanroom-audit")
+def api_contracts_ransomware_immutable_cleanroom_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ransomware_immutable_cleanroom_audit(
+        workload_tier=p.get("workload_tier") or "", status=p.get("status") or "",
+        immutability_gap=p.get("immutability_gap"),
+        isolation_scan_gap=p.get("isolation_scan_gap"),
+        rto_drill_gap=p.get("rto_drill_gap"),
+        backup_health_gap=p.get("backup_health_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ransomware_immutable_cleanroom_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ransomware-immutable-cleanroom-audit.md"'},
         )
     return JSONResponse(rep)

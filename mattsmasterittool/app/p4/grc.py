@@ -2990,6 +2990,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_fin_attachments", "Server Financial Attachment SHA-256 & Upload Attribution Audit", "Business & FinOps", "/api/v1/compliance/server-fin-attachments-audit", lambda: audit_server_fin_attachments()),
         ("server_fin_budget_lines", "Server Financial Budget Line Ownership & Allocation Audit", "Business & FinOps", "/api/v1/compliance/server-fin-budget-lines-audit", lambda: audit_server_fin_budget_lines()),
         ("server_fin_events", "Server Financial Audit Trail Completeness & Actor Attribution", "Business & FinOps", "/api/v1/compliance/server-fin-events-audit", lambda: audit_server_fin_events()),
+        ("server_cpe_cache", "Server CPE-to-CVE Cache Freshness & Payload Audit", "Vulnerability & Patch", "/api/v1/compliance/server-cpe-cache-audit", lambda: audit_server_cpe_cache()),
+        ("server_fin_order_lines", "Server FinOps Order Lines Reconciliation Audit", "FinOps & Portfolio", "/api/v1/compliance/server-fin-order-lines-audit", lambda: audit_server_fin_order_lines()),
+        ("server_fin_policy", "Server FinOps Spend Policy Threshold Audit", "FinOps & Portfolio", "/api/v1/compliance/server-fin-policy-audit", lambda: audit_server_fin_policy()),
+        ("server_fin_receipts", "Server FinOps Goods Receipt Custody Audit", "FinOps & Portfolio", "/api/v1/compliance/server-fin-receipts-audit", lambda: audit_server_fin_receipts()),
+        ("server_fin_rules", "Server FinOps Approval Rules Schema Audit", "FinOps & Portfolio", "/api/v1/compliance/server-fin-rules-audit", lambda: audit_server_fin_rules()),
+        ("server_fin_seq", "Server FinOps Sequence Counter Integrity Audit", "FinOps & Portfolio", "/api/v1/compliance/server-fin-seq-audit", lambda: audit_server_fin_seq()),
+        ("server_fin_suggestions", "Server FinOps Spend Suggestions Completeness Audit", "FinOps & Portfolio", "/api/v1/compliance/server-fin-suggestions-audit", lambda: audit_server_fin_suggestions()),
+        ("server_finding_controls", "Server Finding-to-Control Crosswalk Provenance Audit", "Governance & Risk", "/api/v1/compliance/server-finding-controls-audit", lambda: audit_server_finding_controls()),
+        ("server_finding_events", "Server Finding Lifecycle Event Trail Audit", "Governance & Risk", "/api/v1/compliance/server-finding-events-audit", lambda: audit_server_finding_events()),
+        ("server_finding_evidence", "Server Finding Evidence Artifact Custody Audit", "Governance & Risk", "/api/v1/compliance/server-finding-evidence-audit", lambda: audit_server_finding_evidence()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -23501,3 +23511,379 @@ async def api_server_fin_events_audit(request: Request, format: str = "json"):
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Financial Audit Trail Completeness & Actor Attribution", data), media_type="text/markdown")
     return JSONResponse(data)
+
+
+
+def _q580(sql: str) -> list:
+    try:
+        from .. import db as _db
+        with _db.conn() as c:
+            return [dict(r) for r in c.execute(sql).fetchall()]
+    except Exception:
+        return []
+
+# --- Pillars 571-580: CPE Cache, FinOps Order/Policy/Receipt/Rule/Seq/Suggestion & Finding Governance (v20.0.0) ---
+
+def audit_server_cpe_cache() -> dict:
+    """Pillar 571: CPE-to-CVE Cache Freshness & Payload Integrity Audit."""
+    findings = []
+    rows = _q580("SELECT cpe, fetched, cves FROM cpe_cache ORDER BY cpe")
+    for r in rows:
+        cpe = (r.get("cpe") or "").strip() or "unknown-cpe"
+        fetched = (r.get("fetched") or "").strip()
+        cves = (r.get("cves") or "").strip()
+        if not fetched:
+            findings.append({"severity": "medium", "code": "CPE_CACHE_NO_FETCHED_TS", "resource": cpe, "detail": "CPE cache entry missing fetched timestamp."})
+        if not cves:
+            findings.append({"severity": "low", "code": "CPE_CACHE_EMPTY_PAYLOAD", "resource": cpe, "detail": "CPE cache entry has empty CVE payload."})
+        else:
+            try:
+                parsed = json.loads(cves)
+                if not isinstance(parsed, (list, dict)):
+                    findings.append({"severity": "medium", "code": "CPE_CACHE_BAD_JSON_TYPE", "resource": cpe, "detail": "CPE cache CVE payload is not a JSON list or object."})
+            except Exception:
+                findings.append({"severity": "high", "code": "CPE_CACHE_CORRUPT_JSON", "resource": cpe, "detail": "CPE cache CVE payload failed JSON parsing."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_cpe_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_entries": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cpe-cache-audit")
+async def api_server_cpe_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cpe_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server CPE Cache Audit", data))
+    return data
+
+
+def audit_server_fin_order_lines() -> dict:
+    """Pillar 572: FinOps Purchase Order Lines Quantity, Cost & Receipt Reconciliation Audit."""
+    findings = []
+    rows = _q580("SELECT id, order_id, description, qty, unit_cost, received_qty, fin_class FROM fin_order_lines ORDER BY id")
+    for r in rows:
+        res_id = f"order-{r.get('order_id')}/line-{r.get('id')}"
+        qty = r.get("qty")
+        cost = r.get("unit_cost")
+        rec = r.get("received_qty") or 0
+        if qty is None or qty <= 0:
+            findings.append({"severity": "high", "code": "FIN_ORDER_LINE_BAD_QTY", "resource": res_id, "detail": f"Order line has non-positive qty={qty}."})
+        if cost is not None and cost < 0:
+            findings.append({"severity": "high", "code": "FIN_ORDER_LINE_NEG_COST", "resource": res_id, "detail": f"Order line has negative unit_cost={cost}."})
+        if qty is not None and qty > 0 and rec > qty:
+            findings.append({"severity": "medium", "code": "FIN_ORDER_LINE_OVER_RECEIVED", "resource": res_id, "detail": f"Received qty ({rec}) exceeds ordered qty ({qty})."})
+        if not (r.get("description") or "").strip():
+            findings.append({"severity": "low", "code": "FIN_ORDER_LINE_NO_DESC", "resource": res_id, "detail": "Order line is missing a description."})
+        if not (r.get("fin_class") or "").strip():
+            findings.append({"severity": "low", "code": "FIN_ORDER_LINE_NO_CLASS", "resource": res_id, "detail": "Order line is missing fin_class classification."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_fin_order_lines",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_lines": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-fin-order-lines-audit")
+async def api_server_fin_order_lines_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fin_order_lines()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server FinOps Order Lines Audit", data))
+    return data
+
+
+def audit_server_fin_policy() -> dict:
+    """Pillar 573: FinOps Spend Approval Policy Threshold & Workflow Step Integrity Audit."""
+    findings = []
+    rows = _q580("SELECT id, org_id, min_amount, max_amount, category, steps, active FROM fin_policy ORDER BY id")
+    for r in rows:
+        if not r.get("active"):
+            continue
+        res_id = f"fin-policy-{r.get('id')}"
+        lo, hi = r.get("min_amount"), r.get("max_amount")
+        if lo is not None and hi is not None and lo > hi:
+            findings.append({"severity": "high", "code": "FIN_POLICY_INVERTED_BOUNDS", "resource": res_id, "detail": f"min_amount ({lo}) exceeds max_amount ({hi})."})
+        if not (r.get("category") or "").strip():
+            findings.append({"severity": "medium", "code": "FIN_POLICY_NO_CATEGORY", "resource": res_id, "detail": "Active FinOps policy is missing a category."})
+        steps = (r.get("steps") or "").strip()
+        if not steps or steps == "[]":
+            findings.append({"severity": "high", "code": "FIN_POLICY_EMPTY_STEPS", "resource": res_id, "detail": "Active FinOps policy has no approval steps configured."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_fin_policy",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_policies": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-fin-policy-audit")
+async def api_server_fin_policy_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fin_policy()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server FinOps Policy Audit", data))
+    return data
+
+
+def audit_server_fin_receipts() -> dict:
+    """Pillar 574: FinOps Goods Receipt Custody, Quantity & Packing-Slip Audit."""
+    findings = []
+    rows = _q580("SELECT id, order_line_id, qty, received_by, ts, packing_slip FROM fin_receipts ORDER BY id")
+    for r in rows:
+        res_id = f"receipt-{r.get('id')}/line-{r.get('order_line_id')}"
+        qty = r.get("qty")
+        if qty is None or qty <= 0:
+            findings.append({"severity": "high", "code": "FIN_RECEIPT_BAD_QTY", "resource": res_id, "detail": f"Receipt has non-positive qty={qty}."})
+        if not (r.get("received_by") or "").strip():
+            findings.append({"severity": "medium", "code": "FIN_RECEIPT_NO_RECEIVER", "resource": res_id, "detail": "Receipt is missing received_by attribution."})
+        if not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "FIN_RECEIPT_NO_TS", "resource": res_id, "detail": "Receipt is missing timestamp."})
+        if not (r.get("packing_slip") or "").strip():
+            findings.append({"severity": "low", "code": "FIN_RECEIPT_NO_SLIP", "resource": res_id, "detail": "Receipt is missing packing_slip reference."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_fin_receipts",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_receipts": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-fin-receipts-audit")
+async def api_server_fin_receipts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fin_receipts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server FinOps Receipts Audit", data))
+    return data
+
+
+def audit_server_fin_rules() -> dict:
+    """Pillar 575: FinOps Routing & Approval Rules JSON Schema & Attribution Audit."""
+    findings = []
+    rows = _q580("SELECT id, priority, name, match, steps, active, updated_by FROM fin_rules ORDER BY id")
+    for r in rows:
+        if not r.get("active"):
+            continue
+        res_id = f"fin-rule-{r.get('id')}"
+        if not (r.get("name") or "").strip():
+            findings.append({"severity": "medium", "code": "FIN_RULE_NO_NAME", "resource": res_id, "detail": "Active FinOps rule is missing a name."})
+        try:
+            m = json.loads(r.get("match") or "{}")
+            if not isinstance(m, dict):
+                findings.append({"severity": "high", "code": "FIN_RULE_BAD_MATCH", "resource": res_id, "detail": "Active FinOps rule match expression is not a JSON object."})
+        except Exception:
+            findings.append({"severity": "high", "code": "FIN_RULE_CORRUPT_MATCH", "resource": res_id, "detail": "Active FinOps rule match failed JSON parsing."})
+        try:
+            st = json.loads(r.get("steps") or "[]")
+            if not isinstance(st, list) or not st:
+                findings.append({"severity": "high", "code": "FIN_RULE_EMPTY_STEPS", "resource": res_id, "detail": "Active FinOps rule has no workflow steps."})
+        except Exception:
+            findings.append({"severity": "high", "code": "FIN_RULE_CORRUPT_STEPS", "resource": res_id, "detail": "Active FinOps rule steps failed JSON parsing."})
+        if not (r.get("updated_by") or "").strip():
+            findings.append({"severity": "low", "code": "FIN_RULE_NO_OWNER", "resource": res_id, "detail": "Active FinOps rule is missing updated_by attribution."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_fin_rules",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_rules": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-fin-rules-audit")
+async def api_server_fin_rules_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fin_rules()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server FinOps Rules Audit", data))
+    return data
+
+
+def audit_server_fin_seq() -> dict:
+    """Pillar 576: FinOps Document Sequence Counter Monotonicity & Prefix Audit."""
+    findings = []
+    rows = _q580("SELECT prefix, n FROM fin_seq ORDER BY prefix")
+    for r in rows:
+        prefix = (r.get("prefix") or "").strip()
+        n = r.get("n")
+        res_id = prefix or "blank-prefix"
+        if not prefix:
+            findings.append({"severity": "high", "code": "FIN_SEQ_BLANK_PREFIX", "resource": res_id, "detail": "FinOps sequence counter has a blank prefix."})
+        if n is None or n < 0:
+            findings.append({"severity": "high", "code": "FIN_SEQ_NEGATIVE_COUNTER", "resource": res_id, "detail": f"FinOps sequence counter has invalid value n={n}."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_fin_seq",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_sequences": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-fin-seq-audit")
+async def api_server_fin_seq_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fin_seq()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server FinOps Sequence Audit", data))
+    return data
+
+
+def audit_server_fin_suggestions() -> dict:
+    """Pillar 577: FinOps Spend & Renewal Suggestions Completeness & Budget Alignment Audit."""
+    findings = []
+    rows = _q580("SELECT id, kind, title, est_amount, need_by, fy, status FROM fin_suggestions ORDER BY id")
+    for r in rows:
+        res_id = f"fin-suggestion-{r.get('id')}"
+        amt = r.get("est_amount")
+        if amt is not None and amt < 0:
+            findings.append({"severity": "high", "code": "FIN_SUGG_NEG_AMOUNT", "resource": res_id, "detail": f"Suggestion has negative est_amount={amt}."})
+        if not (r.get("title") or "").strip():
+            findings.append({"severity": "medium", "code": "FIN_SUGG_NO_TITLE", "resource": res_id, "detail": "Suggestion is missing a title."})
+        if not (r.get("kind") or "").strip():
+            findings.append({"severity": "low", "code": "FIN_SUGG_NO_KIND", "resource": res_id, "detail": "Suggestion is missing kind classification."})
+        if (r.get("status") or "New") == "New" and not (r.get("need_by") or "").strip() and not r.get("fy"):
+            findings.append({"severity": "low", "code": "FIN_SUGG_NO_HORIZON", "resource": res_id, "detail": "New suggestion has neither need_by date nor fiscal year (fy)."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_fin_suggestions",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_suggestions": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-fin-suggestions-audit")
+async def api_server_fin_suggestions_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fin_suggestions()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server FinOps Suggestions Audit", data))
+    return data
+
+
+def audit_server_finding_controls() -> dict:
+    """Pillar 578: Finding-to-Control Crosswalk Provenance & Attribution Audit."""
+    findings = []
+    rows = _q580("SELECT finding_id, standard, control_id, source, who, ts FROM finding_controls ORDER BY finding_id, standard, control_id")
+    for r in rows:
+        std = (r.get("standard") or "").strip()
+        cid = (r.get("control_id") or "").strip()
+        res_id = f"finding-{r.get('finding_id')}/{std or 'blank'}:{cid or 'blank'}"
+        if not std or not cid:
+            findings.append({"severity": "high", "code": "FINDING_CTRL_BLANK_REF", "resource": res_id, "detail": "Finding control mapping has blank standard or control_id."})
+        if (r.get("source") or "").strip().lower() == "manual" and not (r.get("who") or "").strip():
+            findings.append({"severity": "medium", "code": "FINDING_CTRL_MANUAL_NO_WHO", "resource": res_id, "detail": "Manual finding-to-control mapping is missing who attribution."})
+        if not (r.get("ts") or "").strip():
+            findings.append({"severity": "low", "code": "FINDING_CTRL_NO_TS", "resource": res_id, "detail": "Finding-to-control mapping is missing timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_finding_controls",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_mappings": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-finding-controls-audit")
+async def api_server_finding_controls_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_finding_controls()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Finding Controls Audit", data))
+    return data
+
+
+def audit_server_finding_events() -> dict:
+    """Pillar 579: Finding Lifecycle Event Trail Completeness & Attribution Audit."""
+    findings = []
+    rows = _q580("SELECT id, finding_id, ts, who, stage, text FROM finding_events ORDER BY id")
+    for r in rows:
+        res_id = f"finding-event-{r.get('id')}"
+        if not r.get("finding_id"):
+            findings.append({"severity": "high", "code": "FINDING_EVENT_ORPHAN", "resource": res_id, "detail": "Finding event is missing finding_id reference."})
+        if not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "FINDING_EVENT_NO_TS", "resource": res_id, "detail": "Finding event is missing timestamp."})
+        if not (r.get("who") or "").strip():
+            findings.append({"severity": "medium", "code": "FINDING_EVENT_NO_WHO", "resource": res_id, "detail": "Finding event is missing actor attribution (who)."})
+        if not (r.get("stage") or "").strip() and not (r.get("text") or "").strip():
+            findings.append({"severity": "low", "code": "FINDING_EVENT_EMPTY", "resource": res_id, "detail": "Finding event has neither stage nor text."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_finding_events",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_events": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-finding-events-audit")
+async def api_server_finding_events_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_finding_events()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Finding Events Audit", data))
+    return data
+
+
+def audit_server_finding_evidence() -> dict:
+    """Pillar 580: Finding Evidence Artifact Path Safety, Size & Custody Audit."""
+    findings = []
+    rows = _q580("SELECT id, finding_id, fname, path, size, who, ts FROM finding_evidence ORDER BY id")
+    for r in rows:
+        res_id = f"finding-evidence-{r.get('id')}"
+        path = (r.get("path") or "").strip()
+        fname = (r.get("fname") or "").strip()
+        size = r.get("size")
+        if ".." in path:
+            findings.append({"severity": "high", "code": "FINDING_EVID_PATH_TRAVERSAL", "resource": res_id, "detail": f"Evidence path contains traversal segment: {path}."})
+        if not fname or not path:
+            findings.append({"severity": "high", "code": "FINDING_EVID_MISSING_FILE", "resource": res_id, "detail": "Evidence row is missing fname or path."})
+        if size is None or size <= 0:
+            findings.append({"severity": "medium", "code": "FINDING_EVID_EMPTY_SIZE", "resource": res_id, "detail": f"Evidence file has non-positive size={size}."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "low", "code": "FINDING_EVID_NO_CUSTODY", "resource": res_id, "detail": "Evidence row is missing who or ts custody metadata."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_finding_evidence",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_evidence": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-finding-evidence-audit")
+async def api_server_finding_evidence_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_finding_evidence()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Finding Evidence Audit", data))
+    return data

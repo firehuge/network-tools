@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 20.2.0-beta.1 (2026-12-25) — 680 Combined Posture (580 Server + 100 Network), Ransomware Clean-Room WORM Vaults & BIER/DetNet/RPL/PMIPv6 Suite
+
+### Highlights
+- **Enterprise Server Posture 580-Pillar Milestone (`v2000-server-posture-580p-milestone`):**
+  - Added Server Posture Pillars 571–580, advancing MMIT to **680 Combined Posture Domains & Pillars (580 Server + 100 Network)**.
+- **Enterprise Ransomware Resilience, Immutable Air-Gapped WORM Vaults & Clean-Room Restore Auditor (`v1950-ransomware-immutable-cleanroom-audit`):**
+  - Added `GET /api/v1/contracts/ransomware-immutable-cleanroom-audit` covering 3-2-1-1-0 WORM vaults, AD Tier-0 quarantine, and clean-room restore drills (`k_ransomware_cleanroom_vaults`).
+- **BIER, DetNet/TSN, RPL/6LoWPAN & Proxy Mobile IPv6 Suite (`v2020-fw-bier-detnet-rpl-pmipv6-suite`, `FWV94A`–`FWV94D`):**
+  - Added four enterprise network/firewall auditors covering BIER (RFC 8279/8296), DetNet (RFC 8655) / IEEE 802.1Qci TSN PREOF, RPL (RFC 6550) / 6LoWPAN DODAG rank-attack guard, and Proxy Mobile IPv6 (RFC 5213) MAG-LMA IPsec guard.
+
 ## 20.1.0-beta.1 (2026-12-25) — Multi-Cloud CSPM/IMDSv2/IaC-Drift Auditor & mLDP/BGP-LU/MVPN/6VPE Suite
 
 ### Highlights
