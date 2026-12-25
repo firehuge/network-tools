@@ -58455,6 +58455,101 @@
         ]
       }
     },
+    "/api/v1/network/optical-dwdm-layer1/audit": {
+      "post": {
+        "description": "Audits Ciena, Infinera, Cisco NCS, and ADVA DWDM optical transport for wire-speed AES-256-GCM L1 encryption, automated key rotation, OTDR fiber-tap detection, 1+1 diverse path protection, OOB DCN RBAC, and SIEM telemetry.",
+        "operationId": "auditOpticalDwdmLayer1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control AES-256-GCM, key-rotation, OTDR fiber-tap & path-diversity check outcomes",
+                      "type": "array"
+                    },
+                    "csfc_optical_ready": {
+                      "description": "Whether DWDM/OTN transport meets NIST SC-8 & NSA CSfC L1 baseline",
+                      "type": "boolean"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "optical_l1_grade": {
+                      "description": "Layer-1 optical security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "optical_l1_score": {
+                      "description": "NIST SC-8 / NSA CSfC Layer-1 optical encryption security score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized optical Layer-1 hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified optical DWDM/OTN transport platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Optical DWDM / OTN Layer-1 Transport Encryption & Fiber-Tap Security (NIST SC-8 / CSfC)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ot-ics-purdue/audit": {
       "post": {
         "description": "Audits Level 3.5 IT/OT DMZ conduit enforcement, zero OT internet egress, industrial protocol DPI allow-lists (Modbus/DNP3/OPC-UA/BACnet), jump-host/data-diode access, inter-zone default-deny, and OT SIEM/IDS telemetry.",
@@ -62592,6 +62687,101 @@
           }
         ],
         "summary": "Audit Secure Web Gateway (SWG), egress proxy & CASB URL filtering (NIST SC-7 / CISA TIC 3.0)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/threat-intel-edl-security/audit": {
+      "post": {
+        "description": "Audits Palo Alto EDL, FortiGate External Connectors, and Cisco FMC TID feeds for HTTPS cert-verified transport, mTLS/TAXII auth, sub-15m refresh cadence, last-known-good cache preservation, bidirectional C2 blocking, and SIEM alerting.",
+        "operationId": "auditThreatIntelEdlFeeds",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control HTTPS cert-verify, auth, refresh-cadence & bidirectional block outcomes",
+                      "type": "array"
+                    },
+                    "cisa_ais_edl_ready": {
+                      "description": "Whether NGFW EDL / threat-intel feeds meet NIST SI-4/SI-5 & CISA AIS baseline",
+                      "type": "boolean"
+                    },
+                    "edl_security_grade": {
+                      "description": "EDL & threat-intel security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "edl_security_score": {
+                      "description": "NIST SI-4 / SI-5 NGFW EDL & threat-intel feed security score (0-100)",
+                      "type": "integer"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized NGFW EDL & threat-intel hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified NGFW EDL / threat-intel platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NGFW External Dynamic Lists (EDL) & Threat-Intel Feed Security (NIST SI-4 / CISA AIS)",
         "tags": [
           "Firewall"
         ]
