@@ -606,6 +606,8 @@ def migrate():
 
         c.executescript(VDP_PENTEST_PROGRAMS_SCHEMA)
 
+        c.executescript(ITGC_CHANGE_CAB_SYSTEMS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -33778,5 +33780,304 @@ def api_contracts_vdp_cvd_pentest_sla_audit(request: Request):
             render_vdp_cvd_pentest_sla_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-vdp-cvd-pentest-sla-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v16.80 SOX ITGC change management, emergency CAB, separation of duties & production release-gate ----------------
+
+ITGC_CHANGE_CAB_SYSTEMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_itgc_change_cab_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    audit_scope TEXT NOT NULL DEFAULT 'sox_financial',
+    dev_prod_sod_enforced INTEGER NOT NULL DEFAULT 0,
+    unapproved_prod_changes INTEGER NOT NULL DEFAULT 0,
+    emergency_retro_review_missing INTEGER NOT NULL DEFAULT 0,
+    test_rollback_evidence_pct REAL NOT NULL DEFAULT 0.0,
+    freeze_window_enforced INTEGER NOT NULL DEFAULT 0,
+    signed_release_provenance INTEGER NOT NULL DEFAULT 0,
+    last_itgc_walkthrough_date TEXT,
+    change_manager TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, system_code)
+);
+"""
+
+
+ITGC_AUDIT_SCOPES = ("sox_financial", "pci_cardholder", "fedramp_prod", "soc2_core_saas", "erp_billing")
+
+
+ITGC_STATUSES = ("pass", "warn", "fail")
+
+
+ITGC_CROSSWALK_IDS = [
+    "SOX-404-ITGC-Change",
+    "SOC2-CC8-1",
+    "COBIT-2019-BAI06",
+    "NIST-SP-800-53-CM-3",
+    "PCI-DSS-v4-Req-6-5",
+    "ITIL-v4-ChangeEnablement",
+]
+
+
+ITGC_TEST_EVIDENCE_MIN_PCT = 95.0
+ITGC_WALKTHROUGH_MAX_DAYS = 90
+
+
+def ensure_itgc_change_cab_systems_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ITGC_CHANGE_CAB_SYSTEMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _itgc_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _itgc_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_itgc_change_cab_sod_audit(audit_scope: str = "", status: str = "", dev_prod_sod_enforced=None,
+                                    signed_release_provenance=None, has_unapproved_changes=None, q: str = "") -> dict:
+    """Audit production systems for SOX ITGC change management: strict developer-to-production Separation of Duties, production deployments lacking pre-change peer or CAB approval, emergency changes missing retroactive 72-hour post-implementation CAB sign-off, attached UAT / automated test evidence and rollback plans, production change-freeze windows during financial close and peak periods, CI/CD artifact signing and immutable build provenance, and the quarterly SOX ITGC / CC8.1 change-sample walkthrough."""
+    ensure_itgc_change_cab_systems_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    scope_filter = str(audit_scope or "").strip().lower()
+    if scope_filter not in ITGC_AUDIT_SCOPES:
+        scope_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ITGC_STATUSES:
+        status_filter = ""
+    sod_filter = _vt_bool_filter(dev_prod_sod_enforced)
+    prov_filter = _vt_bool_filter(signed_release_provenance)
+    unapproved_filter = _vt_bool_filter(has_unapproved_changes)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, system_code, system_name, audit_scope, dev_prod_sod_enforced, "
+        "unapproved_prod_changes, emergency_retro_review_missing, test_rollback_evidence_pct, "
+        "freeze_window_enforced, signed_release_provenance, last_itgc_walkthrough_date, "
+        "change_manager, notes, created_at "
+        "FROM k_itgc_change_cab_systems ORDER BY system_code, id"
+    )
+
+    systems: list[dict] = []
+    for r in rows:
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        scope = str(r.get("audit_scope") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        unapproved_n = max(0, _ci_int(r.get("unapproved_prod_changes"), 0))
+        emergency_n = max(0, _ci_int(r.get("emergency_retro_review_missing"), 0))
+        sod_ok = 1 if _bcp_flag(r.get("dev_prod_sod_enforced"), 0) else 0
+        freeze_ok = 1 if _bcp_flag(r.get("freeze_window_enforced"), 0) else 0
+        prov_ok = 1 if _bcp_flag(r.get("signed_release_provenance"), 0) else 0
+        test_pct = round(max(0.0, min(100.0, _itgc_float(r.get("test_rollback_evidence_pct"), 0.0))), 2)
+
+        if unapproved_n > 0:
+            add("critical", "itgc_unapproved_prod_changes", "NIST-SP-800-53-CM-3", 35,
+                f"{label}: unapproved or out-of-band direct production changes detected ({unapproved_n} change(s) lacking pre-change peer or CAB approval)")
+        if sod_ok == 0:
+            add("critical", "itgc_dev_prod_sod_not_enforced", "SOX-404-ITGC-Change", 30,
+                f"{label}: developer-to-production Separation of Duties not enforced - self-merge/deploy risk")
+        if emergency_n > 0:
+            add("critical", "itgc_emergency_retro_review_missing", "ITIL-v4-ChangeEnablement", 25,
+                f"{label}: emergency production changes missing retroactive 72-hour CAB sign-off ({emergency_n} change(s))")
+        if test_pct < ITGC_TEST_EVIDENCE_MIN_PCT:
+            add("high", "itgc_test_rollback_evidence_below_95_pct", "PCI-DSS-v4-Req-6-5", 20,
+                f"{label}: pre-deployment test & rollback plan evidence below 95% threshold ({test_pct}%)")
+        if prov_ok == 0:
+            add("high", "itgc_signed_release_provenance_unverified", "SOC2-CC8-1", 15,
+                f"{label}: CI/CD artifact signing / release provenance unverified before production deploy")
+
+        wt_raw = str(r.get("last_itgc_walkthrough_date") or "").strip()
+        wt_d = _vt_date(wt_raw)
+        days_wt = (today - wt_d).days if wt_d is not None else None
+        wt_overdue = days_wt is None or days_wt > ITGC_WALKTHROUGH_MAX_DAYS
+        if days_wt is None:
+            add("high", "itgc_walkthrough_overdue_90d", "SOX-404-ITGC-Change", 15,
+                f"{label}: quarterly SOX ITGC / CC8.1 change-sample walkthrough overdue > 90 days (walkthrough date missing)")
+        elif days_wt > ITGC_WALKTHROUGH_MAX_DAYS:
+            add("high", "itgc_walkthrough_overdue_90d", "SOX-404-ITGC-Change", 15,
+                f"{label}: quarterly SOX ITGC / CC8.1 change-sample walkthrough overdue > 90 days (last held {days_wt} day(s) ago)")
+        if freeze_ok == 0:
+            add("medium", "itgc_freeze_window_not_enforced", "COBIT-2019-BAI06", 10,
+                f"{label}: financial-close / peak production change-freeze window not enforced")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        systems.append({
+            "system_id": int(r["id"]), "org_id": r.get("org_id"),
+            "system_code": code, "system_name": name,
+            "audit_scope": scope,
+            "dev_prod_sod_enforced": sod_ok,
+            "unapproved_prod_changes": unapproved_n,
+            "has_unapproved_changes": bool(unapproved_n > 0),
+            "emergency_retro_review_missing": emergency_n,
+            "has_missing_emergency_reviews": bool(emergency_n > 0),
+            "test_rollback_evidence_pct": test_pct,
+            "test_evidence_gap": bool(test_pct < ITGC_TEST_EVIDENCE_MIN_PCT),
+            "freeze_window_enforced": freeze_ok,
+            "signed_release_provenance": prov_ok,
+            "last_itgc_walkthrough_date": wt_raw or None,
+            "days_since_itgc_walkthrough": days_wt,
+            "walkthrough_overdue": bool(wt_overdue),
+            "change_manager": str(r.get("change_manager") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if scope_filter:
+        systems = [x for x in systems if x["audit_scope"] == scope_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    if sod_filter is not None:
+        systems = [x for x in systems if x["dev_prod_sod_enforced"] == sod_filter]
+    if prov_filter is not None:
+        systems = [x for x in systems if x["signed_release_provenance"] == prov_filter]
+    if unapproved_filter is not None:
+        systems = [x for x in systems if int(x["has_unapproved_changes"]) == unapproved_filter]
+    if q_filter:
+        systems = [x for x in systems if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("system_code", "system_name", "change_manager"))]
+
+    n = len(systems)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "audit_scope": scope_filter or None,
+            "status": status_filter or None,
+            "dev_prod_sod_enforced": None if sod_filter is None else bool(sod_filter),
+            "signed_release_provenance": None if prov_filter is None else bool(prov_filter),
+            "has_unapproved_changes": None if unapproved_filter is None else bool(unapproved_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_systems": n,
+            "pass_count": sum(1 for x in systems if x["status"] == "pass"),
+            "warn_count": sum(1 for x in systems if x["status"] == "warn"),
+            "fail_count": sum(1 for x in systems if x["status"] == "fail"),
+            "unapproved_change_systems_count": sum(1 for x in systems if x["has_unapproved_changes"]),
+            "total_unapproved_prod_changes": sum(x["unapproved_prod_changes"] for x in systems),
+            "sod_gap_count": sum(1 for x in systems if x["dev_prod_sod_enforced"] == 0),
+            "emergency_retro_gap_systems_count": sum(1 for x in systems if x["has_missing_emergency_reviews"]),
+            "total_missing_emergency_reviews": sum(x["emergency_retro_review_missing"] for x in systems),
+            "test_evidence_gap_count": sum(1 for x in systems if x["test_evidence_gap"]),
+            "provenance_gap_count": sum(1 for x in systems if x["signed_release_provenance"] == 0),
+            "walkthrough_overdue_count": sum(1 for x in systems if x["walkthrough_overdue"]),
+            "freeze_gap_count": sum(1 for x in systems if x["freeze_window_enforced"] == 0),
+            "avg_itgc_score": round(sum(x["score"] for x in systems) / n, 1) if n else 100.0,
+        },
+        "systems": systems,
+        "crosswalk_ids": list(ITGC_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_itgc_walkthrough is the number of days since the last quarterly SOX ITGC / CC8.1 change-sample walkthrough, or null when the date is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "unapproved or out-of-band direct production changes, developer-to-production Separation of Duties not enforced and emergency production changes missing retroactive 72-hour CAB sign-off are critical",
+            "pre-deployment test & rollback plan evidence below 95%, unverified CI/CD artifact signing / release provenance and a quarterly SOX ITGC / CC8.1 change-sample walkthrough missing or more than 90 days old are high",
+            "a financial-close / peak production change-freeze window not enforced is medium",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_itgc_change_cab_sod_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _itgc_md
+    lines = [
+        "# SOX ITGC Change Management, Emergency CAB / Separation-of-Duties & Production Release-Gate Compliance Audit (SOX 404 ITGC / SOC 2 CC8.1 / COBIT BAI06 / NIST SP 800-53 CM-3 / PCI-DSS Req 6.5)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Systems audited: {s['total_systems']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average ITGC change management score: {s['avg_itgc_score']} / 100",
+        f"- Systems with unapproved production changes: {s['unapproved_change_systems_count']} ({s['total_unapproved_prod_changes']} change(s) total)",
+        f"- Systems without developer-to-production Separation of Duties: {s['sod_gap_count']}",
+        f"- Systems with emergency changes missing retroactive 72-hour CAB sign-off: {s['emergency_retro_gap_systems_count']} ({s['total_missing_emergency_reviews']} change(s) total)",
+        f"- Systems with pre-deployment test & rollback plan evidence below 95%: {s['test_evidence_gap_count']}",
+        f"- Systems with CI/CD artifact signing / release provenance unverified: {s['provenance_gap_count']}",
+        f"- Systems with the quarterly SOX ITGC / CC8.1 change-sample walkthrough missing or older than 90 days: {s['walkthrough_overdue_count']}",
+        f"- Systems without a financial-close / peak production change-freeze window: {s['freeze_gap_count']}",
+        "",
+        "## Systems",
+        "",
+        "| System | Name | Audit scope | Score | Status | Dev-prod SoD | Unapproved prod changes | Emergency retro reviews missing | Test & rollback evidence % | Freeze window | Signed provenance | Last ITGC walkthrough | Days since walkthrough | Change manager |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in rep["systems"]:
+        dv = lambda v: "-" if v is None else str(v)
+        lines.append(
+            f"| {md(x['system_code'])} | {md(x['system_name'])} | {md(x['audit_scope'])} | {x['score']} | {x['status']} | "
+            f"{x['dev_prod_sod_enforced']} | {x['unapproved_prod_changes']} | {x['emergency_retro_review_missing']} | "
+            f"{x['test_rollback_evidence_pct']} | {x['freeze_window_enforced']} | {x['signed_release_provenance']} | "
+            f"{dv(x['last_itgc_walkthrough_date'])} | {dv(x['days_since_itgc_walkthrough'])} | {md(x['change_manager'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["systems"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['system_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Systems meet the audited change approval, Separation of Duties, emergency CAB retroactive review, test and rollback evidence, release provenance, walkthrough and change-freeze checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/itgc-change-cab-sod-audit")
+def api_contracts_itgc_change_cab_sod_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_itgc_change_cab_sod_audit(
+        audit_scope=p.get("audit_scope") or "", status=p.get("status") or "",
+        dev_prod_sod_enforced=p.get("dev_prod_sod_enforced"),
+        signed_release_provenance=p.get("signed_release_provenance"),
+        has_unapproved_changes=p.get("has_unapproved_changes"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_itgc_change_cab_sod_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-itgc-change-cab-sod-audit.md"'},
         )
     return JSONResponse(rep)

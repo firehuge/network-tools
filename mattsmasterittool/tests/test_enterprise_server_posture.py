@@ -372,6 +372,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_catalog_fulfillment_failure_and_change_link_audit",
         "server_catalog_org_settings_audit_trail_and_disable_audit",
         "server_certauto_facts_staleness_and_payload_audit",
+        "server_cfg_change_check_unapproved_and_sha_audit",
+        "server_cfg_copy_failed_and_unverified_sha_audit",
+        "server_cfg_destination_tls_verify_and_test_health_audit",
+        "server_cfg_drift_unresolved_and_unexpected_audit",
+        "server_cfg_export_run_errors_and_commit_audit",
+        "server_change_org_policy_customer_approval_audit",
+        "server_chatops_delivery_failure_and_retry_audit",
+        "server_chatops_target_private_egress_and_health_audit",
+        "server_cis_attestation_expiry_and_esign_audit",
+        "server_class_c_capture_overdue_and_artifact_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

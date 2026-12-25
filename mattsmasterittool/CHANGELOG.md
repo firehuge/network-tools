@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 17.3.0-beta.1 (2026-12-25) — 460 Combined Posture Domains & Pillars (360 Server + 100 Network) & SOX ITGC Change/CAB/SoD Auditor
+
+### Highlights
+- **460 Combined Posture Domains & Pillars (360 Server + 100 Network — `v1700-server-posture-360p-milestone`):**
+  - Expanded Enterprise Server Posture through **360 Pillars (Pillars 351–360)** with regenerated OpenAPI v1 specs and full test coverage.
+- **SOX ITGC Change Management, Emergency CAB / Separation-of-Duties & Production Release-Gate Compliance Auditor (`v1680-itgc-change-cab-sod-audit`):**
+  - Added enterprise SOX ITGC / PCAOB AS 2201 / COBIT change-control & SoD auditing with seeded demo data.
+
 ## 17.2.0-beta.1 (2026-12-25) — VDP/CVD/Pentest SLA & TLS 1.3 Inspection / SASE-SSE / Protective DNS / Multi-Cloud Transit Auditors
 
 ### Highlights

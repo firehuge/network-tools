@@ -409,11 +409,21 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-certauto-push-failure-and-sha256-audit` | `compliance:read` | Audit CertAuto pushes for failures, SHA-256, and change linkage |
 | `GET /api/v1/compliance/server-certauto-run-verdict-and-change-link-audit` | `compliance:read` | Audit CertAuto runs for verdicts and change-record linkage |
 | `GET /api/v1/compliance/server-certauto-signed-chain-and-sha256-audit` | `compliance:read` | Audit CertAuto signed certs for PEM chain and SHA-256 integrity |
+| `GET /api/v1/compliance/server-cfg-change-check-unapproved-and-sha-audit` | `compliance:read` | Audit config change checks for unapproved drift, missing SHA, and decider attribution |
+| `GET /api/v1/compliance/server-cfg-copy-failed-and-unverified-sha-audit` | `compliance:read` | Audit off-box config copies for failures and unverified SHA digests |
+| `GET /api/v1/compliance/server-cfg-destination-tls-verify-and-test-health-audit` | `compliance:read` | Audit config archive destinations for TLS verification and test health |
+| `GET /api/v1/compliance/server-cfg-drift-unresolved-and-unexpected-audit` | `compliance:read` | Audit config baseline drift for unresolved and unexpected unlinked changes |
 | `GET /api/v1/compliance/server-cfg-export-destination-tls-and-secret-hygiene-audit` | `compliance:read` | Audit config export destinations TLS verification, secret scrubbing, and test status |
+| `GET /api/v1/compliance/server-cfg-export-run-errors-and-commit-audit` | `compliance:read` | Audit config export runs for error counts and Git commit IDs |
 | `GET /api/v1/compliance/server-cfg-target-legacy-ssh-and-tls-verify-audit` | `compliance:read` | Audit config backup targets for deprecated SHA-1 SSH KEX and disabled TLS verify |
 | `GET /api/v1/compliance/server-change-cab-backout-and-pir-audit` | `compliance:read` | Emergency/high-risk change backout/test plan, CAB approval timestamp & retro PIR audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-change-model-approval-and-backout-governance-audit` | `compliance:read` | Audit standard change models for rollback backout plan, test plan, and CAB approval |
+| `GET /api/v1/compliance/server-change-org-policy-customer-approval-audit` | `compliance:read` | Audit change org policies for customer approval requirements and risk tiers |
 | `GET /api/v1/compliance/server-charge-code-billing-and-expiry-audit` | `compliance:read` | Active charge-code expiry, billable contract link & active project billing drift audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-chatops-delivery-failure-and-retry-audit` | `compliance:read` | Audit ChatOps deliveries for HTTP failures and exhausted retries |
+| `GET /api/v1/compliance/server-chatops-target-private-egress-and-health-audit` | `compliance:read` | Audit ChatOps targets for private-egress SSRF, webhook secrets, and test health |
+| `GET /api/v1/compliance/server-cis-attestation-expiry-and-esign-audit` | `compliance:read` | Audit CIS control attestations for expiry, e-signatures, and evidence hashes |
+| `GET /api/v1/compliance/server-class-c-capture-overdue-and-artifact-audit` | `compliance:read` | Audit Class-C manual evidence captures for overdue items, owners, and artifacts |
 | `GET /api/v1/compliance/server-cloud-inv-connector-sync-and-posture-findings-audit` | `compliance:read` | Audit cloud inventory connector sync health and posture finding evidence hashes |
 | `GET /api/v1/compliance/server-cloud-spend-budget-envelope-audit` | `compliance:read` | Cloud account sync health, orphan cloud cost & FY Cloud budget envelope audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-cmdb-sync-run-errors-and-drift-audit` | `compliance:read` | Audit CMDB sync run failures and asset reconciliation errors |
@@ -572,6 +582,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/iso22301-bcms-bia-dr-audit` | `compliance:read` | ISO 22301:2019 Business Continuity Management (BCMS), BIA & Failover RTO/RPO Exercise Readiness auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/iso27001-soc2-isms-audit` | `compliance:read` | ISO/IEC 27001:2022 ISMS & SOC 2 Type II Continuous Control, Surveillance Audit, Statement of Applicability (SoA) & Bridge-Letter Readiness auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/itar-ear-export-control-audit` | `compliance:read` | ITAR (22 CFR Parts 120-130), EAR (15 CFR Parts 730-774), TAA / License & Deemed-Export Compliance auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/itgc-change-cab-sod-audit` | `compliance:read` | SOX ITGC Change Management, Emergency CAB / Separation-of-Duties (SoD) & Production Release-Gate Compliance auditor (SOX 404 ITGC / SOC 2 CC8.1 / COBIT BAI06 / NIST SP 800-53 CM-3 / PCI-DSS Req 6.5) (JSON or Markdown) |
 | `GET /api/v1/contracts/labor-clearance-audit` | `compliance:read` | FAR 52.222-41 SCA wage determination, NISPOM/DCSA security clearance (FCL/PCL) & key personnel compliance auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/legal-hold-worm-retention-audit` | `compliance:read` | Legal-Hold Preservation, Spoliation-Risk & WORM Retention Compliance auditor (FRCP Rule 37(e) / SEC 17a-4(f) / FINRA 4511 / FAR 4.7) (JSON or Markdown) |
 | `GET /api/v1/contracts/ma-it-cyber-due-diligence-audit` | `compliance:read` | M&A / Divestiture IT & Cyber Due-Diligence Data-Room Readiness auditor (TSA Exit, AD Trust Separation, OSS/IP Cleanroom, FAR 42.1204 Novation & Day-1 SOC Integration) (JSON or Markdown) |

@@ -2750,16 +2750,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_catfulfill_dns_zone_verification_and_cred_audit", "DNS Zone Verification, Credentials & DC Read-Only Lock", "Core Services / DNS Zones", "/api/v1/compliance/server-catfulfill-dns-zone-verification-and-cred-audit", lambda: audit_server_catfulfill_dns_zone_verification_and_cred_audit()),
         ("server_catfulfill_pqc_ca_winrm_tls_and_auth_audit", "PQC CA WinRM HTTPS, TLS Verification & Auth Binding", "PKI & Cryptography / Post-Quantum CA", "/api/v1/compliance/server-catfulfill-pqc-ca-winrm-tls-and-auth-audit", lambda: audit_server_catfulfill_pqc_ca_winrm_tls_and_auth_audit()),
         ("server_catfulfill_server_cred_binding_hygiene_audit", "Server Credential Binding Validity & Timestamp Hygiene", "Identity & Access / Credential Vault", "/api/v1/compliance/server-catfulfill-server-cred-binding-hygiene-audit", lambda: audit_server_catfulfill_server_cred_binding_hygiene_audit()),
-        ("server_certauto_profile_cred_and_settings_audit", "CertAuto Profile Credential & Settings Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-profile-cred-and-settings-audit", lambda: audit_server_certauto_profile_cred_and_settings_audit()),
-        ("server_certauto_push_failure_and_sha256_audit", "CertAuto Push Failure & SHA-256 Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-push-failure-and-sha256-audit", lambda: audit_server_certauto_push_failure_and_sha256_audit()),
-        ("server_certauto_run_verdict_and_change_link_audit", "CertAuto Run Verdict & Change-Link Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-run-verdict-and-change-link-audit", lambda: audit_server_certauto_run_verdict_and_change_link_audit()),
-        ("server_certauto_signed_chain_and_sha256_audit", "CertAuto Signed Chain & SHA-256 Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-signed-chain-and-sha256-audit", lambda: audit_server_certauto_signed_chain_and_sha256_audit()),
-        ("server_container_checkin_findings_and_env_scrub_audit", "Container Checkin Findings & Env Scrub Audit", "Container & Workload Security", "/api/v1/compliance/server-container-checkin-findings-and-env-scrub-audit", lambda: audit_server_container_checkin_findings_and_env_scrub_audit()),
-        ("server_container_workload_priv_root_and_digest_audit", "Container Workload Priv/Root & Digest Audit", "Container & Workload Security", "/api/v1/compliance/server-container-workload-priv-root-and-digest-audit", lambda: audit_server_container_workload_priv_root_and_digest_audit()),
-        ("server_falcon_edr_host_containment_and_vulns_audit", "Falcon EDR Host Containment & Spotlight Vulns Audit", "Endpoint Detection & Response", "/api/v1/compliance/server-falcon-edr-host-containment-and-vulns-audit", lambda: audit_server_falcon_edr_host_containment_and_vulns_audit()),
-        ("server_device_cred_tls_sha1_and_test_health_audit", "Device Credential TLS, SHA-1 & Health Audit", "Identity & Access / Credential Vault", "/api/v1/compliance/server-device-cred-tls-sha1-and-test-health-audit", lambda: audit_server_device_cred_tls_sha1_and_test_health_audit()),
-        ("server_inbound_webhook_replay_burst_audit", "Inbound Webhook Replay Burst Audit", "API & Integration Security", "/api/v1/compliance/server-inbound-webhook-replay-burst-audit", lambda: audit_server_inbound_webhook_replay_burst_audit()),
-        ("server_ipam_dns_audit_drift_and_ptr_mismatch_audit", "IPAM DNS A/PTR Drift & Mismatch Audit", "Core Network & DNS Hygiene", "/api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit", lambda: audit_server_ipam_dns_audit_drift_and_ptr_mismatch_audit()),
+        ("server_certauto_profile_cred_and_settings_audit", "CertAuto Profile Credential Binding & Settings Hygiene", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-profile-cred-and-settings-audit", lambda: audit_server_certauto_profile_cred_and_settings_audit()),
+        ("server_certauto_push_failure_and_sha256_audit", "CertAuto Certificate Push Failures, Rollbacks & SHA-256", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-push-failure-and-sha256-audit", lambda: audit_server_certauto_push_failure_and_sha256_audit()),
+        ("server_certauto_run_verdict_and_change_link_audit", "CertAuto Renewal Run Verdicts & Change-Ticket Linkage", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-run-verdict-and-change-link-audit", lambda: audit_server_certauto_run_verdict_and_change_link_audit()),
+        ("server_certauto_signed_chain_and_sha256_audit", "CertAuto Signed Certificate Chain PEM & SHA-256 Integrity", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-signed-chain-and-sha256-audit", lambda: audit_server_certauto_signed_chain_and_sha256_audit()),
+        ("server_container_checkin_findings_and_env_scrub_audit", "Container Runtime Check-In Findings & Env-Secret Scrubbing", "Containers & Cloud-Native / Runtime", "/api/v1/compliance/server-container-checkin-findings-and-env-scrub-audit", lambda: audit_server_container_checkin_findings_and_env_scrub_audit()),
+        ("server_container_workload_priv_root_and_digest_audit", "Container Workload Privileged, Root, HostNet & Digest Pinning", "Containers & Cloud-Native / Workloads", "/api/v1/compliance/server-container-workload-priv-root-and-digest-audit", lambda: audit_server_container_workload_priv_root_and_digest_audit()),
+        ("server_falcon_edr_host_containment_and_vulns_audit", "CrowdStrike Falcon EDR Containment, Spotlight Vulns & Sensor", "Endpoint Security / EDR", "/api/v1/compliance/server-falcon-edr-host-containment-and-vulns-audit", lambda: audit_server_falcon_edr_host_containment_and_vulns_audit()),
+        ("server_device_cred_tls_sha1_and_test_health_audit", "Device Credentials TLS Verify, Legacy SHA-1 KEX & Health", "Identity & Access / Device Vault", "/api/v1/compliance/server-device-cred-tls-sha1-and-test-health-audit", lambda: audit_server_device_cred_tls_sha1_and_test_health_audit()),
+        ("server_inbound_webhook_replay_burst_audit", "Inbound Webhook Replay Burst & Duplicate Signature Telemetry", "API & Integration Security / Webhooks", "/api/v1/compliance/server-inbound-webhook-replay-burst-audit", lambda: audit_server_inbound_webhook_replay_burst_audit()),
+        ("server_ipam_dns_audit_drift_and_ptr_mismatch_audit", "IPAM-to-DNS Forward/PTR Drift & Mismatch Audit", "Core Services / IPAM & DNS", "/api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit", lambda: audit_server_ipam_dns_audit_drift_and_ptr_mismatch_audit()),
         ("server_agent_sbom_snapshot_freshness_and_coverage_audit", "Agent SBOM Snapshot Freshness & Coverage Audit", "Supply Chain & SBOM Governance", "/api/v1/compliance/server-agent-sbom-snapshot-freshness-and-coverage-audit", lambda: audit_server_agent_sbom_snapshot_freshness_and_coverage_audit()),
         ("server_alert_suppression_critical_and_unwindowed_audit", "Alert Suppression Critical & Unwindowed Guard Audit", "Monitoring & Incident Response", "/api/v1/compliance/server-alert-suppression-critical-and-unwindowed-audit", lambda: audit_server_alert_suppression_critical_and_unwindowed_audit()),
         ("server_api_client_secret_rotation_and_wildcard_scope_audit", "API Client Secret Rotation & Wildcard Scope Audit", "Identity & Access / API Governance", "/api/v1/compliance/server-api-client-secret-rotation-and-wildcard-scope-audit", lambda: audit_server_api_client_secret_rotation_and_wildcard_scope_audit()),
@@ -2770,6 +2770,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_catalog_fulfillment_failure_and_change_link_audit", "Catalog Fulfillment Failure & Change Linkage Audit", "ITSM & Change Control", "/api/v1/compliance/server-catalog-fulfillment-failure-and-change-link-audit", lambda: audit_server_catalog_fulfillment_failure_and_change_link_audit()),
         ("server_catalog_org_settings_audit_trail_and_disable_audit", "Catalog Org Settings Audit Trail Hygiene Audit", "ITSM & Change Control", "/api/v1/compliance/server-catalog-org-settings-audit-trail-and-disable-audit", lambda: audit_server_catalog_org_settings_audit_trail_and_disable_audit()),
         ("server_certauto_facts_staleness_and_payload_audit", "CertAuto Host Facts Payload & Attribution Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-facts-staleness-and-payload-audit", lambda: audit_server_certauto_facts_staleness_and_payload_audit()),
+        ("server_cfg_change_check_unapproved_and_sha_audit", "Config Change Check Unapproved Drift & SHA Audit", "Configuration Management", "/api/v1/compliance/server-cfg-change-check-unapproved-and-sha-audit", lambda: audit_server_cfg_change_check_unapproved_and_sha_audit()),
+        ("server_cfg_copy_failed_and_unverified_sha_audit", "Off-Box Config Copy Failure & SHA Verification Audit", "Configuration Management", "/api/v1/compliance/server-cfg-copy-failed-and-unverified-sha-audit", lambda: audit_server_cfg_copy_failed_and_unverified_sha_audit()),
+        ("server_cfg_destination_tls_verify_and_test_health_audit", "Config Archive Destination TLS & Health Audit", "Configuration Management", "/api/v1/compliance/server-cfg-destination-tls-verify-and-test-health-audit", lambda: audit_server_cfg_destination_tls_verify_and_test_health_audit()),
+        ("server_cfg_drift_unresolved_and_unexpected_audit", "Config Baseline Drift Unresolved & Unexpected Audit", "Configuration Management", "/api/v1/compliance/server-cfg-drift-unresolved-and-unexpected-audit", lambda: audit_server_cfg_drift_unresolved_and_unexpected_audit()),
+        ("server_cfg_export_run_errors_and_commit_audit", "Config Export Run Errors & Commit Integrity Audit", "Configuration Management", "/api/v1/compliance/server-cfg-export-run-errors-and-commit-audit", lambda: audit_server_cfg_export_run_errors_and_commit_audit()),
+        ("server_change_org_policy_customer_approval_audit", "Change Org Policy Customer-Approval Audit", "ITSM & Change Control", "/api/v1/compliance/server-change-org-policy-customer-approval-audit", lambda: audit_server_change_org_policy_customer_approval_audit()),
+        ("server_chatops_delivery_failure_and_retry_audit", "ChatOps Delivery Failure & Retry Audit", "Monitoring & Incident Response", "/api/v1/compliance/server-chatops-delivery-failure-and-retry-audit", lambda: audit_server_chatops_delivery_failure_and_retry_audit()),
+        ("server_chatops_target_private_egress_and_health_audit", "ChatOps Target Private-Egress & Health Audit", "API & Integration Security", "/api/v1/compliance/server-chatops-target-private-egress-and-health-audit", lambda: audit_server_chatops_target_private_egress_and_health_audit()),
+        ("server_cis_attestation_expiry_and_esign_audit", "CIS Attestation Expiry & E-Sign Integrity Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-cis-attestation-expiry-and-esign-audit", lambda: audit_server_cis_attestation_expiry_and_esign_audit()),
+        ("server_class_c_capture_overdue_and_artifact_audit", "Class-C Capture Overdue & Artifact Hygiene Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-class-c-capture-overdue-and-artifact-audit", lambda: audit_server_class_c_capture_overdue_and_artifact_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -3330,7 +3340,7 @@ def audit_dcim_physical_power(max_poll_age_hours: int = 24) -> dict:
             "unlinked_mounts": unlinked_mounts,
             "pdu_poll_errors": pdu_errors,
             "pdu_stale": pdu_stale,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "racks": rack_summaries,
@@ -3649,7 +3659,7 @@ def audit_monitoring_availability(
             "backup_jobs_rpo_breached": rpo_breached_jobs,
             "self_backup_failed": sb_failed,
             "self_backup_stale": sb_stale,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -3970,7 +3980,7 @@ def audit_privacy_training_ato(
             "ato_expiring_soon": ato_expiring_soon,
             "ato_missing_roles": ato_missing_roles,
             "ato_low_coverage": ato_low_coverage,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4230,7 +4240,7 @@ def audit_api_token_webhook(
             "webhooks_high_failure": hooks_high_fail,
             "inbound_webhooks_active": len(inbound),
             "inbound_webhooks_unsigned": inbound_unsigned,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4436,7 +4446,7 @@ def audit_vuln_scan_hostkey(
             "scan_runs_with_failures": runs_with_failures,
             "ssh_hostkeys_total": len(hostkeys),
             "ssh_hostkeys_weak": weak_hostkeys,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4610,7 +4620,7 @@ def audit_siem_syslog_forwarding(
             "last_forwarded_id": last_id,
             "max_audit_id": max_audit_id,
             "lag_rows": lag_rows,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -14823,6 +14833,7 @@ async def api_server_catfulfill_server_cred_binding_hygiene_audit(request: Reque
         return PlainTextResponse(_render_core_ops_md("Server Credential Binding Hygiene Audit", data), media_type="text/markdown")
     return data
 
+
 def audit_server_certauto_profile_cred_and_settings_audit() -> dict:
     """Pillar 331: Audit certauto_profiles for missing cred_id, empty settings, or missing creator."""
     from ..db import q as _q
@@ -15573,4 +15584,351 @@ async def api_server_certauto_facts_staleness_and_payload_audit(request: Request
     data = audit_server_certauto_facts_staleness_and_payload_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("CertAuto Host Facts Payload & Attribution Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_cfg_change_check_unapproved_and_sha_audit() -> dict:
+    """Pillar 351: Config Change Check Unapproved Drift & SHA Integrity Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, status, change_id, decided_by, version_sha, prev_sha FROM cfg_change_checks ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"cfg_change_check:{r['id']}:asset:{r['asset_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("unapproved", "unauthorized", "open", "flagged") and not r["change_id"]:
+            findings.append({"code": "CFG_CHANGE_CHECK_UNAPPROVED_NO_CHANGE", "severity": "high", "resource": res, "detail": f"Config change check {r['id']} is {st} with no linked change_id."})
+        if not (r["version_sha"] or "").strip():
+            findings.append({"code": "CFG_CHANGE_CHECK_MISSING_SHA", "severity": "medium", "resource": res, "detail": f"Config change check {r['id']} lacks version_sha hash."})
+        if st in ("approved", "authorized", "acknowledged", "rejected") and not (r["decided_by"] or "").strip():
+            findings.append({"code": "CFG_CHANGE_CHECK_MISSING_DECIDER", "severity": "low", "resource": res, "detail": f"Decided config change check {r['id']} lacks decided_by attribution."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cfg_change_check_unapproved_and_sha_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"checks_reviewed": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 SI-7", "CIS v8 4.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cfg-change-check-unapproved-and-sha-audit")
+async def api_server_cfg_change_check_unapproved_and_sha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cfg_change_check_unapproved_and_sha_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Config Change Check Unapproved Drift & SHA Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cfg_copy_failed_and_unverified_sha_audit() -> dict:
+    """Pillar 352: Off-Box Config Copy Failure & Unverified SHA-256 Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, dest_id, status, attempts, last_error, verified_sha FROM cfg_copies ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"cfg_copy:{r['id']}:asset:{r['asset_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("failed", "error", "dead") or (r["last_error"] or "").strip():
+            findings.append({"code": "CFG_COPY_FAILED", "severity": "high", "resource": res, "detail": f"Off-box config copy {r['id']} failed (attempts={r['attempts']})."})
+        if st in ("done", "ok", "uploaded", "completed") and len((r["verified_sha"] or "").strip()) < 32:
+            findings.append({"code": "CFG_COPY_UNVERIFIED_SHA", "severity": "medium", "resource": res, "detail": f"Completed config copy {r['id']} lacks a verified SHA digest."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cfg_copy_failed_and_unverified_sha_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"copies_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CP-9", "NIST SP 800-53 SI-7", "CIS v8 11.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cfg-copy-failed-and-unverified-sha-audit")
+async def api_server_cfg_copy_failed_and_unverified_sha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cfg_copy_failed_and_unverified_sha_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Off-Box Config Copy Failure & SHA Verification Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cfg_destination_tls_verify_and_test_health_audit() -> dict:
+    """Pillar 353: Config Archive Destination TLS Verification & Test Health Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, label, kind, endpoint, tls_verify, enabled, last_test_ok FROM cfg_destinations ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"cfg_dest:{r['id']}:{r['label'] or 'unnamed'}"
+        if not r["tls_verify"]:
+            findings.append({"code": "CFG_DEST_TLS_VERIFY_DISABLED", "severity": "high", "resource": res, "detail": f"Enabled config destination {r['label']} ({r['kind']}) disables TLS verification."})
+        if r["last_test_ok"] == 0:
+            findings.append({"code": "CFG_DEST_LAST_TEST_FAILED", "severity": "medium", "resource": res, "detail": f"Enabled config destination {r['label']} failed its last connectivity test."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_cfg_destination_tls_verify_and_test_health_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"destinations_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 CP-9", "CIS v8 11.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cfg-destination-tls-verify-and-test-health-audit")
+async def api_server_cfg_destination_tls_verify_and_test_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cfg_destination_tls_verify_and_test_health_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Config Archive Destination TLS & Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cfg_drift_unresolved_and_unexpected_audit() -> dict:
+    """Pillar 354: Config Baseline Drift Unresolved & Unexpected Change Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, status, change_id, expected, resolved_ts FROM cfg_drift ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"cfg_drift:{r['id']}:asset:{r['asset_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("open", "active", "unacknowledged", "drift") and not (r["resolved_ts"] or "").strip():
+            findings.append({"code": "CFG_DRIFT_UNRESOLVED", "severity": "medium", "resource": res, "detail": f"Config drift event {r['id']} on asset {r['asset_id']} remains unresolved."})
+        if not r["expected"] and not r["change_id"]:
+            findings.append({"code": "CFG_DRIFT_UNEXPECTED_NO_CHANGE", "severity": "high", "resource": res, "detail": f"Unexpected config drift {r['id']} on asset {r['asset_id']} has no linked change_id."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cfg_drift_unresolved_and_unexpected_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"drift_events_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 CM-6", "CIS v8 4.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cfg-drift-unresolved-and-unexpected-audit")
+async def api_server_cfg_drift_unresolved_and_unexpected_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cfg_drift_unresolved_and_unexpected_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Config Baseline Drift Unresolved & Unexpected Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cfg_export_run_errors_and_commit_audit() -> dict:
+    """Pillar 355: Config Git/Object Export Run Errors & Commit Integrity Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, dest_label, kind, status, errors, error_summary, commit_id FROM cfg_export_runs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"cfg_export_run:{r['id']}:{r['dest_label'] or 'dest'}"
+        st = (r["status"] or "").lower()
+        errs = int(r["errors"] or 0)
+        if st in ("failed", "error") or errs > 0:
+            findings.append({"code": "CFG_EXPORT_RUN_ERRORS", "severity": "high", "resource": res, "detail": f"Config export run {r['id']} reported status={st}, errors={errs}."})
+        if (r["kind"] or "").lower() == "git" and st in ("ok", "done", "success") and not (r["commit_id"] or "").strip():
+            findings.append({"code": "CFG_EXPORT_GIT_MISSING_COMMIT", "severity": "medium", "resource": res, "detail": f"Git config export run {r['id']} completed without a commit_id."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cfg_export_run_errors_and_commit_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"runs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 CP-9", "CIS v8 11.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cfg-export-run-errors-and-commit-audit")
+async def api_server_cfg_export_run_errors_and_commit_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cfg_export_run_errors_and_commit_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Config Export Run Errors & Commit Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_change_org_policy_customer_approval_audit() -> dict:
+    """Pillar 356: Change Org Policy Customer-Approval & Risk-Tier Governance Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT org_id, require_customer_approval, customer_approval_risks, updated_by, updated_ts FROM change_org_policy LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"change_org_policy:org:{r['org_id']}"
+        if not r["require_customer_approval"]:
+            findings.append({"code": "CHANGE_ORG_POLICY_NO_CUSTOMER_APPROVAL", "severity": "medium", "resource": res, "detail": f"Org {r['org_id']} disables customer approval for change requests."})
+        if r["require_customer_approval"] and not (r["customer_approval_risks"] or "").strip():
+            findings.append({"code": "CHANGE_ORG_POLICY_EMPTY_RISK_TIERS", "severity": "low", "resource": res, "detail": f"Org {r['org_id']} requires customer approval without defining risk tiers."})
+        if not (r["updated_by"] or "").strip():
+            findings.append({"code": "CHANGE_ORG_POLICY_NO_ACTOR", "severity": "low", "resource": res, "detail": f"Org {r['org_id']} change policy lacks updated_by attribution."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_change_org_policy_customer_approval_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"policies_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "ITIL 4 Change Enablement", "SOC 2 CC8.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-change-org-policy-customer-approval-audit")
+async def api_server_change_org_policy_customer_approval_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_change_org_policy_customer_approval_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Change Org Policy Customer-Approval Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_chatops_delivery_failure_and_retry_audit() -> dict:
+    """Pillar 357: ChatOps Delivery Failure, HTTP Error & Retry Exhaustion Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, provider, event_type, severity, status, http_status, attempts FROM chatops_deliveries ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"chatops_delivery:{r['id']}:{r['provider'] or 'unknown'}"
+        st = (r["status"] or "").lower()
+        code = int(r["http_status"] or 0)
+        if st in ("failed", "error", "dead") or code >= 400:
+            sev = "high" if (r["severity"] or "").lower() in ("critical", "high") else "medium"
+            findings.append({"code": "CHATOPS_DELIVERY_FAILED", "severity": sev, "resource": res, "detail": f"ChatOps delivery {r['id']} ({r['event_type']}) failed with status={st}, http={code}."})
+        if int(r["attempts"] or 0) >= 3 and st not in ("ok", "sent", "delivered"):
+            findings.append({"code": "CHATOPS_DELIVERY_RETRY_EXHAUSTED", "severity": "medium", "resource": res, "detail": f"ChatOps delivery {r['id']} exhausted {r['attempts']} retries."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_chatops_delivery_failure_and_retry_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"deliveries_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 IR-6", "NIST SP 800-53 AU-5", "SOC 2 CC7.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-chatops-delivery-failure-and-retry-audit")
+async def api_server_chatops_delivery_failure_and_retry_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_chatops_delivery_failure_and_retry_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("ChatOps Delivery Failure & Retry Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_chatops_target_private_egress_and_health_audit() -> dict:
+    """Pillar 358: ChatOps Target Private-Egress SSRF & Test Health Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, provider, name, enabled, allow_private_egress, webhook_secret_enc, last_test_ok FROM chatops_targets ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"chatops_target:{r['id']}:{r['name'] or 'unnamed'}"
+        if r["allow_private_egress"]:
+            findings.append({"code": "CHATOPS_TARGET_PRIVATE_EGRESS_ALLOWED", "severity": "high", "resource": res, "detail": f"Enabled ChatOps target {r['name']} permits private-network egress (SSRF risk)."})
+        if not (r["webhook_secret_enc"] or "").strip():
+            findings.append({"code": "CHATOPS_TARGET_MISSING_WEBHOOK_SECRET", "severity": "medium", "resource": res, "detail": f"Enabled ChatOps target {r['name']} lacks an encrypted webhook signing secret."})
+        if r["last_test_ok"] == 0:
+            findings.append({"code": "CHATOPS_TARGET_TEST_FAILED", "severity": "medium", "resource": res, "detail": f"Enabled ChatOps target {r['name']} failed its last health test."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_chatops_target_private_egress_and_health_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"targets_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-7", "OWASP A10 SSRF", "NIST SP 800-53 IA-3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-chatops-target-private-egress-and-health-audit")
+async def api_server_chatops_target_private_egress_and_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_chatops_target_private_egress_and_health_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("ChatOps Target Private-Egress & Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cis_attestation_expiry_and_esign_audit() -> dict:
+    """Pillar 359: CIS Control Attestation Expiry, Evidence Hash & E-Sign Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, ctrl_id, state, evidence_sha, esign_id, expires FROM cis_attest ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"cis_attest:{r['id']}:{r['ctrl_id'] or 'ctrl'}"
+        st = (r["state"] or "").lower()
+        exp = (r["expires"] or "").strip()
+        if st in ("approved", "accepted") and exp and exp < now_iso:
+            findings.append({"code": "CIS_ATTEST_EXPIRED", "severity": "high", "resource": res, "detail": f"Approved CIS attestation {r['id']} ({r['ctrl_id']}) expired on {exp}."})
+        if st in ("approved", "accepted") and not r["esign_id"]:
+            findings.append({"code": "CIS_ATTEST_MISSING_ESIGN", "severity": "medium", "resource": res, "detail": f"Approved CIS attestation {r['id']} ({r['ctrl_id']}) lacks cryptographic esign_id."})
+        if st in ("approved", "accepted") and not (r["evidence_sha"] or "").strip():
+            findings.append({"code": "CIS_ATTEST_MISSING_EVIDENCE_SHA", "severity": "medium", "resource": res, "detail": f"Approved CIS attestation {r['id']} lacks evidence_sha hash."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cis_attestation_expiry_and_esign_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"attestations_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["CIS Controls v8", "NIST SP 800-53 CA-2", "NIST SP 800-53 AU-10"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cis-attestation-expiry-and-esign-audit")
+async def api_server_cis_attestation_expiry_and_esign_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cis_attestation_expiry_and_esign_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("CIS Attestation Expiry & E-Sign Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_class_c_capture_overdue_and_artifact_audit() -> dict:
+    """Pillar 360: Class-C Manual Evidence Capture Overdue & Artifact Hygiene Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, framework_key, control_id, owner, next_due_ts, artifact_ids_json FROM class_c_captures ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"class_c_capture:{r['id']}:{r['framework_key']}:{r['control_id']}"
+        due = (r["next_due_ts"] or "").strip()
+        arts = (r["artifact_ids_json"] or "").strip()
+        if due and due[:10] < now_iso:
+            findings.append({"code": "CLASS_C_CAPTURE_OVERDUE", "severity": "high", "resource": res, "detail": f"Class-C capture {r['id']} ({r['control_id']}) is past next_due_ts ({due})."})
+        if not (r["owner"] or "").strip():
+            findings.append({"code": "CLASS_C_CAPTURE_NO_OWNER", "severity": "medium", "resource": res, "detail": f"Class-C capture {r['id']} has no assigned owner."})
+        if not arts or arts in ("[]", "{}"):
+            findings.append({"code": "CLASS_C_CAPTURE_NO_ARTIFACTS", "severity": "medium", "resource": res, "detail": f"Class-C capture {r['id']} has no linked evidence artifact_ids_json."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_class_c_capture_overdue_and_artifact_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"captures_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-7", "ISO 27001 Clause 9.1", "SOC 2 CC3.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-class-c-capture-overdue-and-artifact-audit")
+async def api_server_class_c_capture_overdue_and_artifact_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_class_c_capture_overdue_and_artifact_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Class-C Capture Overdue & Artifact Hygiene Audit", data), media_type="text/markdown")
     return data
