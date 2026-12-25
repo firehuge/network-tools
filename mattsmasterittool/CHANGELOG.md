@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 22.9.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 925P / 1,025 Combined (`v2280-server-posture-925p-deep-hardening`):**
+  - Added 25 deep operational hardening pillars (`901`–`925`), advancing MMIT to **1,025 combined posture domains & pillars (`925 Server + 100 Network`)**.
+- **Enterprise Certification Pack v21 & Buyer GTM Refresh (`v2160-cert-pack-v21-landmark-225-gtm-refresh`):**
+  - Shipped **Certification Pack v21** (`v21_zta_ssdf_sec_rollups` spanning ZTMM v2.0, SSDF/SLSA, SEC 8-K/10-K, and NIST CSF 2.0) and refreshed `docs/COMPETITIVE-BATTLECARD.md`, `docs/EXECUTIVE-OVERVIEW.md`, `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, and `docs/TESTING-MATRIX.md`.
+- **Enterprise Firewall Suite `FWV119A`–`FWV119D` (`v2290-fw-bgpnh-dns6761-sshpivot-aaafallback-suite`):**
+  - Added BGP Next-Hop Tracking (`NHT`, `RFC 4271`) Recursive-Lookup Guard (`FWV119A`), DNS Special-Use Domain (`RFC 6761`) Perimeter Leak Guard (`FWV119B`), SSH `ForwardAgent` & `AllowTcpForwarding` Pivot Guard (`FWV119C`), and AAA TACACS+/RADIUS Dead-Timer & Break-Glass Fallback Guard (`FWV119D`).
+
 ## 22.8.0-beta.1 (2026-12-25)
 
 ### Highlights

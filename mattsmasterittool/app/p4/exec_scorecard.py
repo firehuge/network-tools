@@ -3955,6 +3955,90 @@ def v20_defense_icfr_privacy_ot_rollups(org_id=None):
     }
     return out
 
+
+V21_MILESTONE = "22.5.0-beta.1"
+V21_ROLLUP_KEYS = (
+    "zero_trust_ztmm_domains", "ssdf_slsa_software_releases",
+    "sec_cyber_disclosure_filings", "nist_csf2_function_profiles",
+)
+V21_TABLES = {
+    "zero_trust_ztmm_domains": "k_zero_trust_ztmm_domains",
+    "ssdf_slsa_software_releases": "k_ssdf_slsa_software_releases",
+    "sec_cyber_disclosure_filings": "k_sec_cyber_disclosure_filings",
+    "nist_csf2_function_profiles": "k_nist_csf2_function_profiles",
+}
+# One fixed COUNT per register (table names are never built at runtime), bound to the caller's
+# organization as an INTEGER. A register that is not provisioned yet counts as zero.
+V21_COUNT_SQL = {
+    "zero_trust_ztmm_domains": "SELECT COUNT(*) AS n FROM k_zero_trust_ztmm_domains WHERE org_id = ?",
+    "ssdf_slsa_software_releases": "SELECT COUNT(*) AS n FROM k_ssdf_slsa_software_releases WHERE org_id = ?",
+    "sec_cyber_disclosure_filings": "SELECT COUNT(*) AS n FROM k_sec_cyber_disclosure_filings WHERE org_id = ?",
+    "nist_csf2_function_profiles": "SELECT COUNT(*) AS n FROM k_nist_csf2_function_profiles WHERE org_id = ?",
+}
+V21_ALL_SQL = {
+    "zero_trust_ztmm_domains": "SELECT COUNT(*) AS n FROM k_zero_trust_ztmm_domains",
+    "ssdf_slsa_software_releases": "SELECT COUNT(*) AS n FROM k_ssdf_slsa_software_releases",
+    "sec_cyber_disclosure_filings": "SELECT COUNT(*) AS n FROM k_sec_cyber_disclosure_filings",
+    "nist_csf2_function_profiles": "SELECT COUNT(*) AS n FROM k_nist_csf2_function_profiles",
+}
+V21_ENDPOINTS = {
+    "zero_trust_ztmm_domains": "/api/v1/contracts/zero-trust-nist800207-cisa-ztmm-audit",
+    "ssdf_slsa_software_releases": "/api/v1/contracts/ssdf-slsa-cisa-attestation-sbom-audit",
+    "sec_cyber_disclosure_filings": "/api/v1/contracts/sec-8k-item105-materiality-10k-governance-audit",
+    "nist_csf2_function_profiles": "/api/v1/contracts/nist-csf2-six-function-tier-maturity-audit",
+}
+
+
+def _v21_org_int(org_id):
+    """Return the caller organization as an int, None when no organization was supplied, or False when invalid."""
+    if org_id is None or org_id == "":
+        return None
+    if isinstance(org_id, bool):
+        return False
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return False
+
+
+def v21_zta_ssdf_sec_rollups(org_id=None):
+    """Live 22.1.0-22.5.0 Zero-Trust, software supply chain and SEC cyber disclosure rollups for the caller's organization: NIST SP 800-207 / CISA ZTMM v2.0 domains, NIST SP 800-218 SSDF / EO 14028 / SLSA software releases, SEC Form 8-K Item 1.05 and 10-K Item 1C cyber disclosure filings, and NIST CSF 2.0 function profiles. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    counts = {}
+    present = {}
+    for key in V21_ROLLUP_KEYS:
+        present[key] = _table_present(V21_TABLES[key])
+        n = 0
+        if present[key] and org is not False:
+            if org is None:
+                rows = _rows(V21_ALL_SQL[key])
+            else:
+                rows = _rows(V21_COUNT_SQL[key], (org,))
+            try:
+                n = int(rows[0]["n"]) if rows else 0
+            except (TypeError, ValueError, KeyError, IndexError):
+                n = 0
+        counts[key] = n
+    total = sum(counts[k] for k in V21_ROLLUP_KEYS)
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    out = dict(counts)
+    out.update({
+        "v21_milestone": V21_MILESTONE,
+        "cert_pack_version": "v21",
+        "org_id": org if isinstance(org, int) else None,
+        "total_v21_records": total,
+        "auditors_populated": sum(1 for k in V21_ROLLUP_KEYS if counts[k] > 0),
+        "auditor_count": len(V21_ROLLUP_KEYS),
+        "auditor_endpoints": [V21_ENDPOINTS[k] for k in V21_ROLLUP_KEYS],
+        "tables_present": {k: present[k] for k in V21_ROLLUP_KEYS},
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+    })
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -3988,6 +4072,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v18 = v18_sovereign_cloud_resilience_cscrm_rollups()
     v19 = v19_regulated_compliance_assurance_rollups(org_id)
     v20 = v20_defense_icfr_privacy_ot_rollups(org_id)
+    v21 = v21_zta_ssdf_sec_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -4044,6 +4129,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v18_milestone": V18_MILESTONE,
         "v19_milestone": V19_MILESTONE,
         "v20_milestone": V20_MILESTONE,
+        "v21_milestone": V21_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -4090,6 +4176,8 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "total_v19_tracked_records": v19["total_tracked_records"],
         "v20_defense_icfr_privacy_ot_rollups": v20,
         "total_v20_tracked_records": v20["total_tracked_records"],
+        "v21_zta_ssdf_sec_rollups": v21,
+        "total_v21_records": v21["total_v21_records"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
