@@ -2414,7 +2414,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import snmptraps as _snmp
     from . import chgctl as _chgctl
     from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl
-    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2
+    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2, profiles as _profiles, problems as _problems, oncall as _oncall, repsched as _repsched, webauthn as _webauthn
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2520,6 +2520,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("evidence_package_custody", "Signed Compliance Evidence Package & Chain-of-Custody", "NIST SP 800-53 AU-9 / FedRAMP ConMon", "/api/v1/compliance/evidence-package-custody-audit", lambda: _evpkg.audit_evidence_package_custody()),
         ("integrations_hub_health", "Enterprise Integrations Hub Health & Connectivity", "NIST SP 800-53 CA-3 / SI-4", "/api/v1/compliance/integrations-hub-health-audit", lambda: _inthub.audit_integrations_hub_health()),
         ("monitoring_suppression_hygiene", "Server Monitoring Thresholds, Maintenance & Suppression Hygiene", "NIST SP 800-53 SI-4 / AU-5 / ITIL", "/api/v1/compliance/monitoring-suppression-hygiene-audit", lambda: _monv2.audit_monitoring_suppression_hygiene()),
+        ("hardening_profile_drift", "Server Hardening Profile Drift & Deviation Governance", "NIST SP 800-53 CM-6 / CIS Benchmarks", "/api/v1/compliance/hardening-profile-drift-audit", lambda: _profiles.audit_hardening_profile_drift()),
+        ("problem_rca_hygiene", "ITSM Problem Management & Root-Cause Action Hygiene", "ITIL v4 Problem Mgmt / ISO 20000", "/api/v1/compliance/problem-rca-hygiene-audit", lambda: _problems.audit_problem_rca_hygiene()),
+        ("oncall_escalation_readiness", "On-Call Escalation & Incident Coverage Readiness", "NIST SP 800-53 IR-4 / ISO 22301", "/api/v1/compliance/oncall-escalation-readiness-audit", lambda: _oncall.audit_oncall_escalation_readiness()),
+        ("scheduled_report_delivery", "Scheduled Compliance Report Delivery & Ownership Hygiene", "NIST SP 800-53 CA-7 / FedRAMP ConMon", "/api/v1/compliance/scheduled-report-delivery-audit", lambda: _repsched.audit_scheduled_report_delivery()),
+        ("webauthn_fido2_hygiene", "FIDO2 / WebAuthn Phishing-Resistant Credential Hygiene", "OMB M-22-09 / NIST SP 800-63B AAL3", "/api/v1/compliance/webauthn-fido2-hygiene-audit", lambda: _webauthn.audit_webauthn_fido2_hygiene()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}

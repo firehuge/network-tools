@@ -391,3 +391,89 @@ def mobile_act(pid: int, act: str, u=Depends(user)):
     _page_write(u, pid)
     okk = (ack if act == "ack" else resolve)(pid, u["username"], via="mobile"); audit(u, f"page #{pid} {act} (mobile)")
     return go("/m/oncall", f"Page #{pid} {'acknowledged' if act == 'ack' else 'resolved'}" if okk else "Nothing to do")
+
+
+# ── Pillar 103: On-Call Escalation & Incident Coverage Readiness Auditor ──────
+
+def audit_oncall_escalation_readiness(*, top_n: int = 25) -> dict:
+    """Audit oncall_schedules, esc_policies, and pages for single-member schedules, empty escalation policies, and unacknowledged pages."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        scheds = [dict(r) for r in q("SELECT id, name, members FROM oncall_schedules ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        scheds = []
+    try:
+        pols = [dict(r) for r in q("SELECT id, name, steps FROM esc_policies ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        pols = []
+    try:
+        unacked = [dict(r) for r in q("SELECT id, title, severity, status, ts FROM pages WHERE lower(COALESCE(status,''))='triggered' ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        unacked = []
+    thin_scheds = []
+    for sc in scheds:
+        m = [x.strip() for x in (sc.get("members") or "").replace("[", "").replace("]", "").replace('"', "").split(",") if x.strip()]
+        if len(m) < 2:
+            thin_scheds.append(sc)
+    empty_pols = [p_row for p_row in pols if not (p_row.get("steps") or "").strip() or (p_row.get("steps") or "").strip() in ("[]", "{}")]
+    findings = []
+    for pg in unacked[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "unacknowledged_oncall_page",
+            "page_id": pg.get("id"),
+            "detail": f"Triggered on-call page #{pg.get('id')} ({pg.get('severity')}) '{pg.get('title')}' is still unacknowledged.",
+        })
+    for sc in thin_scheds[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "single_point_oncall_schedule",
+            "schedule_id": sc.get("id"),
+            "detail": f"On-call schedule '{sc.get('name') or sc.get('id')}' has fewer than 2 rotation members (no backup).",
+        })
+    for ep in empty_pols[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "empty_escalation_policy",
+            "policy_id": ep.get("id"),
+            "detail": f"Escalation policy '{ep.get('name') or ep.get('id')}' has no configured escalation steps.",
+        })
+    score = 100
+    score -= min(40, len(unacked) * 20)
+    score -= min(30, len(thin_scheds) * 15)
+    score -= min(30, len(empty_pols) * 15)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.oncall_escalation_readiness.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_schedules": len(scheds),
+            "thin_schedules": len(thin_scheds),
+            "empty_escalation_policies": len(empty_pols),
+            "unacknowledged_pages": len(unacked),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/oncall-escalation-readiness-audit")
+def api_oncall_escalation_readiness_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_oncall_escalation_readiness(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# On-Call Escalation & Incident Coverage Readiness ({data['grade']} / {data['score']})",
+            f"- Schedules: {sm['total_schedules']} (thin <2 members: {sm['thin_schedules']}) | Empty Escalation Policies: {sm['empty_escalation_policies']} | Unacked Pages: {sm['unacknowledged_pages']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

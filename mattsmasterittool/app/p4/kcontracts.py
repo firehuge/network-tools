@@ -540,6 +540,7 @@ def migrate():
         c.executescript(WORKFORCE_8140_SCHEMA)
         c.executescript(ZERO_TRUST_SCHEMA)
         c.executescript(SECTION508_VPAT_SCHEMA)
+        c.executescript(GSA_PRC_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -17126,5 +17127,396 @@ def api_contracts_section508_vpat_accessibility_audit(request: Request):
             render_section508_vpat_accessibility_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-section508-vpat-accessibility-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+GSA_PRC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_gsa_prc_pricing_schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    schedule_code TEXT UNIQUE NOT NULL,
+    schedule_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    vehicle_type TEXT NOT NULL,
+    contract_id INTEGER,
+    tdr_enrolled INTEGER NOT NULL DEFAULT 0,
+    gsa_net_discount_pct REAL NOT NULL DEFAULT 15.0,
+    boa_tracking_discount_pct REAL NOT NULL DEFAULT 15.0,
+    max_commercial_discount_pct REAL NOT NULL DEFAULT 12.0,
+    annual_schedule_sales_usd REAL NOT NULL DEFAULT 0.0,
+    iff_remitted_pct REAL NOT NULL DEFAULT 0.75,
+    iff_days_past_due INTEGER NOT NULL DEFAULT 0,
+    csp_last_certified_date TEXT,
+    gsa_advantage_catalog_synced INTEGER NOT NULL DEFAULT 1,
+    epa_mod_pending_days INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+GSA_PRC_VEHICLES = ("gsa_mas_it", "gsa_mas_prof_svcs", "nasa_sewp", "commercial_mfn", "state_cooperative", "cloud_marketplace")
+
+
+GSA_PRC_STATUSES = ("active", "remediating", "audit_hold", "certified")
+
+
+GSA_PRC_IFF_RATE_PCT = 0.75
+
+
+GSA_PRC_IFF_DELINQUENT_DAYS = 30
+
+
+GSA_PRC_CSP_STALE_DAYS = 365
+
+
+GSA_PRC_CSP_RENEWAL_DAYS = 270
+
+
+GSA_PRC_EPA_PENDING_DAYS = 90
+
+
+GSA_PRC_HEADROOM_PCT = 1.0
+
+
+GSA_PRC_REF_PRC = "GSAR 552.238-81 Price Reductions Clause (PRC) & Basis of Award Monitoring"
+
+
+GSA_PRC_REF_IFF = "GSAR 552.238-80 Industrial Funding Fee (0.75% IFF) & Quarterly Sales Reporting"
+
+
+GSA_PRC_REF_TDR = "GSA Transactional Data Reporting (TDR) & Commercial Sales Practice (CSP-1) Governance"
+
+
+GSA_PRC_REF_FCA = "False Claims Act (31 U.S.C. 3729) Pricing Integrity & Commercial MFN Guardrails"
+
+
+GSA_PRC_REFERENCES = [
+    {"citation": GSA_PRC_REF_PRC, "title": "GSA Regulation 552.238-81 Price Reductions", "relevance": "When a contractor grants a non-exempt commercial customer a discount greater than the Basis of Award tracking customer discount, the government price must be reduced for the balance of the contract and retroactive rebates may be owed"},
+    {"citation": GSA_PRC_REF_IFF, "title": "GSA Regulation 552.238-80 Industrial Funding Fee and Sales Reporting", "relevance": "GSA MAS contractors remit the 0.75% Industrial Funding Fee on reported schedule sales each quarter; late or short remittances can lead to suspension or referral"},
+    {"citation": GSA_PRC_REF_TDR, "title": "GSA Transactional Data Reporting and Commercial Sales Practices disclosure", "relevance": "TDR-enrolled schedules report line-item transaction data instead of traditional PRC and CSP tracking, while commercial most-favored-customer commitments and the IFF still apply"},
+    {"citation": GSA_PRC_REF_FCA, "title": "False Claims Act, 31 U.S.C. 3729", "relevance": "Inaccurate commercial pricing disclosures or failure to honor price reduction obligations can create False Claims Act liability"},
+]
+
+
+GSA_PRC_REMEDIATION = {
+    "prc_triggered": ("Notify the GSA Contracting Officer of the Basis of Award discount disturbance, reduce the government price to restore the price relationship and compute the retroactive rebate owed", GSA_PRC_REF_PRC),
+    "iff_remittance_delinquent_over_30d": ("Remit the overdue quarterly Industrial Funding Fee immediately and document the payment to avoid schedule suspension or OIG referral", GSA_PRC_REF_IFF),
+    "iff_remitted_below_statutory_rate": ("Reconcile reported schedule sales and remit the shortfall so the Industrial Funding Fee equals the mandatory 0.75% rate", GSA_PRC_REF_IFF),
+    "catalog_out_of_sync": ("Resubmit the approved price list through eMod, SIP or FCP so the published catalog matches the latest approved schedule modification", GSA_PRC_REF_PRC),
+    "csp_certification_missing_or_stale": ("Prepare and certify a current Commercial Sales Practices (CSP-1) disclosure and record the certification date", GSA_PRC_REF_TDR),
+    "iff_remittance_past_due_1_to_30d": ("Remit the past-due quarterly Industrial Funding Fee within the grace window and confirm the quarterly sales report was accepted", GSA_PRC_REF_IFF),
+    "gsa_net_discount_trails_boa": ("Restore the government / most-favored-customer net discount to at least the Basis of Award tracking customer discount", GSA_PRC_REF_FCA),
+    "epa_mod_pending_over_90d": ("Follow up with the Contracting Officer on the pending Economic Price Adjustment modification and model the margin impact of the delay", GSA_PRC_REF_PRC),
+    "csp_recertification_approaching": ("Schedule the annual Commercial Sales Practices disclosure recertification before the 365-day window closes", GSA_PRC_REF_TDR),
+    "prc_headroom_within_1pct": ("Tighten commercial discount approvals so non-exempt commercial discounts stay more than 1.0% below the Basis of Award PRC trigger threshold", GSA_PRC_REF_FCA),
+}
+
+
+GSA_PRC_ORDER = list(GSA_PRC_REMEDIATION)
+
+
+def ensure_gsa_prc_pricing_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(GSA_PRC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _gsa_prc_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _gsa_prc_float(v, default: float) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _gsa_prc_pct(v, default: float = 0.0) -> float:
+    return round(min(100.0, max(0.0, _gsa_prc_float(v, default))), 2)
+
+
+def _gsa_prc_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_gsa_prc_mfc_pricing_audit(vehicle_type: str = "", status: str = "", prc_breach_only=None, iff_delinquent_only=None, contract_id: int = 0) -> dict:
+    """Audit GSA MAS Price Reductions Clause, most-favored-customer, Industrial Funding Fee and Commercial Sales Practice compliance per pricing schedule."""
+    ensure_gsa_prc_pricing_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    vehicle_filter = str(vehicle_type or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if vehicle_filter not in GSA_PRC_VEHICLES:
+        vehicle_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if status_filter not in GSA_PRC_STATUSES:
+        status_filter = ""
+    prc_filter = _vt_bool_filter(prc_breach_only) == 1
+    iff_filter = _vt_bool_filter(iff_delinquent_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, schedule_code, schedule_name, business_unit, vehicle_type, contract_id, tdr_enrolled, "
+        "gsa_net_discount_pct, boa_tracking_discount_pct, max_commercial_discount_pct, annual_schedule_sales_usd, "
+        "iff_remitted_pct, iff_days_past_due, csp_last_certified_date, gsa_advantage_catalog_synced, epa_mod_pending_days, "
+        "status, notes, created_at, updated_at FROM k_gsa_prc_pricing_schedules ORDER BY schedule_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if vehicle_filter:
+        rows = [r for r in rows if str(r.get("vehicle_type") or "").strip().lower() == vehicle_filter]
+    if status_filter:
+        rows = [r for r in rows if str(r.get("status") or "").strip().lower() == status_filter]
+
+    findings: list[dict] = []
+    schedules: list[dict] = []
+
+    for r in rows:
+        sid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("schedule_code") or "").strip()
+        name = str(r.get("schedule_name") or "").strip()
+        vehicle = str(r.get("vehicle_type") or "").strip().lower()
+        st = str(r.get("status") or "").strip().lower()
+        is_mas = vehicle.startswith("gsa_mas")
+        tdr = _bcp_flag(r.get("tdr_enrolled"), 0)
+        gsa_net = _gsa_prc_pct(r.get("gsa_net_discount_pct"), 15.0)
+        boa = _gsa_prc_pct(r.get("boa_tracking_discount_pct"), 15.0)
+        commercial = _gsa_prc_pct(r.get("max_commercial_discount_pct"), 12.0)
+        sales = round(max(0.0, _gsa_prc_float(r.get("annual_schedule_sales_usd"), 0.0)), 2)
+        iff_pct = _gsa_prc_pct(r.get("iff_remitted_pct"), GSA_PRC_IFF_RATE_PCT)
+        iff_days = max(0, _ci_int(r.get("iff_days_past_due"), 0))
+        synced = _bcp_flag(r.get("gsa_advantage_catalog_synced"), 1)
+        epa_days = max(0, _ci_int(r.get("epa_mod_pending_days"), 0))
+        csp_raw = str(r.get("csp_last_certified_date") or "").strip()
+        csp_date = _vt_date(csp_raw)
+        days_since_csp = (today - csp_date).days if csp_date is not None else None
+        overage = round(max(0.0, commercial - boa), 2)
+        prc_triggered = (not tdr) and (commercial > boa)
+        clawback = round(sales * (overage / 100.0), 2) if prc_triggered else 0.0
+        expected_iff = round(sales * 0.0075, 2) if is_mas else 0.0
+        headroom = round(boa - commercial, 2)
+        stale_csp = (not tdr) and (days_since_csp is None or days_since_csp > GSA_PRC_CSP_STALE_DAYS)
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "schedule_id": sid, "schedule_code": code, "schedule_name": name,
+                "vehicle_type": vehicle, "status": st, "contract_id": cid or None, "detail": detail,
+                "clause": GSA_PRC_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if prc_triggered:
+            add("CRITICAL", "prc_triggered", f"{label}: highest non-exempt commercial discount {commercial}% exceeds the Basis of Award tracking discount {boa}% by {overage}%; GSAR 552.238-81 Price Reductions Clause / MFN breach with estimated retroactive rebate exposure of {clawback} USD")
+        if is_mas and iff_days > GSA_PRC_IFF_DELINQUENT_DAYS:
+            add("CRITICAL", "iff_remittance_delinquent_over_30d", f"{label}: GSA Industrial Funding Fee quarterly remittance is {iff_days} days delinquent, beyond 30 days, with suspension or OIG referral risk")
+        if is_mas and iff_pct < GSA_PRC_IFF_RATE_PCT:
+            add("CRITICAL", "iff_remitted_below_statutory_rate", f"{label}: GSA Industrial Funding Fee remitted at {iff_pct}%, below the mandatory 0.75% statutory rate")
+
+        if not synced:
+            add("HIGH", "catalog_out_of_sync", f"{label}: published catalog / eMod price list is out of sync with the approved schedule modification, creating overbilling risk")
+        if stale_csp:
+            age = f"{days_since_csp} days old" if days_since_csp is not None else "missing or invalid"
+            add("HIGH", "csp_certification_missing_or_stale", f"{label}: Commercial Sales Practice disclosure certification is {age}, missing or stale beyond 365 days")
+        if is_mas and 1 <= iff_days <= GSA_PRC_IFF_DELINQUENT_DAYS:
+            add("HIGH", "iff_remittance_past_due_1_to_30d", f"{label}: GSA Industrial Funding Fee remittance is {iff_days} day(s) past due")
+        if gsa_net < boa:
+            add("HIGH", "gsa_net_discount_trails_boa", f"{label}: government / MFC net discount {gsa_net}% trails the Basis of Award tracking baseline {boa}%")
+
+        if epa_days > GSA_PRC_EPA_PENDING_DAYS:
+            add("MEDIUM", "epa_mod_pending_over_90d", f"{label}: Economic Price Adjustment modification pending {epa_days} days, beyond 90 days, with margin compression risk")
+        if (not tdr) and days_since_csp is not None and GSA_PRC_CSP_RENEWAL_DAYS < days_since_csp <= GSA_PRC_CSP_STALE_DAYS:
+            add("MEDIUM", "csp_recertification_approaching", f"{label}: Commercial Sales Practice disclosure certified {days_since_csp} days ago, approaching the 365-day annual recertification window")
+        if (not prc_triggered) and (not tdr) and headroom <= GSA_PRC_HEADROOM_PCT:
+            add("MEDIUM", "prc_headroom_within_1pct", f"{label}: commercial discount headroom of {headroom}% is within 1.0% of the Basis of Award PRC trigger threshold")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _gsa_prc_grade(score, crit, high)
+
+        schedules.append({
+            "schedule_id": sid, "contract_id": cid or None, "schedule_code": code, "schedule_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(), "vehicle_type": vehicle, "status": st,
+            "tdr_enrolled": 1 if tdr else 0,
+            "gsa_net_discount_pct": gsa_net, "boa_tracking_discount_pct": boa, "max_commercial_discount_pct": commercial,
+            "discount_overage_pct": overage, "discount_headroom_pct": headroom, "prc_triggered": bool(prc_triggered),
+            "annual_schedule_sales_usd": sales, "estimated_prc_clawback_usd": clawback,
+            "iff_remitted_pct": iff_pct, "iff_days_past_due": iff_days, "expected_iff_usd": expected_iff,
+            "iff_delinquent": bool(is_mas and iff_days > 0),
+            "csp_last_certified_date": csp_raw or None, "days_since_csp_cert": days_since_csp, "csp_stale": bool(stale_csp),
+            "gsa_advantage_catalog_synced": 1 if synced else 0, "epa_mod_pending_days": epa_days,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "pricing_compliance_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if prc_filter:
+        schedules = [x for x in schedules if x["prc_triggered"]]
+    if iff_filter:
+        schedules = [x for x in schedules if x["iff_delinquent"]]
+    keep = {x["schedule_id"] for x in schedules}
+    findings = [f for f in findings if f["schedule_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["schedule_code"], f["schedule_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    n = len(schedules)
+    average = round(sum(x["pricing_compliance_score"] for x in schedules) / n, 1) if n else 100.0
+    overall = _gsa_prc_grade(average, crit, high)
+
+    remediation = []
+    for fcode in GSA_PRC_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = GSA_PRC_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "schedules": sorted({h["schedule_code"] or h["schedule_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "vehicle_type": vehicle_filter or None,
+            "status": status_filter or None,
+            "prc_breach_only": prc_filter,
+            "iff_delinquent_only": iff_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_schedules": n,
+            "pass_count": sum(1 for x in schedules if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in schedules if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in schedules if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "prc_breach_count": sum(1 for x in schedules if x["prc_triggered"]),
+            "iff_delinquent_count": sum(1 for x in schedules if x["iff_delinquent"]),
+            "catalog_out_of_sync_count": sum(1 for x in schedules if not x["gsa_advantage_catalog_synced"]),
+            "stale_csp_count": sum(1 for x in schedules if x["csp_stale"]),
+            "tdr_enrolled_count": sum(1 for x in schedules if x["tdr_enrolled"]),
+            "total_annual_schedule_sales_usd": round(sum(x["annual_schedule_sales_usd"] for x in schedules), 2),
+            "total_estimated_prc_clawback_usd": round(sum(x["estimated_prc_clawback_usd"] for x in schedules), 2),
+            "total_expected_iff_usd": round(sum(x["expected_iff_usd"] for x in schedules), 2),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "schedules": schedules,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "discount percentages and iff_remitted_pct are clamped to the range 0 to 100; negative annual sales, IFF days past due and EPA pending days are treated as 0",
+            "discount_overage_pct = round(max(0, max_commercial_discount_pct - boa_tracking_discount_pct), 2); discount_headroom_pct = boa_tracking_discount_pct - max_commercial_discount_pct",
+            "prc_triggered = not tdr_enrolled and max_commercial_discount_pct > boa_tracking_discount_pct; TDR-enrolled schedules are exempt from traditional PRC tracking",
+            "estimated_prc_clawback_usd = round(annual_schedule_sales_usd * discount_overage_pct / 100, 2) when prc_triggered, else 0",
+            "expected_iff_usd = round(annual_schedule_sales_usd * 0.0075, 2) for gsa_mas_* vehicle types, else 0",
+            "days_since_csp_cert = local date.today() - csp_last_certified_date, or null when the date is missing or invalid",
+            "prc_breach_only keeps schedules with prc_triggered; iff_delinquent_only keeps gsa_mas_* schedules with iff_days_past_due above 0",
+            "pricing_compliance_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered schedules",
+        ],
+        "standards_references": [dict(x) for x in GSA_PRC_REFERENCES],
+    }
+
+
+def render_gsa_prc_mfc_pricing_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive GSA MAS Price Reductions Clause (GSAR 552.238-81 / PRC), Most-Favored-Customer (MFC), IFF & TDR Commercial Sales Practice Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Schedules audited: {s['total_schedules']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- PRC / MFN breaches: {s['prc_breach_count']}; estimated PRC clawback exposure: {s['total_estimated_prc_clawback_usd']} USD",
+        f"- IFF delinquent schedules: {s['iff_delinquent_count']}; expected IFF at 0.75%: {s['total_expected_iff_usd']} USD",
+        f"- Catalog out of sync: {s['catalog_out_of_sync_count']}; stale or missing CSP certifications: {s['stale_csp_count']}; TDR-enrolled schedules: {s['tdr_enrolled_count']}",
+        f"- Total annual schedule sales: {s['total_annual_schedule_sales_usd']} USD",
+        "",
+        "## Schedules",
+        "",
+    ]
+    if rep["schedules"]:
+        lines.append("| Schedule | Name | Business Unit | Vehicle | Status | TDR | Gov Net % | BoA % | Max Commercial % | Overage % | PRC Triggered | Annual Sales (USD) | Est. Clawback (USD) | IFF % | IFF Days Past Due | Expected IFF (USD) | CSP Certified | Days Since CSP | Catalog Synced | EPA Pending Days | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["schedules"]:
+            days = x["days_since_csp_cert"] if x["days_since_csp_cert"] is not None else "n/a"
+            lines.append(
+                f"| {_gsa_prc_md(x['schedule_code'])} | {_gsa_prc_md(x['schedule_name'])} | {_gsa_prc_md(x['business_unit'])} | {x['vehicle_type']} | {x['status']} | "
+                f"{'yes' if x['tdr_enrolled'] else 'no'} | {x['gsa_net_discount_pct']} | {x['boa_tracking_discount_pct']} | {x['max_commercial_discount_pct']} | "
+                f"{x['discount_overage_pct']} | {'yes' if x['prc_triggered'] else 'no'} | {x['annual_schedule_sales_usd']} | {x['estimated_prc_clawback_usd']} | "
+                f"{x['iff_remitted_pct']} | {x['iff_days_past_due']} | {x['expected_iff_usd']} | {x['csp_last_certified_date'] or 'n/a'} | {days} | "
+                f"{'yes' if x['gsa_advantage_catalog_synced'] else 'no'} | {x['epa_mod_pending_days']} | {x['pricing_compliance_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No schedules matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Schedule | Vehicle | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_gsa_prc_md(f['schedule_code'])} | {f['vehicle_type']} | {_gsa_prc_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Schedules meet the audited Price Reductions Clause, most-favored-customer discount, Industrial Funding Fee, catalog sync, CSP certification and EPA modification checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/gsa-prc-mfc-pricing-audit")
+def api_contracts_gsa_prc_mfc_pricing_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_gsa_prc_mfc_pricing_audit(
+        vehicle_type=p.get("vehicle_type") or "", status=p.get("status") or "",
+        prc_breach_only=p.get("prc_breach_only"), iff_delinquent_only=p.get("iff_delinquent_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_gsa_prc_mfc_pricing_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-gsa-prc-mfc-pricing-audit.md"'},
         )
     return JSONResponse(rep)

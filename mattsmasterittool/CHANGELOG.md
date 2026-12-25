@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 9.3.0-beta.1 (2026-12-25)
+- **GSA MAS PRC / MFC & IFF/TDR Pricing Compliance Auditor (`v910-gsa-prc-mfc-pricing-audit`):** Added `GET /api/v1/contracts/gsa-prc-mfc-pricing-audit` (+ `?format=md`), `k_gsa_prc_pricing_schedules`, and seeded demo data.
+- **Cache TLS/ACL, IdP/SSO/RADIUS Proxy, AI/ML GPU Egress Isolation & Retail/Kiosk CDE Suite (`v920-fw-redis-idp-aigpu-kiosk-suite`):** Added 4 enterprise network auditors (`fw_redis_memcached_cache_tls_auth_auditor`, `fw_idp_sso_federation_radius_proxy_auditor`, `fw_ai_inference_gpu_cluster_egress_isolation_auditor`, `fw_branch_retail_kiosk_pos_pci_vlan_auditor`).
+
 ## 9.2.0-beta.1 (2026-12-25)
 - **Database Wire TLS, Kafka mTLS, CI/CD Ephemeral Runner Egress & Print/MFP VLAN Isolation Suite (`v910-fw-db-kafka-cicd-mfp-suite`):** Added 4 enterprise network/workload isolation auditors (`fw_database_wire_tls_private_subnet_auditor`, `fw_kafka_event_bus_mtls_network_isolation_auditor`, `fw_cicd_runner_ephemeral_egress_firewall_auditor`, `fw_enterprise_print_mfp_iot_vlan_isolation_auditor`).
 

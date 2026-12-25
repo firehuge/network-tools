@@ -686,3 +686,82 @@ def for_report(u, key):
 def migrate():
     _ensure_cols()
     migrate_legacy()
+
+
+# ── Pillar 104: Scheduled Compliance Report Delivery & Ownership Hygiene ──────
+
+def audit_scheduled_report_delivery(*, top_n: int = 25) -> dict:
+    """Audit rs_schedules and rs_runs for ownerless schedules, failed report runs, and archived runs missing SHA-256."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        scheds = [dict(r) for r in q("SELECT id, name, owner, report_key FROM rs_schedules ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        scheds = []
+    try:
+        runs = [dict(r) for r in q("SELECT id, sched_name, status, sha256, archived, error FROM rs_runs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        runs = []
+    ownerless = [x for x in scheds if not (x.get("owner") or "").strip()]
+    failed_runs = [r for r in runs if (r.get("status") or "").lower() in ("failed", "error") or bool((r.get("error") or "").strip())]
+    missing_sha = [r for r in runs if int(r.get("archived") or 0) == 1 and not (r.get("sha256") or "").strip()]
+    findings = []
+    for x in ownerless[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "ownerless_report_schedule",
+            "schedule_id": x.get("id"),
+            "detail": f"Scheduled report '{x.get('name') or x.get('id')}' ({x.get('report_key')}) has no owner assigned.",
+        })
+    for r in failed_runs[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "failed_scheduled_report_run",
+            "run_id": r.get("id"),
+            "detail": f"Scheduled report run #{r.get('id')} ('{r.get('sched_name')}') failed: {r.get('error') or r.get('status')}.",
+        })
+    for r in missing_sha[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "archived_report_missing_sha256",
+            "run_id": r.get("id"),
+            "detail": f"Archived report run #{r.get('id')} ('{r.get('sched_name')}') has no SHA-256 integrity hash.",
+        })
+    score = 100
+    score -= min(40, len(failed_runs) * 15)
+    score -= min(30, len(ownerless) * 15)
+    score -= min(30, len(missing_sha) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.scheduled_report_delivery.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_schedules": len(scheds),
+            "ownerless_schedules": len(ownerless),
+            "failed_runs": len(failed_runs),
+            "archived_missing_sha256": len(missing_sha),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/scheduled-report-delivery-audit")
+def api_scheduled_report_delivery_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_scheduled_report_delivery(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Scheduled Compliance Report Delivery & Ownership Hygiene ({data['grade']} / {data['score']})",
+            f"- Schedules: {sm['total_schedules']} (ownerless {sm['ownerless_schedules']}) | Failed Runs: {sm['failed_runs']} | Archived Missing SHA-256: {sm['archived_missing_sha256']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

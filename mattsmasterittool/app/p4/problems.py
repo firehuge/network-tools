@@ -301,3 +301,83 @@ def problem_report(request: Request, pid: int, u=Depends(user)):
     fix = q("SELECT id, change_key, title, status FROM changes WHERE id=?", (p["fix_change_id"],), one=True) if p.get("fix_change_id") else None
     audit(u, f"problem {pid}: RCA report generated")
     return render(request, "problem_report.html", u, p=p, svc=svc, fix=fix, generated=now(), **d)
+
+
+# ── Pillar 102: ITSM Problem Management & Root-Cause Action Hygiene Auditor ───
+
+def audit_problem_rca_hygiene(*, top_n: int = 25) -> dict:
+    """Audit problems and problem_actions for open P1/P2 problems without root_cause, unowned problems, and overdue actions."""
+    from datetime import datetime, timezone
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    try:
+        probs = [dict(r) for r in q("SELECT id, problem_key, title, status, priority, owner, root_cause FROM problems WHERE lower(COALESCE(status,'')) NOT IN ('resolved','closed') ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        probs = []
+    try:
+        actions = [dict(r) for r in q("SELECT id, problem_id, title, owner, due, done FROM problem_actions WHERE COALESCE(done,0)=0 ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        actions = []
+    high_no_rca = [x for x in probs if (x.get("priority") or "").upper() in ("P1", "P2") and not (x.get("root_cause") or "").strip()]
+    unowned = [x for x in probs if not (x.get("owner") or "").strip()]
+    overdue_acts = [a for a in actions if (a.get("due") or "").strip() and (a.get("due") or "") < now_iso]
+    findings = []
+    for x in high_no_rca[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "high_priority_problem_missing_rca",
+            "problem_id": x.get("id"),
+            "detail": f"Open {x.get('priority')} problem '{x.get('title')}' ({x.get('problem_key') or x.get('id')}) has no documented root cause.",
+        })
+    for a in overdue_acts[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "overdue_problem_action",
+            "action_id": a.get("id"),
+            "detail": f"Problem action #{a.get('id')} ('{a.get('title')}') is past due ({a.get('due')}).",
+        })
+    for x in unowned[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "unowned_open_problem",
+            "problem_id": x.get("id"),
+            "detail": f"Open problem #{x.get('id')} ('{x.get('title')}') has no assigned owner.",
+        })
+    score = 100
+    score -= min(40, len(high_no_rca) * 20)
+    score -= min(35, len(overdue_acts) * 15)
+    score -= min(25, len(unowned) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.problem_rca_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "open_problems": len(probs),
+            "high_priority_missing_rca": len(high_no_rca),
+            "unowned_problems": len(unowned),
+            "overdue_actions": len(overdue_acts),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/problem-rca-hygiene-audit")
+def api_problem_rca_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_problem_rca_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# ITSM Problem Management & Root-Cause Action Hygiene ({data['grade']} / {data['score']})",
+            f"- Open Problems: {sm['open_problems']} | P1/P2 Missing RCA: {sm['high_priority_missing_rca']} | Unowned: {sm['unowned_problems']} | Overdue Actions: {sm['overdue_actions']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

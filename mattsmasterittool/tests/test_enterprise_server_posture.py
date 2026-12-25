@@ -122,6 +122,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "evidence_package_custody",
         "integrations_hub_health",
         "monitoring_suppression_hygiene",
+        "hardening_profile_drift",
+        "problem_rca_hygiene",
+        "oncall_escalation_readiness",
+        "scheduled_report_delivery",
+        "webauthn_fido2_hygiene",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

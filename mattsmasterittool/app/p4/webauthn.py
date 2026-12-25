@@ -754,3 +754,89 @@ def tick():
 
 
 JINJA = {}
+
+
+# ── Pillar 105: FIDO2 / WebAuthn Phishing-Resistant Credential Hygiene ────────
+
+def audit_webauthn_fido2_hygiene(*, top_n: int = 25) -> dict:
+    """Audit webauthn_credentials and webauthn_challenges for stale >90d active keys, expired unpurged challenges, and single-key users."""
+    from datetime import datetime, timezone, timedelta
+    import time as _time
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    stale_cut = (now_dt - timedelta(days=90)).isoformat()
+    now_epoch = _time.time()
+    try:
+        creds = [dict(r) for r in q("SELECT id, user_id, label, created_at, last_used_at, revoked_at FROM webauthn_credentials ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        creds = []
+    try:
+        chals = [dict(r) for r in q("SELECT challenge, purpose, expires_at FROM webauthn_challenges ORDER BY expires_at DESC LIMIT 500")]
+    except Exception:
+        chals = []
+    active = [c for c in creds if not (c.get("revoked_at") or "").strip()]
+    stale_keys = [c for c in active if (c.get("last_used_at") or c.get("created_at") or "") < stale_cut]
+    expired_chals = [ch for ch in chals if float(ch.get("expires_at") or 0) < now_epoch]
+    per_user = {}
+    for c in active:
+        per_user[c.get("user_id")] = per_user.get(c.get("user_id"), 0) + 1
+    single_key_users = [uid for uid, cnt in per_user.items() if cnt == 1]
+    findings = []
+    for c in stale_keys[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "stale_webauthn_credential",
+            "credential_id": c.get("id"),
+            "detail": f"Active FIDO2 key #{c.get('id')} ('{c.get('label')}') for user_id={c.get('user_id')} has been unused for >90 days.",
+        })
+    if expired_chals:
+        findings.append({
+            "severity": "low",
+            "category": "unpurged_expired_webauthn_challenges",
+            "detail": f"{len(expired_chals)} expired WebAuthn challenge(s) remain unpurged in webauthn_challenges.",
+        })
+    for uid in single_key_users[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "single_fido2_key_user",
+            "user_id": uid,
+            "detail": f"User #{uid} has only 1 active FIDO2 key enrolled (recommend backup key).",
+        })
+    score = 100
+    score -= min(40, len(stale_keys) * 15)
+    score -= min(25, len(expired_chals) * 10)
+    score -= min(25, len(single_key_users) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.webauthn_fido2_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "active_credentials": len(active),
+            "stale_credentials": len(stale_keys),
+            "expired_challenges": len(expired_chals),
+            "single_key_users": len(single_key_users),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/webauthn-fido2-hygiene-audit")
+def api_webauthn_fido2_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_webauthn_fido2_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# FIDO2 / WebAuthn Phishing-Resistant Credential Hygiene ({data['grade']} / {data['score']})",
+            f"- Active Keys: {sm['active_credentials']} | Stale (>90d): {sm['stale_credentials']} | Expired Challenges: {sm['expired_challenges']} | Single-Key Users: {sm['single_key_users']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

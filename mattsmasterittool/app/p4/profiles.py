@@ -616,3 +616,96 @@ def r_dev_decide(did: int, decision: str = Form(...), password: str = Form(""), 
 @router.post("/settings/profiles/deviations/{did:int}/revoke")
 def r_dev_revoke(did: int, u=Depends(user)):
     revoke(u, did); return _go("/settings/profiles/deviations", "Deviation revoked")
+
+
+# ── Pillar 101: Server Hardening Profile Drift & Deviation Governance Auditor ─
+
+def audit_hardening_profile_drift(*, top_n: int = 25) -> dict:
+    """Audit profile_drift, profile_deviation, and profile_drift_run for open drift, expired/self-approved deviations, and stale >14d drift runs."""
+    from datetime import datetime, timezone, timedelta
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    stale_cut = (now_dt - timedelta(days=14)).isoformat()
+    try:
+        drifts = [dict(r) for r in q("SELECT id, run_id, setting_key, expected, actual, status FROM profile_drift WHERE status='drift' ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        drifts = []
+    try:
+        devs = [dict(r) for r in q("SELECT id, setting_key, expires, state, created_by, decided_by FROM profile_deviation ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        devs = []
+    try:
+        runs = [dict(r) for r in q("SELECT id, profile_id, ts FROM profile_drift_run ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        runs = []
+    expired_devs = [d for d in devs if (d.get("state") or "") == "approved" and (d.get("expires") or "") < now_iso]
+    sod_devs = [d for d in devs if (d.get("state") or "") == "approved" and (d.get("created_by") or "") and d.get("created_by") == d.get("decided_by")]
+    latest_ts = (runs[0].get("ts") or "") if runs else ""
+    stale_run = bool(runs and latest_ts and latest_ts < stale_cut)
+    findings = []
+    for d in drifts[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "hardening_profile_drift",
+            "drift_id": d.get("id"),
+            "detail": f"Hardening profile setting '{d.get('setting_key')}' drifted (expected={d.get('expected')}, actual={d.get('actual')}).",
+        })
+    for d in expired_devs[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "expired_profile_deviation",
+            "deviation_id": d.get("id"),
+            "detail": f"Approved profile deviation #{d.get('id')} ({d.get('setting_key')}) expired at {d.get('expires')}.",
+        })
+    for d in sod_devs[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "self_approved_profile_deviation",
+            "deviation_id": d.get("id"),
+            "detail": f"Profile deviation #{d.get('id')} ({d.get('setting_key')}) was self-approved by {d.get('created_by')}.",
+        })
+    if stale_run:
+        findings.append({
+            "severity": "medium",
+            "category": "stale_profile_drift_run",
+            "detail": f"Latest hardening profile drift run ({latest_ts}) is older than 14 days.",
+        })
+    score = 100
+    score -= min(40, len(drifts) * 10)
+    score -= min(25, len(expired_devs) * 15)
+    score -= min(20, len(sod_devs) * 10)
+    score -= 15 if stale_run else 0
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.hardening_profile_drift.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "open_drifts": len(drifts),
+            "expired_deviations": len(expired_devs),
+            "sod_violations": len(sod_devs),
+            "stale_drift_run": stale_run,
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/hardening-profile-drift-audit")
+def api_hardening_profile_drift_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_hardening_profile_drift(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Server Hardening Profile Drift & Deviation Governance ({data['grade']} / {data['score']})",
+            f"- Open Drifts: {sm['open_drifts']} | Expired Deviations: {sm['expired_deviations']} | SoD Violations: {sm['sod_violations']} | Stale Run (>14d): {sm['stale_drift_run']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

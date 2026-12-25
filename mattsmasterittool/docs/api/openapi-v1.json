@@ -21711,6 +21711,92 @@
         ]
       }
     },
+    "/api/v1/compliance/hardening-profile-drift-audit": {
+      "get": {
+        "operationId": "getHardeningProfileDriftAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Server hardening profile drift & deviation governance auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/host-port-exposure-audit": {
       "get": {
         "operationId": "auditHostPortExposure",
@@ -23887,6 +23973,92 @@
         ]
       }
     },
+    "/api/v1/compliance/oncall-escalation-readiness-audit": {
+      "get": {
+        "operationId": "getOncallEscalationReadinessAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "On-call escalation & incident coverage readiness auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/overlays": {
       "get": {
         "description": "Returns all available OSCAL 1.2.3 overlays with live NIST 800-53 coverage.",
@@ -25745,6 +25917,92 @@
         ]
       }
     },
+    "/api/v1/compliance/problem-rca-hygiene-audit": {
+      "get": {
+        "operationId": "getProblemRcaHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ITSM problem management & root-cause action hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/quarterly-access-review-audit": {
       "get": {
         "operationId": "auditQuarterlyAccessReviewSod",
@@ -26710,6 +26968,92 @@
           }
         ],
         "summary": "Create a pending policy exception or risk waiver request",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/scheduled-report-delivery-audit": {
+      "get": {
+        "operationId": "getScheduledReportDeliveryAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Scheduled compliance report delivery & ownership hygiene auditor (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -30811,6 +31155,92 @@
         ]
       }
     },
+    "/api/v1/compliance/webauthn-fido2-hygiene-audit": {
+      "get": {
+        "operationId": "getWebauthnFido2HygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "FIDO2 / WebAuthn phishing-resistant credential hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/workload-segmentation-matrix-audit": {
       "get": {
         "operationId": "getWorkloadSegmentationMatrixAudit",
@@ -34564,6 +34994,74 @@
           }
         ],
         "summary": "DFARS 252.245-7003 / FAR Part 45 Government-furnished property (GFP/CAP) accountability, IUID & DCMA PMSA readiness auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/gsa-prc-mfc-pricing-audit": {
+      "get": {
+        "description": "Audits k_gsa_prc_pricing_schedules against GSAR 552.238-81 Price Reductions Clause and Basis of Award monitoring, GSAR 552.238-80 Industrial Funding Fee (0.75%) and quarterly sales reporting, GSA Transactional Data Reporting (TDR) and Commercial Sales Practice (CSP-1) governance, and False Claims Act (31 U.S.C. 3729) pricing integrity and commercial MFN guardrails; flags a non-exempt commercial discount above the Basis of Award tracking discount (PRC / MFN breach with retroactive rebate exposure), GSA MAS Industrial Funding Fee remittance more than 30 days delinquent, GSA MAS Industrial Funding Fee remitted below 0.75%, a published catalog or eMod price list out of sync with the approved modification, a missing or stale (>365 days) CSP certification on non-TDR schedules, GSA MAS IFF remittance 1-30 days past due, a government / MFC net discount trailing the Basis of Award baseline, an Economic Price Adjustment modification pending more than 90 days, CSP recertification approaching the 365-day window and commercial discount headroom within 1.0% of the PRC trigger; returns per-schedule discount overage, PRC trigger, estimated clawback, expected IFF, days since CSP certification, pricing compliance score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?vehicle_type=gsa_mas_it|gsa_mas_prof_svcs|nasa_sewp|commercial_mfn|state_cooperative|cloud_marketplace&status=active|remediating|audit_hold|certified&prc_breach_only=1|true|0|false&iff_delinquent_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getGsaPrcMfcPricingAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon GSA MAS Price Reductions Clause (GSAR 552.238-81 / PRC), Most-Favored-Customer (MFC), IFF (0.75%) & TDR Commercial Sales Practice pricing auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -56848,6 +57346,113 @@
         ]
       }
     },
+    "/api/v1/network/ai-gpu-cluster-egress-isolation/audit": {
+      "post": {
+        "description": "Evaluates AI GPU cluster network isolation against NIST AI RMF and OWASP LLM Top 10.",
+        "operationId": "auditAiGpuClusterEgressIsolation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified AI GPU cluster network findings",
+                      "type": "string"
+                    },
+                    "gateway_prompt_dlp_ratelimit": {
+                      "description": "Inference API fronted by gateway with prompt-DLP & token limits",
+                      "type": "boolean"
+                    },
+                    "gpu_cluster": {
+                      "description": "AI/ML GPU training or inference cluster name",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "private_model_registry_only": {
+                      "description": "Model weights pulled exclusively from signed private registry",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "serving_stack": {
+                      "description": "Serving stack (vLLM, Triton, Bedrock VPC, AKS GPU)",
+                      "type": "string"
+                    },
+                    "ssrf_metadata_blocked": {
+                      "description": "Tool-calling/RAG egress blocks RFC1918 and cloud metadata SSRF",
+                      "type": "boolean"
+                    },
+                    "tenant_namespace_isolated": {
+                      "description": "Multi-tenant inference namespaces isolated via default-deny",
+                      "type": "boolean"
+                    },
+                    "zero_direct_internet_egress": {
+                      "description": "GPU nodes have zero direct internet egress (model-exfil block)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AI/ML GPU inference clusters for zero direct internet egress, private registries, prompt-DLP & SSRF block",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ai-llm-mcp-egress-gateway/audit": {
       "post": {
         "description": "Audits Envoy AI Gateway, PAN-OS AI Runtime, Kong AI, and Cloudflare AI Gateway for default-deny AI subnet egress, FQDN/MCP allowlists & SSRF blocks, inline DLP/PII redaction, mTLS/Vault key brokering, token rate-limiting, and SIEM logging.",
@@ -58585,6 +59190,113 @@
           }
         ],
         "summary": "Audit micro-branch & retail/POS Cardholder Data Environment (CDE) segmentation against PCI-DSS 4.0 Req 1 & 10",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cache-redis-memcached-perimeter/audit": {
+      "post": {
+        "description": "Evaluates in-memory cache network perimeter security against NIST SC-7 and CISA KEV.",
+        "operationId": "auditCacheRedisMemcachedPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "acl_auth_required": {
+                      "description": "Strong Redis ACL / SASL auth required (no unauth access)",
+                      "type": "boolean"
+                    },
+                    "app_sg_only_ingress": {
+                      "description": "Ingress restricted strictly to app-tier security groups",
+                      "type": "boolean"
+                    },
+                    "cache_cluster": {
+                      "description": "In-memory cache cluster name",
+                      "type": "string"
+                    },
+                    "dangerous_cmds_disabled": {
+                      "description": "Dangerous admin commands (CONFIG/FLUSHALL/DEBUG) disabled",
+                      "type": "boolean"
+                    },
+                    "engine": {
+                      "description": "Cache engine (Redis, Valkey, ElastiCache, Memcached)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified cache network perimeter findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "in_transit_tls_enforced": {
+                      "description": "TLS 1.2+/1.3 enforced for all client and replica traffic",
+                      "type": "boolean"
+                    },
+                    "private_no_udp11211": {
+                      "description": "Private subnet only with UDP/11211 amplification disabled",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Redis/Valkey/Memcached clusters for private binding, no UDP/11211, wire TLS 1.2+ & ACL auth",
         "tags": [
           "Firewall"
         ]
@@ -63557,6 +64269,113 @@
           }
         ],
         "summary": "Audit network hardware Secure-Boot, TPM/TAM root-of-trust & firmware integrity against NIST SP 800-193",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/idp-sso-radius-proxy-perimeter/audit": {
+      "post": {
+        "description": "Evaluates identity federation proxy network security against CISA Identity Guidance and OMB M-22-09.",
+        "operationId": "auditIdpSsoRadiusProxyPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dmz_waf_rate_limited": {
+                      "description": "Auth endpoints behind DMZ WAF with password-spray rate limits",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified IdP perimeter findings",
+                      "type": "string"
+                    },
+                    "geoip_anomaly_blocked": {
+                      "description": "High-risk GeoIP and anonymous proxy auth blocked at edge",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "idp_gateway": {
+                      "description": "IdP federation or RADIUS proxy gateway name",
+                      "type": "string"
+                    },
+                    "idp_platform": {
+                      "description": "Identity platform (Okta, Entra, ADFS WAP, FreeRADIUS)",
+                      "type": "string"
+                    },
+                    "legacy_auth_blocked_edge": {
+                      "description": "Legacy Basic/NTLM/WS-Trust endpoints blocked at perimeter",
+                      "type": "boolean"
+                    },
+                    "radsec_tls_enforced": {
+                      "description": "RADIUS proxy uses RadSec/TLS (no cleartext UDP/1812 across WAN)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "signing_cert_days_left": {
+                      "description": "Days remaining on IdP SAML/OIDC signing certificate (>30d)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IdP/SSO/RADIUS proxy edges for DMZ WAF rate limits, legacy auth block, RadSec TLS & cert expiry",
         "tags": [
           "Firewall"
         ]
@@ -73909,6 +74728,113 @@
           }
         ],
         "summary": "Score enterprise network DR readiness, RTO failover compliance, immutable golden configs & tabletop SLA",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/retail-kiosk-cde-network-guard/audit": {
+      "post": {
+        "description": "Evaluates kiosk and cardholder CDE micro-VLAN isolation against PCI-DSS 4.0 Req 1.3 and 11.3.",
+        "operationId": "auditRetailKioskCdeNetworkGuard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asv_scan_days_ago": {
+                      "description": "Days since last passing external ASV perimeter scan (<=90d)",
+                      "type": "integer"
+                    },
+                    "cde_isolated_no_corp": {
+                      "description": "Strict CDE/kiosk VLAN with zero corporate LAN reachability",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified kiosk/CDE network findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "kiosk_zone": {
+                      "description": "Retail/lobby kiosk or CDE micro-VLAN name",
+                      "type": "string"
+                    },
+                    "lobby_jack_8021x_mac_lock": {
+                      "description": "Exposed lobby Ethernet jacks enforce 802.1X or sticky MAC lock",
+                      "type": "boolean"
+                    },
+                    "p2pe_tls13_enforced": {
+                      "description": "Cardholder/kiosk traffic uses P2PE + TLS 1.3 encryption",
+                      "type": "boolean"
+                    },
+                    "processor_fqdn_only_egress": {
+                      "description": "Egress restricted solely to approved payment/CMS FQDNs",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "terminal_count": {
+                      "description": "Number of kiosk/POS/signage endpoints in zone",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit lobby kiosk/signage/CDE VLANs for zero corp routing, FQDN egress, 802.1X lobby jacks & <=90d ASV scans",
         "tags": [
           "Firewall"
         ]
