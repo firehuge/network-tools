@@ -171,6 +171,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/dr-readiness-audit` | `compliance:read` | Audit server DR service targets, failover exercises, RTO/RPO attainment, and contingency plan reviews (NIST SP 800-53 CP-2/CP-4/CP-10, ISO 22301, SOC 2 A1.3) |
 | `GET /api/v1/compliance/encryption-at-rest-audit` | `compliance:read` | Audit Encryption-at-Rest, Storage Mechanism, Cloud KMS Attestation & DB Backend Key Custody (NIST SC-28/SC-12, FIPS 140-3, SOC 2 CC6.1) |
 | `GET /api/v1/compliance/enterprise-server-posture` | `compliance:read` | Unified 20-Pillar Enterprise Server & Compliance Executive Posture Scorecard (NIST 800-53, FedRAMP, CMMC 2.0, SOC 2, ISO 27001/22301) |
+| `GET /api/v1/compliance/eol-lifecycle-risk-audit` | `compliance:read` | Audit End-of-Life (EoL) & Unsupported System Lifecycle Exposure, Catalog Freshness & Feed Allowlist Integrity (NIST SA-22/CM-8/SI-2) |
 | `GET /api/v1/compliance/evidence-pack` | `compliance:read` | Generate live CMMC L2 / FedRAMP SSP & POA&M auditor evidence pack |
 | `GET /api/v1/compliance/export/pdf` | `compliance:read` | Download compliance auditor Executive Summary PDF |
 | `GET /api/v1/compliance/export/zip` | `compliance:read` | Download compliance auditor ZIP package |
@@ -204,6 +205,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-readiness-bundle` | `compliance:read` | Unified 5-pillar CISO/ISSO server & infrastructure audit readiness bundle (Fleet, PKI/TLS, Containers 800-190, Zero Trust Identity, CP-9 Backups) |
 | `GET /api/v1/compliance/service-dependency-spof-audit` | `compliance:read` | Audit Service Dependency Single Points of Failure (SPOF), Circular Recovery Deadlocks & Unbacked Critical Nodes (NIST CP-2/CP-10, ISO 22301) |
 | `GET /api/v1/compliance/siem-syslog-forwarding-audit` | `compliance:read` | Audit SIEM Syslog Forwarding TLS Transport, Delivery Health & Off-Box Audit Log Backlog Lag (NIST AU-4/AU-5/AU-9(2), SC-8, OMB M-21-31) |
+| `GET /api/v1/compliance/sso-federation-security-audit` | `compliance:read` | Audit SSO OIDC, SAML 2.0, CAC/PIV & SCIM 2.0 Federation Security, TLS Enforcement, IdP Admin Elevation & Replay Hygiene (NIST IA-2/IA-8/SC-8) |
 | `GET /api/v1/compliance/ssp-workbench` | `compliance:read` | List System Security Plan control narratives, system profile, and optional OSCAL 1.2.3 preview |
 | `POST /api/v1/compliance/ssp-workbench` | `compliance:write` | Create or update a versioned SSP control narrative and append an immutable revision |
 | `GET /api/v1/compliance/tenancy-rbac-isolation-audit` | `compliance:read` | Audit Multi-Tenant Organization Isolation, Platform/Tenant Admin Role-Sprawl & API Client Scoping (NIST AC-2/AC-4/AC-6, SOC 2 CC6.1/CC6.3) |

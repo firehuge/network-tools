@@ -1669,3 +1669,202 @@ def api_assets_eol_radar(
     payload["summary"] = res["summary"]
     hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
     return Response(json.dumps(payload), media_type="application/json", headers=hdrs)
+
+
+def audit_eol_lifecycle_risk(
+    warn_window_days: int = 90,
+    max_catalog_age_days: int = 90,
+) -> dict:
+    """NIST SP 800-53 SA-22 / CM-8 / SI-2, CIS Controls v8 & CISA Unsupported System Lifecycle Risk Auditor."""
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    today = now_dt.date()
+    warn_window_days = max(1, min(int(warn_window_days or 90), 365))
+    max_catalog_age_days = max(1, min(int(max_catalog_age_days or 90), 730))
+
+    try:
+        entries = _db.q("SELECT product, cycle, display_name, eol_date FROM eol_catalog_entries")
+    except Exception:
+        entries = []
+
+    try:
+        latest_run = _db.q("SELECT id, created_at FROM eol_import_runs ORDER BY id DESC LIMIT 1", one=True)
+    except Exception:
+        latest_run = None
+
+    try:
+        feeds = _db.q("SELECT org_id, live_feed_enabled, feed_base_url FROM eol_feed_config")
+    except Exception:
+        feeds = []
+
+    try:
+        assets = _db.q("SELECT id, name, vendor, model, os_version FROM assets WHERE COALESCE(os_version, '') != ''")
+    except Exception:
+        assets = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    for fc in feeds:
+        if int(fc.get("live_feed_enabled") or 0):
+            furl = str(fc.get("feed_base_url") or "").strip()
+            parsed = urlparse(furl)
+            if parsed.scheme.lower() != "https" or (parsed.hostname or "").lower() not in ALLOWED_EOL_HOSTS:
+                _add(
+                    "critical",
+                    "NIST SC-7 / SA-22",
+                    "EOL_FEED_INSECURE_URL",
+                    f"eol_feed_config:org:{fc.get('org_id')}",
+                    f"Live EoL feed URL '{furl}' violates HTTPS / allowlisted host policy.",
+                    "Restrict live EoL feed URL to https://endoflife.date/api or switch to offline air-gapped JSON imports.",
+                )
+
+    if latest_run and latest_run.get("created_at"):
+        try:
+            ts = datetime.fromisoformat(str(latest_run["created_at"]).replace("Z", "+00:00"))
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            age_d = (now_dt - ts).days
+            if age_d > max_catalog_age_days:
+                _add(
+                    "medium",
+                    "NIST SA-22 / CM-8",
+                    "EOL_CATALOG_STALE",
+                    f"eol_import_run:{latest_run.get('id')}",
+                    f"Latest EoL catalog import is {age_d} days old (threshold {max_catalog_age_days}d).",
+                    "Import a refreshed EoL catalog JSON snapshot to keep lifecycle classifications current.",
+                )
+        except Exception:
+            pass
+
+    expired_assets = 0
+    approaching_assets = 0
+    for a in assets:
+        os_str = f"{a.get('vendor') or ''} {a.get('model') or ''} {a.get('os_version') or ''}".lower()
+        aname = str(a.get("name") or f"asset-{a.get('id')}")
+        for e in entries:
+            prod = str(e.get("product") or "").lower()
+            cyc = str(e.get("cycle") or "").lower()
+            eol_s = str(e.get("eol_date") or "").strip()
+            if not prod or not cyc or not eol_s:
+                continue
+            if prod in os_str and cyc in os_str:
+                try:
+                    eol_d = date.fromisoformat(eol_s[:10])
+                except Exception:
+                    continue
+                delta = (eol_d - today).days
+                if delta < 0:
+                    expired_assets += 1
+                    _add(
+                        "critical",
+                        "NIST SA-22 / SI-2",
+                        "EOL_ASSET_UNSUPPORTED_SYSTEM",
+                        f"asset:{a.get('id')}:{aname}",
+                        f"Asset '{aname}' ({a.get('os_version')}) is past End-of-Life ({eol_d.isoformat()}, {-delta}d overdue).",
+                        "Decommission, upgrade, or isolate the unsupported system and track remediation in POA&M.",
+                    )
+                elif delta <= warn_window_days:
+                    approaching_assets += 1
+                    _add(
+                        "high",
+                        "NIST SA-22 / CM-8",
+                        "EOL_ASSET_APPROACHING_EOL",
+                        f"asset:{a.get('id')}:{aname}",
+                        f"Asset '{aname}' ({a.get('os_version')}) reaches End-of-Life in {delta} days ({eol_d.isoformat()}).",
+                        "Schedule OS/firmware upgrade before the EoL cutoff date.",
+                    )
+                break
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 SA-22 / CM-8 / SI-2",
+            "CIS Controls v8 Asset Lifecycle",
+            "CISA Unsupported System Guidance",
+        ],
+        "thresholds": {
+            "warn_window_days": warn_window_days,
+            "max_catalog_age_days": max_catalog_age_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "catalog_entries": len(entries),
+            "assets_checked": len(assets),
+            "expired_assets": expired_assets,
+            "approaching_eol_assets": approaching_assets,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _eol_lifecycle_risk_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# End-of-Life (EoL) & Unsupported System Lifecycle Risk Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Inventory:** catalog_entries={s['catalog_entries']}, assets_checked={s['assets_checked']}, expired={s['expired_assets']}, approaching_eol={s['approaching_eol_assets']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | SA-22 / CM-8 | CLEAN | eol_radar | Zero End-of-Life asset, stale catalog, or insecure feed findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/eol-lifecycle-risk-audit")
+def api_eol_lifecycle_risk_audit(
+    request: Request,
+    warn_window_days: int = 90,
+    max_catalog_age_days: int = 90,
+    format: str = "json",
+):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_eol_lifecycle_risk(
+        warn_window_days=warn_window_days,
+        max_catalog_age_days=max_catalog_age_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_eol_lifecycle_risk_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

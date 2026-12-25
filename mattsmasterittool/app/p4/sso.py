@@ -396,3 +396,218 @@ def scim_token(request: Request, u=Depends(user)):
 
 def tick(): pass
 JINJA = {}
+
+
+def audit_sso_federation_security() -> dict:
+    """NIST SP 800-53 IA-2 / IA-8 / SC-8, FedRAMP IA-2 & OWASP Auth SSO/OIDC/SAML/SCIM Federation Security Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    now_ts = time.time()
+
+    oidc_on = cfg("oidc_enabled") == "on"
+    saml_on = cfg("saml_enabled") == "on"
+    scim_on = cfg("scim_enabled") == "on"
+    cac_on = cfg("cac_enabled") == "on"
+
+    try:
+        r_stale = q("SELECT COUNT(*) AS c FROM sso_replay WHERE exp < ?", (now_ts,), one=True)
+        stale_replays = int((r_stale or {}).get("c") or 0)
+    except Exception:
+        stale_replays = 0
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    if oidc_on:
+        iss = (cfg("oidc_issuer") or "").strip()
+        if not iss.lower().startswith("https://"):
+            _add(
+                "critical",
+                "NIST SC-8 / IA-8",
+                "SSO_INSECURE_ENDPOINT_HTTP",
+                "sso:oidc_issuer",
+                f"OIDC issuer URL '{iss or '(empty)'}' does not enforce HTTPS.",
+                "Configure an https:// OIDC issuer URL with verified TLS certificates.",
+            )
+        if cfg("oidc_allow_admin") == "on":
+            _add(
+                "high",
+                "NIST AC-6 / IA-2",
+                "SSO_IDP_ADMIN_ELEVATION_ENABLED",
+                "sso:oidc_allow_admin",
+                "OIDC IdP group mapping allows automatic elevation to local Admin.",
+                "Disable sso_oidc_allow_admin and require explicit local break-glass/RBAC approval for Admin grants.",
+            )
+        try:
+            gm = json.loads(cfg("oidc_group_map", "{}") or "{}")
+        except Exception:
+            gm = {}
+        if not gm:
+            _add(
+                "medium",
+                "NIST AC-2 / AC-6",
+                "SSO_EMPTY_GROUP_MAP",
+                "sso:oidc_group_map",
+                "OIDC is enabled without any explicit IdP-to-RBAC group mappings.",
+                "Define explicit IdP group-to-role mappings in sso_oidc_group_map.",
+            )
+
+    if saml_on:
+        sso_url = (cfg("saml_idp_sso_url") or "").strip()
+        if not sso_url.lower().startswith("https://"):
+            _add(
+                "critical",
+                "NIST SC-8 / IA-8",
+                "SSO_INSECURE_ENDPOINT_HTTP",
+                "sso:saml_idp_sso_url",
+                f"SAML IdP SSO URL '{sso_url or '(empty)'}' does not enforce HTTPS.",
+                "Configure an https:// SAML IdP SSO endpoint.",
+            )
+        if not (cfg("saml_idp_cert") or "").strip():
+            _add(
+                "critical",
+                "NIST IA-8 / SC-12",
+                "SSO_SAML_MISSING_IDP_CERT",
+                "sso:saml_idp_cert",
+                "SAML 2.0 is enabled without a pinned IdP X.509 signing certificate.",
+                "Upload and pin the IdP X.509 certificate in sso_saml_idp_cert to verify SAML assertions.",
+            )
+        if cfg("saml_allow_admin") == "on":
+            _add(
+                "high",
+                "NIST AC-6 / IA-2",
+                "SSO_IDP_ADMIN_ELEVATION_ENABLED",
+                "sso:saml_allow_admin",
+                "SAML IdP group mapping allows automatic elevation to local Admin.",
+                "Disable sso_saml_allow_admin to prevent IdP-side compromise from escalating to local Admin.",
+            )
+        try:
+            sgm = json.loads(cfg("saml_group_map", "{}") or "{}")
+        except Exception:
+            sgm = {}
+        if not sgm:
+            _add(
+                "medium",
+                "NIST AC-2 / AC-6",
+                "SSO_EMPTY_GROUP_MAP",
+                "sso:saml_group_map",
+                "SAML 2.0 is enabled without any explicit IdP-to-RBAC group mappings.",
+                "Define explicit IdP group-to-role mappings in sso_saml_group_map.",
+            )
+
+    if scim_on:
+        if not (setting("scim_token_hash") or "").strip():
+            _add(
+                "critical",
+                "NIST IA-3 / AC-2",
+                "SSO_SCIM_MISSING_TOKEN",
+                "sso:scim_token_hash",
+                "SCIM 2.0 provisioning is enabled without a configured bearer token hash.",
+                "Generate and store a high-entropy SCIM bearer token hash before enabling provisioning.",
+            )
+        if cfg("scim_allow_admin") == "on":
+            _add(
+                "high",
+                "NIST AC-6 / IA-2",
+                "SSO_IDP_ADMIN_ELEVATION_ENABLED",
+                "sso:scim_allow_admin",
+                "SCIM 2.0 provisioning allows automatic assignment of the Admin group.",
+                "Disable sso_scim_allow_admin to keep privileged Admin membership locally controlled.",
+            )
+
+    if stale_replays > 100:
+        _add(
+            "low",
+            "NIST AU-11 / SC-23",
+            "SSO_REPLAY_CACHE_STALE",
+            "sso_replay",
+            f"{stale_replays} expired SAML assertion replay records remain unpurged in sso_replay.",
+            "Purge expired rows from sso_replay during periodic housekeeping.",
+        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 IA-2 / IA-8 / AC-6 / SC-8",
+            "FedRAMP IA-2 Federation & SCIM Provisioning",
+            "OWASP Authentication & SAML/OIDC Security",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "oidc_enabled": oidc_on,
+            "saml_enabled": saml_on,
+            "scim_enabled": scim_on,
+            "cac_enabled": cac_on,
+            "stale_replay_entries": stale_replays,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _sso_federation_security_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# SSO, OIDC, SAML 2.0 & SCIM Federation Security Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Providers:** oidc={s['oidc_enabled']}, saml={s['saml_enabled']}, scim={s['scim_enabled']}, cac={s['cac_enabled']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | IA-2 / SC-8 | CLEAN | sso | Zero OIDC, SAML 2.0, SCIM, or replay-cache security findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/sso-federation-security-audit")
+def api_sso_federation_security_audit(
+    request: Request,
+    format: str = "json",
+):
+    from fastapi.responses import PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_sso_federation_security()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_sso_federation_security_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

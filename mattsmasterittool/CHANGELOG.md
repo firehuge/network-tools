@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 5.0.0-beta.1 (2026-12-25)
+- **Ed25519-Signed Milestone `5.0.0-beta.1` — 100 Combined Enterprise Security Posture Domains & Pillars (60 Network/Firewall + 40 Server/Infrastructure):**
+  - Added **SSO Federation Security Auditor** (`GET /api/v1/compliance/sso-federation-security-audit`, NIST IA-2/IA-8/AC-6/SC-8, FedRAMP IA-2, OWASP Auth), **End-of-Life (EoL) Lifecycle Risk Auditor** (`GET /api/v1/compliance/eol-lifecycle-risk-audit`, NIST SA-22/CM-8/SI-2, CIS v8, CISA Unsupported System Guidance), and upgraded **Unified Enterprise Server & Infrastructure Posture Index** to **40 pillars**.
+  - Includes **60-Domain Unified Enterprise Network & Firewall Security Posture Index** (GSLB/Anycast, SDN Fabric Controller, Deception/Honeypot, LEO Satellite/Hybrid WAN) and **AD Directory Hygiene Auditor**.
+
 ## 4.7.0-beta.1 (2026-12-25)
 - **60-Domain Network Posture Milestone:** Added **Network Deception, Canary Tokens & Internal Honeypot Containment Auditor** (`POST /api/v1/network/deception-honeypot/audit` & `.md`), **LEO Satellite / Starlink, Cellular Failover & Hybrid Remote WAN Security Auditor** (`POST /api/v1/network/satellite-wan-security/audit` & `.md`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **60 domains**.
 
