@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 10.4.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Firewall & Network Enterprise Suite (`v1030-fw-bmc-k8singress-backup-caa-suite`):**
+  - Out-of-Band Server BMC / iDRAC / iLO / IPMI Network Hardening Auditor (`POST /api/v1/network/bmc-idrac-ilo-ipmi-oob-hardening/audit` + `.md`).
+  - Kubernetes Ingress / Gateway API External TLS, WAF & Rate-Limit Auditor (`POST /api/v1/network/k8s-ingress-gateway-api-tls-waf/audit` + `.md`).
+  - Enterprise NAS & Backup Repository Anti-Ransomware Isolation Auditor (`POST /api/v1/network/nas-backup-repo-ransomware-isolation/audit` + `.md`).
+  - Public Domain Trust Perimeter (CAA, MTA-STS, TLS-RPT & Subdomain Takeover) Auditor (`POST /api/v1/network/public-dns-caa-mta-sts-takeover/audit` + `.md`).
+
 ## 10.3.0-beta.1 (2026-12-25)
 
 ### Highlights
