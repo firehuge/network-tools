@@ -29635,6 +29635,74 @@
         ]
       }
     },
+    "/api/v1/contracts/privacy-data-governance-audit": {
+      "get": {
+        "description": "Audits k_privacy_data_systems against OMB M-03-22 privacy impact assessments, Privacy Act of 1974 system of records notices, NIST Privacy Framework 1.0 / SP 800-53 PT-2/PT-3/PM-25, HIPAA Privacy/Security Rule business associate agreements and PHI safeguards, GDPR Art. 30 records of processing and Art. 46 transfer mechanisms, CCPA/CPRA 45-day data subject request SLAs, data residency and retention / auto-purge rules; flags missing or expired PIAs, missing or pending SORNs, missing HIPAA BAAs, unapproved cross-border transfers, non-compliant residency, outdated RoPA, DSAR SLA breaches and retention or auto-purge gaps; returns per-system compliance score and PASS/WARN/FAIL risk grade, summary KPIs, overall portfolio score and prioritized remediation (?classification=CUI_PII|HIPAA_PHI|GDPR_SPECIAL|COMMERCIAL_PII|FEDERAL_SORN&status=PASS|WARN|FAIL|approved|expired|missing|pending|published|not_required&residency_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getPrivacyDataGovernanceAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon privacy, data governance, PIA/SORN, GDPR/CCPA/HIPAA & cross-border data residency auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/proposal-boe-pack": {
       "get": {
         "description": "Aggregates capture compliance matrix, pricing/BOE models, BLS CPI-U escalation, US Treasury CAS 414 FCCM rates, past performance/CPARS, eCFR Title 48/32 currency, and Federal Register rule watch into a scored evidence pack (?opp_id=&format=markdown).",

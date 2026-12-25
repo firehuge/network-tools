@@ -512,6 +512,7 @@ def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
         c.executescript(AI_GOVERNANCE_SCHEMA)
+        c.executescript(PRIVACY_DATA_GOVERNANCE_SCHEMA)
         c.executescript(CYBER_INCIDENT_SLA_SCHEMA)
         c.executescript(DCAA_TIMEKEEPING_SCHEMA)
         c.executescript(VENDOR_TPRM_SCHEMA)
@@ -11123,3 +11124,477 @@ def api_contracts_ai_governance_rmf_audit(request: Request):
         )
     return JSONResponse(rep)
 
+
+
+PRIVACY_DATA_GOVERNANCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_privacy_data_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL DEFAULT 1,
+    contract_id INTEGER,
+    system_code TEXT NOT NULL UNIQUE,
+    system_name TEXT NOT NULL,
+    business_unit TEXT,
+    contract_ref TEXT,
+    data_classification TEXT NOT NULL DEFAULT 'COMMERCIAL_PII',
+    data_subject_count INTEGER NOT NULL DEFAULT 0,
+    primary_region TEXT,
+    residency_compliant INTEGER NOT NULL DEFAULT 1,
+    cross_border_transfer INTEGER NOT NULL DEFAULT 0,
+    transfer_mechanism TEXT NOT NULL DEFAULT 'US_SOVEREIGN_ONLY',
+    pia_required INTEGER NOT NULL DEFAULT 0,
+    pia_status TEXT NOT NULL DEFAULT 'not_required',
+    pia_review_due TEXT,
+    sorn_required INTEGER NOT NULL DEFAULT 0,
+    sorn_id TEXT,
+    sorn_status TEXT NOT NULL DEFAULT 'not_required',
+    hipaa_baa_required INTEGER NOT NULL DEFAULT 0,
+    hipaa_baa_signed INTEGER NOT NULL DEFAULT 0,
+    gdpr_ropa_current INTEGER NOT NULL DEFAULT 1,
+    dsar_avg_days REAL NOT NULL DEFAULT 0.0,
+    dsar_sla_days INTEGER NOT NULL DEFAULT 45,
+    retention_schedule_enforced INTEGER NOT NULL DEFAULT 1,
+    auto_purge_enabled INTEGER NOT NULL DEFAULT 1,
+    encryption_at_rest INTEGER NOT NULL DEFAULT 1,
+    dpo_owner TEXT,
+    notes TEXT,
+    updated_ts TEXT
+);
+"""
+
+PRIVACY_CLASSIFICATIONS = ("CUI_PII", "HIPAA_PHI", "GDPR_SPECIAL", "COMMERCIAL_PII", "FEDERAL_SORN")
+PRIVACY_PIA_STATUSES = ("approved", "expired", "missing", "not_required")
+PRIVACY_SORN_STATUSES = ("published", "pending", "missing", "not_required")
+PRIVACY_RISK_GRADES = ("PASS", "WARN", "FAIL")
+PRIVACY_APPROVED_TRANSFER_MECHANISMS = ("US_SOVEREIGN_ONLY", "EU_SCC_2021", "DPF_CERTIFIED", "UK_IDTA", "ADEQUACY_DECISION", "BCR_APPROVED")
+PRIVACY_EU_REGIONS = ("EU", "EEA", "UK", "EU-WEST", "EU-CENTRAL", "EUROPE")
+PRIVACY_DSAR_DEFAULT_SLA_DAYS = 45
+
+PRIVACY_REFERENCES = [
+    {"citation": "OMB Memorandum M-03-22", "title": "OMB Guidance for Implementing the Privacy Provisions of the E-Government Act of 2002", "relevance": "Privacy Impact Assessments are required before developing or procuring IT systems that collect, maintain or disseminate personally identifiable information, and are reviewed periodically"},
+    {"citation": "Privacy Act of 1974 (5 U.S.C. 552a)", "title": "Privacy Act System of Records Notices", "relevance": "Federal systems of records retrieved by personal identifier must have a published System of Records Notice (SORN) before operation"},
+    {"citation": "NIST Privacy Framework 1.0 / SP 800-53 PT-2, PT-3, PM-25", "title": "NIST Privacy Framework and Privacy Controls", "relevance": "Authority to process, purpose specification, data minimization, retention limits and privacy program governance"},
+    {"citation": "HIPAA Privacy and Security Rules (45 CFR Parts 160 and 164)", "title": "Business Associate Agreements and PHI Safeguards", "relevance": "Business associates handling protected health information need a signed BAA and encryption safeguards for PHI at rest"},
+    {"citation": "GDPR Article 30 and Article 46", "title": "Records of Processing Activities and Safeguards for Cross-Border Transfers", "relevance": "Maintain a current record of processing activities and transfer personal data outside the EEA only under an approved mechanism such as Standard Contractual Clauses"},
+    {"citation": "CCPA / CPRA", "title": "California Consumer Privacy Act Data Subject Request Timelines", "relevance": "Verifiable consumer requests must be answered within 45 days"},
+    {"citation": "NIST SP 800-53 SI-12 / MP-6", "title": "Information Management, Retention and Media Sanitization", "relevance": "Enforce retention schedules and automatically purge personal data that has passed its retention period"},
+]
+
+PRIVACY_REMEDIATION = {
+    "pia_missing": ("Complete and obtain approval of the Privacy Impact Assessment before further collection or processing of personally identifiable information", "OMB Memorandum M-03-22"),
+    "sorn_missing": ("Draft, clear and publish the System of Records Notice in the Federal Register before retrieving records by personal identifier", "Privacy Act of 1974 (5 U.S.C. 552a)"),
+    "hipaa_baa_missing": ("Execute a HIPAA Business Associate Agreement with every party that creates, receives, maintains or transmits PHI, or suspend PHI processing", "HIPAA Privacy and Security Rules (45 CFR Parts 160 and 164)"),
+    "cross_border_transfer_unapproved": ("Suspend the cross-border transfer or put an approved transfer mechanism in place (EU Standard Contractual Clauses 2021, Data Privacy Framework certification or an adequacy decision)", "GDPR Article 46"),
+    "pia_expired": ("Re-review and renew the expired or overdue Privacy Impact Assessment and record the next review due date", "OMB Memorandum M-03-22"),
+    "sorn_pending": ("Finish the pending System of Records Notice review and publish it; restrict retrieval by personal identifier until publication", "Privacy Act of 1974 (5 U.S.C. 552a)"),
+    "data_residency_noncompliant": ("Relocate the data set to an approved sovereign region or document an approved residency exception with the data protection officer", "NIST Privacy Framework 1.0 / SP 800-53 PT-2, PT-3, PM-25"),
+    "phi_encryption_at_rest_missing": ("Enable encryption at rest for the PHI data store and record the key management approach as a HIPAA Security Rule safeguard", "HIPAA Privacy and Security Rules (45 CFR Parts 160 and 164)"),
+    "gdpr_ropa_not_current": ("Update the Article 30 record of processing activities with current purposes, categories, recipients, transfers and retention periods", "GDPR Article 30 and Article 46"),
+    "dsar_sla_breach": ("Clear the data subject request backlog and add intake triage so average response time returns within the 45-day CCPA/CPRA SLA", "CCPA / CPRA"),
+    "encryption_at_rest_missing": ("Enable encryption at rest for the personal data store", "NIST Privacy Framework 1.0 / SP 800-53 PT-2, PT-3, PM-25"),
+    "retention_schedule_not_enforced": ("Adopt and enforce a records retention schedule that limits personal data to the minimum needed for the stated purpose", "NIST SP 800-53 SI-12 / MP-6"),
+    "auto_purge_disabled": ("Enable automated purge or anonymization of personal data once its retention period ends", "NIST SP 800-53 SI-12 / MP-6"),
+}
+
+PRIVACY_ORDER = list(PRIVACY_REMEDIATION)
+PRIVACY_WEIGHTS = {"CRITICAL": 25.0, "HIGH": 12.0, "MEDIUM": 5.0, "LOW": 2.0}
+
+
+def ensure_privacy_data_governance_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(PRIVACY_DATA_GOVERNANCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pd_flag(v, default: int = 0) -> bool:
+    if v is None or v == "":
+        return bool(default)
+    return _ci_int(v, default) == 1
+
+
+def _pd_grade(score: float, crit: int, high: int, med: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if high > 0 or med > 0 or score < 85.0:
+        return "WARN"
+    return "PASS"
+
+
+def _pd_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Critical \u2014 Privacy Compliance Gap"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_privacy_data_governance_audit(classification: str = "", status: str = "", residency_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and GovCon data systems for privacy and data governance: OMB M-03-22 PIAs, Privacy Act SORNs, NIST Privacy Framework, HIPAA BAAs and PHI safeguards, GDPR Art. 30 RoPA and Art. 46 transfers, CCPA/CPRA DSAR SLAs, data residency, retention and auto-purge."""
+    ensure_privacy_data_governance_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    cls_filter = str(classification or "").strip().upper()
+    if cls_filter not in PRIVACY_CLASSIFICATIONS:
+        cls_filter = ""
+    status_raw = str(status or "").strip()
+    status_filter = ""
+    if status_raw.upper() in PRIVACY_RISK_GRADES:
+        status_filter = status_raw.upper()
+    elif status_raw.lower() in PRIVACY_PIA_STATUSES or status_raw.lower() in PRIVACY_SORN_STATUSES:
+        status_filter = status_raw.lower()
+    residency_filter = _vt_bool_filter(residency_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, system_code, system_name, business_unit, contract_ref, data_classification, data_subject_count, "
+        "primary_region, residency_compliant, cross_border_transfer, transfer_mechanism, pia_required, pia_status, pia_review_due, "
+        "sorn_required, sorn_id, sorn_status, hipaa_baa_required, hipaa_baa_signed, gdpr_ropa_current, dsar_avg_days, dsar_sla_days, "
+        "retention_schedule_enforced, auto_purge_enabled, encryption_at_rest, dpo_owner, notes, updated_ts "
+        "FROM k_privacy_data_systems ORDER BY system_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if cls_filter:
+        rows = [r for r in rows if str(r.get("data_classification") or "").strip().upper() == cls_filter]
+    if residency_filter:
+        rows = [r for r in rows if not _pd_flag(r.get("residency_compliant"), 1)]
+
+    findings: list[dict] = []
+    systems: list[dict] = []
+    by_cls: dict[str, dict] = {}
+    subjects_total = 0
+    pia_gap_systems: set = set()
+    sorn_gap_systems: set = set()
+    baa_missing_systems: set = set()
+    xb_unapproved_systems: set = set()
+    dsar_breach_systems: set = set()
+    retention_gap_systems: set = set()
+
+    for r in rows:
+        sid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid not in (None, "") else 0
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip() or code or f"Data system #{sid}"
+        bu = str(r.get("business_unit") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        cls = str(r.get("data_classification") or "").strip().upper()
+        subjects = max(0, _ci_int(r.get("data_subject_count"), 0))
+        region = str(r.get("primary_region") or "").strip().upper()
+        residency_ok = _pd_flag(r.get("residency_compliant"), 1)
+        xborder = _pd_flag(r.get("cross_border_transfer"), 0)
+        mech = str(r.get("transfer_mechanism") or "").strip().upper()
+        pia_req = _pd_flag(r.get("pia_required"), 0)
+        pia_status = str(r.get("pia_status") or "not_required").strip().lower()
+        pia_due_raw = str(r.get("pia_review_due") or "").strip()
+        pia_due = _vt_date(pia_due_raw)
+        pia_overdue = pia_due is not None and pia_due < today
+        sorn_req = _pd_flag(r.get("sorn_required"), 0)
+        sorn_id = str(r.get("sorn_id") or "").strip()
+        sorn_status = str(r.get("sorn_status") or "not_required").strip().lower()
+        baa_req = _pd_flag(r.get("hipaa_baa_required"), 0) or cls == "HIPAA_PHI"
+        baa_signed = _pd_flag(r.get("hipaa_baa_signed"), 0)
+        ropa_ok = _pd_flag(r.get("gdpr_ropa_current"), 1)
+        dsar_avg = max(0.0, _safe_float(r.get("dsar_avg_days"), 0.0))
+        dsar_sla = _ci_int(r.get("dsar_sla_days"), PRIVACY_DSAR_DEFAULT_SLA_DAYS)
+        if dsar_sla <= 0:
+            dsar_sla = PRIVACY_DSAR_DEFAULT_SLA_DAYS
+        retention_ok = _pd_flag(r.get("retention_schedule_enforced"), 1)
+        purge_ok = _pd_flag(r.get("auto_purge_enabled"), 1)
+        enc_ok = _pd_flag(r.get("encryption_at_rest"), 1)
+        dpo = str(r.get("dpo_owner") or "").strip()
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "system_id": sid, "system_code": code, "system_name": name,
+                "business_unit": bu, "contract_ref": cref, "contract_id": cid or None, "data_classification": cls,
+                "data_subject_count": subjects, "detail": detail, "clause": PRIVACY_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if pia_req and pia_status == "missing":
+            add("CRITICAL", "pia_missing", f"{label}: Privacy Impact Assessment is required but missing")
+            pia_gap_systems.add(sid)
+        elif pia_req and (pia_status == "expired" or pia_overdue):
+            why = "PIA status is expired" if pia_status == "expired" else f"PIA review was due {pia_due.isoformat()} (before {today.isoformat()})"
+            add("HIGH", "pia_expired", f"{label}: {why}")
+            pia_gap_systems.add(sid)
+
+        if sorn_req and sorn_status == "missing":
+            add("CRITICAL", "sorn_missing", f"{label}: system of records requires a SORN but none is published")
+            sorn_gap_systems.add(sid)
+        elif sorn_req and sorn_status == "pending":
+            add("HIGH", "sorn_pending", f"{label}: required SORN{(' ' + sorn_id) if sorn_id else ''} is still pending publication")
+            sorn_gap_systems.add(sid)
+
+        if baa_req and not baa_signed:
+            add("CRITICAL", "hipaa_baa_missing", f"{label}: HIPAA PHI is handled without a signed Business Associate Agreement")
+            baa_missing_systems.add(sid)
+
+        xb_bad = xborder and mech not in PRIVACY_APPROVED_TRANSFER_MECHANISMS
+        if xb_bad:
+            add("CRITICAL", "cross_border_transfer_unapproved",
+                f"{label}: cross-border transfer uses no approved mechanism ({mech or 'NONE'})")
+            xb_unapproved_systems.add(sid)
+
+        if not residency_ok:
+            add("HIGH", "data_residency_noncompliant", f"{label}: data residency in region {region or 'UNKNOWN'} is not compliant")
+
+        if cls == "HIPAA_PHI" and not enc_ok:
+            add("HIGH", "phi_encryption_at_rest_missing", f"{label}: PHI is stored without encryption at rest")
+        elif not enc_ok:
+            add("MEDIUM", "encryption_at_rest_missing", f"{label}: personal data is stored without encryption at rest")
+
+        gdpr_scope = cls == "GDPR_SPECIAL" or region in PRIVACY_EU_REGIONS or region.startswith("EU")
+        if gdpr_scope and not ropa_ok:
+            add("HIGH", "gdpr_ropa_not_current", f"{label}: GDPR Article 30 record of processing activities is not current")
+
+        if dsar_avg > dsar_sla:
+            add("HIGH", "dsar_sla_breach", f"{label}: average DSAR response {dsar_avg:g} days exceeds the {dsar_sla}-day SLA")
+            dsar_breach_systems.add(sid)
+
+        if not retention_ok:
+            add("MEDIUM", "retention_schedule_not_enforced", f"{label}: no records retention schedule is enforced for personal data")
+            retention_gap_systems.add(sid)
+        if not purge_ok:
+            add("MEDIUM", "auto_purge_disabled", f"{label}: automated purge of expired personal data is disabled")
+            retention_gap_systems.add(sid)
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        low = sum(1 for f in row_findings if f["severity"] == "LOW")
+        sys_score = round(max(0.0, 100.0 - sum(PRIVACY_WEIGHTS.get(f["severity"], 0.0) for f in row_findings)), 1)
+        sys_grade = _pd_grade(sys_score, crit, high, med)
+        subjects_total += subjects
+
+        bc = by_cls.setdefault(cls or "UNKNOWN", {
+            "data_classification": cls or "UNKNOWN", "systems": 0, "data_subjects": 0, "systems_with_findings": 0,
+            "critical": 0, "high": 0, "medium": 0, "low": 0, "_score_sum": 0.0,
+        })
+        bc["systems"] += 1
+        bc["data_subjects"] += subjects
+        bc["systems_with_findings"] += 1 if row_findings else 0
+        bc["critical"] += crit
+        bc["high"] += high
+        bc["medium"] += med
+        bc["low"] += low
+        bc["_score_sum"] += sys_score
+
+        systems.append({
+            "system_id": sid, "org_id": _ci_int(r.get("org_id"), 0), "contract_id": cid or None,
+            "system_code": code, "system_name": name, "business_unit": bu, "contract_ref": cref,
+            "data_classification": cls, "data_subject_count": subjects, "primary_region": region,
+            "residency_compliant": 1 if residency_ok else 0, "cross_border_transfer": 1 if xborder else 0,
+            "transfer_mechanism": mech, "pia_required": 1 if pia_req else 0, "pia_status": pia_status,
+            "pia_review_due": pia_due_raw or None, "pia_review_overdue": pia_overdue,
+            "sorn_required": 1 if sorn_req else 0, "sorn_id": sorn_id or None, "sorn_status": sorn_status,
+            "hipaa_baa_required": 1 if baa_req else 0, "hipaa_baa_signed": 1 if baa_signed else 0,
+            "gdpr_ropa_current": 1 if ropa_ok else 0, "dsar_avg_days": round(dsar_avg, 1), "dsar_sla_days": dsar_sla,
+            "retention_schedule_enforced": 1 if retention_ok else 0, "auto_purge_enabled": 1 if purge_ok else 0,
+            "encryption_at_rest": 1 if enc_ok else 0, "dpo_owner": dpo, "notes": str(r.get("notes") or ""),
+            "updated_ts": str(r.get("updated_ts") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": sys_score, "risk_grade": sys_grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if status_filter:
+        if status_filter in PRIVACY_RISK_GRADES:
+            keep = {x["system_id"] for x in systems if x["risk_grade"] == status_filter}
+        else:
+            keep = {x["system_id"] for x in systems if x["pia_status"] == status_filter or x["sorn_status"] == status_filter}
+        systems = [x for x in systems if x["system_id"] in keep]
+        findings = [f for f in findings if f["system_id"] in keep]
+        subjects_total = sum(x["data_subject_count"] for x in systems)
+        pia_gap_systems &= keep
+        sorn_gap_systems &= keep
+        baa_missing_systems &= keep
+        xb_unapproved_systems &= keep
+        dsar_breach_systems &= keep
+        retention_gap_systems &= keep
+        by_cls = {}
+        for x in systems:
+            bc = by_cls.setdefault(x["data_classification"] or "UNKNOWN", {
+                "data_classification": x["data_classification"] or "UNKNOWN", "systems": 0, "data_subjects": 0, "systems_with_findings": 0,
+                "critical": 0, "high": 0, "medium": 0, "low": 0, "_score_sum": 0.0,
+            })
+            bc["systems"] += 1
+            bc["data_subjects"] += x["data_subject_count"]
+            bc["systems_with_findings"] += 1 if x["has_findings"] else 0
+            bc["critical"] += x["critical_findings"]
+            bc["high"] += x["high_findings"]
+            bc["medium"] += x["medium_findings"]
+            bc["_score_sum"] += x["compliance_score"]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["system_code"], f["system_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low = sum(1 for f in findings if f["severity"] == "LOW")
+    portfolio = round(sum(x["compliance_score"] for x in systems) / len(systems), 1) if systems else 100.0
+    grade = _pd_grade(portfolio, crit, high, med)
+    grades = {g: sum(1 for x in systems if x["risk_grade"] == g) for g in PRIVACY_RISK_GRADES}
+
+    remediation = []
+    for fcode in PRIVACY_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = PRIVACY_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "systems": sorted({h["system_code"] or h["system_name"] for h in hits}),
+                "affected_data_subjects": sum(h["data_subject_count"] for h in hits),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    cls_rank = {t: i for i, t in enumerate(PRIVACY_CLASSIFICATIONS)}
+    by_classification = []
+    for g in sorted(by_cls.values(), key=lambda g: (cls_rank.get(g["data_classification"], 9), g["data_classification"])):
+        g["score"] = round(g.pop("_score_sum") / g["systems"], 1) if g["systems"] else 100.0
+        g["risk_grade"] = _pd_grade(g["score"], g["critical"], g["high"], g["medium"])
+        by_classification.append(g)
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "contract_id_filter": cid_filter or None,
+        "classification_filter": cls_filter or None,
+        "status_filter": status_filter or None,
+        "residency_only_filter": residency_filter,
+        "summary": {
+            "total_systems": len(systems),
+            "total_data_subjects": subjects_total,
+            "pia_gaps": len(pia_gap_systems),
+            "sorn_gaps": len(sorn_gap_systems),
+            "missing_hipaa_baas": len(baa_missing_systems),
+            "unapproved_cross_border_transfers": len(xb_unapproved_systems),
+            "dsar_sla_breaches": len(dsar_breach_systems),
+            "retention_purge_gaps": len(retention_gap_systems),
+            "systems_passing": grades["PASS"],
+            "systems_warning": grades["WARN"],
+            "systems_failing": grades["FAIL"],
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+            "low_findings": low,
+            "overall_portfolio_score": portfolio,
+            "score": portfolio,
+            "risk_grade": grade,
+            "risk_level": _pd_risk_level(crit, high, med),
+        },
+        "by_classification": by_classification,
+        "systems": systems,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": PRIVACY_REFERENCES,
+    }
+
+
+def _pd_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def render_privacy_data_governance_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Privacy, Data Governance & Cross-Border Residency Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        f"**Risk grade {s['risk_grade']} ({s['overall_portfolio_score']}/100) \u2014 Risk level: {s['risk_level']}**",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Total data systems | {s['total_systems']} |",
+        f"| Total data subjects | {s['total_data_subjects']:,} |",
+        f"| Systems with PIA gaps | {s['pia_gaps']} |",
+        f"| Systems with SORN gaps | {s['sorn_gaps']} |",
+        f"| Missing HIPAA BAAs | {s['missing_hipaa_baas']} |",
+        f"| Unapproved cross-border transfers | {s['unapproved_cross_border_transfers']} |",
+        f"| DSAR SLA breaches | {s['dsar_sla_breaches']} |",
+        f"| Retention / auto-purge gaps | {s['retention_purge_gaps']} |",
+        f"| Systems PASS / WARN / FAIL | {s['systems_passing']} / {s['systems_warning']} / {s['systems_failing']} |",
+        f"| Critical / High / Medium findings | {s['critical_findings']} / {s['high_findings']} / {s['medium_findings']} |",
+        f"| Overall portfolio score | {s['overall_portfolio_score']} ({s['risk_grade']}) |",
+        "",
+        "## By Data Classification",
+        "",
+        "| Classification | Systems | Data Subjects | With Findings | Critical | High | Medium | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for g in rep["by_classification"]:
+        lines.append(
+            f"| {g['data_classification']} | {g['systems']} | {g['data_subjects']:,} | {g['systems_with_findings']} | "
+            f"{g['critical']} | {g['high']} | {g['medium']} | {g['score']} | {g['risk_grade']} |"
+        )
+    if not rep["by_classification"]:
+        lines.append("| \u2014 | 0 | 0 | 0 | 0 | 0 | 0 | 100.0 | PASS |")
+    lines.extend([
+        "",
+        "## Data Systems",
+        "",
+        "| System | Name | Business Unit | Classification | Subjects | Region | Residency OK | Cross-Border | Mechanism | PIA | PIA Due | SORN | BAA Req/Signed | RoPA | DSAR Avg/SLA | Retention | Purge | Encrypted | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ])
+    for x in rep["systems"]:
+        lines.append(
+            f"| {_pd_md(x['system_code'])} | {_pd_md(x['system_name'])} | {_pd_md(x['business_unit'])} | {x['data_classification']} | {x['data_subject_count']:,} | "
+            f"{x['primary_region'] or '\u2014'} | {x['residency_compliant']} | {x['cross_border_transfer']} | {x['transfer_mechanism'] or '\u2014'} | "
+            f"{x['pia_status']} | {x['pia_review_due'] or '\u2014'} | {x['sorn_status']} | {x['hipaa_baa_required']}/{x['hipaa_baa_signed']} | "
+            f"{x['gdpr_ropa_current']} | {x['dsar_avg_days']:g}/{x['dsar_sla_days']} | {x['retention_schedule_enforced']} | {x['auto_purge_enabled']} | "
+            f"{x['encryption_at_rest']} | {x['compliance_score']} | {x['risk_grade']} |"
+        )
+    if not rep["systems"]:
+        lines.append("| \u2014 | No data systems recorded | | | 0 | | | | | | | | | | | | | | 100.0 | PASS |")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.extend(["| Severity | Code | System | Classification | Detail | Reference |", "| --- | --- | --- | --- | --- | --- |"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_pd_md(f['system_code'])} | {f['data_classification']} | {_pd_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Data systems meet the audited PIA, SORN, HIPAA BAA, GDPR transfer and RoPA, CCPA/CPRA DSAR, residency, retention and auto-purge checks.")
+    lines.extend(["", "## Remediation Checklist", ""])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References", ""])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/privacy-data-governance-audit")
+def api_contracts_privacy_data_governance_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_privacy_data_governance_audit(
+        classification=p.get("classification") or "", status=p.get("status") or "",
+        residency_only=p.get("residency_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_privacy_data_governance_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-privacy-data-governance-audit.md"'},
+        )
+    return JSONResponse(rep)

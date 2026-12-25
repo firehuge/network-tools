@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 4.1.0-beta.1 (2026-12-25)
+- Added **Enterprise & GovCon Privacy, Data Governance, PIA/SORN, GDPR/CCPA/HIPAA & Cross-Border Data Residency Auditor** (`GET /api/v1/contracts/privacy-data-governance-audit` JSON + MD, `k_privacy_data_systems`).
+
 ## 4.0.0-beta.1 (2026-12-25)
 - **Ed25519-Signed Milestone `4.0.0-beta.1` (`mmit-v4.0.0-beta.1`):**
 - Added **NTP / Chrony Time-Sync Integrity Auditor** and upgraded **Unified Enterprise Server & Infrastructure Posture Index** to **32 pillars**.
