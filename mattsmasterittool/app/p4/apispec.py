@@ -74,6 +74,10 @@ from . import fw_enterprise_sase_sse_ztna_private_access_connector_ha_auditor as
 from . import fw_enterprise_firewall_policy_rule_hitcount_shadow_unused_cleanup_auditor as FWV37B
 from . import fw_enterprise_enterprise_pki_ocsp_stapling_crl_reachability_failclosed_auditor as FWV37C
 from . import fw_enterprise_campus_datacenter_lldp_cdp_arp_spoofing_dai_dhcp_snooping_auditor as FWV37D
+from . import fw_enterprise_dnssec_rpz_dangling_cname_subdomain_takeover_auditor as FWV38A
+from . import fw_enterprise_bgp_rpki_rov_irr_prefix_hijack_route_leak_auditor as FWV38B
+from . import fw_enterprise_radius_tacacs_aaa_radsec_tls_network_admin_mfa_auditor as FWV38C
+from . import fw_enterprise_industrial_ot_purdue_level35_dmz_data_diode_jumpbox_auditor as FWV38D
 from . import fw_enterprise_post_quantum_tls_mlkem_hybrid_vpn_readiness_auditor as FWV35A
 from . import fw_enterprise_macsec_8021ae_l2_link_encryption_mka_cak_rotation_auditor as FWV35B
 from . import fw_enterprise_smart_building_bms_bacnet_iot_network_isolation_auditor as FWV35C
@@ -979,6 +983,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/fw-rulebase-hitcount-shadow-cleanup/audit"): _I("auditFwRulebaseHitcountShadowCleanup", "Audit firewall rulebases for zero any-any edge permits, 90-day zero-hit rule pruning, shadowed-rule cleanup & ticket/expiry exception tagging", "compliance:read", "Firewall", FWV37B.COLS_RULEBASE, desc="Evaluates enterprise firewall rulebase hygiene and recertification against PCI-DSS v4.0 Req 1.2.7, NIST SP 800-41 and CIS v8."),
     ("POST", "/api/v1/network/pki-ocsp-stapling-crl-failclosed/audit"): _I("auditPkiOcspStaplingCrlFailclosed", "Audit edge TLS/PKI endpoints for OCSP Stapling (RFC 6066), fresh HA HTTP CRL Distribution Points, fail-closed mTLS revocation & zero SHA-1/RSA-1024 CAs", "compliance:read", "Firewall", FWV37C.COLS_PKI_OCSP, desc="Evaluates enterprise PKI revocation resilience and OCSP stapling posture against RFC 6066/6960 and NIST SP 800-52 Rev 2."),
     ("POST", "/api/v1/network/l2-dai-dhcp-snooping-lldp-guard/audit"): _I("auditL2DaiDhcpSnoopingLldpGuard", "Audit campus/DC Layer-2 access switches for DHCP Snooping, Dynamic ARP Inspection (DAI), BPDU/Root Guard & untrusted-port LLDP/CDP suppression", "compliance:read", "Firewall", FWV37D.COLS_L2_DAI, desc="Evaluates Layer-2 switch spoofing and topology-hijack defenses against DISA STIG L2 Switch SRG and CIS Benchmarks."),
+    ("POST", "/api/v1/network/dnssec-rpz-dangling-cname-audit/audit"): _I("auditDnssecRpzDanglingCname", "Audit enterprise DNS planes for DNSSEC ECDSA P-256 signing, RPZ C2/malware sinkholing, zero dangling CNAME takeovers & split-horizon isolation", "compliance:read", "Firewall", FWV38A.COLS_DNSSEC_RPZ, desc="Evaluates enterprise DNS security and subdomain-takeover resilience against NIST SP 800-81-2 and CISA SC-20."),
+    ("POST", "/api/v1/network/bgp-rpki-rov-roa-route-leak/audit"): _I("auditBgpRpkiRovRoaRouteLeak", "Audit internet edge BGP routers for 100% RPKI ROA signing, ROV drop-invalid filtering, RFC 9234 anti-route-leak & eBGP GTSM+TCP-AO/MD5 auth", "compliance:read", "Firewall", FWV38B.COLS_BGP_RPKI, desc="Evaluates internet edge BGP hijack and route-leak defenses against MANRS, RFC 6811, RFC 9234 and NIST SP 800-189."),
+    ("POST", "/api/v1/network/aaa-tacacs-radsec-admin-mfa/audit"): _I("auditAaaTacacsRadsecAdminMfa", "Audit network AAA fabrics for RadSec TLS / TACACS+ encryption, phishing-resistant admin MFA, per-command RBAC accounting & PAM break-glass rotation", "compliance:read", "Firewall", FWV38C.COLS_AAA_RADSEC, desc="Evaluates network device AAA and administrative MFA posture against RFC 6614, NIST SP 800-53 IA-2/AC-6 and DISA STIG."),
+    ("POST", "/api/v1/network/ot-purdue-l35-dmz-data-diode/audit"): _I("auditOtPurdueL35DmzDataDiode", "Audit industrial OT/ICS sites for strict Purdue Level 3.5 IDMZ termination, hardware data-diode export, MFA recorded jump-hosts & ICS write-opcode DPI", "compliance:read", "Firewall", FWV38D.COLS_OT_IDMZ, desc="Evaluates industrial OT/SCADA network segmentation against IEC 62443-3-3 and NIST SP 800-82 Rev 3."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1928,6 +1936,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/fw-rulebase-hitcount-shadow-cleanup/audit"): {c[0]: True for c in FWV37B.COLS_RULEBASE},
     ("POST", "/api/v1/network/pki-ocsp-stapling-crl-failclosed/audit"): {c[0]: True for c in FWV37C.COLS_PKI_OCSP},
     ("POST", "/api/v1/network/l2-dai-dhcp-snooping-lldp-guard/audit"): {c[0]: True for c in FWV37D.COLS_L2_DAI},
+    ("POST", "/api/v1/network/dnssec-rpz-dangling-cname-audit/audit"): {c[0]: True for c in FWV38A.COLS_DNSSEC_RPZ},
+    ("POST", "/api/v1/network/bgp-rpki-rov-roa-route-leak/audit"): {c[0]: True for c in FWV38B.COLS_BGP_RPKI},
+    ("POST", "/api/v1/network/aaa-tacacs-radsec-admin-mfa/audit"): {c[0]: True for c in FWV38C.COLS_AAA_RADSEC},
+    ("POST", "/api/v1/network/ot-purdue-l35-dmz-data-diode/audit"): {c[0]: True for c in FWV38D.COLS_OT_IDMZ},
     ("POST", "/api/v1/network/enterprise-posture/audit"): {c[0]: True for c in FWEP.COLS_ENTERPRISE_NET_POSTURE},
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): {c[0]: True for c in FWSSLVPN.COLS_SSL_VPN_EDGE},
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): {c[0]: True for c in FWPQC.COLS_POST_QUANTUM_TLS_VPN},

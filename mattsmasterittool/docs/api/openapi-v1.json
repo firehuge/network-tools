@@ -67469,6 +67469,113 @@
         ]
       }
     },
+    "/api/v1/network/aaa-tacacs-radsec-admin-mfa/audit": {
+      "post": {
+        "description": "Evaluates network device AAA and administrative MFA posture against RFC 6614, NIST SP 800-53 IA-2/AC-6 and DISA STIG.",
+        "operationId": "auditAaaTacacsRadsecAdminMfa",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "aaa_fabric_domain": {
+                      "description": "Enterprise network AAA cluster or firewall admin domain",
+                      "type": "string"
+                    },
+                    "aaa_failures_config_diffs_siem": {
+                      "description": "Failed admin AAA attempts, priv-escalation & config commits stream to SIEM",
+                      "type": "boolean"
+                    },
+                    "aaa_platform": {
+                      "description": "AAA Stack (Cisco ISE TACACS+/RadSec, Aruba ClearPass, Okta SAML+FIDO2)",
+                      "type": "string"
+                    },
+                    "admin_mfa_enforced_all_gear": {
+                      "description": "Phishing-resistant MFA (FIDO2/SAML/PIV) enforced on 100% of firewall/switch admin logins",
+                      "type": "boolean"
+                    },
+                    "breakglass_pam_vaulted_rotated": {
+                      "description": "Local break-glass emergency account vaulted in PAM with auto-rotation after check-in",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified network AAA (TACACS+/RadSec) & admin MFA findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "per_command_rbac_accounting": {
+                      "description": "Per-command TACACS+ RBAC authorization + full command accounting (zero shared admin logins)",
+                      "type": "boolean"
+                    },
+                    "radsec_tls_or_tacacs_encrypted": {
+                      "description": "AAA transport enforces RadSec (RFC 6614 TLS) or TACACS+ TLS (no cleartext UDP RADIUS)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network AAA fabrics for RadSec TLS / TACACS+ encryption, phishing-resistant admin MFA, per-command RBAC accounting & PAM break-glass rotation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aaa-tacacs-radsec-device-admin/audit": {
       "post": {
         "description": "Evaluates enterprise network infrastructure AAA controls against NIST SP 800-53 AC-2/AU-2/IA-2 and DISA STIG.",
@@ -69868,6 +69975,113 @@
           }
         ],
         "summary": "Audit BGP RPKI Route Origin Validation (ROV) & MANRS Peering Security (RFC 6811 / NIST SP 800-189)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/bgp-rpki-rov-roa-route-leak/audit": {
+      "post": {
+        "description": "Evaluates internet edge BGP hijack and route-leak defenses against MANRS, RFC 6811, RFC 9234 and NIST SP 800-189.",
+        "operationId": "auditBgpRpkiRovRoaRouteLeak",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bgp_edge_asn_router": {
+                      "description": "Enterprise internet edge BGP router or ASN peering cohort",
+                      "type": "string"
+                    },
+                    "bgp_hijack_rpki_alerts_siem": {
+                      "description": "External BGP hijack monitors, RPKI validator drops & session flaps alert SIEM",
+                      "type": "boolean"
+                    },
+                    "ebgp_gtsm_tcpao_md5_auth": {
+                      "description": "All eBGP peering sessions enforce GTSM (RFC 5082 TTL-security) + TCP-AO/MD5",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified BGP RPKI ROV, ROA & route-leak protection findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "rfc9234_route_leak_filtered": {
+                      "description": "Strict outbound prefix-lists, max-prefix limits & RFC 9234 OTC prevent route leaks",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "router_os": {
+                      "description": "Edge Router OS (Cisco IOS-XR, Juniper Junos MX, Arista EOS, VyOS/FRR)",
+                      "type": "string"
+                    },
+                    "rpki_roa_signed_all_prefixes": {
+                      "description": "100% of owned public IPv4/IPv6 PI prefixes have valid RPKI ROAs published",
+                      "type": "boolean"
+                    },
+                    "rpki_rov_drops_invalid": {
+                      "description": "Edge BGP routers run redundant RTR validators and drop RPKI INVALID routes",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit internet edge BGP routers for 100% RPKI ROA signing, ROV drop-invalid filtering, RFC 9234 anti-route-leak & eBGP GTSM+TCP-AO/MD5 auth",
         "tags": [
           "Firewall"
         ]
@@ -76185,6 +76399,113 @@
           }
         ],
         "summary": "Audit external authoritative DNS zones for ECDSA DNSSEC signing, AXFR/TSIG lockdown, dangling-CNAME takeover scans & registrar lock/CAA",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/dnssec-rpz-dangling-cname-audit/audit": {
+      "post": {
+        "description": "Evaluates enterprise DNS security and subdomain-takeover resilience against NIST SP 800-81-2 and CISA SC-20.",
+        "operationId": "auditDnssecRpzDanglingCname",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dga_nxdomain_spikes_siem": {
+                      "description": "DNS tunneling, DGA NXDOMAIN bursts and RPZ sinkhole hits alert SOC via SIEM",
+                      "type": "boolean"
+                    },
+                    "dns_platform": {
+                      "description": "DNS Stack (Infoblox NIOS, AWS Route 53, Cloudflare DNS, BIND 9.18)",
+                      "type": "string"
+                    },
+                    "dns_zone_plane": {
+                      "description": "Enterprise DNS authoritative zone or recursive resolver cluster",
+                      "type": "string"
+                    },
+                    "dnssec_signed_valid_ds": {
+                      "description": "External authoritative zones enforce DNSSEC ECDSA P-256 signing with valid DS chain",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified DNSSEC, RPZ & dangling CNAME subdomain-takeover findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rpz_malware_c2_sinkhole": {
+                      "description": "Internal recursive resolvers enforce real-time RPZ malware/C2 threat-feed sinkholing",
+                      "type": "boolean"
+                    },
+                    "split_horizon_no_internal_leak": {
+                      "description": "Split-horizon DNS blocks internal AD/RFC1918 hostnames from leaking externally",
+                      "type": "boolean"
+                    },
+                    "zero_dangling_cname_takeover": {
+                      "description": "Zero dangling CNAME/ALIAS/NS records point to unclaimed cloud/SaaS endpoints",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise DNS planes for DNSSEC ECDSA P-256 signing, RPZ C2/malware sinkholing, zero dangling CNAME takeovers & split-horizon isolation",
         "tags": [
           "Firewall"
         ]
@@ -91894,6 +92215,113 @@
           }
         ],
         "summary": "Audit OT/ICS Purdue Level 3.5 boundaries for hardware unidirectional data diodes, zero direct IT-to-PLC paths & time-boxed MFA vendor jump hosts",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ot-purdue-l35-dmz-data-diode/audit": {
+      "post": {
+        "description": "Evaluates industrial OT/SCADA network segmentation against IEC 62443-3-3 and NIST SP 800-82 Rev 3.",
+        "operationId": "auditOtPurdueL35DmzDataDiode",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data_diode_or_brokered_historian": {
+                      "description": "Telemetry exports traverse hardware data-diode or read-only IDMZ historian replica",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified OT Purdue Level 3.5 IDMZ, data-diode & jump-host findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ics_dpi_blocks_unauth_writes": {
+                      "description": "OT-aware firewall DPI blocks unauthorized Modbus/DNP3/S7/OPC-UA write opcodes",
+                      "type": "boolean"
+                    },
+                    "mfa_recorded_jumpbox_remote_ot": {
+                      "description": "Vendor & engineer OT remote access mediated by MFA + video-recorded IDMZ jump-host",
+                      "type": "boolean"
+                    },
+                    "ot_plant_site": {
+                      "description": "Industrial OT / SCADA plant site or Purdue Level 3.5 IDMZ zone",
+                      "type": "string"
+                    },
+                    "ot_plc_anomalies_siem": {
+                      "description": "Unauthorized PLC firmware/program changes and IDMZ boundary drops alert SOC via SIEM",
+                      "type": "boolean"
+                    },
+                    "ot_security_stack": {
+                      "description": "OT Firewall / Diode Stack (PAN-OS ICS, FortiGate Rugged, Owl Data Diode, Claroty)",
+                      "type": "string"
+                    },
+                    "purdue_l35_idmz_terminates_all": {
+                      "description": "Purdue Level 3.5 IDMZ strictly terminates all IT-to-OT sessions (zero direct L4->L2/L1)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit industrial OT/ICS sites for strict Purdue Level 3.5 IDMZ termination, hardware data-diode export, MFA recorded jump-hosts & ICS write-opcode DPI",
         "tags": [
           "Firewall"
         ]

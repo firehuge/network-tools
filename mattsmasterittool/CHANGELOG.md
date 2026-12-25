@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 13.2.0-beta.1 (2026-12-25) — Enterprise Network & Firewall DNSSEC / BGP RPKI / AAA / OT Purdue L3.5 IDMZ Suite
+
+### Highlights
+- **Enterprise Network & Firewall DNSSEC / RPKI / AAA / OT-IDMZ Suite (`v1320-fw-dnssec-rpki-aaa-otdmz-suite`):**
+  - DNSSEC Signing, RPZ Sinkholing & Dangling CNAME Subdomain-Takeover Auditor.
+  - Internet Edge BGP RPKI ROV, ROA Signing & Anti-Route-Leak Auditor.
+  - Network AAA (TACACS+ / RadSec TLS) & Firewall Admin MFA Auditor.
+  - Industrial OT / ICS Purdue Level 3.5 IDMZ, Data-Diode & Jump-Host Auditor.
+
 ## 13.1.0-beta.1 (2026-12-25) — Triple-Bot Sweep (320 Combined Posture Domains & Pillars + Cert Pack v10 GTM Refresh + SASE/Rulebase/OCSP/L2-DAI Suite)
 
 ### Highlights
