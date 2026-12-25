@@ -2690,6 +2690,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_webauthn_passkey_hygiene_and_revocation_audit", "WebAuthn / FIDO2 Passkey Hygiene & Revocation", "Phishing-Resistant MFA / Passkey Governance", "/api/v1/compliance/server-webauthn-passkey-hygiene-and-revocation-audit", lambda: audit_server_webauthn_passkey_hygiene_and_revocation_audit()),
         ("server_agent_script_host_allow_custom_and_nic_audit", "Agent Custom-Script Host Guardrails & NIC Link State", "Endpoint Execution Control / Host Networking", "/api/v1/compliance/server-agent-script-host-allow-custom-and-nic-audit", lambda: audit_server_agent_script_host_allow_custom_and_nic_audit()),
         ("server_ai_eval_golden_citation_and_regression_audit", "AI Golden-Set Evaluation, Citation & Regression", "AI Governance / NIST AI RMF", "/api/v1/compliance/server-ai-eval-golden-citation-and-regression-audit", lambda: audit_server_ai_eval_golden_citation_and_regression_audit()),
+        ("server_agency_checklist_open_findings_and_unreviewed_audit", "Agency Checklist Open Critical Findings & Unreviewed Controls", "Federal Compliance / Agency Checklists", "/api/v1/compliance/server-agency-checklist-open-findings-and-unreviewed-audit", lambda: audit_server_agency_checklist_open_findings_and_unreviewed_audit()),
+        ("server_api_write_toggle_exposure_and_governance_audit", "API Write-Toggle Scope Exposure & Attribution Governance", "API Security / Least Privilege", "/api/v1/compliance/server-api-write-toggle-exposure-and-governance-audit", lambda: audit_server_api_write_toggle_exposure_and_governance_audit()),
+        ("server_aws_posture_run_failure_and_target_auth_audit", "AWS Cloud Posture Run Failures & STS Target Auth", "Cloud Security / AWS CSPM", "/api/v1/compliance/server-aws-posture-run-failure-and-target-auth-audit", lambda: audit_server_aws_posture_run_failure_and_target_auth_audit()),
+        ("server_auto_evidence_unlinked_and_unhashed_audit", "Automated Evidence Event Hashing & Artifact Linkage", "Continuous Monitoring / Evidence Integrity", "/api/v1/compliance/server-auto-evidence-unlinked-and-unhashed-audit", lambda: audit_server_auto_evidence_unlinked_and_unhashed_audit()),
+        ("server_access_review_privileged_pending_and_unapplied_audit", "Privileged Access Review Pending, Unapplied & SoD Audit", "Identity Governance / Access Recertification", "/api/v1/compliance/server-access-review-privileged-pending-and-unapplied-audit", lambda: audit_server_access_review_privileged_pending_and_unapplied_audit()),
+        ("server_asset_tombstone_decommission_hygiene_audit", "Asset Tombstone Decommission & Custody Hygiene", "Asset Lifecycle / Media Sanitization", "/api/v1/compliance/server-asset-tombstone-decommission-hygiene-audit", lambda: audit_server_asset_tombstone_decommission_hygiene_audit()),
+        ("server_agent_host_default_route_drift_audit", "Agent Host Default Route Multi-Homing & Drift", "Host Networking / Egress Integrity", "/api/v1/compliance/server-agent-host-default-route-drift-audit", lambda: audit_server_agent_host_default_route_drift_audit()),
+        ("server_api_pii_grant_governance_and_staleness_audit", "API PII Disclosure Grant Governance & Staleness", "Privacy Governance / PII Access Control", "/api/v1/compliance/server-api-pii-grant-governance-and-staleness-audit", lambda: audit_server_api_pii_grant_governance_and_staleness_audit()),
+        ("server_vuln_due_date_slip_and_sla_extension_audit", "Vulnerability Remediation Due-Date Slip & SLA Extensions", "Vulnerability Management / SLA Drift", "/api/v1/compliance/server-vuln-due-date-slip-and-sla-extension-audit", lambda: audit_server_vuln_due_date_slip_and_sla_extension_audit()),
+        ("server_application_cmdb_ownership_and_mapping_audit", "Application CMDB Ownership & Asset Dependency Mapping", "CMDB Integrity / Service Ownership", "/api/v1/compliance/server-application-cmdb-ownership-and-mapping-audit", lambda: audit_server_application_cmdb_ownership_and_mapping_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -11303,6 +11313,679 @@ async def api_server_ai_eval_golden_citation_and_regression_audit(request: Reque
     from . import tenancy as _ten
     _ten.api_auth(request, "compliance:read")
     data = audit_server_ai_eval_golden_citation_and_regression_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 271: Agency Checklist Open Findings & Unreviewed Controls ─────────
+def audit_server_agency_checklist_open_findings_and_unreviewed_audit() -> dict:
+    """Audit agency_checklist_items for open critical/high findings and unreviewed high-severity controls."""
+    from ..db import q as _q
+
+    items = _q(
+        "SELECT id, checklist_id, control_id, title, severity, status, nist_controls "
+        "FROM agency_checklist_items"
+    )
+    findings = []
+    open_crit_high = 0
+    unreviewed_high = 0
+
+    for it in items:
+        sev = (it.get("severity") or "medium").lower()
+        st = (it.get("status") or "not_reviewed").lower()
+        res = f"chk:{it.get('checklist_id')}:{it.get('control_id')}"
+        if st in ("open", "fail", "failed", "non_compliant") and sev in ("critical", "high", "cat1"):
+            open_crit_high += 1
+            findings.append({
+                "severity": "critical" if sev in ("critical", "cat1") else "high",
+                "code": "AGENCY_CHECKLIST_OPEN_FINDING",
+                "resource": res,
+                "detail": f"Agency checklist control {it.get('control_id')} '{it.get('title')}' is {st} (severity={sev}).",
+                "remediation": "Remediate open agency checklist control or document approved POA&M (NIST CA-2).",
+            })
+        elif st in ("not_reviewed", "pending") and sev in ("critical", "high", "cat1"):
+            unreviewed_high += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AGENCY_CHECKLIST_UNREVIEWED_HIGH",
+                "resource": res,
+                "detail": f"High/critical checklist control {it.get('control_id')} remains '{st}'.",
+                "remediation": "Complete assessor review and attach control evidence.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_agency_checklist_open_findings_and_unreviewed_audit",
+        "title": "Agency Checklist Open Critical Findings & Unreviewed Controls Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "items_checked": len(items),
+            "open_crit_high": open_crit_high,
+            "unreviewed_high": unreviewed_high,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-agency-checklist-open-findings-and-unreviewed-audit")
+async def api_server_agency_checklist_open_findings_and_unreviewed_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_agency_checklist_open_findings_and_unreviewed_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 272: API Write-Toggle Scope Exposure & Attribution Governance ─────
+def audit_server_api_write_toggle_exposure_and_governance_audit() -> dict:
+    """Audit api_write_toggles for overly broad/privileged enabled write scopes and missing attribution."""
+    from ..db import q as _q
+
+    toggles = _q("SELECT org_id, scope, enabled, updated_by, updated_ts FROM api_write_toggles")
+    high_risk = {"*", "admin:write", "iam:write", "secrets:write", "firewall:write", "system:write"}
+    findings = []
+    risky_enabled = 0
+    unattributed = 0
+
+    for t in toggles:
+        if not t.get("enabled"):
+            continue
+        scope = (t.get("scope") or "").strip().lower()
+        res = f"org:{t.get('org_id')}:{scope}"
+        if scope in high_risk or scope.endswith(":*"):
+            risky_enabled += 1
+            findings.append({
+                "severity": "critical" if scope == "*" else "high",
+                "code": "API_WRITE_TOGGLE_HIGH_RISK_ENABLED",
+                "resource": res,
+                "detail": f"High-risk API write toggle '{scope}' is enabled for org {t.get('org_id')}.",
+                "remediation": "Disable broad write toggles unless change-approved and time-boxed (NIST AC-6).",
+            })
+        if not (t.get("updated_by") or "").strip():
+            unattributed += 1
+            findings.append({
+                "severity": "medium",
+                "code": "API_WRITE_TOGGLE_UNATTRIBUTED",
+                "resource": res,
+                "detail": f"Enabled API write toggle '{scope}' has no updated_by actor attribution.",
+                "remediation": "Record accountable administrator on every API write-toggle change.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_api_write_toggle_exposure_and_governance_audit",
+        "title": "API Write-Toggle Scope Exposure & Attribution Governance Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "toggles_checked": len(toggles),
+            "risky_enabled": risky_enabled,
+            "unattributed": unattributed,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-api-write-toggle-exposure-and-governance-audit")
+async def api_server_api_write_toggle_exposure_and_governance_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_api_write_toggle_exposure_and_governance_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 273: AWS Cloud Posture Run Failures & STS Target Auth ─────────────
+def audit_server_aws_posture_run_failure_and_target_auth_audit() -> dict:
+    """Audit aws_posture_targets for weak STS config and aws_posture_runs for failed runs or critical failures."""
+    from ..db import q as _q
+
+    targets = _q(
+        "SELECT id, label, region, auth_mode, role_arn, external_id, enabled FROM aws_posture_targets"
+    )
+    runs = _q(
+        "SELECT id, target_id, account_id, region, status, critical_failed, high_failed, error "
+        "FROM aws_posture_runs ORDER BY id DESC LIMIT 100"
+    )
+    findings = []
+    weak_targets = 0
+    failed_runs = 0
+
+    for t in targets:
+        if not t.get("enabled"):
+            continue
+        mode = (t.get("auth_mode") or "").lower()
+        if mode in ("assume_role", "sts") and (not (t.get("role_arn") or "").strip() or not (t.get("external_id") or "").strip()):
+            weak_targets += 1
+            findings.append({
+                "severity": "high",
+                "code": "AWS_TARGET_MISSING_EXTERNAL_ID_OR_ROLE",
+                "resource": t.get("label") or f"target:{t.get('id')}",
+                "detail": f"AWS target '{t.get('label')}' uses {mode} without both role_arn and external_id (confused-deputy risk).",
+                "remediation": "Configure both role_arn and a unique external_id for cross-account STS AssumeRole.",
+            })
+
+    for r in runs:
+        st = (r.get("status") or "").lower()
+        cf = int(r.get("critical_failed") or 0)
+        hf = int(r.get("high_failed") or 0)
+        res = f"aws:{r.get('account_id') or r.get('target_id')}:{r.get('region') or 'global'}#{r.get('id')}"
+        if st in ("failed", "error", "timeout"):
+            failed_runs += 1
+            findings.append({
+                "severity": "high",
+                "code": "AWS_POSTURE_RUN_FAILED",
+                "resource": res,
+                "detail": f"AWS posture run #{r.get('id')} failed (error={(r.get('error') or 'unknown')[:100]}).",
+                "remediation": "Verify IAM read-only permissions and re-run AWS posture collection (NIST CA-7).",
+            })
+        elif cf > 0:
+            findings.append({
+                "severity": "critical",
+                "code": "AWS_POSTURE_CRITICAL_CHECKS_FAILED",
+                "resource": res,
+                "detail": f"AWS posture run #{r.get('id')} reported {cf} critical and {hf} high failed checks.",
+                "remediation": "Remediate critical AWS CIS/Foundational Security findings immediately.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_aws_posture_run_failure_and_target_auth_audit",
+        "title": "AWS Cloud Posture Run Failures & STS Target Auth Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "targets_checked": len(targets),
+            "runs_checked": len(runs),
+            "weak_targets": weak_targets,
+            "failed_runs": failed_runs,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-aws-posture-run-failure-and-target-auth-audit")
+async def api_server_aws_posture_run_failure_and_target_auth_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_aws_posture_run_failure_and_target_auth_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 274: Automated Evidence Event Hashing & Artifact Linkage ──────────
+def audit_server_auto_evidence_unlinked_and_unhashed_audit() -> dict:
+    """Audit auto_evidence_events for missing SHA-256 hashes, unlinked artifacts, and unmapped controls."""
+    from ..db import q as _q
+
+    events = _q(
+        "SELECT id, event_type, source_id, controls_json, title, sha256, evidence_artifact_id "
+        "FROM auto_evidence_events ORDER BY id DESC LIMIT 200"
+    )
+    findings = []
+    unhashed = 0
+    unlinked = 0
+    unmapped = 0
+
+    for ev in events:
+        res = f"{ev.get('event_type')}:{ev.get('source_id') or ev.get('id')}"
+        if not (ev.get("sha256") or "").strip():
+            unhashed += 1
+            findings.append({
+                "severity": "high",
+                "code": "AUTO_EVIDENCE_SHA256_MISSING",
+                "resource": res,
+                "detail": f"Auto-evidence event #{ev.get('id')} '{ev.get('title')}' has an empty sha256 digest.",
+                "remediation": "Compute SHA-256 integrity hash at evidence ingestion (NIST AU-9).",
+            })
+        if not ev.get("evidence_artifact_id"):
+            unlinked += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AUTO_EVIDENCE_ARTIFACT_UNLINKED",
+                "resource": res,
+                "detail": f"Auto-evidence event #{ev.get('id')} has no linked evidence_artifact_id.",
+                "remediation": "Persist immutable evidence artifact in the Evidence Vault.",
+            })
+        if (ev.get("controls_json") or "").strip() in ("", "[]", "null"):
+            unmapped += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AUTO_EVIDENCE_CONTROLS_UNMAPPED",
+                "resource": res,
+                "detail": f"Auto-evidence event #{ev.get('id')} is not mapped to any compliance control.",
+                "remediation": "Map automated evidence collectors to NIST/SOC2/CMMC control IDs.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_auto_evidence_unlinked_and_unhashed_audit",
+        "title": "Automated Evidence Event Hashing & Artifact Linkage Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "events_checked": len(events),
+            "unhashed_events": unhashed,
+            "unlinked_events": unlinked,
+            "unmapped_events": unmapped,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-auto-evidence-unlinked-and-unhashed-audit")
+async def api_server_auto_evidence_unlinked_and_unhashed_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_auto_evidence_unlinked_and_unhashed_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 275: Privileged Access Review Pending, Unapplied & SoD Audit ──────
+def audit_server_access_review_privileged_pending_and_unapplied_audit() -> dict:
+    """Audit access_review_items for pending privileged items, unapplied revocations, and self-approvals."""
+    from ..db import q as _q
+
+    items = _q(
+        "SELECT id, campaign_id, subject_name, principal_username, role_or_scopes, is_privileged, "
+        "decision, decided_by, applied FROM access_review_items"
+    )
+    findings = []
+    pending_priv = 0
+    unapplied_revokes = 0
+    self_approvals = 0
+
+    for it in items:
+        dec = (it.get("decision") or "pending").lower()
+        priv = bool(it.get("is_privileged"))
+        princ = (it.get("principal_username") or "").strip().lower()
+        decider = (it.get("decided_by") or "").strip().lower()
+        res = f"camp:{it.get('campaign_id')}:{it.get('principal_username') or it.get('subject_name')}"
+
+        if priv and dec == "pending":
+            pending_priv += 1
+            findings.append({
+                "severity": "high",
+                "code": "ACCESS_REVIEW_PRIVILEGED_PENDING",
+                "resource": res,
+                "detail": f"Privileged account '{it.get('principal_username')}' ({it.get('role_or_scopes')}) still pending recertification.",
+                "remediation": "Complete privileged access review attestation (NIST AC-2).",
+            })
+        if dec in ("revoke", "revoked", "remove") and not it.get("applied"):
+            unapplied_revokes += 1
+            findings.append({
+                "severity": "critical" if priv else "high",
+                "code": "ACCESS_REVIEW_REVOKE_UNAPPLIED",
+                "resource": res,
+                "detail": f"Revocation decision for '{it.get('principal_username')}' has not been applied (applied=0).",
+                "remediation": "Deprovision revoked entitlement and mark applied=1.",
+            })
+        if princ and decider and princ == decider and dec in ("approve", "approved", "keep", "retain"):
+            self_approvals += 1
+            findings.append({
+                "severity": "critical",
+                "code": "ACCESS_REVIEW_SELF_APPROVAL_SOD",
+                "resource": res,
+                "detail": f"Principal '{it.get('principal_username')}' self-approved their own access review item.",
+                "remediation": "Enforce separation of duties so reviewers cannot approve their own access (NIST AC-5).",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_access_review_privileged_pending_and_unapplied_audit",
+        "title": "Privileged Access Review Pending, Unapplied & SoD Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "items_checked": len(items),
+            "pending_privileged": pending_priv,
+            "unapplied_revokes": unapplied_revokes,
+            "self_approvals": self_approvals,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-access-review-privileged-pending-and-unapplied-audit")
+async def api_server_access_review_privileged_pending_and_unapplied_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_access_review_privileged_pending_and_unapplied_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 276: Asset Tombstone Decommission & Custody Hygiene ───────────────
+def audit_server_asset_tombstone_decommission_hygiene_audit() -> dict:
+    """Audit asset_tombstones for decommissioned critical/high assets lacking serial, owner_group, or deleted_ts."""
+    from ..db import q as _q
+
+    tombs = _q(
+        "SELECT id, name, type, serial, owner_group, criticality, deleted_ts FROM asset_tombstones"
+    )
+    findings = []
+    missing_custody = 0
+    missing_timestamp = 0
+
+    for t in tombs:
+        crit = (t.get("criticality") or "medium").lower()
+        res = t.get("name") or f"tombstone:{t.get('id')}"
+        if crit in ("critical", "high", "tier1") and (not (t.get("owner_group") or "").strip() or not (t.get("serial") or "").strip()):
+            missing_custody += 1
+            findings.append({
+                "severity": "high",
+                "code": "TOMBSTONE_CRITICAL_MISSING_CUSTODY",
+                "resource": res,
+                "detail": f"Decommissioned {crit} asset '{res}' missing owner_group or hardware serial.",
+                "remediation": "Record custodian and serial/sanitization reference before asset disposal (NIST MP-6 / CM-8).",
+            })
+        if not (t.get("deleted_ts") or "").strip():
+            missing_timestamp += 1
+            findings.append({
+                "severity": "medium",
+                "code": "TOMBSTONE_MISSING_DELETED_TS",
+                "resource": res,
+                "detail": f"Asset tombstone '{res}' has no deleted_ts audit timestamp.",
+                "remediation": "Ensure decommission workflow timestamps every asset tombstone.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_asset_tombstone_decommission_hygiene_audit",
+        "title": "Asset Tombstone Decommission & Custody Hygiene Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "tombstones_checked": len(tombs),
+            "missing_custody": missing_custody,
+            "missing_timestamp": missing_timestamp,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-asset-tombstone-decommission-hygiene-audit")
+async def api_server_asset_tombstone_decommission_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_asset_tombstone_decommission_hygiene_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 277: Agent Host Default Route Multi-Homing & Drift ────────────────
+def audit_server_agent_host_default_route_drift_audit() -> dict:
+    """Audit agent_routes for dual/competing default routes (split-egress risk) and gateway-less default routes."""
+    from ..db import q as _q
+
+    routes = _q("SELECT id, asset_id, destination, gateway, iface, metric FROM agent_routes")
+    defaults_by_asset = {}
+    findings = []
+    dual_default_hosts = 0
+    gatewayless_defaults = 0
+
+    for r in routes:
+        dst = (r.get("destination") or "").strip().lower()
+        if dst in ("0.0.0.0/0", "default", "::/0"):
+            aid = r.get("asset_id")
+            defaults_by_asset.setdefault(aid, []).append(r)
+            if not (r.get("gateway") or "").strip():
+                gatewayless_defaults += 1
+                findings.append({
+                    "severity": "medium",
+                    "code": "HOST_DEFAULT_ROUTE_NO_GATEWAY",
+                    "resource": f"asset:{aid}:{r.get('iface') or 'iface'}",
+                    "detail": f"Default route {dst} on asset #{aid} has no explicit gateway IP.",
+                    "remediation": "Verify on-link default route or configure an explicit egress gateway (NIST SC-7).",
+                })
+
+    for aid, rlist in defaults_by_asset.items():
+        if len(rlist) > 1:
+            dual_default_hosts += 1
+            ifaces = ", ".join(sorted({str(x.get("iface") or "?") for x in rlist}))
+            findings.append({
+                "severity": "high",
+                "code": "HOST_MULTIPLE_DEFAULT_ROUTES",
+                "resource": f"asset:{aid}",
+                "detail": f"Asset #{aid} has {len(rlist)} default routes across interfaces ({ifaces}), risking asymmetric egress or firewall bypass.",
+                "remediation": "Consolidate to a single controlled default route and policy-route management interfaces.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_agent_host_default_route_drift_audit",
+        "title": "Agent Host Default Route Multi-Homing & Drift Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "routes_checked": len(routes),
+            "dual_default_hosts": dual_default_hosts,
+            "gatewayless_defaults": gatewayless_defaults,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-agent-host-default-route-drift-audit")
+async def api_server_agent_host_default_route_drift_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_agent_host_default_route_drift_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 278: API PII Disclosure Grant Governance & Staleness ──────────────
+def audit_server_api_pii_grant_governance_and_staleness_audit() -> dict:
+    """Audit api_pii_grants for stale (>90d) PII disclosure grants and missing granted_by attribution."""
+    import datetime as _dt
+    from ..db import q as _q
+
+    cutoff_90d = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=90)).isoformat()
+    grants = _q("SELECT kind, ref, granted_by, ts FROM api_pii_grants")
+    findings = []
+    stale_grants = 0
+    unattributed_grants = 0
+
+    for g in grants:
+        res = f"{g.get('kind')}:{g.get('ref')}"
+        if not (g.get("granted_by") or "").strip():
+            unattributed_grants += 1
+            findings.append({
+                "severity": "high",
+                "code": "API_PII_GRANT_UNATTRIBUTED",
+                "resource": res,
+                "detail": f"API PII grant '{res}' has no granted_by approver recorded.",
+                "remediation": "Require named privacy/security approver on every PII disclosure grant (NIST PT-2).",
+            })
+        ts = (g.get("ts") or "").strip()
+        if ts and ts < cutoff_90d:
+            stale_grants += 1
+            findings.append({
+                "severity": "high",
+                "code": "API_PII_GRANT_STALE_90D",
+                "resource": res,
+                "detail": f"API PII grant '{res}' granted at {ts} exceeds 90-day recertification window.",
+                "remediation": "Revoke or re-approve standing API PII disclosure grants every 90 days.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_api_pii_grant_governance_and_staleness_audit",
+        "title": "API PII Disclosure Grant Governance & Staleness Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "grants_checked": len(grants),
+            "stale_grants": stale_grants,
+            "unattributed_grants": unattributed_grants,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-api-pii-grant-governance-and-staleness-audit")
+async def api_server_api_pii_grant_governance_and_staleness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_api_pii_grant_governance_and_staleness_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 279: Vulnerability Remediation Due-Date Slip & SLA Extensions ─────
+def audit_server_vuln_due_date_slip_and_sla_extension_audit() -> dict:
+    """Audit vuln_due_hist for vulnerability SLA due-date extensions (new_due > old_due) and repeated slips."""
+    from ..db import q as _q
+
+    rows = _q(
+        "SELECT id, ts, kind, item_id, asset_id, cve_id, old_due, new_due FROM vuln_due_hist ORDER BY id DESC LIMIT 200"
+    )
+    findings = []
+    slipped_items = 0
+    per_cve = {}
+
+    for r in rows:
+        od = (r.get("old_due") or "").strip()
+        nd = (r.get("new_due") or "").strip()
+        if od and nd and nd > od:
+            slipped_items += 1
+            cve = r.get("cve_id") or r.get("item_id") or f"row:{r.get('id')}"
+            per_cve[cve] = per_cve.get(cve, 0) + 1
+            findings.append({
+                "severity": "high" if per_cve[cve] >= 2 else "medium",
+                "code": "VULN_SLA_DUE_DATE_EXTENDED",
+                "resource": f"asset:{r.get('asset_id')}:{cve}",
+                "detail": f"Vulnerability {cve} due date extended from {od} to {nd} (slip #{per_cve[cve]}).",
+                "remediation": "Require formal risk waiver/POA&M approval for any remediation SLA extension (NIST SI-2).",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_vuln_due_date_slip_and_sla_extension_audit",
+        "title": "Vulnerability Remediation Due-Date Slip & SLA Extensions Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "history_rows_checked": len(rows),
+            "slipped_items": slipped_items,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-vuln-due-date-slip-and-sla-extension-audit")
+async def api_server_vuln_due_date_slip_and_sla_extension_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vuln_due_date_slip_and_sla_extension_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 280: Application CMDB Ownership & Asset Dependency Mapping ────────
+def audit_server_application_cmdb_ownership_and_mapping_audit() -> dict:
+    """Audit applications for missing owner_group or unmapped asset_ids in the CMDB."""
+    from ..db import q as _q
+
+    apps = _q("SELECT id, name, owner_group, roles, asset_ids FROM applications")
+    findings = []
+    unowned_apps = 0
+    unmapped_apps = 0
+
+    for a in apps:
+        name = a.get("name") or f"app:{a.get('id')}"
+        if not (a.get("owner_group") or "").strip():
+            unowned_apps += 1
+            findings.append({
+                "severity": "high",
+                "code": "CMDB_APP_MISSING_OWNER",
+                "resource": name,
+                "detail": f"Application '{name}' has no owner_group assigned in the CMDB.",
+                "remediation": "Assign an accountable application owner group for change/incident routing (NIST CM-8).",
+            })
+        if (a.get("asset_ids") or "").strip() in ("", "[]", "null"):
+            unmapped_apps += 1
+            findings.append({
+                "severity": "medium",
+                "code": "CMDB_APP_NO_MAPPED_ASSETS",
+                "resource": name,
+                "detail": f"Application '{name}' is not mapped to any underlying infrastructure asset_ids.",
+                "remediation": "Link application service record to its hosting server/container assets.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_application_cmdb_ownership_and_mapping_audit",
+        "title": "Application CMDB Ownership & Asset Dependency Mapping Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "applications_checked": len(apps),
+            "unowned_apps": unowned_apps,
+            "unmapped_apps": unmapped_apps,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-application-cmdb-ownership-and-mapping-audit")
+async def api_server_application_cmdb_ownership_and_mapping_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_application_cmdb_ownership_and_mapping_audit()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)

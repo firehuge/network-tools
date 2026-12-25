@@ -35019,6 +35019,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-access-review-privileged-pending-and-unapplied-audit": {
+      "get": {
+        "operationId": "getServerAccessReviewPrivilegedPendingAndUnappliedAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Privileged access review pending, unapplied revocation & SoD audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ad-directory-audit-failures-and-mutations-audit": {
       "get": {
         "operationId": "getServerAdDirectoryAuditFailuresAndMutationsAudit",
@@ -35168,6 +35245,83 @@
           }
         ],
         "summary": "Active Directory cleartext LDAP & unpinned LDAPS CA audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-agency-checklist-open-findings-and-unreviewed-audit": {
+      "get": {
+        "operationId": "getServerAgencyChecklistOpenFindingsAndUnreviewedAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Agency checklist open critical/high findings & unreviewed controls audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -35476,6 +35630,83 @@
           }
         ],
         "summary": "Active agent pending key rotation, CMDB asset_id link & heartbeat/version audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-agent-host-default-route-drift-audit": {
+      "get": {
+        "operationId": "getServerAgentHostDefaultRouteDriftAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Agent host default route multi-homing & gateway drift audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -36020,6 +36251,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-api-pii-grant-governance-and-staleness-audit": {
+      "get": {
+        "operationId": "getServerApiPiiGrantGovernanceAndStalenessAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "API PII disclosure grant attribution & 90-day staleness audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-api-token-expiry-and-wildcard-scope-audit": {
       "get": {
         "operationId": "getServerApiTokenExpiryAndWildcardScopeAudit",
@@ -36092,6 +36400,160 @@
           }
         ],
         "summary": "Active API token wildcard scope, missing allow_ips & unrevoked expiry audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-api-write-toggle-exposure-and-governance-audit": {
+      "get": {
+        "operationId": "getServerApiWriteToggleExposureAndGovernanceAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "API write-toggle scope exposure & actor attribution governance audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-application-cmdb-ownership-and-mapping-audit": {
+      "get": {
+        "operationId": "getServerApplicationCmdbOwnershipAndMappingAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Application CMDB ownership & asset dependency mapping audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -36405,6 +36867,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-asset-tombstone-decommission-hygiene-audit": {
+      "get": {
+        "operationId": "getServerAssetTombstoneDecommissionHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Asset tombstone decommission custody & timestamp hygiene audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-audit-bundle-signing-and-anchor-audit": {
       "get": {
         "operationId": "getServerAuditBundleSigningAndAnchorAudit",
@@ -36713,6 +37252,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-auto-evidence-unlinked-and-unhashed-audit": {
+      "get": {
+        "operationId": "getServerAutoEvidenceUnlinkedAndUnhashedAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Automated evidence event SHA-256 hashing & artifact linkage audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-aws-cloud-posture-critical-findings-audit": {
       "get": {
         "operationId": "getServerAwsCloudPostureCriticalFindingsAudit",
@@ -36785,6 +37401,83 @@
           }
         ],
         "summary": "AWS cloud posture critical & high failed checks audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-aws-posture-run-failure-and-target-auth-audit": {
+      "get": {
+        "operationId": "getServerAwsPostureRunFailureAndTargetAuthAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "AWS cloud posture run failures & STS AssumeRole target auth audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -40721,6 +41414,83 @@
           }
         ],
         "summary": "Degraded/down carrier circuit escalation & vendor case contact completeness audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-vuln-due-date-slip-and-sla-extension-audit": {
+      "get": {
+        "operationId": "getServerVulnDueDateSlipAndSlaExtensionAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Vulnerability remediation due-date slip & SLA extension audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -73635,6 +74405,113 @@
         ]
       }
     },
+    "/api/v1/network/api-gw-openapi-graphql-bola-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise API gateway security against OWASP API Security Top 10 (2023) and NIST SP 800-204.",
+        "operationId": "auditApiGwOpenapiGraphqlBolaSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "api_gateway_domain": {
+                      "description": "Enterprise public or partner API gateway domain",
+                      "type": "string"
+                    },
+                    "api_gw_stack": {
+                      "description": "API Gateway Stack (Kong Enterprise, Google Apigee, AWS API GW, Cloudflare API Shield)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified API gateway OpenAPI schema, GraphQL & BOLA security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "graphql_depth_introspect_locked": {
+                      "description": "GraphQL production endpoints disable introspection and enforce query depth/cost caps",
+                      "type": "boolean"
+                    },
+                    "jwt_oauth2_bola_authz_enforced": {
+                      "description": "Gateway validates JWT signatures/scopes and enforces BOLA object-level tenant checks",
+                      "type": "boolean"
+                    },
+                    "openapi_schema_shadow_blocked": {
+                      "description": "Strict OpenAPI/gRPC schema validation blocks undocumented shadow/zombie API routes",
+                      "type": "boolean"
+                    },
+                    "per_tenant_token_bucket_capped": {
+                      "description": "Per-API-key/tenant token-bucket rate limits block scraping and API resource exhaustion",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "shadow_api_bola_probe_siem": {
+                      "description": "Schema violations, BOLA enumeration spikes and 429 floods alert SOC SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise API gateways (Kong/Apigee/AWS API GW) for strict OpenAPI schema validation, GraphQL depth/introspection caps, JWT/BOLA authorization & per-tenant rate caps",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/api-gw-waap-schema-graphql-bola/audit": {
       "post": {
         "description": "Evaluates enterprise API gateway and WAAP posture against OWASP API Security Top 10 (2023) and NIST SP 800-228.",
@@ -98772,6 +99649,113 @@
         ]
       }
     },
+    "/api/v1/network/npb-gigamon-tap-tls-decrypt-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise visibility fabric and inline TLS inspection posture against NIST SP 800-94 and NSA TLS Guidance.",
+        "operationId": "auditNpbGigamonTapTlsDecryptSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified NPB optical TAP & inline TLS decryption visibility findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "npb_platform_stack": {
+                      "description": "NPB Stack (Gigamon GigaVUE, Keysight Ixia Vision, Arista DANZ Monitoring Fabric)",
+                      "type": "string"
+                    },
+                    "oob_broker_hsm_key_protected": {
+                      "description": "NPB management strictly OOB with HSM-protected TLS inspection CA keys & MFA RBAC",
+                      "type": "boolean"
+                    },
+                    "optical_taps_zero_span_drops": {
+                      "description": "Fail-open hardware optical TAPs cover 100% of core/perimeter trunks (zero SPAN drops)",
+                      "type": "boolean"
+                    },
+                    "pii_pci_packet_masking_active": {
+                      "description": "Sensitive PAN/PII payloads masked at NPB before forwarding to non-CDE analytics tools",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "tap_bypass_tool_drop_siem": {
+                      "description": "Inline bypass fail-overs, tool-port packet drops and TLS-decrypt errors alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "tls13_decrypt_once_feed_many": {
+                      "description": "Inline TLS 1.3 decrypt-once-feed-many feeds IDS/NDR/DLP with healthcare/finance bypass",
+                      "type": "boolean"
+                    },
+                    "visibility_fabric_name": {
+                      "description": "Enterprise Network Packet Broker (NPB) & optical TAP visibility fabric",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Network Packet Broker (Gigamon/Ixia) visibility fabrics for optical bypass TAPs, inline TLS 1.3 decrypt-once-feed-many, PII/PCI packet masking & HSM-protected OOB management",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/npb-tap-ndr-sensor-visibility-audit/audit": {
       "post": {
         "description": "Evaluates enterprise passive NDR, optical TAP and packet-broker visibility fabrics against NIST SI-4, CISA ZTMM 2.0 and OMB M-21-31.",
@@ -107331,6 +108315,113 @@
         ]
       }
     },
+    "/api/v1/network/sase-sse-ztna-connector-dlp-sec/audit": {
+      "post": {
+        "description": "Evaluates cloud-delivered SASE/SSE ZTNA security against NIST SP 800-207 and CISA ZTMM v2.0.",
+        "operationId": "auditSaseSseZtnaConnectorDlpSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "continuous_edr_device_posture": {
+                      "description": "Continuous device-posture & CrowdStrike/Defender EDR health verified on every app session",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified SASE/SSE ZTNA private-app connector, posture & inline DLP findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "inline_saas_genai_dlp_enforced": {
+                      "description": "Inline SSE DLP inspects & blocks sensitive source-code, PII & shadow-GenAI uploads",
+                      "type": "boolean"
+                    },
+                    "outbound_only_app_connectors": {
+                      "description": "Private App Connectors use outbound-only mTLS tunnels with zero inbound firewall ports",
+                      "type": "boolean"
+                    },
+                    "per_app_microtunnel_no_cidr16": {
+                      "description": "Least-privilege FQDN/port per-app access enforced (zero broad /16 network-level grants)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sase_sse_stack": {
+                      "description": "SASE/SSE Stack (Zscaler ZPA/ZIA, Palo Alto Prisma Access, Netskope, Cloudflare Access)",
+                      "type": "string"
+                    },
+                    "sase_ztna_tenant": {
+                      "description": "Enterprise SASE / SSE ZTNA tenant or private-app connector fabric",
+                      "type": "string"
+                    },
+                    "ztna_posture_dlp_block_siem": {
+                      "description": "ZTNA posture-check denials, connector drops and inline DLP blocks stream to SOC SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SASE/SSE ZTNA fabrics (Zscaler/Prisma Access/Netskope) for outbound-only App Connectors, continuous EDR device posture, per-app micro-tunnels & inline SaaS/GenAI DLP",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/sase-sse-ztna-connector-ha/audit": {
       "post": {
         "description": "Evaluates enterprise SASE/ZTNA private-access posture against NIST SP 800-207 and CISA ZTMM v2.0.",
@@ -109759,6 +110850,113 @@
           }
         ],
         "summary": "Audit serverless function groups for VPC NAT/FQDN firewall egress, zero public URLs, PrivateLink & DNS logging",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/service-mesh-istio-spiffe-mtls-sec/audit": {
+      "post": {
+        "description": "Evaluates cloud-native service mesh zero-trust posture against NIST SP 800-204B and CNCF Mesh Security.",
+        "operationId": "auditServiceMeshIstioSpiffeMtlsSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "default_deny_l7_authz_policy": {
+                      "description": "Default-deny L7 AuthorizationPolicy enforces least-privilege HTTP/gRPC verb & path ACLs",
+                      "type": "boolean"
+                    },
+                    "egress_gateway_pod_inet_lock": {
+                      "description": "All pod outbound internet calls mediated via audited Egress Gateway (zero direct NAT)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified service mesh strict mTLS, SPIFFE & L7 authorization findings",
+                      "type": "string"
+                    },
+                    "global_strict_mtls_no_permiss": {
+                      "description": "Global PeerAuthentication enforces STRICT mTLS with zero PERMISSIVE plaintext namespaces",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mesh_cluster_name": {
+                      "description": "Enterprise Kubernetes service mesh cluster or multi-cluster mesh domain",
+                      "type": "string"
+                    },
+                    "mesh_mtls_reject_siem": {
+                      "description": "Mesh mTLS handshake failures, L7 authz denies and unapproved egress alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "mesh_stack": {
+                      "description": "Service Mesh Stack (Istio Ambient/Sidecar, Linkerd Enterprise, Cilium Mesh + SPIRE)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "spiffe_spire_svid_short_ttl": {
+                      "description": "SPIFFE/SPIRE cryptographic workload identities rotate SVID certs every <=24 hours",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Kubernetes service meshes (Istio/Linkerd/Cilium) for global STRICT mTLS, <=24h SPIFFE/SPIRE SVIDs, default-deny L7 AuthorizationPolicy & audited Egress Gateways",
         "tags": [
           "Firewall"
         ]

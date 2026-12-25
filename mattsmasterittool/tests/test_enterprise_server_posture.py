@@ -292,6 +292,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_webauthn_passkey_hygiene_and_revocation_audit",
         "server_agent_script_host_allow_custom_and_nic_audit",
         "server_ai_eval_golden_citation_and_regression_audit",
+        "server_agency_checklist_open_findings_and_unreviewed_audit",
+        "server_api_write_toggle_exposure_and_governance_audit",
+        "server_aws_posture_run_failure_and_target_auth_audit",
+        "server_auto_evidence_unlinked_and_unhashed_audit",
+        "server_access_review_privileged_pending_and_unapplied_audit",
+        "server_asset_tombstone_decommission_hygiene_audit",
+        "server_agent_host_default_route_drift_audit",
+        "server_api_pii_grant_governance_and_staleness_audit",
+        "server_vuln_due_date_slip_and_sla_extension_audit",
+        "server_application_cmdb_ownership_and_mapping_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

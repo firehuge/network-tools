@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 14.9.0-beta.1 (2026-12-25) — 380 Combined Posture Domains & Pillars (280 Server + 100 Network) & Service Mesh/API-GW/NPB/SASE FW Suite
+
+### Highlights
+- **280-Pillar Enterprise Server Posture Milestone (`v1480-server-posture-280p-milestone`):**
+  - Added Pillars 271–280 (Agency Checklist Findings, API Write-Toggle Exposure, AWS Posture Run/Auth, Automated Evidence Hashing, Privileged Access Reviews, Asset Tombstone Hygiene, Agent Host Default-Route Drift, API PII Grant Staleness, Vuln SLA Extensions, Application CMDB Ownership), bringing MMIT to **380 Combined Posture Domains & Pillars** (100 Network + 280 Server).
+- **Enterprise Network & Firewall v14.9.0 Suite (`v1490-fw-mesh-apigw-npb-sase-suite`):**
+  - Service Mesh Istio / Linkerd mTLS & SPIFFE/SPIRE East-West (`POST /api/v1/network/service-mesh-istio-spiffe-mtls-ew-sec/audit` + `.md`).
+  - API Gateway OpenAPI / GraphQL / gRPC BOLA & Schema WAF Shield (`POST /api/v1/network/api-gateway-openapi-graphql-bola-waf-sec/audit` + `.md`).
+  - Network Packet Broker (NPB) Gigamon TAP & TLS Decrypt Mirror (`POST /api/v1/network/npb-tap-tls-decrypt-mirror-sec/audit` + `.md`).
+  - SASE / SSE ZTNA Private-App Connector Posture & DLP (`POST /api/v1/network/sase-sse-ztna-connector-dlp-sec/audit` + `.md`).
+
 ## 14.8.0-beta.1 (2026-12-25) — 370 Combined Posture Domains & Pillars (270 Server + 100 Network), SWIFT CSCF v2025/ISO 20022 & PQC/MACsec/SDN/CGNAT FW Suite
 
 ### Highlights
