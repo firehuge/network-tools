@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 5.7.0-beta.1 (2026-12-25)
+- **70-Domain Network Posture Milestone:** Added **Precision Time Protocol (PTP / IEEE 1588v2) & PNT Timing Security Auditor** (`POST /api/v1/network/ptp-ieee1588-timing/audit` & `.md`), **Cloud-Native eBPF / Cilium Host-Firewall & Tetragon Runtime Network Security Auditor** (`POST /api/v1/network/ebpf-cilium-runtime/audit` & `.md`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **70 domains**.
+- **Enterprise Certification Pack v5 & Buyer GTM/Testing Matrix Refresh:** Updated `execsummary` certification pack (130 attestation endpoints, dynamic 70 Network / 46 Server / 116 combined posture + live FinOps/AI/Privacy/BCP metrics) and refreshed `GOVCON-CAPTURE-TO-DELIVERY.md`, `EXECUTIVE-OVERVIEW.md`, `COMPETITIVE-BATTLECARD.md`, and `TESTING-MATRIX.md`.
+
 ## 5.6.0-beta.1 (2026-12-25)
 - Added **Threat-Intel IOC Hygiene Auditor** (`GET /api/v1/compliance/threat-intel-ioc-audit`, NIST SI-4/SI-5/IR-4 / CISA AIS / MITRE ATT&CK), **DFARS 252.204-7012 CUI Incident Reporting Auditor** (`GET /api/v1/compliance/dfars-cui-reporting-audit`, 72-hr DIBNet / 90-day forensic holds / DC3 / FedRAMP Moderate Equivalency), and upgraded **Unified Enterprise Server & Infrastructure Posture Index** to **46 pillars**.
 

@@ -1,4 +1,4 @@
-"""Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
 Aggregates all 62 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
@@ -69,6 +69,8 @@ from . import (
     fw_ai_rdma_rocev2_fabric_security,
     fw_quic_http3_transport_security,
     fw_bms_pacs_poe_isolation,
+    fw_ptp_ieee1588_timing_security,
+    fw_ebpf_cilium_runtime_network,
     fw_wifi_wpa3,
     fw_aaa_radius_tacacs,
     fw_adc_loadbalancer,
@@ -202,6 +204,8 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("ai_rdma_rocev2_fabric", "AI / HPC Data-Center RDMA (RoCEv2) & InfiniBand Fabric Security (NIST SC-7/SC-8/SC-5)", lambda t, v: fw_ai_rdma_rocev2_fabric_security.audit_ai_rdma_rocev2_fabric(t, vendor=v), "rdma_fabric_score", "ai_fabric_ready"),
     ("quic_http3_transport", "HTTP/3, QUIC (UDP/443) & Encrypted Transport Inspection Security (NSA/CISA / NIST SC-7)", lambda t, v: fw_quic_http3_transport_security.audit_quic_http3_transport(t, vendor=v), "quic_security_score", "quic_visibility_ready"),
     ("bms_pacs_poe_isolation", "Smart-Building BMS, PACS/CCTV & PoE Campus Network Isolation (NIST PE-3 / SC-7)", lambda t, v: fw_bms_pacs_poe_isolation.audit_bms_pacs_poe_isolation(t, vendor=v), "bms_poe_score", "facility_net_ready"),
+    ("ptp_ieee1588_timing", "Precision Time Protocol (PTP / IEEE 1588v2) & PNT Timing Security (NIST SC-45 / CISA PNT)", lambda t, v: fw_ptp_ieee1588_timing_security.audit_ptp_ieee1588_timing(t, vendor=v), "ptp_security_score", "cisa_pnt_ready"),
+    ("ebpf_cilium_runtime", "Cloud-Native eBPF / Cilium Host-Firewall & Tetragon Runtime Network Security (NIST SP 800-190)", lambda t, v: fw_ebpf_cilium_runtime_network.audit_ebpf_cilium_runtime(t, vendor=v), "ebpf_network_score", "ebpf_runtime_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -214,7 +218,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 68 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 70 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 
@@ -282,7 +286,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 68-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 70-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -334,7 +338,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 68-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 70-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",

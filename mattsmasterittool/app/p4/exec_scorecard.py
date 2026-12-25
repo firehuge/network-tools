@@ -7,6 +7,7 @@ verifiable evidence endpoints and regulatory frameworks, blockers, and executive
 partially migrated database returns a valid report instead of an error.
 """
 import datetime as dt
+import sqlite3
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
@@ -19,6 +20,7 @@ router = APIRouter()
 RELEASE_MILESTONE = "1.0.0-beta.1"
 SUITE_MILESTONE = "2.0.0-beta.1"
 REFRESH_MILESTONE = "3.0.0-beta.1"
+V5_MILESTONE = "5.0.0-beta.1"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
 
@@ -91,7 +93,7 @@ ATTESTATION_MANIFEST = [
     {"endpoint": "POST /api/v1/network/ips-threat-prev/audit", "domain": "NGFW IDS / IPS, threat prevention & C2 DNS sinkhole", "frameworks": ["NIST SP 800-53 SI-3/SI-4", "PCI-DSS 4.0"]},
     {"endpoint": "POST /api/v1/network/pki-cert-lifecycle/audit", "domain": "Network PKI, TLS certificate lifecycle, ACME / EST automation & PQC readiness", "frameworks": ["NIST SP 800-52r2", "CNSA 2.0"]},
     {"endpoint": "POST /api/v1/network/ciso-scorecard/audit", "domain": "Multi-vendor firewall & network CISO executive scorecard", "frameworks": ["NIST SP 800-207", "FIPS 140-3", "OMB M-21-31"]},
-    {"endpoint": "POST /api/v1/network/enterprise-posture/audit", "domain": "Unified 19-domain enterprise network, perimeter, cloud, OT & wireless posture index", "frameworks": ["NIST SP 800-53", "NIST SP 800-207", "CIS v8"]},
+    {"endpoint": "POST /api/v1/network/enterprise-posture/audit", "domain": "Unified 60-domain enterprise network, perimeter, cloud, OT & wireless posture index", "frameworks": ["NIST SP 800-53", "NIST SP 800-207", "CIS v8"]},
     # Server & compliance lane
     {"endpoint": "GET /api/v1/compliance/dcim-physical-power-audit", "domain": "DCIM physical infrastructure, rack power redundancy & thermal readiness", "frameworks": ["NIST SP 800-53 PE-2/PE-9/PE-14", "SOC 2 CC6.4/A1.2"]},
     {"endpoint": "GET /api/v1/sbom/fim-hostfw-patching-audit", "domain": "File integrity monitoring, host firewall enforcement & patch compliance", "frameworks": ["NIST SP 800-53 SI-2/SI-7/SC-7(12)", "PCI-DSS 4.0", "CIS v8"]},
@@ -128,7 +130,56 @@ ATTESTATION_MANIFEST = [
     {"endpoint": "GET /api/v1/compliance/tenancy-rbac-isolation-audit", "domain": "Multi-tenant organization isolation, admin role sprawl & API client scoping", "frameworks": ["NIST SP 800-53 AC-2/AC-4/AC-6", "SOC 2 CC6.1/CC6.3"]},
     {"endpoint": "GET /api/v1/sbom/supply-chain-provenance-audit", "domain": "SBOM software supply-chain provenance, license risk, OpenSSF Scorecard & OSV findings", "frameworks": ["EO 14028", "NTIA SBOM", "NIST SP 800-161 SR-3"]},
     {"endpoint": "GET /api/v1/compliance/backup-restore-resilience-audit", "domain": "Backup transport TLS, job freshness, restore integrity & automated drill schedules", "frameworks": ["NIST SP 800-53 CP-9/CP-10/AU-9", "ISO 27001 A.8.13", "SOC 2 A1.2"]},
-    {"endpoint": "GET /api/v1/compliance/enterprise-server-posture", "domain": "Unified 24-pillar enterprise server & compliance posture index (rolling to 25)", "frameworks": ["NIST SP 800-53", "FedRAMP", "CMMC 2.0", "SOC 2"]},
+    {"endpoint": "GET /api/v1/compliance/enterprise-server-posture", "domain": "Unified 40-pillar enterprise server & infrastructure posture index", "frameworks": ["NIST SP 800-53", "FedRAMP", "CMMC 2.0", "SOC 2"]},
+
+    # 3.1.0 - 3.4.0 lanes (live endpoints folded into the 5.0.0-beta.1 catalog)
+    {"endpoint": "GET /api/v1/contracts/vendor-tprm-soc2-audit", "domain": "Vendor TPRM, SOC 2 Type II bridge letters, FedRAMP / ISO authorization & sub-processor concentration", "frameworks": ["NIST SP 800-161", "SOC 2", "FedRAMP"]},
+    {"endpoint": "POST /api/v1/network/cdn-edge-bot-shield/audit", "domain": "CDN edge WAF, bot management & origin-shield lockdown", "frameworks": ["NIST SP 800-53 SC-5/SC-7"]},
+    {"endpoint": "POST /api/v1/network/email-gateway-dmarc/audit", "domain": "Secure email gateway, DMARC / SPF / DKIM, MTA-STS & DANE", "frameworks": ["CISA BOD 18-01"]},
+    {"endpoint": "POST /api/v1/network/dhcp-ipam-security/audit", "domain": "DHCP snooping, IPAM, DAI, IP source guard & IPv6 RA-Guard", "frameworks": ["NIST SP 800-53 SC-7", "RFC 6105"]},
+    {"endpoint": "POST /api/v1/network/macsec-link-encryption/audit", "domain": "IEEE 802.1AE MACsec L2 link encryption & MKA", "frameworks": ["NIST SP 800-53 SC-8", "NSA CSfC"]},
+    {"endpoint": "POST /api/v1/network/api-gateway-mtls/audit", "domain": "API gateway mTLS, OAuth2 / JWT & rate limiting", "frameworks": ["NIST SP 800-204B", "OWASP API Security"]},
+    {"endpoint": "POST /api/v1/network/snmp-telemetry-security/audit", "domain": "SNMPv3 authPriv, gNMI / NETCONF & streaming telemetry security", "frameworks": ["NIST SP 800-53 CM-7", "DISA STIG"]},
+    {"endpoint": "GET /api/v1/compliance/mfa-passkey-session-audit", "domain": "MFA enrollment, FIDO2 passkey phishing resistance & session lifetimes", "frameworks": ["NIST SP 800-63B AAL3", "NIST SP 800-53 IA-2(1)", "EO 14028"]},
+    {"endpoint": "GET /api/v1/compliance/ir-runbook-readiness-audit", "domain": "Incident response playbook ownership, tabletop drill cadence & DFARS 72-hour clocks", "frameworks": ["NIST SP 800-53 IR-3/IR-4/IR-8", "DFARS 252.204-7012"]},
+    # 3.5.0 - 4.0.0 GovCon & enterprise lane
+    {"endpoint": "GET /api/v1/contracts/finops-cloud-cost-audit", "domain": "FinOps FOCUS 1.0 cloud-cost allocation, tagging hygiene, RI / SP commitment utilization, idle-waste savings & GovCon CLIN chargeback", "frameworks": ["FinOps FOCUS 1.0", "FinOps Framework", "OMB Cloud Smart", "FAR 31.201-2"]},
+    {"endpoint": "GET /api/v1/contracts/ai-governance-rmf-audit", "domain": "AI governance, NIST AI RMF 1.0, OMB M-24-10 impact assessments, ISO/IEC 42001, CUI zero data retention & shadow-AI", "frameworks": ["NIST AI RMF 1.0", "OMB M-24-10", "ISO/IEC 42001"]},
+    # 3.5.0 - 4.0.0 firewall & network lane
+    {"endpoint": "POST /api/v1/network/bgp-rpki-manrs/audit", "domain": "BGP RPKI route origin validation & MANRS peering security", "frameworks": ["RFC 6811", "NIST SP 800-189", "MANRS"]},
+    {"endpoint": "POST /api/v1/network/packet-broker-tap/audit", "domain": "Network packet broker, passive TAP / SPAN & visibility fabric", "frameworks": ["NIST SP 800-53 SI-4", "CISA TIC 3.0"]},
+    {"endpoint": "POST /api/v1/network/sase-casb-dlp/audit", "domain": "SASE, SSE, CASB & inline cloud-DLP edge security", "frameworks": ["NIST SP 800-53 SC-7", "CISA ZTMM"]},
+    {"endpoint": "POST /api/v1/network/ssl-vpn-edge/audit", "domain": "SSL-VPN & remote-access edge appliance hardening", "frameworks": ["CISA ED 24-01", "NIST SP 800-113"]},
+    {"endpoint": "POST /api/v1/network/post-quantum-tls-vpn/audit", "domain": "Post-quantum hybrid TLS 1.3, IKEv2 PPK & CNSA 2.0 readiness", "frameworks": ["NSA CNSA 2.0", "FIPS 203"]},
+    {"endpoint": "POST /api/v1/network/zero-trust-segmentation-policy/audit", "domain": "Zero-trust policy-as-code, identity-aware micro-perimeters & continuous verification", "frameworks": ["NIST SP 800-207", "DoD Zero Trust Reference Architecture"]},
+    {"endpoint": "POST /api/v1/network/igp-ospf-isis-security/audit", "domain": "OSPF & IS-IS interior gateway protocol routing security", "frameworks": ["NIST SP 800-189", "DISA Router STIG"]},
+    {"endpoint": "POST /api/v1/network/wireguard-mesh-vpn/audit", "domain": "WireGuard & overlay mesh VPN security", "frameworks": ["NIST SP 800-77r1", "CISA ZTMM"]},
+    # 3.5.0 - 4.0.0 server & compliance lane
+    {"endpoint": "GET /api/v1/compliance/password-policy-hygiene-audit", "domain": "Password length, breached-password blocklist, break-glass exemptions & credential age hygiene", "frameworks": ["NIST SP 800-63B", "NIST SP 800-53 IA-5(1)", "CIS v8"]},
+    {"endpoint": "GET /api/v1/compliance/siem-syslog-forwarding-audit", "domain": "SIEM syslog forwarding TLS transport, delivery health & off-box audit backlog lag", "frameworks": ["NIST SP 800-53 AU-4/AU-5/AU-9(2)/SC-8", "OMB M-21-31"]},
+    {"endpoint": "GET /api/v1/compliance/encryption-at-rest-audit", "domain": "Encryption at rest, storage mechanisms, cloud KMS attestation & database key custody", "frameworks": ["NIST SP 800-53 SC-28/SC-12", "FIPS 140-3", "SOC 2 CC6.1"]},
+    {"endpoint": "GET /api/v1/compliance/ntp-time-sync-audit", "domain": "Server NTP time-sync redundancy, authoritative stratum upstreams & chrony daemon integrity", "frameworks": ["NIST SP 800-53 AU-8/AU-8(1)", "PCI-DSS 4.0", "SOC 2 CC7.2"]},
+    # 4.1.0 - 4.5.0 GovCon lane
+    {"endpoint": "GET /api/v1/contracts/privacy-data-governance-audit", "domain": "Privacy, data governance, PIA / SORN, GDPR / CCPA / HIPAA & cross-border data residency", "frameworks": ["NIST SP 800-53 PT-2/PT-3", "GDPR", "HIPAA", "Privacy Act SORN"]},
+    {"endpoint": "GET /api/v1/contracts/bcp-coop-resilience-audit", "domain": "Business continuity, COOP, tabletop exercises & mission-essential function resilience", "frameworks": ["NIST SP 800-34", "ISO 22301", "FCD 1"]},
+    # 4.1.0 - 5.0.0 firewall & network lane
+    {"endpoint": "POST /api/v1/network/multicast-pim-igmp/audit", "domain": "IP multicast, PIM-SM / SSM & IGMP snooping security", "frameworks": ["NIST SP 800-189", "DISA Router STIG", "RFC 4607"]},
+    {"endpoint": "POST /api/v1/network/netdevops-gitops-security/audit", "domain": "Network automation, IaC / GitOps & NetDevOps pipeline security", "frameworks": ["NIST SP 800-53 CM-3/CM-6"]},
+    {"endpoint": "POST /api/v1/network/mpls-vrf-l3vpn/audit", "domain": "MPLS L3VPN, VRF-Lite route leaking & PE-CE isolation", "frameworks": ["NIST SP 800-53 SC-7", "RFC 4364", "DISA MPLS STIG"]},
+    {"endpoint": "POST /api/v1/network/private-5g-gtp-firewall/audit", "domain": "Private 5G / LTE enterprise APN, MEC & GTP / PFCP firewall security", "frameworks": ["NIST SP 1800-33", "CISA 5G", "3GPP TS 33.501"]},
+    {"endpoint": "POST /api/v1/network/anycast-gslb-resilience/audit", "domain": "GSLB, anycast BGP / DNS failover & multi-region edge resilience", "frameworks": ["NIST SP 800-53 CP-10/SC-5"]},
+    {"endpoint": "POST /api/v1/network/sdn-fabric-controller/audit", "domain": "SDN fabric controller security (ACI, NSX, CloudVision & Catalyst Center)", "frameworks": ["NIST SP 800-53 CM-7/AC-6"]},
+    {"endpoint": "POST /api/v1/network/deception-honeypot/audit", "domain": "Network deception, canary tokens & internal honeypot containment", "frameworks": ["MITRE Engage", "NIST SP 800-172", "NIST SP 800-53 SC-26"]},
+    {"endpoint": "POST /api/v1/network/satellite-wan-security/audit", "domain": "LEO satellite, cellular failover & hybrid remote WAN security", "frameworks": ["NIST SP 800-53 SC-8", "CISA Space Systems"]},
+    # 4.1.0 - 5.0.0 server & compliance lane
+    {"endpoint": "GET /api/v1/compliance/agent-update-integrity-audit", "domain": "Endpoint agent auto-update signing, atomic self-update & fleet version skew", "frameworks": ["NIST SP 800-53 SI-7/CM-2/SR-11", "CISA BOD 22-01"]},
+    {"endpoint": "GET /api/v1/compliance/self-backup-resilience-audit", "domain": "Platform self-backup schedule, snapshot retention & artifact integrity", "frameworks": ["NIST SP 800-53 CP-9/CP-6", "SOC 2 A1.2", "ISO 27001 A.8.13"]},
+    {"endpoint": "GET /api/v1/compliance/kev-patch-sla-audit", "domain": "CISA BOD 22-01 KEV patch SLA, ransomware exposure & POA&M compliance", "frameworks": ["CISA BOD 22-01", "NIST SP 800-53 RA-5/SI-2/CA-5", "FedRAMP"]},
+    {"endpoint": "GET /api/v1/compliance/inbound-webhook-security-audit", "domain": "Inbound HMAC webhook security, secret rotation, dormancy & replay-cache hygiene", "frameworks": ["NIST SP 800-53 IA-3/SC-8/SI-10/AU-12", "OWASP API2"]},
+    {"endpoint": "GET /api/v1/compliance/service-dependency-spof-audit", "domain": "Service dependency single points of failure, blast radius & circular dependency deadlocks", "frameworks": ["NIST SP 800-53 CP-2/CP-10/SC-5", "ISO 22301", "SOC 2 A1.2"]},
+    {"endpoint": "GET /api/v1/compliance/ad-directory-hygiene-audit", "domain": "Active Directory LDAPS transport, bind least privilege, OU delegation & SSO hygiene", "frameworks": ["NIST SP 800-53 AC-2/AC-6/SC-8/AU-12", "CIS AD Benchmark", "DISA AD STIG"]},
+    {"endpoint": "GET /api/v1/compliance/sso-federation-security-audit", "domain": "SSO federation security for OIDC, SAML 2.0, CAC / PIV & SCIM 2.0", "frameworks": ["NIST SP 800-53 IA-2/IA-8/AC-6/SC-8", "FedRAMP IA-2", "OWASP Authentication"]},
+    {"endpoint": "GET /api/v1/compliance/eol-lifecycle-risk-audit", "domain": "End-of-life & unsupported system lifecycle risk, catalog freshness & feed trust", "frameworks": ["NIST SP 800-53 SA-22/CM-8/SI-2", "CIS Controls v8"]},
 ]
 
 FRAMEWORKS = [
@@ -484,6 +535,159 @@ def milestone_suite_metrics(today):
         "vendor_tprm_records": len(vendor), "vendor_tprm_gaps": vendor_gaps,
         "vendor_soc2_stale": soc2_stale, "vendor_open_critical": critical_vendor,
         "vendor_annual_spend_usd": round(spend, 2),
+    }
+
+
+def _static_rows(sql):
+    """Run one fixed SELECT; a missing table yields no rows (never an error)."""
+    try:
+        return [dict(r) for r in q(sql)]
+    except sqlite3.OperationalError:
+        return []
+    except Exception:
+        return []
+
+
+def _network_posture_domains():
+    try:
+        from .fw_enterprise_posture_v2 import _DOMAIN_REGISTRY
+        return len(_DOMAIN_REGISTRY) or 60
+    except Exception:
+        return 60
+
+
+def _server_posture_pillars():
+    """Count the server posture pillar specs from source without running the 40 pillar audits."""
+    try:
+        import inspect
+        from . import grc
+        src = inspect.getsource(grc.audit_enterprise_server_posture)
+        body = src.split("pillar_specs = [", 1)[1].split("\n    ]", 1)[0]
+        n = sum(1 for line in body.splitlines() if line.strip().startswith('("'))
+        return n or 40
+    except Exception:
+        return 40
+
+
+_AI_HIGH_RISK_TIERS = ("SAFETY_IMPACTING", "RIGHTS_IMPACTING", "HIGH_IMPACT")
+
+
+def v5_milestone_metrics():
+    """Live 3.5.0-5.0.0 metrics: FinOps, AI governance, privacy / PIA / SORN, BCP / COOP and posture index sizes."""
+    finops = _static_rows(
+        "SELECT account_code, monthly_budget_usd, actual_spend_usd, untagged_spend_pct, commitment_utilization_pct, "
+        "idle_waste_usd, rightsizing_savings_usd, focus_schema_compliant, clin_chargeback_reconciled FROM k_finops_cloud_budgets"
+    )
+    ai = _static_rows(
+        "SELECT risk_tier, approval_status, processes_cui_or_pii, zero_data_retention_enforced, "
+        "ai_impact_assessment_done, annual_spend_usd FROM k_ai_governance_systems"
+    )
+    privacy = _static_rows(
+        "SELECT data_classification, residency_compliant, cross_border_transfer, pia_required, pia_status, "
+        "sorn_required, sorn_status, encryption_at_rest FROM k_privacy_data_systems"
+    )
+    bcp = _static_rows(
+        "SELECT mef_tier, bia_current, target_rto_hours, tested_rto_hours, target_rpo_hours, tested_rpo_hours, "
+        "exercise_passed, alternate_site_ready FROM k_bcp_coop_plans"
+    )
+
+    idle = rightsizing = spend = budget = 0.0
+    over_budget = untagged = low_commit = clin_open = focus_gaps = 0
+    accounts = set()
+    for r in finops:
+        accounts.add(str(r.get("account_code") or ""))
+        b, a = _f(r.get("monthly_budget_usd")), _f(r.get("actual_spend_usd"))
+        budget += b
+        spend += a
+        idle += _f(r.get("idle_waste_usd"))
+        rightsizing += _f(r.get("rightsizing_savings_usd"))
+        over_budget += 1 if b > 0 and a > b * 1.10 else 0
+        untagged += 1 if _f(r.get("untagged_spend_pct")) > 5.0 else 0
+        low_commit += 1 if _f(r.get("commitment_utilization_pct")) < 80.0 else 0
+        clin_open += 1 if _flag(r.get("clin_chargeback_reconciled"), 1) == 0 else 0
+        focus_gaps += 1 if _flag(r.get("focus_schema_compliant"), 1) == 0 else 0
+
+    high_risk = shadow = zdr_gaps = aia_gaps = 0
+    ai_spend = 0.0
+    for r in ai:
+        tier = str(r.get("risk_tier") or "").strip().upper()
+        status = str(r.get("approval_status") or "").strip().upper()
+        retired = status == "RETIRED"
+        ai_spend += _f(r.get("annual_spend_usd"))
+        high_risk += 1 if tier in _AI_HIGH_RISK_TIERS and not retired else 0
+        shadow += 1 if status == "SHADOW_UNAPPROVED" else 0
+        zdr_gaps += 1 if _flag(r.get("processes_cui_or_pii")) == 1 and _flag(r.get("zero_data_retention_enforced"), 1) == 0 else 0
+        aia_gaps += 1 if tier in _AI_HIGH_RISK_TIERS and not retired and _flag(r.get("ai_impact_assessment_done"), 1) == 0 else 0
+
+    privacy_gaps = residency_gaps = pia_gaps = sorn_gaps = cross_border = 0
+    for r in privacy:
+        res = _flag(r.get("residency_compliant"), 1) == 0
+        xb = _flag(r.get("cross_border_transfer")) == 1
+        pia = _flag(r.get("pia_required")) == 1 and _s(r.get("pia_status")) not in ("approved", "complete", "completed", "current", "done")
+        sorn = _flag(r.get("sorn_required")) == 1 and _s(r.get("sorn_status")) not in ("published", "current", "approved", "complete", "completed")
+        enc = _flag(r.get("encryption_at_rest"), 1) == 0
+        residency_gaps += 1 if res else 0
+        cross_border += 1 if xb else 0
+        pia_gaps += 1 if pia else 0
+        sorn_gaps += 1 if sorn else 0
+        privacy_gaps += 1 if (res or pia or sorn or enc) else 0
+
+    bcp_gaps = bia_stale = rto_missed = exercise_failed = no_alt_site = 0
+    for r in bcp:
+        bia = _flag(r.get("bia_current"), 1) == 0
+        rto = _f(r.get("target_rto_hours")) > 0 and _f(r.get("tested_rto_hours")) > _f(r.get("target_rto_hours"))
+        rpo = _f(r.get("target_rpo_hours")) > 0 and _f(r.get("tested_rpo_hours")) > _f(r.get("target_rpo_hours"))
+        ex = _flag(r.get("exercise_passed"), 1) == 0
+        alt = _flag(r.get("alternate_site_ready"), 1) == 0
+        bia_stale += 1 if bia else 0
+        rto_missed += 1 if (rto or rpo) else 0
+        exercise_failed += 1 if ex else 0
+        no_alt_site += 1 if alt else 0
+        bcp_gaps += 1 if (bia or rto or rpo or ex or alt) else 0
+
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    return {
+        "v5_milestone": V5_MILESTONE,
+        "finops_table": "k_finops_cloud_budgets",
+        "finops_cloud_accounts": len(accounts),
+        "finops_budget_records": len(finops),
+        "finops_monthly_budget_usd": round(budget, 2),
+        "finops_actual_spend_usd": round(spend, 2),
+        "finops_idle_waste_savings_usd": round(idle, 2),
+        "finops_rightsizing_savings_usd": round(rightsizing, 2),
+        "finops_over_budget_accounts": over_budget,
+        "finops_untagged_over_threshold": untagged,
+        "finops_low_commitment_utilization": low_commit,
+        "finops_clin_chargeback_unreconciled": clin_open,
+        "finops_focus_schema_gaps": focus_gaps,
+        "finops_gaps": over_budget + untagged + low_commit + clin_open + focus_gaps,
+        "ai_governance_table": "k_ai_governance_systems",
+        "ai_governance_systems": len(ai),
+        "ai_high_risk_systems": high_risk,
+        "ai_shadow_ai_systems": shadow,
+        "ai_cui_zero_retention_gaps": zdr_gaps,
+        "ai_high_risk_impact_assessment_gaps": aia_gaps,
+        "ai_annual_spend_usd": round(ai_spend, 2),
+        "ai_governance_gaps": shadow + zdr_gaps + aia_gaps,
+        "privacy_table": "k_privacy_data_systems",
+        "privacy_data_systems": len(privacy),
+        "privacy_residency_gaps": residency_gaps,
+        "privacy_cross_border_systems": cross_border,
+        "privacy_pia_gaps": pia_gaps,
+        "privacy_sorn_gaps": sorn_gaps,
+        "privacy_gaps": privacy_gaps,
+        "bcp_coop_table": "k_bcp_coop_plans",
+        "bcp_coop_plans": len(bcp),
+        "bcp_bia_stale": bia_stale,
+        "bcp_rto_rpo_missed": rto_missed,
+        "bcp_exercise_not_passed": exercise_failed,
+        "bcp_alternate_site_not_ready": no_alt_site,
+        "bcp_coop_gaps": bcp_gaps,
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "attestation_endpoints": len(ATTESTATION_MANIFEST),
     }
 
 
@@ -1026,6 +1230,23 @@ def build_enterprise_certification_pack(org_label=None):
     _fold_suite_into_pillars(pillars, suite)
     milestone = milestone_suite_metrics(today)
     _fold_milestone_into_pillars(pillars, milestone)
+    v5 = v5_milestone_metrics()
+    milestone.update({
+        "v5_milestone": V5_MILESTONE,
+        "finops_cloud_accounts": v5["finops_cloud_accounts"],
+        "finops_budget_records": v5["finops_budget_records"],
+        "finops_idle_waste_savings_usd": v5["finops_idle_waste_savings_usd"],
+        "ai_governance_systems": v5["ai_governance_systems"],
+        "ai_high_risk_systems": v5["ai_high_risk_systems"],
+        "ai_shadow_ai_systems": v5["ai_shadow_ai_systems"],
+        "privacy_data_systems": v5["privacy_data_systems"],
+        "privacy_gaps": v5["privacy_gaps"],
+        "bcp_coop_plans": v5["bcp_coop_plans"],
+        "bcp_coop_gaps": v5["bcp_coop_gaps"],
+        "network_posture_domains": v5["network_posture_domains"],
+        "server_posture_pillars": v5["server_posture_pillars"],
+        "combined_posture_domains_and_pillars": v5["combined_posture_domains_and_pillars"],
+    })
     pillars.append(pillar_governance(pillars))
     wsum = sum(p["weight"] for p in pillars) or 1.0
     score = _clamp(sum(p["score"] * p["weight"] for p in pillars) / wsum)
@@ -1050,6 +1271,7 @@ def build_enterprise_certification_pack(org_label=None):
         "release_milestone": RELEASE_MILESTONE,
         "suite_milestone": SUITE_MILESTONE,
         "refresh_milestone": REFRESH_MILESTONE,
+        "v5_milestone": V5_MILESTONE,
         "org_label": label,
         "certification_score": score,
         "grade": _grade(score),
@@ -1069,6 +1291,7 @@ def build_enterprise_certification_pack(org_label=None):
         "attestation_manifest": ATTESTATION_MANIFEST,
         "govcon_suite_metrics": suite,
         "milestone_suite_metrics": milestone,
+        "v5_milestone_metrics": v5,
         "frameworks": FRAMEWORKS,
         "blockers": blockers,
         "executive_next_actions": actions,
@@ -1089,7 +1312,8 @@ def render_certification_pack_markdown(rep):
         f"**Certification Score:** {rep['certification_score']}/100 (Grade {rep['grade']})  ",
         f"**Certification Tier:** {rep['certification_tier']}  ",
         f"**Enterprise Suite Milestone:** {rep.get('suite_milestone', SUITE_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
-        f"**Certification Pack Refresh:** {rep.get('refresh_milestone', REFRESH_MILESTONE)}",
+        f"**Certification Pack Refresh:** {rep.get('refresh_milestone', REFRESH_MILESTONE)}  ",
+        f"**Certification Pack v5 Milestone:** {rep.get('v5_milestone', V5_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -1123,6 +1347,24 @@ def render_certification_pack_markdown(rep):
                   f"DCAA floor-check failures: {ms.get('dcaa_floor_check_failures', 0)} | "
                   f"DCAA questioned labor cost: ${ms.get('dcaa_questioned_cost_usd', 0):,.2f} | "
                   f"Vendor TPRM gaps: {ms.get('vendor_tprm_gaps', 0)}"]
+    v5 = rep.get("v5_milestone_metrics") or {}
+    if v5:
+        lines += ["", f"## {rep.get('v5_milestone', V5_MILESTONE)} Milestone Live Metrics", "",
+                  "| Metric | Live Value |", "|---|---|",
+                  f"| FinOps FOCUS 1.0 cloud accounts ({BT}k_finops_cloud_budgets{BT}) | {v5.get('finops_cloud_accounts', 0)} |",
+                  f"| FinOps idle-waste savings opportunity | ${v5.get('finops_idle_waste_savings_usd', 0):,.2f} |",
+                  f"| FinOps rightsizing savings opportunity | ${v5.get('finops_rightsizing_savings_usd', 0):,.2f} |",
+                  f"| FinOps CLIN chargeback not reconciled | {v5.get('finops_clin_chargeback_unreconciled', 0)} |",
+                  f"| AI governance systems ({BT}k_ai_governance_systems{BT}) | {v5.get('ai_governance_systems', 0)} |",
+                  f"| High-risk AI systems | {v5.get('ai_high_risk_systems', 0)} |",
+                  f"| Shadow-AI (unapproved) systems | {v5.get('ai_shadow_ai_systems', 0)} |",
+                  f"| Privacy / PIA / SORN data systems ({BT}k_privacy_data_systems{BT}) | {v5.get('privacy_data_systems', 0)} |",
+                  f"| Privacy gaps (residency, PIA, SORN or encryption) | {v5.get('privacy_gaps', 0)} |",
+                  f"| BCP / COOP plans ({BT}k_bcp_coop_plans{BT}) | {v5.get('bcp_coop_plans', 0)} |",
+                  f"| BCP / COOP gaps | {v5.get('bcp_coop_gaps', 0)} |",
+                  f"| Network & firewall posture index domains | {v5.get('network_posture_domains', 0)} |",
+                  f"| Server & infrastructure posture index pillars | {v5.get('server_posture_pillars', 0)} |",
+                  f"| Combined enterprise security posture domains & pillars | {v5.get('combined_posture_domains_and_pillars', 0)} |"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")
