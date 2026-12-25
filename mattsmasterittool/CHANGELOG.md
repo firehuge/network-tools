@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 14.3.0-beta.1 (2026-12-25) — 355 Combined Posture Domains & Pillars (255 Server + 100 Network) & EVPN/RA-VPN/Microseg/SD-WAN DIA FW Suite
+
+### Highlights
+- **255-Pillar Enterprise Server Posture Milestone (`v1420-server-posture-255p-milestone`):**
+  - Added Pillars 251–255 (Enroll Tokens, Asset EOL, Scan Scores, Upstream Outages, Threat Intel IOCs), bringing MMIT to **355 Combined Posture Domains & Pillars** (100 Network + 255 Server).
+- **Enterprise Network & Firewall v14.2.0 Suite (`v1420-fw-evpn-ravpn-microseg-sddia-suite`, `FWV48A`–`FWV48D`):**
+  - DC BGP EVPN-VXLAN Underlay & MAC-Mobility/Storm Guard (`POST /api/v1/network/dc-evpn-vxlan-underlay-mac-sec/audit` + `.md`).
+  - Remote-Access VPN Always-On, Split-Tunnel & HIP Posture (`POST /api/v1/network/ravpn-alwayson-splittunnel-hip-sec/audit` + `.md`).
+  - Host-Agent Microsegmentation Ringfencing (`POST /api/v1/network/host-microseg-illumio-ringfence-sec/audit` + `.md`).
+  - SD-WAN Branch Local DIA & SASE Breakout (`POST /api/v1/network/sdwan-branch-dia-sase-breakout-sec/audit` + `.md`).
+
 ## 14.2.0-beta.1 (2026-12-25) — AI/GPU Fabric, LEO Satcom/5G WAN, DoH/QUIC Guard & Multi-Cloud TGW Suite + SEC 8-K/10-K Cyber Disclosure Auditor
 
 ### Highlights

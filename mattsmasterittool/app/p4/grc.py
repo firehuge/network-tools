@@ -2670,6 +2670,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_ssp_control_narrative_evidence_and_poam_audit", "SSP Control Narrative Completeness, Evidence & POA&M Links", "FedRAMP SSP / NIST PL-2 System Security Plan", "/api/v1/compliance/server-ssp-control-narrative-evidence-and-poam-audit", lambda: audit_server_ssp_control_narrative_evidence_and_poam_audit()),
         ("server_ad_directory_ldaps_tls_and_ca_pinning_audit", "Active Directory LDAPS Transport Security & CA Pinning", "NIST SC-8 / Directory Bind Hardening", "/api/v1/compliance/server-ad-directory-ldaps-tls-and-ca-pinning-audit", lambda: audit_server_ad_directory_ldaps_tls_and_ca_pinning_audit()),
         ("server_aws_cloud_posture_critical_findings_audit", "AWS Cloud Posture Critical & High Failed Checks", "CIS AWS Foundations / NIST CM-6 Cloud Posture", "/api/v1/compliance/server-aws-cloud-posture-critical-findings-audit", lambda: audit_server_aws_cloud_posture_critical_findings_audit()),
+        ("server_agent_enrollment_token_hygiene_audit", "Agent Enrollment Token Expiry, Revocation & Use-Cap Hygiene", "NIST IA-5 / Zero-Trust Agent Onboarding", "/api/v1/compliance/server-agent-enrollment-token-hygiene-audit", lambda: audit_server_agent_enrollment_token_hygiene_audit()),
+        ("server_asset_eol_lifecycle_and_unaccepted_drift_audit", "Asset Hardware/OS EOL Lifecycle & Unaccepted Vendor Dates", "NIST SA-22 / Unsupported System Components", "/api/v1/compliance/server-asset-eol-lifecycle-and-unaccepted-drift-audit", lambda: audit_server_asset_eol_lifecycle_and_unaccepted_drift_audit()),
+        ("server_asset_compliance_scan_score_and_staleness_audit", "Host Compliance Benchmark Scan Score & 30-Day Staleness", "CIS Benchmarks / NIST CA-7 Continuous Monitoring", "/api/v1/compliance/server-asset-compliance-scan-score-and-staleness-audit", lambda: audit_server_asset_compliance_scan_score_and_staleness_audit()),
+        ("server_upstream_provider_outage_and_degradation_audit", "Upstream Cloud/SaaS Provider Active Outages & Degradation", "ISO 22301 / Third-Party Availability Continuity", "/api/v1/compliance/server-upstream-provider-outage-and-degradation-audit", lambda: audit_server_upstream_provider_outage_and_degradation_audit()),
+        ("server_threat_intel_high_risk_ioc_exposure_audit", "Threat Intel High-Risk & Malicious IP Indicator Exposure", "NIST SI-5 / Threat Intelligence & IOC Hygiene", "/api/v1/compliance/server-threat-intel-high-risk-ioc-exposure-audit", lambda: audit_server_threat_intel_high_risk_ioc_exposure_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -9782,6 +9787,366 @@ async def api_server_aws_cloud_posture_critical_findings_audit(request: Request,
     if isinstance(err, JSONResponse):
         return err
     data = audit_server_aws_cloud_posture_critical_findings_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+def audit_server_agent_enrollment_token_hygiene_audit() -> dict:
+    """Pillar 251: Audit agent_enrollments for unrevoked expired tokens, missing expiry, and unlimited/excessive max_uses."""
+    import datetime as _dt
+    from ..db import q as _q
+    today = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
+    rows = _q(
+        "SELECT id, name, platform, expires, max_uses, uses, revoked "
+        "FROM agent_enrollments ORDER BY id DESC LIMIT 1000"
+    )
+    findings = []
+    expired_active = no_expiry = excessive_uses = 0
+    for r in rows:
+        if int(r["revoked"] or 0):
+            continue
+        res = f"enroll-{r['id']}:{(r['name'] or 'token').strip()}"
+        exp = (r["expires"] or "").strip()[:10]
+        mu = int(r["max_uses"] or 0)
+        if exp and exp < today:
+            expired_active += 1
+            findings.append({
+                "severity": "high",
+                "code": "AGENT_ENROLL_TOKEN_EXPIRED_UNREVOKED",
+                "resource": res,
+                "detail": f"Unrevoked agent enrollment token {res} expired on {exp} (< {today})",
+                "remediation": "Revoke expired enrollment tokens immediately to prevent stale bootstrap reuse.",
+            })
+        elif not exp:
+            no_expiry += 1
+            findings.append({
+                "severity": "critical",
+                "code": "AGENT_ENROLL_TOKEN_NO_EXPIRY",
+                "resource": res,
+                "detail": f"Active agent enrollment token {res} has no expiration timestamp",
+                "remediation": "Enforce short-lived TTL (<= 24h) on every agent enrollment token.",
+            })
+        if mu <= 0 or mu > 50:
+            excessive_uses += 1
+            findings.append({
+                "severity": "high",
+                "code": "AGENT_ENROLL_TOKEN_EXCESSIVE_MAX_USES",
+                "resource": res,
+                "detail": f"Active agent enrollment token {res} allows excessive or unlimited uses (max_uses={mu})",
+                "remediation": "Scope enrollment tokens to single-use (max_uses=1) or bounded batch counts (<= 50).",
+            })
+    penalty = no_expiry * 20 + expired_active * 12 + excessive_uses * 12
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and no_expiry == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_agent_enrollment_token_hygiene_audit",
+        "title": "Agent Enrollment Token Expiry, Revocation & Use-Cap Hygiene",
+        "framework": "NIST IA-5 / Zero-Trust Agent Onboarding",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_enrollment_tokens": len(rows),
+            "expired_unrevoked": expired_active,
+            "missing_expiry": no_expiry,
+            "excessive_max_uses": excessive_uses,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_asset_eol_lifecycle_and_unaccepted_drift_audit() -> dict:
+    """Pillar 252: Audit asset_lifecycle for past EOL/EOS dates, upcoming 90-day EOL, and unaccepted lifecycle records."""
+    import datetime as _dt
+    from ..db import q as _q
+    now = _dt.datetime.now(_dt.timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    cut90 = (now + _dt.timedelta(days=90)).strftime("%Y-%m-%d")
+    rows = _q(
+        "SELECT id, asset_id, scope, field, date, vendor_term, accepted_ts "
+        "FROM asset_lifecycle ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    past_eol = upcoming_90d = unaccepted = 0
+    for r in rows:
+        res = f"asset-{r['asset_id']}:{r['scope']}:{r['field']}"
+        dt_str = (r["date"] or "").strip()[:10]
+        acc = (r["accepted_ts"] or "").strip()
+        if dt_str and dt_str < today:
+            past_eol += 1
+            findings.append({
+                "severity": "critical",
+                "code": "ASSET_LIFECYCLE_PAST_EOL",
+                "resource": res,
+                "detail": f"Asset lifecycle {res} ({r['vendor_term'] or 'EOL'}) passed on {dt_str} (< {today})",
+                "remediation": "Upgrade, replace, or isolate the end-of-life component under a formal compensating control.",
+            })
+        elif dt_str and dt_str <= cut90:
+            upcoming_90d += 1
+            findings.append({
+                "severity": "high",
+                "code": "ASSET_LIFECYCLE_EOL_WITHIN_90D",
+                "resource": res,
+                "detail": f"Asset lifecycle {res} reaches {r['vendor_term'] or 'EOL'} on {dt_str} (within 90 days)",
+                "remediation": "Open a refresh/upgrade project and budget replacement before vendor support ends.",
+            })
+        if not acc:
+            unaccepted += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ASSET_LIFECYCLE_UNACCEPTED",
+                "resource": res,
+                "detail": f"Asset lifecycle record {res} (date={dt_str or 'unset'}) has not been reviewed/accepted by an owner",
+                "remediation": "Verify vendor lifecycle date and record owner acceptance.",
+            })
+    penalty = past_eol * 20 + upcoming_90d * 10 + unaccepted * 5
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and past_eol == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_asset_eol_lifecycle_and_unaccepted_drift_audit",
+        "title": "Asset Hardware/OS EOL Lifecycle & Unaccepted Vendor Dates",
+        "framework": "NIST SA-22 / Unsupported System Components",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_lifecycle_records": len(rows),
+            "past_eol": past_eol,
+            "upcoming_90d_eol": upcoming_90d,
+            "unaccepted_records": unaccepted,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_asset_compliance_scan_score_and_staleness_audit() -> dict:
+    """Pillar 253: Audit asset_scan for failing CIS/OSCAP benchmark scores (<70), degraded scores (<85), and scans stale >30 days."""
+    import datetime as _dt
+    from ..db import q as _q
+    cutoff30 = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=30)).strftime("%Y-%m-%d")
+    rows = _q(
+        "SELECT asset_id, last_scan, os, profile, score "
+        "FROM asset_scan ORDER BY asset_id ASC LIMIT 2000"
+    )
+    findings = []
+    failing = degraded = stale = 0
+    for r in rows:
+        res = f"asset-{r['asset_id']} ({r['os'] or 'unknown'} / {r['profile'] or 'default'})"
+        sc = r["score"]
+        ls = (r["last_scan"] or "").strip()[:10]
+        if sc is not None and int(sc) < 70:
+            failing += 1
+            findings.append({
+                "severity": "critical",
+                "code": "ASSET_COMPLIANCE_SCAN_FAILING_SCORE",
+                "resource": res,
+                "detail": f"Host {res} compliance benchmark score is {sc}/100 (< 70 threshold)",
+                "remediation": "Apply CIS/STIG hardening remediation playbook and re-scan the host.",
+            })
+        elif sc is not None and int(sc) < 85:
+            degraded += 1
+            findings.append({
+                "severity": "high",
+                "code": "ASSET_COMPLIANCE_SCAN_DEGRADED_SCORE",
+                "resource": res,
+                "detail": f"Host {res} compliance benchmark score is {sc}/100 (< 85 target)",
+                "remediation": "Review failed benchmark rules and close non-compliant items.",
+            })
+        if not ls or ls < cutoff30:
+            stale += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ASSET_COMPLIANCE_SCAN_STALE_30D",
+                "resource": res,
+                "detail": f"Host {res} last compliance scan was {ls or 'never'} (< {cutoff30})",
+                "remediation": "Trigger an on-demand compliance scan and verify scheduled scan cadence.",
+            })
+    penalty = failing * 20 + degraded * 10 + stale * 6
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and failing == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_asset_compliance_scan_score_and_staleness_audit",
+        "title": "Host Compliance Benchmark Scan Score & 30-Day Staleness",
+        "framework": "CIS Benchmarks / NIST CA-7 Continuous Monitoring",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_scanned_assets": len(rows),
+            "failing_below_70": failing,
+            "degraded_below_85": degraded,
+            "stale_over_30d": stale,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_upstream_provider_outage_and_degradation_audit() -> dict:
+    """Pillar 254: Audit sp_upstream_providers for critical/major outages and active upstream incidents."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, provider_key, provider_name, indicator, description, active_incidents "
+        "FROM sp_upstream_providers ORDER BY id DESC LIMIT 500"
+    )
+    findings = []
+    major_outage = minor_deg = 0
+    for r in rows:
+        res = f"provider:{r['provider_key']} ({r['provider_name']})"
+        ind = (r["indicator"] or "").strip().lower()
+        inc = int(r["active_incidents"] or 0)
+        if ind in ("critical", "major") or inc >= 2:
+            major_outage += 1
+            findings.append({
+                "severity": "critical",
+                "code": "UPSTREAM_PROVIDER_MAJOR_OUTAGE",
+                "resource": res,
+                "detail": f"Upstream provider {res} reports indicator={ind}, active_incidents={inc}: {(r['description'] or '')[:120]}",
+                "remediation": "Activate multi-region/provider failover runbook and notify affected service owners.",
+            })
+        elif ind in ("minor", "degraded", "maintenance") or inc == 1:
+            minor_deg += 1
+            findings.append({
+                "severity": "medium",
+                "code": "UPSTREAM_PROVIDER_DEGRADED",
+                "resource": res,
+                "detail": f"Upstream provider {res} reports indicator={ind}, active_incidents={inc}",
+                "remediation": "Monitor upstream status page and prepare failover if impact escalates.",
+            })
+    penalty = major_outage * 20 + minor_deg * 8
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and major_outage == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_upstream_provider_outage_and_degradation_audit",
+        "title": "Upstream Cloud/SaaS Provider Active Outages & Degradation",
+        "framework": "ISO 22301 / Third-Party Availability Continuity",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_providers": len(rows),
+            "major_outages": major_outage,
+            "minor_degradations": minor_deg,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_threat_intel_high_risk_ioc_exposure_audit() -> dict:
+    """Pillar 255: Audit threat_intel_cache for active high/critical/malicious IP indicators not yet expired."""
+    import datetime as _dt
+    from ..db import q as _q
+    today = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
+    rows = _q(
+        "SELECT id, ip, provider, risk_level, confidence_score, reports_or_pulses, summary, expires_at "
+        "FROM threat_intel_cache ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    crit_ioc = high_ioc = 0
+    for r in rows:
+        exp = (r["expires_at"] or "").strip()[:10]
+        if exp and exp < today:
+            continue
+        rl = (r["risk_level"] or "").strip().lower()
+        conf = int(r["confidence_score"] or 0)
+        res = f"ioc:{r['ip']} ({r['provider']})"
+        if rl in ("critical", "malicious") or conf >= 85:
+            crit_ioc += 1
+            findings.append({
+                "severity": "critical",
+                "code": "THREAT_INTEL_CRITICAL_IOC_ACTIVE",
+                "resource": res,
+                "detail": f"Active critical threat-intel IOC {res} (risk={rl}, confidence={conf}, pulses={int(r['reports_or_pulses'] or 0)})",
+                "remediation": "Block indicator at perimeter/host firewall and hunt logs for lateral or outbound sessions.",
+            })
+        elif rl == "high" or conf >= 65:
+            high_ioc += 1
+            findings.append({
+                "severity": "high",
+                "code": "THREAT_INTEL_HIGH_IOC_ACTIVE",
+                "resource": res,
+                "detail": f"Active high-risk threat-intel IOC {res} (risk={rl}, confidence={conf})",
+                "remediation": "Review telemetry for connections involving this IP and add to watchlist/blocklist.",
+            })
+    penalty = crit_ioc * 20 + high_ioc * 10
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and crit_ioc == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_threat_intel_high_risk_ioc_exposure_audit",
+        "title": "Threat Intel High-Risk & Malicious IP Indicator Exposure",
+        "framework": "NIST SI-5 / Threat Intelligence & IOC Hygiene",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_cached_iocs": len(rows),
+            "active_critical_iocs": crit_ioc,
+            "active_high_iocs": high_ioc,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-agent-enrollment-token-hygiene-audit")
+async def api_server_agent_enrollment_token_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_agent_enrollment_token_hygiene_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-asset-eol-lifecycle-and-unaccepted-drift-audit")
+async def api_server_asset_eol_lifecycle_and_unaccepted_drift_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_asset_eol_lifecycle_and_unaccepted_drift_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-asset-compliance-scan-score-and-staleness-audit")
+async def api_server_asset_compliance_scan_score_and_staleness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_asset_compliance_scan_score_and_staleness_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-upstream-provider-outage-and-degradation-audit")
+async def api_server_upstream_provider_outage_and_degradation_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_upstream_provider_outage_and_degradation_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-threat-intel-high-risk-ioc-exposure-audit")
+async def api_server_threat_intel_high_risk_ioc_exposure_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_threat_intel_high_risk_ioc_exposure_audit()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)

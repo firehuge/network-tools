@@ -35173,6 +35173,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-agent-enrollment-token-hygiene-audit": {
+      "get": {
+        "operationId": "getServerAgentEnrollmentTokenHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Agent enrollment token expiry, revocation & max-uses cap audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-agent-exposed-wildcard-listeners-audit": {
       "get": {
         "operationId": "getServerAgentExposedWildcardListenersAudit",
@@ -35707,6 +35784,160 @@
           }
         ],
         "summary": "Active API token wildcard scope, missing allow_ips & unrevoked expiry audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-asset-compliance-scan-score-and-staleness-audit": {
+      "get": {
+        "operationId": "getServerAssetComplianceScanScoreAndStalenessAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Host CIS/OSCAP compliance benchmark score & 30-day staleness audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-asset-eol-lifecycle-and-unaccepted-drift-audit": {
+      "get": {
+        "operationId": "getServerAssetEolLifecycleAndUnacceptedDriftAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Asset EOL/EOS lifecycle dates & unaccepted vendor date audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -38955,6 +39186,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-threat-intel-high-risk-ioc-exposure-audit": {
+      "get": {
+        "operationId": "getServerThreatIntelHighRiskIocExposureAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Active high-risk & critical threat intelligence IP indicator exposure audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ticket-sla-response-and-major-incident-audit": {
       "get": {
         "operationId": "getServerTicketSlaResponseAndMajorIncidentAudit",
@@ -39181,6 +39489,83 @@
           }
         ],
         "summary": "Server TLS certificate expiration, key strength & sig-alg auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-upstream-provider-outage-and-degradation-audit": {
+      "get": {
+        "operationId": "getServerUpstreamProviderOutageAndDegradationAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upstream cloud/SaaS provider major outages & active incidents audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -77851,6 +78236,113 @@
         ]
       }
     },
+    "/api/v1/network/dc-evpn-vxlan-underlay-mac-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise spine-leaf BGP EVPN-VXLAN fabric security against RFC 7432 and NIST SP 800-53 SC-7.",
+        "operationId": "auditDcEvpnVxlanUnderlayMacSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "arp_suppression_bum_storm_ctrl": {
+                      "description": "EVPN ARP/ND suppression and leaf BUM storm-control thresholds enforced on all access ports",
+                      "type": "boolean"
+                    },
+                    "bgp_underlay_evpn_auth_on": {
+                      "description": "All spine-leaf eBGP underlay & EVPN overlay sessions enforce TCP-AO or MD5 auth",
+                      "type": "boolean"
+                    },
+                    "dc_evpn_fabric": {
+                      "description": "Enterprise spine-leaf data-center BGP EVPN-VXLAN fabric name",
+                      "type": "string"
+                    },
+                    "fabric_os_stack": {
+                      "description": "DC Fabric Stack (Arista EOS CVP, Cisco NX-OS NDFC, Juniper Apstra EVPN)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified DC BGP EVPN-VXLAN underlay & MAC-mobility security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mac_mobility_dup_suppression": {
+                      "description": "EVPN duplicate-MAC mobility suppression and freeze-timers prevent L2 loops & spoofing",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "vtep_flap_dupmac_siem": {
+                      "description": "BGP EVPN peer flaps, duplicate-MAC freezes and VXLAN ACL drops stream to SIEM",
+                      "type": "boolean"
+                    },
+                    "vtep_udp4789_acl_locked": {
+                      "description": "Strict VTEP loopback ACLs block unauthorized UDP/4789 VXLAN packet injection",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit data-center BGP EVPN-VXLAN fabrics for authenticated BGP underlay, VTEP UDP/4789 ACLs, duplicate-MAC suppression & ARP/BUM storm-control",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dc-evpn-vxlan-vtep-isolation/audit": {
       "post": {
         "description": "Evaluates spine-leaf EVPN-VXLAN VTEP authentication and multi-tenant VNI isolation against NIST SC-7 and RFC 7432/8365.",
@@ -84077,6 +84569,113 @@
           }
         ],
         "summary": "Audit clinical IoMT VLANs for isolation, HL7/DICOM TLS, inline IPS virtual-patching & zero lateral SMB/RDP",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/host-microseg-illumio-ringfence-sec/audit": {
+      "post": {
+        "description": "Evaluates workload-level zero-trust microsegmentation against NIST SP 800-207 and CISA Microsegmentation Guidance.",
+        "operationId": "auditHostMicrosegIllumioRingfenceSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "agent_tamper_cmdb_tag_synced": {
+                      "description": "Workload microseg agents are tamper-protected and auto-labeled from CMDB/cloud tags",
+                      "type": "boolean"
+                    },
+                    "blocked_lateral_flows_siem": {
+                      "description": "Blocked east-west lateral flow attempts and agent-tamper alerts stream to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "enforced_ringfence_not_vis_only": {
+                      "description": "Crown-jewel workloads in Full Enforcement mode (not permanently stuck in Visibility-Only)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified host-based microsegmentation & ringfencing findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "microseg_app_group": {
+                      "description": "Enterprise workload ringfence group (Tier-0 AD, ERP, Crown-Jewel DBs)",
+                      "type": "string"
+                    },
+                    "microseg_platform": {
+                      "description": "Host Microseg Stack (Illumio Core, Akamai Guardicore, Cisco Secure Workload)",
+                      "type": "string"
+                    },
+                    "one_click_ransomware_quarantine": {
+                      "description": "Automated SOAR/EDR playbook triggers sub-60s host-level ringfence quarantine on alert",
+                      "type": "boolean"
+                    },
+                    "peer_rdp_winrm_smb_blocked": {
+                      "description": "Label-based allowlist blocks peer-to-peer RDP (3389), WinRM (5985/5986) & SMB (445)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit host-based microsegmentation (Illumio/Guardicore) for enforced crown-jewel ringfencing, blocked peer RDP/WinRM/SMB, tamper-locked agents & auto-quarantine",
         "tags": [
           "Firewall"
         ]
@@ -101069,6 +101668,113 @@
         ]
       }
     },
+    "/api/v1/network/ravpn-alwayson-splittunnel-hip-sec/audit": {
+      "post": {
+        "description": "Evaluates remote-access VPN zero-trust posture against CISA/NSA VPN Hardening Guide and NIST SP 800-77r1.",
+        "operationId": "auditRavpnAlwaysonSplittunnelHipSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "alwayson_cert_fido2_mfa": {
+                      "description": "Pre-logon Always-On VPN requires machine PKI cert + phishing-resistant FIDO2/SAML MFA",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Remote-Access VPN Always-On, split-tunnel & HIP posture findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "hip_edr_posture_gating_on": {
+                      "description": "Host Information Profile (HIP) blocks endpoints missing healthy EDR, disk-encryption or OS patches",
+                      "type": "boolean"
+                    },
+                    "legacy_webvpn_portal_disabled": {
+                      "description": "Legacy clientless SSL-VPN web-portal disabled to eliminate high-severity edge RCE surface",
+                      "type": "boolean"
+                    },
+                    "ravpn_gateway_cluster": {
+                      "description": "Enterprise remote-access VPN gateway cluster or regional portal",
+                      "type": "string"
+                    },
+                    "ravpn_stack": {
+                      "description": "RA-VPN Stack (PAN-OS GlobalProtect, Cisco Secure Client, FortiClient ZTNA)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "split_tunnel_strictly_governed": {
+                      "description": "Split-tunneling blocked or strictly app-pinned (zero uninspected general internet bypass)",
+                      "type": "boolean"
+                    },
+                    "vpn_bruteforce_travel_siem": {
+                      "description": "Password-spray, impossible-travel logins and HIP posture failures alert SOC SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit remote-access VPN gateways (GlobalProtect, Secure Client, FortiClient) for Always-On cert+FIDO2 MFA, governed split-tunnel, HIP EDR gating & disabled WebVPN",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ravpn-mfa-hip-split-tunnel/audit": {
       "post": {
         "description": "Evaluates enterprise remote-access VPN hardening against NIST SP 800-46 Rev 2 and CISA Remote Access VPN Guidance.",
@@ -104404,6 +105110,113 @@
           }
         ],
         "summary": "Audit SD-WAN overlay crypto, PKI control-plane pinning & VRF branch segmentation against NIST 800-207",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/sdwan-branch-dia-sase-breakout-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise branch SD-WAN DIA and SASE failover posture against CISA TIC 3.0 and NIST SP 800-53 SC-7.",
+        "operationId": "auditSdwanBranchDiaSaseBreakoutSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "controller_mtls_pki_enrolled": {
+                      "description": "SD-WAN edges authenticate to orchestrator/controllers via hardware-backed mTLS PKI certs",
+                      "type": "boolean"
+                    },
+                    "dia_bypass_tunnel_down_siem": {
+                      "description": "SASE tunnel-down events, DIA policy bypasses and WAN port-scans alert NOC/SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "dia_steered_to_sase_swg": {
+                      "description": "100% of general branch DIA traffic steered over IPsec/GRE to SASE/SWG (verified SaaS only exempt)",
+                      "type": "boolean"
+                    },
+                    "dual_pop_sub10s_sase_failover": {
+                      "description": "Primary & secondary SASE PoP tunnels configured with automated <10s failover",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified SD-WAN branch DIA breakout & SASE tunnel-failover findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sdwan_branch_region": {
+                      "description": "Enterprise SD-WAN branch site or regional DIA breakout profile",
+                      "type": "string"
+                    },
+                    "sdwan_sase_stack": {
+                      "description": "SD-WAN + SASE Stack (Prisma SD-WAN + Access, Cisco SD-WAN + Zscaler, FortiSASE)",
+                      "type": "string"
+                    },
+                    "zero_inbound_wan_portforwards": {
+                      "description": "Zero inbound NAT port-forwards or exposed admin portals on branch DIA WAN interfaces",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit branch SD-WAN DIA local breakout for mandatory SASE/SWG IPsec steering, dual-PoP <10s failover, zero inbound WAN port-forwards & mTLS controller auth",
         "tags": [
           "Firewall"
         ]
