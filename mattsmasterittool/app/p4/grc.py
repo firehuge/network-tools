@@ -2529,3 +2529,491 @@ def api_enterprise_server_posture(request: Request, top_n: int = 15, format: str
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_enterprise_server_posture_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def _dcim_circuit_derated_w(volts: float, amps: float, phase: int) -> float:
+    import math as _math
+
+    v = float(volts or 0.0)
+    a = float(amps or 0.0)
+    p = int(phase or 1)
+    return round(v * a * 0.8 * (_math.sqrt(3.0) if p == 3 else 1.0), 1)
+
+
+def _dcim_faces_overlap(f1: str, f2: str) -> bool:
+    a = str(f1 or "full").strip().lower()
+    b = str(f2 or "full").strip().lower()
+    if a == "full" or b == "full":
+        return True
+    return a == b
+
+
+def audit_dcim_physical_power(max_poll_age_hours: int = 24) -> dict:
+    """NIST SP 800-53 PE-2/PE-3/PE-9/PE-10/PE-14, SOC 2 CC6.4/A1.2, ISO 27001 A.7.11 & Uptime Tier III/IV DCIM auditor."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_poll_age_hours = max(1, min(int(max_poll_age_hours or 24), 720))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    sites = _safe_rows("SELECT id, name, address FROM dcim_sites ORDER BY id")
+    rooms = _safe_rows("SELECT id, site_id, name, cooling_kw FROM dcim_rooms ORDER BY id")
+    rows = _safe_rows("SELECT id, room_id, name FROM dcim_rows ORDER BY id")
+    racks = _safe_rows("SELECT id, row_id, name, u_height, power_kw FROM dcim_racks ORDER BY id")
+    mounts = _safe_rows(
+        "SELECT id, rack_id, asset_id, label, kind, u_start, u_size, face, power_w FROM dcim_mounts ORDER BY id"
+    )
+    circuits = _safe_rows(
+        "SELECT id, room_id, panel, name, volts, amps, phase FROM dcim_circuits ORDER BY id"
+    )
+    pdus = _safe_rows(
+        "SELECT id, rack_id, circuit_id, name, feed, outlets, measured_w, asset_id FROM dcim_pdus ORDER BY id"
+    )
+    pdu_polls = _safe_rows(
+        "SELECT pdu_id, ip, vendor, enabled, last_poll, last_w, error, alert_level FROM dcim_pdu_poll ORDER BY pdu_id"
+    )
+
+    site_map = {int(s["id"]): dict(s) for s in sites}
+    room_map = {int(r["id"]): dict(r) for r in rooms}
+    row_to_room = {int(r["id"]): int(r["room_id"]) for r in rows if r["room_id"] is not None}
+    circuit_map = {int(c["id"]): dict(c) for c in circuits}
+    poll_map = {int(p["pdu_id"]): dict(p) for p in pdu_polls}
+
+    mounts_by_rack: dict[int, list] = {}
+    for m in mounts:
+        rid = m["rack_id"]
+        if rid is not None:
+            mounts_by_rack.setdefault(int(rid), []).append(dict(m))
+
+    pdus_by_rack: dict[int, list] = {}
+    for p in pdus:
+        rid = p["rack_id"]
+        if rid is not None:
+            pdus_by_rack.setdefault(int(rid), []).append(dict(p))
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # Track measured/estimated load per circuit and per room
+    circuit_load_w: dict[int, float] = {cid: 0.0 for cid in circuit_map}
+    room_load_w: dict[int, float] = {rid: 0.0 for rid in room_map}
+    room_has_active_racks: set[int] = set()
+
+    rack_summaries: list[dict] = []
+    dual_feed_racks = 0
+    spof_racks = 0
+    unlinked_mounts = 0
+    u_collisions = 0
+    u_oob = 0
+
+    for rk in racks:
+        rid = int(rk["id"])
+        rname = str(rk["name"] or f"rack-{rid}")
+        u_height = int(rk["u_height"] or 42)
+        power_budget_w = float(rk["power_kw"] or 0.0) * 1000.0
+        room_id = row_to_room.get(int(rk["row_id"])) if rk["row_id"] is not None else None
+        rk_mounts = mounts_by_rack.get(rid, [])
+        rk_pdus = pdus_by_rack.get(rid, [])
+
+        device_mounts = [m for m in rk_mounts if str(m.get("kind") or "device").lower() == "device"]
+        mount_power_w = sum(float(m.get("power_w") or 0.0) for m in rk_mounts)
+
+        # Resolve per-PDU effective watts
+        pdu_watts_total = 0.0
+        has_measured_pdu = False
+        pdu_effective: dict[int, float] = {}
+        for p in rk_pdus:
+            pid = int(p["id"])
+            mw = p.get("measured_w")
+            if mw is None and pid in poll_map and poll_map[pid].get("last_w") is not None:
+                mw = poll_map[pid]["last_w"]
+            if mw is not None and float(mw) > 0:
+                has_measured_pdu = True
+                w_val = float(mw)
+            else:
+                w_val = 0.0
+            pdu_effective[pid] = w_val
+            pdu_watts_total += w_val
+
+        # If no measured PDU telemetry yet, apportion mounted power across rack PDUs
+        if not has_measured_pdu and rk_pdus and mount_power_w > 0:
+            share = mount_power_w / float(len(rk_pdus))
+            for p in rk_pdus:
+                pdu_effective[int(p["id"])] = share
+            rack_load_w = mount_power_w
+        else:
+            rack_load_w = max(pdu_watts_total, mount_power_w if not has_measured_pdu else pdu_watts_total)
+
+        for p in rk_pdus:
+            cid = p.get("circuit_id")
+            if cid is not None and int(cid) in circuit_load_w:
+                circuit_load_w[int(cid)] += pdu_effective.get(int(p["id"]), 0.0)
+
+        if room_id is not None and room_id in room_load_w:
+            room_load_w[room_id] += rack_load_w
+            if rk_mounts or rk_pdus:
+                room_has_active_racks.add(room_id)
+
+        # 1. A/B Redundancy & SPOF checks
+        feeds = sorted({str(p.get("feed") or "A").strip().upper() for p in rk_pdus})
+        feed_circuits: dict[str, set[int]] = {}
+        for p in rk_pdus:
+            f = str(p.get("feed") or "A").strip().upper()
+            if p.get("circuit_id") is not None:
+                feed_circuits.setdefault(f, set()).add(int(p["circuit_id"]))
+
+        if device_mounts and not rk_pdus:
+            spof_racks += 1
+            _add(
+                "high",
+                "PE-9 / Uptime Tier III",
+                "RACK_NO_PDU",
+                rname,
+                f"Rack {rname} has {len(device_mounts)} mounted device(s) but zero PDUs recorded.",
+                "Assign redundant A/B metered PDUs on separate branch circuits to this rack.",
+            )
+        elif device_mounts and len(feeds) < 2:
+            spof_racks += 1
+            _add(
+                "high",
+                "PE-9 / Uptime Tier III",
+                "RACK_SINGLE_FEED_SPOF",
+                rname,
+                f"Rack {rname} has {len(device_mounts)} device(s) on single power feed ({', '.join(feeds) or 'none'}).",
+                "Install a second PDU on an independent B-feed panel/circuit to eliminate single-feed SPOF.",
+            )
+        elif len(feeds) >= 2:
+            dual_feed_racks += 1
+            # Check false redundancy: Feed A and Feed B sharing the exact same circuit_id
+            a_cids = feed_circuits.get("A", set())
+            b_cids = feed_circuits.get("B", set())
+            shared = a_cids & b_cids
+            if shared:
+                spof_racks += 1
+                _add(
+                    "critical",
+                    "PE-9 / SOC 2 A1.2",
+                    "RACK_SHARED_CIRCUIT_SPOF",
+                    rname,
+                    f"Rack {rname} A-feed and B-feed PDUs share circuit ID(s) {sorted(shared)} (false redundancy).",
+                    "Move Feed B PDU to a physically separate panel and branch circuit.",
+                )
+            else:
+                # N+1 Failover Headroom: can a single surviving feed carry the entire rack load?
+                feed_cap_w = {}
+                for f, cids in feed_circuits.items():
+                    cap = 0.0
+                    for cid in cids:
+                        c = circuit_map.get(cid)
+                        if c:
+                            cap += _dcim_circuit_derated_w(c["volts"], c["amps"], c["phase"])
+                    if cap > 0:
+                        feed_cap_w[f] = cap
+                if len(feed_cap_w) >= 2 and rack_load_w > 0:
+                    min_feed_cap = min(feed_cap_w.values())
+                    if rack_load_w > min_feed_cap:
+                        _add(
+                            "high",
+                            "PE-9 / Uptime Tier III",
+                            "RACK_FAILOVER_BREAKER_RISK",
+                            rname,
+                            f"Rack {rname} combined load ({round(rack_load_w, 1)}W) exceeds single-feed NEC derated capacity ({round(min_feed_cap, 1)}W); losing one feed risks tripping the surviving breaker.",
+                            "Rebalance high-draw servers across racks or upgrade branch circuits so combined load stays under single-feed derated capacity.",
+                        )
+
+        # 2. Rack Power Budget check
+        if power_budget_w > 0 and rack_load_w > power_budget_w:
+            _add(
+                "high",
+                "PE-9 / PE-10",
+                "RACK_POWER_BUDGET_EXCEEDED",
+                rname,
+                f"Rack {rname} load ({round(rack_load_w / 1000.0, 2)} kW) exceeds rack power budget ({round(power_budget_w / 1000.0, 2)} kW).",
+                "Shift workloads to under-utilized racks or increase rack power allocation and cooling.",
+            )
+
+        # 3. Elevation integrity: U-slot collisions, out-of-bounds, unlinked devices
+        occupied: list[tuple[int, int, str, str]] = []
+        for m in rk_mounts:
+            mlabel = str(m.get("label") or f"mount-{m['id']}")
+            u_start = int(m.get("u_start") or 0)
+            u_size = max(1, int(m.get("u_size") or 1))
+            u_end = u_start + u_size - 1
+            face = str(m.get("face") or "full")
+
+            if u_start < 1 or u_end > u_height:
+                u_oob += 1
+                _add(
+                    "medium",
+                    "CM-8 / PE-3",
+                    "RACK_U_OUT_OF_BOUNDS",
+                    f"{rname}:{mlabel}",
+                    f"Mount {mlabel} occupies U{u_start}-U{u_end}, outside rack {rname} height (1-{u_height}U).",
+                    "Correct rack elevation U-start/U-size to match physical placement.",
+                )
+
+            for prev_s, prev_e, prev_face, prev_label in occupied:
+                if u_start <= prev_e and prev_s <= u_end and _dcim_faces_overlap(face, prev_face):
+                    u_collisions += 1
+                    _add(
+                        "medium",
+                        "CM-8 / PE-3",
+                        "RACK_U_COLLISION",
+                        f"{rname}:{mlabel}",
+                        f"Mount {mlabel} (U{u_start}-U{u_end}, {face}) overlaps {prev_label} (U{prev_s}-U{prev_e}, {prev_face}) in rack {rname}.",
+                        "Audit physical rack elevation and resolve overlapping U-slot records.",
+                    )
+                    break
+            occupied.append((u_start, u_end, face, mlabel))
+
+            if str(m.get("kind") or "device").lower() == "device" and m.get("asset_id") is None:
+                unlinked_mounts += 1
+                _add(
+                    "low",
+                    "CM-8 / SOC 2 CC6.4",
+                    "DCIM_UNLINKED_MOUNT",
+                    f"{rname}:{mlabel}",
+                    f"Physical device mount {mlabel} in rack {rname} is not linked to a CMDB asset_id.",
+                    "Link every rack-mounted device to its authoritative CMDB asset record.",
+                )
+
+        rack_summaries.append(
+            {
+                "rack_id": rid,
+                "rack": rname,
+                "u_height": u_height,
+                "mount_count": len(rk_mounts),
+                "pdu_count": len(rk_pdus),
+                "feeds": feeds,
+                "load_w": round(rack_load_w, 1),
+                "power_budget_kw": round(float(rk["power_kw"] or 0.0), 2),
+            }
+        )
+
+    # 4. NEC 80% Continuous-Load Circuit Utilization checks
+    circuit_summaries: list[dict] = []
+    overloaded_circuits = 0
+    for c in circuits:
+        cid = int(c["id"])
+        cname = f"{c.get('panel') or 'panel'}/{c.get('name') or f'circuit-{cid}'}"
+        derated_w = _dcim_circuit_derated_w(c["volts"], c["amps"], c["phase"])
+        load_w = round(circuit_load_w.get(cid, 0.0), 1)
+        util_pct = round((load_w / derated_w) * 100.0, 1) if derated_w > 0 else 0.0
+        if derated_w > 0 and load_w > derated_w:
+            overloaded_circuits += 1
+            _add(
+                "critical",
+                "PE-9 / PE-10",
+                "CIRCUIT_OVERLOADED",
+                cname,
+                f"Circuit {cname} load ({load_w}W) exceeds NEC 80% continuous derated capacity ({derated_w}W; {util_pct}%).",
+                "Immediately redistribute PDU loads off this circuit to prevent breaker trip.",
+            )
+        elif derated_w > 0 and util_pct >= 80.0:
+            _add(
+                "medium",
+                "PE-9",
+                "CIRCUIT_HIGH_UTILIZATION",
+                cname,
+                f"Circuit {cname} is at {util_pct}% of NEC 80% derated capacity ({load_w}W / {derated_w}W).",
+                "Plan load rebalancing before adding new rack equipment to this branch circuit.",
+            )
+        circuit_summaries.append(
+            {
+                "circuit_id": cid,
+                "name": cname,
+                "volts": float(c["volts"] or 0),
+                "amps": float(c["amps"] or 0),
+                "phase": int(c["phase"] or 1),
+                "derated_capacity_w": derated_w,
+                "load_w": load_w,
+                "utilization_pct": util_pct,
+            }
+        )
+
+    # 5. Room Thermal / Cooling Headroom checks (PE-14)
+    room_summaries: list[dict] = []
+    for r in rooms:
+        room_id = int(r["id"])
+        site_name = site_map.get(int(r["site_id"]), {}).get("name", "site") if r["site_id"] is not None else "site"
+        rlabel = f"{site_name}/{r['name'] or f'room-{room_id}'}"
+        cooling_kw = float(r.get("cooling_kw") or 0.0)
+        load_kw = round(room_load_w.get(room_id, 0.0) / 1000.0, 2)
+        cooling_pct = round((load_kw / cooling_kw) * 100.0, 1) if cooling_kw > 0 else 0.0
+
+        if cooling_kw > 0 and load_kw > cooling_kw:
+            _add(
+                "critical",
+                "PE-14 / ISO 27001 A.7.11",
+                "ROOM_COOLING_EXCEEDED",
+                rlabel,
+                f"Room {rlabel} IT heat load ({load_kw} kW) exceeds rated cooling capacity ({cooling_kw} kW; {cooling_pct}%).",
+                "Reduce thermal load or add CRAC/CRAH cooling capacity immediately.",
+            )
+        elif cooling_kw > 0 and cooling_pct >= 85.0:
+            _add(
+                "medium",
+                "PE-14",
+                "ROOM_COOLING_WARNING",
+                rlabel,
+                f"Room {rlabel} thermal load is at {cooling_pct}% of rated cooling capacity ({load_kw} kW / {cooling_kw} kW).",
+                "Review hot/cold aisle containment and reserve N+1 cooling headroom.",
+            )
+        elif cooling_kw <= 0 and room_id in room_has_active_racks:
+            _add(
+                "low",
+                "PE-14",
+                "ROOM_COOLING_UNSPECIFIED",
+                rlabel,
+                f"Active server room {rlabel} has no cooling_kw capacity recorded (current IT load {load_kw} kW).",
+                "Document CRAC/HVAC cooling capacity in DCIM room metadata for thermal planning.",
+            )
+        room_summaries.append(
+            {
+                "room_id": room_id,
+                "name": rlabel,
+                "cooling_kw": round(cooling_kw, 2),
+                "it_load_kw": load_kw,
+                "cooling_utilization_pct": cooling_pct,
+            }
+        )
+
+    # 6. PDU Polling & Telemetry Health
+    pdu_errors = 0
+    pdu_stale = 0
+    for pp in pdu_polls:
+        if not int(pp.get("enabled") or 0):
+            continue
+        pid = int(pp["pdu_id"])
+        plabel = f"pdu-{pid}"
+        err = str(pp.get("error") or "").strip()
+        if err or int(pp.get("alert_level") or 0) > 0:
+            pdu_errors += 1
+            _add(
+                "medium",
+                "AU-6 / PE-9",
+                "PDU_POLL_ERROR",
+                plabel,
+                f"Metered PDU {plabel} ({pp.get('vendor') or 'unknown'}) reported poll error or alert: {err or 'alert_level=' + str(pp.get('alert_level'))}.",
+                "Verify SNMPv3/Redfish reachability and credentials for PDU power telemetry.",
+            )
+        lp = str(pp.get("last_poll") or "").strip()
+        if lp:
+            try:
+                dt = datetime.fromisoformat(lp.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                age_h = (now - dt).total_seconds() / 3600.0
+                if age_h > max_poll_age_hours:
+                    pdu_stale += 1
+                    _add(
+                        "low",
+                        "PE-9",
+                        "PDU_TELEMETRY_STALE",
+                        plabel,
+                        f"PDU {plabel} last telemetry poll was {round(age_h, 1)}h ago (threshold {max_poll_age_hours}h).",
+                        "Confirm PDU poller schedule is running and network path is healthy.",
+                    )
+            except Exception:
+                pass
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 PE-2/PE-3/PE-9/PE-10/PE-14",
+            "SOC 2 CC6.4 / A1.2",
+            "ISO/IEC 27001 A.7.11",
+            "Uptime Institute Tier III/IV Power Redundancy",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "sites_total": len(sites),
+            "rooms_total": len(rooms),
+            "racks_total": len(racks),
+            "dual_feed_racks": dual_feed_racks,
+            "spof_racks": spof_racks,
+            "circuits_total": len(circuits),
+            "overloaded_circuits": overloaded_circuits,
+            "pdus_total": len(pdus),
+            "mounts_total": len(mounts),
+            "u_collisions": u_collisions,
+            "u_out_of_bounds": u_oob,
+            "unlinked_mounts": unlinked_mounts,
+            "pdu_poll_errors": pdu_errors,
+            "pdu_stale": pdu_stale,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "racks": rack_summaries,
+        "circuits": circuit_summaries,
+        "rooms": room_summaries,
+        "findings": findings,
+    }
+
+
+def _dcim_physical_power_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# DCIM Physical Infrastructure, Power Redundancy & Thermal Readiness Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Footprint:** {s['sites_total']} sites, {s['rooms_total']} rooms, {s['racks_total']} racks ({s['dual_feed_racks']} dual-feed, {s['spof_racks']} SPOF), {s['circuits_total']} circuits ({s['overloaded_circuits']} overloaded), {s['pdus_total']} PDUs, {s['mounts_total']} mounts",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | PE-9 / PE-14 | CLEAN | dcim | Zero DCIM physical, power redundancy, or thermal readiness findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/dcim-physical-power-audit")
+def api_dcim_physical_power_audit(request: Request, max_poll_age_hours: int = 24, format: str = "json"):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_dcim_physical_power(max_poll_age_hours=max_poll_age_hours)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_dcim_physical_power_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

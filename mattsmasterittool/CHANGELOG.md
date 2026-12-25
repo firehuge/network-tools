@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 1.4.0-beta.1 (2026-12-24)
+- Added Network Management-Plane, SNMPv3, NTP Auth & OOB Hardening Auditor (`POST /api/v1/network/mgmt-plane/audit` & `.md`, DISA STIG / NIST CM-7 & AU-8 across PAN-OS, FortiGate, Cisco, Junos, MikroTik & VyOS).
+- Added NIST PE-2/PE-3/PE-9/PE-10/PE-14, SOC 2 CC6.4/A1.2, ISO 27001 A.7.11 & Uptime Tier III/IV DCIM Physical Infrastructure, Rack Power Redundancy & Thermal Readiness Auditor (`GET /api/v1/compliance/dcim-physical-power-audit`, JSON & Markdown).
+
 ## 1.3.0-beta.1 (2026-12-24)
 - Added IPv6 & Dual-Stack Firewall Security Auditor (`POST /api/v1/network/ipv6-dualstack/audit` & `.md`, OMB M-21-07 / USGv6 / NIST SP 800-119 / RFC 4890 across PAN-OS, FortiGate, Cisco, pfSense & VyOS).
 - Added FAR Part 30 Cost Accounting Standards (CAS 401–420), Disclosure Statement (DS-1) & FAR 52.216-7 DCAA Incurred Cost Submission (ICS) Readiness Auditor (`GET /api/v1/contracts/cas-ics-audit`, JSON & Markdown, `seed_111_cas_ics_demo`).

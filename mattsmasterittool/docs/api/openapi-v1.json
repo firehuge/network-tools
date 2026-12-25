@@ -16549,6 +16549,92 @@
         ]
       }
     },
+    "/api/v1/compliance/dcim-physical-power-audit": {
+      "get": {
+        "operationId": "auditDcimPhysicalPower",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_poll_age_hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST PE-2/PE-9/PE-14, SOC 2 CC6.4/A1.2 & Uptime Tier III/IV DCIM Physical Infrastructure, Rack Power Redundancy & Thermal Readiness Auditor",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/dr-exercises": {
       "get": {
         "description": "Returns organization-scoped Business Continuity & DR exercise runs with target vs. actual RTO/RPO SLA evaluation (met, rto_breach, rpo_breach, both_breach, failed), linked CP-9 backup restore tests, ConMon POA&M linkage, CP-4 SHA-256 Evidence Vault digests, and summary KPIs. Filter with tier, sla_status, exercise_type, org_id, and q.",
@@ -52653,6 +52739,101 @@
           }
         ],
         "summary": "Audit multi-vendor L2 switch, 802.1X NAC & VLAN hopping security against DISA STIG L2S",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/mgmt-plane/audit": {
+      "post": {
+        "description": "Audits PAN-OS, FortiGate, Cisco, Junos, MikroTik, and VyOS management configs for Telnet/HTTP admin disablement, SNMPv3 authPriv only, centralized AAA (TACACS+/RADIUS/SAML), SSHv2-only, authenticated NTP, and dedicated OOB management VRF/timeouts.",
+        "operationId": "auditMgmtPlane",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control management-plane hardening check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "mgmt_grade": {
+                      "description": "Management-plane hardening letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "mgmt_score": {
+                      "description": "DISA STIG & NIST CM-7/AU-8 management-plane security score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized management-plane hardening actions",
+                      "type": "array"
+                    },
+                    "stig_mgmt_ready": {
+                      "description": "Whether the device meets DISA STIG & NIST CM-7 management-plane baseline",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified network device vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network device management-plane, SNMPv3, NTP auth & OOB hardening against DISA STIG & NIST CM-7/AU-8",
         "tags": [
           "Firewall"
         ]
