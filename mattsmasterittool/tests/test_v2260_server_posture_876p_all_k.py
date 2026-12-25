@@ -60,7 +60,7 @@ def test_v2260_server_posture_876p_all_k(tmp_path, monkeypatch):
             assert "#" in rm.text
 
         rep = grc.audit_enterprise_server_posture(top_n=10)
-        assert len(rep["pillars"]) == 1475
+        assert len(rep["pillars"]) == 1500
         pkeys = {p["key"] for p in rep["pillars"]}
         for key, _ in K876_PILLARS:
             assert key in pkeys

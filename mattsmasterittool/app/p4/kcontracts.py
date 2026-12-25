@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_contract_closeout_cases_table()
         ensure_govcon_tina_pricing_submissions_table()
         ensure_govcon_cas_disclosure_units_table()
         ensure_govcon_oci_mitigation_plans_table()
@@ -51630,3 +51631,314 @@ def api_contracts_govcon_tina_far15_pricing_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_tina_far15_pricing_audit(
         org_id=org_id, exemption=p.get("exemption") or "", status=p.get("status") or ""))
+
+
+
+
+# ---------------- v24.00 enterprise GovCon contract closeout (FAR 4.804), quick-closeout (FAR 42.708), final indirect-rate settlement and release-of-claims auditor ----------------
+GOVCON_CONTRACT_CLOSEOUT_CASES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_contract_closeout_cases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    closeout_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    contract_type TEXT NOT NULL,
+    physical_completion_date TEXT,
+    final_rates_settled INTEGER NOT NULL DEFAULT 1,
+    quick_closeout_eligible INTEGER NOT NULL DEFAULT 0,
+    release_of_claims_signed INTEGER NOT NULL DEFAULT 1,
+    patent_royalty_cleared INTEGER NOT NULL DEFAULT 1,
+    property_and_gfp_cleared INTEGER NOT NULL DEFAULT 1,
+    dd1594_filed INTEGER NOT NULL DEFAULT 1,
+    unliquidated_funds_usd REAL NOT NULL DEFAULT 0.0,
+    final_invoice_submitted INTEGER NOT NULL DEFAULT 1,
+    closeout_specialist TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_contract_closeout_cases_org_code
+    ON k_govcon_contract_closeout_cases (org_id, closeout_code);
+"""
+
+
+GOVCON_CLOSEOUT_CONTRACT_TYPES = ("FFP", "COST_REIMB", "TM_LH")
+
+
+GOVCON_CLOSEOUT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_CLOSEOUT_SLA_DAYS = {"FFP": 180, "TM_LH": 600, "COST_REIMB": 1095}
+
+
+GOVCON_CLOSEOUT_RATE_SETTLEMENT_TYPES = ("COST_REIMB", "TM_LH")
+
+
+GOVCON_CLOSEOUT_PENALTIES = {
+    "far4804_window_exceeded": 40,
+    "final_rates_unsettled": 35,
+    "quick_closeout_action_needed": 15,
+    "release_of_claims_missing": 30,
+    "patent_or_property_clearance_pending": 25,
+    "final_invoice_unsubmitted": 15,
+    "dd1594_unfiled": 20,
+    "unliquidated_funds_remaining": 10,
+}
+
+
+GOVCON_CLOSEOUT_NONCOMPLIANT_FLAGS = (
+    "far4804_window_exceeded", "final_rates_unsettled", "release_of_claims_missing",
+    "patent_or_property_clearance_pending",
+)
+
+
+GOVCON_CLOSEOUT_FAR_CLAUSES = [
+    "FAR 4.804 (Contract Closeout)",
+    "FAR 4.804-1 Closeout by the office administering the contract",
+    "FAR 4.804-5 Procedures for closing out contract files",
+    "FAR 42.708 (Quick-Closeout)",
+    "FAR 52.216-7 Allowable Cost and Payment",
+    "FAR 52.216-7(d)(5) Quick-closeout procedures",
+    "FAR 52.216-7(h) Final payment",
+]
+
+
+def ensure_govcon_contract_closeout_cases_table() -> None:
+    """Create k_govcon_contract_closeout_cases if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CONTRACT_CLOSEOUT_CASES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _closeout_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _closeout_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _closeout_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _closeout_type(v) -> str:
+    return str(v or "").strip().upper().replace("-", "_").replace("&", "_").replace("/", "_")
+
+
+def _closeout_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_far4804_closeout_audit(org_id=None, contract_type: str = "", status: str = "") -> dict:
+    """Audit GovCon contract closeout cases for FAR 4.804 closeout windows exceeded without a filed DD Form 1594, unsettled final indirect rates on cost-reimbursement and time-and-materials contracts, FAR 42.708 quick-closeout actions still needed, missing contractor release of claims, pending patent royalty or GFP property clearance, unsubmitted final invoices, unfiled DD Form 1594 closeout documents, and unliquidated funds remaining on the contract."""
+    ensure_govcon_contract_closeout_cases_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _closeout_org_int(org_id)
+    type_filter = _closeout_type(contract_type)
+    if type_filter not in GOVCON_CLOSEOUT_CONTRACT_TYPES:
+        type_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_CLOSEOUT_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, closeout_code, contract_number, program_name, contract_type, physical_completion_date, "
+            "final_rates_settled, quick_closeout_eligible, release_of_claims_signed, patent_royalty_cleared, "
+            "property_and_gfp_cleared, dd1594_filed, unliquidated_funds_usd, final_invoice_submitted, "
+            "closeout_specialist, notes, updated_at "
+            "FROM k_govcon_contract_closeout_cases WHERE org_id = ? ORDER BY closeout_code, id",
+            (org_filter,),
+        )
+
+    cases: list[dict] = []
+    for r in rows:
+        code = str(r.get("closeout_code") or "").strip()
+        contract = str(r.get("contract_number") or "").strip()
+        program = str(r.get("program_name") or "").strip()
+        label = f"{code} {program}".strip()
+        ctype = _closeout_type(r.get("contract_type"))
+        completion_raw = str(r.get("physical_completion_date") or "").strip()
+        completion_d = _closeout_date(completion_raw)
+        days_since = (today - completion_d).days if completion_d is not None else None
+        sla_days = GOVCON_CLOSEOUT_SLA_DAYS.get(ctype)
+        rates_settled = _closeout_flag(r.get("final_rates_settled"), 1)
+        quick_eligible = _closeout_flag(r.get("quick_closeout_eligible"), 0)
+        release_signed = _closeout_flag(r.get("release_of_claims_signed"), 1)
+        patent_ok = _closeout_flag(r.get("patent_royalty_cleared"), 1)
+        property_ok = _closeout_flag(r.get("property_and_gfp_cleared"), 1)
+        dd1594 = _closeout_flag(r.get("dd1594_filed"), 1)
+        unliquidated = max(0.0, _closeout_float(r.get("unliquidated_funds_usd")))
+        invoice_ok = _closeout_flag(r.get("final_invoice_submitted"), 1)
+
+        flags = {
+            "far4804_window_exceeded": bool(
+                sla_days is not None and days_since is not None and days_since > sla_days and dd1594 == 0),
+            "final_rates_unsettled": bool(
+                ctype in GOVCON_CLOSEOUT_RATE_SETTLEMENT_TYPES and rates_settled == 0 and quick_eligible == 0),
+            "quick_closeout_action_needed": bool(rates_settled == 0 and quick_eligible == 1),
+            "release_of_claims_missing": bool(release_signed == 0),
+            "patent_or_property_clearance_pending": bool(patent_ok == 0 or property_ok == 0),
+            "final_invoice_unsubmitted": bool(invoice_ok == 0),
+            "dd1594_unfiled": bool(dd1594 == 0),
+            "unliquidated_funds_remaining": bool(unliquidated > 0.0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "closeout_code": code, "contract_number": contract,
+                          "program_name": program, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_CLOSEOUT_PENALTIES[flag]})
+
+        if flags["far4804_window_exceeded"]:
+            add("far4804_window_exceeded", "critical",
+                f"{label}: {ctype} contract physically completed on {completion_raw}, {days_since} days ago, past the "
+                f"{sla_days}-day FAR 4.804 closeout window with DD Form 1594 not filed",
+                "FAR 4.804-1 Closeout by the office administering the contract")
+        if flags["final_rates_unsettled"]:
+            add("final_rates_unsettled", "high",
+                f"{label}: final indirect cost rates not settled and the contract is not marked eligible for quick-closeout",
+                "FAR 52.216-7 Allowable Cost and Payment")
+        if flags["quick_closeout_action_needed"]:
+            add("quick_closeout_action_needed", "medium",
+                f"{label}: eligible for quick-closeout but final indirect cost rates are not yet settled",
+                "FAR 42.708 (Quick-Closeout)")
+        if flags["release_of_claims_missing"]:
+            add("release_of_claims_missing", "high",
+                f"{label}: contractor release of claims not signed",
+                "FAR 4.804-5 Procedures for closing out contract files")
+        if flags["patent_or_property_clearance_pending"]:
+            pending = []
+            if patent_ok == 0:
+                pending.append("patent royalty")
+            if property_ok == 0:
+                pending.append("property and GFP")
+            add("patent_or_property_clearance_pending", "high",
+                f"{label}: " + " and ".join(pending) + " clearance pending",
+                "FAR 4.804-5 Procedures for closing out contract files")
+        if flags["final_invoice_unsubmitted"]:
+            add("final_invoice_unsubmitted", "medium",
+                f"{label}: final invoice not submitted",
+                "FAR 52.216-7(h) Final payment")
+        if flags["dd1594_unfiled"]:
+            add("dd1594_unfiled", "medium",
+                f"{label}: DD Form 1594 contract completion statement not filed",
+                "FAR 4.804-5 Procedures for closing out contract files")
+        if flags["unliquidated_funds_remaining"]:
+            add("unliquidated_funds_remaining", "low",
+                f"{label}: unliquidated funds of $" + format(unliquidated, ",.2f") + " remain on the contract",
+                "FAR 4.804 (Contract Closeout)")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_CLOSEOUT_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        case = {
+            "id": int(r["id"]),
+            "org_id": _closeout_org_int(r.get("org_id")),
+            "closeout_code": code,
+            "contract_number": contract,
+            "program_name": program,
+            "contract_type": ctype,
+            "physical_completion_date": completion_raw or None,
+            "days_since_completion": days_since,
+            "sla_days": sla_days,
+            "final_rates_settled": rates_settled,
+            "quick_closeout_eligible": quick_eligible,
+            "release_of_claims_signed": release_signed,
+            "patent_royalty_cleared": patent_ok,
+            "property_and_gfp_cleared": property_ok,
+            "dd1594_filed": dd1594,
+            "unliquidated_funds_usd": unliquidated,
+            "final_invoice_submitted": invoice_ok,
+            "closeout_specialist": str(r.get("closeout_specialist") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        case.update(flags)
+        case["findings"] = found
+        case["finding_count"] = len(found)
+        case["risk_score"] = risk
+        case["compliance_status"] = comp
+        cases.append(case)
+
+    if type_filter:
+        cases = [c for c in cases if c["contract_type"] == type_filter]
+    if status_filter:
+        cases = [c for c in cases if c["compliance_status"] == status_filter]
+
+    findings = [f for c in cases for f in c["findings"]]
+    n = len(cases)
+    compliant_n = sum(1 for c in cases if c["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for c in cases if c["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for c in cases if c["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_cases": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "ffp_count": sum(1 for c in cases if c["contract_type"] == "FFP"),
+        "cost_reimb_count": sum(1 for c in cases if c["contract_type"] == "COST_REIMB"),
+        "tm_lh_count": sum(1 for c in cases if c["contract_type"] == "TM_LH"),
+        "overdue_window_count": sum(1 for c in cases if c["far4804_window_exceeded"]),
+        "unsettled_rates_count": sum(1 for c in cases if c["final_rates_unsettled"]),
+        "quick_closeout_candidate_count": sum(1 for c in cases if c["quick_closeout_action_needed"]),
+        "release_gap_count": sum(1 for c in cases if c["release_of_claims_missing"]),
+        "dd1594_pending_count": sum(1 for c in cases if c["dd1594_unfiled"]),
+        "total_unliquidated_funds_usd": round(sum(c["unliquidated_funds_usd"] for c in cases), 2),
+        "overall_readiness_pct": round(sum(100 - c["risk_score"] for c in cases) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_CLOSEOUT_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"contract_type": type_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "cases": cases,
+        "findings": findings,
+        "far_clauses": list(GOVCON_CLOSEOUT_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far4804-closeout-audit")
+def api_contracts_govcon_far4804_closeout_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_far4804_closeout_audit(
+        org_id=org_id, contract_type=p.get("contract_type") or "", status=p.get("status") or ""))

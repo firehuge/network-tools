@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 25.7.0-beta.1 (2026-12-25)
+
+### Highlights
+- **HISTORIC 1,500 Server + 100 Network = 1,600 Combined Posture Landmark (`v2510-server-posture-1500p-1600-combined-landmark`):**
+  - Reached **1,500 Server Posture pillars** and **1,600 Combined Enterprise Posture pillars** (`1476`–`1500`) capped by the 1,500P/1,600C Landmark Meta-Audit.
+- **Enterprise GovCon Contract Closeout Auditor (`FAR 4.804`, `v2400-govcon-far4804-contract-closeout-audit`):**
+  - Added GovCon contract closeout tracking, final indirect rate settlements, release of claims, DD 1594/1597, and unliquidated obligation audit coverage.
+- **Enterprise Firewall Suite `FWV144A`–`FWV144D` (`v2540-fw-uucp540-ldapi90-xpath643-unkeyedcache-suite`):**
+  - Added Legacy UUCP (`TCP 540`) / NNTP (`119`) / IRC (`6660–6669`) C2 Egress FW, LDAP Injection (`CWE-90`) WAF, XPath Injection (`CWE-643`) WAF, and Unkeyed-Header Web Cache Poisoning WAF guards.
+
 ## 25.6.0-beta.1 (2026-12-25)
 
 ### Highlights
