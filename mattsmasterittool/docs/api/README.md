@@ -855,6 +855,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-ops-1375p-1475-combined-ai-cloud-ir-rollup-audit` | `compliance:read` | 1,375-Server / 1,475-Combined AI-Eval, Restore-Parity, Multi-Cloud CSPM & DFARS-72h IR Meta-Audit. |
 | `GET /api/v1/compliance/server-ops-1400p-1500-combined-landmark-rollup-audit` | `compliance:read` | Historic 1,400-Server / 1,500-Combined Enterprise Zero-Trust, K8s, NHI, M-21-31 & FedRAMP Landmark Meta-Audit. |
 | `GET /api/v1/compliance/server-ops-1425p-1525-combined-sector-privacy-rollup-audit` | `compliance:read` | 1,425-Server / 1,525-Combined CMMC, HIPAA, GDPR, DORA, EU-AI, NERC-CIP & NDAA-889 Meta-Audit. |
+| `GET /api/v1/compliance/server-ops-1450p-1550-combined-govcon-finops-esg-rollup-audit` | `compliance:read` | 1,450-Server / 1,550-Combined Insider-Threat, FOCI, DCAA, FinOps-FOCUS, C-SCRM & CIRCIA Meta-Audit. |
 | `GET /api/v1/compliance/server-ops-950p-1050-combined-secops-rollup-audit` | `compliance:read` | 950-Server / 1,050-Combined Live-SecOps Executive Meta-Audit. |
 | `GET /api/v1/compliance/server-ops-975p-1075-combined-automation-rollup-audit` | `compliance:read` | 975-Server / 1,075-Combined Backup-RPO & SoD Executive Meta-Audit. |
 | `GET /api/v1/compliance/server-ops-access-review-completed-no-sha256-audit` | `compliance:read` | Live Server Completed Access-Review Campaign Report-SHA256 Audit. |
@@ -1021,6 +1022,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-ops-change-policy-no-cust-approval-audit` | `compliance:read` | Live Server Org Change-Policy Customer-Approval Gate Audit. |
 | `GET /api/v1/compliance/server-ops-change-retro-unreviewed-audit` | `compliance:read` | Live Server Retroactive & Failed Change PIR Review Audit. |
 | `GET /api/v1/compliance/server-ops-change-unapproved-actual-start-audit` | `compliance:read` | Live Server Unauthorized Change Execution (Started Without Approval) Audit. |
+| `GET /api/v1/compliance/server-ops-circia-tsa-ci-unreported-or-ot-seg-audit` | `compliance:read` | Live Server CIRCIA/TSA Critical-Infrastructure 72h Incident, 24h Ransom & OT/IT Segmentation Audit. |
 | `GET /api/v1/compliance/server-ops-circuit-active-no-contract-or-support-audit` | `compliance:read` | Live Server Active WAN-Circuit Contract, Renewal & Carrier-Support Audit. |
 | `GET /api/v1/compliance/server-ops-circuit-missing-contract-or-support-audit` | `compliance:read` | Live Server WAN Circuit Contract-Link & Carrier Support-Phone Audit. |
 | `GET /api/v1/compliance/server-ops-circuit-no-contract-link-audit` | `compliance:read` | Live Server Paid WAN Circuit Contract-Linkage Audit. |
@@ -1038,6 +1040,9 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-ops-cloud-conn-sync-error-audit` | `compliance:read` | Live Server Cloud Inventory Connector Sync-Status Health Audit. |
 | `GET /api/v1/compliance/server-ops-cloud-cost-unallocated-team-audit` | `compliance:read` | Live Server Cloud Cost FinOps Team & Project Showback Audit. |
 | `GET /api/v1/compliance/server-ops-cloud-cost-unattributed-team-or-project-audit` | `compliance:read` | Live Server Daily Cloud-Cost FinOps Team & Project-Attribution Audit. |
+| `GET /api/v1/compliance/server-ops-cloud-exit-plan-open-format-gap-audit` | `compliance:read` | Live Server Cloud-Exit Portability Plan, Open-Format Export & Migration-Window Audit. |
+| `GET /api/v1/compliance/server-ops-cloud-iam-root-mfa-or-static-keys-audit` | `compliance:read` | Live Server Cloud IAM Root Hardware-MFA, Stale Static-Keys & OIDC Federation Audit. |
+| `GET /api/v1/compliance/server-ops-cloud-iam-wildcard-or-audit-trail-audit` | `compliance:read` | Live Server Cloud IAM Wildcard-Admin Policies, Cross-Account Trust & Immutable Trail Audit. |
 | `GET /api/v1/compliance/server-ops-cloud-inv-connector-failed-or-no-secret-audit` | `compliance:read` | Live Server Enabled Cloud-Inventory Connector Sync-Status & Secret Audit. |
 | `GET /api/v1/compliance/server-ops-cloud-inv-posture-finding-open-crit-high-audit` | `compliance:read` | Live Server Multi-Cloud Inventory CSPM Open Critical/High Finding Audit. |
 | `GET /api/v1/compliance/server-ops-cloud-inv-posture-run-crit-failed-or-nosha-audit` | `compliance:read` | Live Server Multi-Cloud Inventory Posture-Run Critical-Gaps & SHA-256 Audit. |
@@ -1098,13 +1103,18 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-ops-control-eval-decided-no-esign-audit` | `compliance:read` | Live Server Control-Evaluation Final-Decision E-Signature Audit. |
 | `GET /api/v1/compliance/server-ops-control-high-no-ansible-hook-audit` | `compliance:read` | Live Server High/Critical Control Ansible Auto-Remediation Hook Audit. |
 | `GET /api/v1/compliance/server-ops-control-missing-check-text-audit` | `compliance:read` | Live Server Compliance Control Executable Check-Text Audit. |
+| `GET /api/v1/compliance/server-ops-cscrm-hw-dist-ndaa-or-counterfeit-audit` | `compliance:read` | Live Server C-SCRM Hardware Authorized-Distributor, NDAA-889 OEM & Counterfeit-Test Audit. |
+| `GET /api/v1/compliance/server-ops-cscrm-hw-tamper-gidep-or-rot-audit` | `compliance:read` | Live Server C-SCRM Tamper-Seal Chain, GIDEP Open Alerts & Hardware RoT Attestation Audit. |
 | `GET /api/v1/compliance/server-ops-csf-import-no-sha256-audit` | `compliance:read` | Live Server NIST CSF Framework Import SHA-256 Integrity Audit. |
 | `GET /api/v1/compliance/server-ops-custom-report-public-vis-audit` | `compliance:read` | Live Server Custom-Report Public Visibility & RBAC-Roles Audit. |
 | `GET /api/v1/compliance/server-ops-cve-kev-missing-due-date-audit` | `compliance:read` | Live Server CISA KEV Catalog Entry Remediation Due-Date Audit. |
 | `GET /api/v1/compliance/server-ops-cyber-inc-dibnet-cert-or-media-audit` | `compliance:read` | Live Server Cyber-Incident DIBNet Medium-Assurance Cert & 90-Day Forensic-Media Audit. |
+| `GET /api/v1/compliance/server-ops-cyber-insurance-warranties-gap-audit` | `compliance:read` | Live Server Cyber-Insurance MFA, EDR & Immutable-Backup Policy-Warranty Audit. |
 | `GET /api/v1/compliance/server-ops-data-residency-crossborder-or-geo-audit` | `compliance:read` | Live Server Sovereign Data-Residency Cross-Border Flows, Geo-Fencing SCP & Backup-Parity Audit. |
 | `GET /api/v1/compliance/server-ops-db-security-shared-dba-or-nonprod-audit` | `compliance:read` | Live Server Database Shared-DBA Accounts, Non-Prod Anonymization & Critical-Patch Audit. |
 | `GET /api/v1/compliance/server-ops-db-security-tde-kms-or-tls-gap-audit` | `compliance:read` | Live Server Database Cluster TDE KMS-Encryption, TLS-in-Transit & SIEM-Audit Stream Audit. |
+| `GET /api/v1/compliance/server-ops-dcaa-timekeeping-daily-or-prefill-audit` | `compliance:read` | Live Server DCAA Timekeeping Daily-Entry, Pre-Filled/Future & Supervisor-Approval Audit. |
+| `GET /api/v1/compliance/server-ops-dcaa-timekeeping-lcat-or-floor-audit` | `compliance:read` | Live Server DCAA Labor-Category Qualification, Floor-Check & Questioned-Cost Audit. |
 | `GET /api/v1/compliance/server-ops-dcim-cable-missing-label-or-ports-audit` | `compliance:read` | Live Server DCIM Physical-Cable Label & A/B-Port Attribution Audit. |
 | `GET /api/v1/compliance/server-ops-dcim-circuit-invalid-power-spec-audit` | `compliance:read` | Live Server DCIM Power-Circuit Panel, Voltage & Amperage-Spec Audit. |
 | `GET /api/v1/compliance/server-ops-dcim-circuit-invalid-volts-or-amps-audit` | `compliance:read` | Live Server DCIM Power-Circuit Voltage & Amperage Rating Audit. |
@@ -1133,6 +1143,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-ops-email-mtasts-dane-or-phish-click-audit` | `compliance:read` | Live Server Email MTA-STS, DANE TLSA, Lookalike-Spoof & Phishing-Click-Rate Audit. |
 | `GET /api/v1/compliance/server-ops-eol-import-no-sha256-audit` | `compliance:read` | Live Server EOL Catalog Import SHA-256 & Row-Count Integrity Audit. |
 | `GET /api/v1/compliance/server-ops-esc-policy-empty-steps-audit` | `compliance:read` | Live Server Alert Escalation Policy Steps & Group-Owner Audit. |
+| `GET /api/v1/compliance/server-ops-esg-csrd-pue-ewaste-or-scope3-audit` | `compliance:read` | Live Server ESG/CSRD Facility PUE, Scope-3 IT Supply-Chain & R2v3 E-Waste Audit. |
 | `GET /api/v1/compliance/server-ops-esign-missing-meaning-or-obj-hash-audit` | `compliance:read` | Live Server E-Signature Meaning & Signed-Object Hash Binding Audit. |
 | `GET /api/v1/compliance/server-ops-esign-missing-sig-or-hash-audit` | `compliance:read` | Live Server 21 CFR Part 11 E-Signature Cryptographic Hash & Sig Audit. |
 | `GET /api/v1/compliance/server-ops-eu-ai-act-high-risk-oversight-db-audit` | `compliance:read` | Live Server EU AI Act High-Risk EU-DB Registration, Human Oversight & Bias-Drift Audit. |
@@ -1143,9 +1154,15 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-ops-evidence-vault-unmapped-control-audit` | `compliance:read` | Live Server Evidence Vault Artifact Framework & Control Mapping Audit. |
 | `GET /api/v1/compliance/server-ops-evidence-vault-unverified-or-no-sha256-audit` | `compliance:read` | Live Server Evidence Vault Artifact SHA-256 & Verification Audit. |
 | `GET /api/v1/compliance/server-ops-export-controlled-untagged-audit` | `compliance:read` | Live Server Export-Controlled Asset Site & Owner Custody Audit. |
+| `GET /api/v1/compliance/server-ops-export-foci-cui-enclave-or-dibnet-audit` | `compliance:read` | Live Server Export/FOCI CUI FedRAMP-Mod Enclave & DIBNet Incident-Readiness Audit. |
+| `GET /api/v1/compliance/server-ops-export-foci-tcp-or-foreign-access-audit` | `compliance:read` | Live Server ITAR/EAR Export-Control TCP & Unscreened Foreign-National Access Audit. |
 | `GET /api/v1/compliance/server-ops-falcon-host-uncontained-vulns-audit` | `compliance:read` | Live Server EDR Falcon Host Uncontained Spotlight-Vulnerability Audit. |
+| `GET /api/v1/compliance/server-ops-fda-21cfr11-alcoa-capa-or-chg-audit` | `compliance:read` | Live Server FDA GxP ALCOA+ Integrity, Overdue CAPA & Unapproved Change-Control Audit. |
+| `GET /api/v1/compliance/server-ops-fda-21cfr11-esig-trail-or-shared-audit` | `compliance:read` | Live Server FDA 21 CFR Part 11 Tamper-Evident Audit-Trail, 2-Component eSig & Shared-Account Audit. |
 | `GET /api/v1/compliance/server-ops-fedramp-conmon-oscal-or-dev-req-audit` | `compliance:read` | Live Server FedRAMP ConMon OSCAL SSP Currency & Expired Deviation-Request Audit. |
 | `GET /api/v1/compliance/server-ops-fedramp-conmon-poam-or-sig-chg-audit` | `compliance:read` | Live Server FedRAMP ConMon Overdue POA&M & Unapproved Significant-Change Audit. |
+| `GET /api/v1/compliance/server-ops-ferpa-coppa-dsa-vpc-or-ads-gap-audit` | `compliance:read` | Live Server FERPA/COPPA Signed-DSA, Under-13 Parental-Consent & No-Targeted-Ads Audit. |
+| `GET /api/v1/compliance/server-ops-ferpa-coppa-subproc-or-crypto-audit` | `compliance:read` | Live Server FERPA/COPPA Unapproved Subprocessors & Rest/Transit Encryption Audit. |
 | `GET /api/v1/compliance/server-ops-fim-host-silent-or-no-files-audit` | `compliance:read` | Live Server File-Integrity-Monitoring Silent-Agent & Zero-File Baseline Audit. |
 | `GET /api/v1/compliance/server-ops-fin-approval-missing-esign-audit` | `compliance:read` | Live Server Financial Approval Cryptographic E-Signature Binding Audit. |
 | `GET /api/v1/compliance/server-ops-fin-budget-line-no-owner-or-cc-audit` | `compliance:read` | Live Server Financial Budget-Line Owner & Cost-Center Audit. |
@@ -1165,6 +1182,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-ops-finding-open-missing-first-seen-audit` | `compliance:read` | Live Server Open Finding First-Seen Aging-Timestamp Audit. |
 | `GET /api/v1/compliance/server-ops-finding-open-no-last-seen-audit` | `compliance:read` | Live Server Open Critical/High Finding Last-Seen Freshness Audit. |
 | `GET /api/v1/compliance/server-ops-finding-unverified-fix-audit` | `compliance:read` | Live Server Remediated Finding Verification Evidence Audit. |
+| `GET /api/v1/compliance/server-ops-finops-focus-budget-or-norm-gap-audit` | `compliance:read` | Live Server FinOps FOCUS v1.1 Normalization, Budget Overrun & Tag-Compliance Audit. |
+| `GET /api/v1/compliance/server-ops-finops-focus-waste-or-anomaly-audit` | `compliance:read` | Live Server FinOps Idle Cloud Waste, Anomaly-Alert Enablement & Unreconciled Spikes Audit. |
 | `GET /api/v1/compliance/server-ops-flow-conv-cleartext-high-volume-audit` | `compliance:read` | Live Server NetFlow High-Volume Cleartext-Protocol (>=1MB) Conversation Audit. |
 | `GET /api/v1/compliance/server-ops-flow-ctr-link-saturation-audit` | `compliance:read` | Live Server NetFlow Interface >=90% Link-Capacity Saturation Audit. |
 | `GET /api/v1/compliance/server-ops-flow-exporter-orphan-asset-or-zero-pkts-audit` | `compliance:read` | Live Server NetFlow/sFlow Exporter CMDB-Asset & Packet-Telemetry Audit. |
@@ -1173,6 +1192,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-ops-fw-retrieval-failed-or-no-sha-audit` | `compliance:read` | Live Server Firewall Config-Retrieval Failure & SHA-Digest Audit. |
 | `GET /api/v1/compliance/server-ops-gdpr-cpra-dpia-scc-or-dpo-gap-audit` | `compliance:read` | Live Server GDPR/CPRA DPO Appointment, DPIA Completion & Cross-Border SCC/TIA Audit. |
 | `GET /api/v1/compliance/server-ops-gdpr-cpra-dsar-gpc-or-subproc-audit` | `compliance:read` | Live Server GDPR/CPRA Overdue DSARs, GPC Opt-Out & Subprocessor-DPA Gap Audit. |
+| `GET /api/v1/compliance/server-ops-glba-nydfs500-mfa-npi-or-edr-audit` | `compliance:read` | Live Server GLBA / NYDFS 23 NYCRR 500 MFA, NPI Encryption & EDR/SIEM Control Audit. |
+| `GET /api/v1/compliance/server-ops-glba-nydfs500-pam-sla-or-gaps-audit` | `compliance:read` | Live Server GLBA / NYDFS 500 PAM-Vault, 72h Incident / 24h Extortion SLA & Audit-Gap Audit. |
 | `GET /api/v1/compliance/server-ops-grc-impl-missing-narrative-or-na-just-audit` | `compliance:read` | Live Server GRC Control-Implementation Narrative & N/A-Justification Audit. |
 | `GET /api/v1/compliance/server-ops-grc-system-missing-isso-or-ao-audit` | `compliance:read` | Live Server GRC System ISSO, Authorizing-Official & ATO-Expiry Audit. |
 | `GET /api/v1/compliance/server-ops-hipaa-ephi-baa-or-crypto-gap-audit` | `compliance:read` | Live Server HIPAA ePHI Executed-BAA & Rest/Transit Encryption Audit. |
@@ -1183,8 +1204,12 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-ops-host-port-wildcard-bind-unattributed-audit` | `compliance:read` | Live Server Wildcard Listening-Port Process Attribution Audit. |
 | `GET /api/v1/compliance/server-ops-hw-os-eol-breach-audit` | `compliance:read` | Live Server Hardware & OS End-of-Life (EOL) Exposure Audit. |
 | `GET /api/v1/compliance/server-ops-inbound-webhook-no-secret-audit` | `compliance:read` | Live Server Active Inbound Webhook HMAC-Secret Enforcement Audit. |
+| `GET /api/v1/compliance/server-ops-insider-threat-exfil-or-preterm-audit` | `compliance:read` | Live Server Insider-Threat Open Exfil Alerts, HR Pre-Term Alerting & Dual-Person Integrity Audit. |
+| `GET /api/v1/compliance/server-ops-insider-threat-itso-ueba-or-dlp-audit` | `compliance:read` | Live Server Insider-Threat ITSO Designation, UAM/UEBA & USB-DLP Egress Audit. |
 | `GET /api/v1/compliance/server-ops-integrations-hub-unhealthy-audit` | `compliance:read` | Live Server Enabled Integrations-Hub Connector Health-Check Audit. |
 | `GET /api/v1/compliance/server-ops-intel-feed-run-failed-or-no-sha-audit` | `compliance:read` | Live Server Threat-Intel Feed-Run Failure & SHA-256 Audit. |
+| `GET /api/v1/compliance/server-ops-iot-edge-default-creds-or-eol-audit` | `compliance:read` | Live Server IoT/Edge Default-Credentials, EOL Unpatched & Internet-Egress Audit. |
+| `GET /api/v1/compliance/server-ops-iot-edge-signed-ota-vlan-or-8021x-audit` | `compliance:read` | Live Server IoT/Edge Signed-Firmware OTA, Isolated-VLAN & 802.1X/mTLS Coverage Audit. |
 | `GET /api/v1/compliance/server-ops-ip-addr-assigned-no-hostname-or-mac-audit` | `compliance:read` | Live Server Assigned IPAM Address Hostname & MAC-Binding Audit. |
 | `GET /api/v1/compliance/server-ops-ipam-dhcp-lease-conflict-or-no-mac-audit` | `compliance:read` | Live Server IPAM DHCP-Lease Conflict/Abandoned & MAC-Binding Audit. |
 | `GET /api/v1/compliance/server-ops-ipam-dhcp-scope-no-server-or-bounds-audit` | `compliance:read` | Live Server IPAM DHCP-Scope Server & Start/End-IP Bounds Audit. |
@@ -1658,6 +1683,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/govcon-far52219-subcontracting-esrs-goals-audit` | `compliance:read` | Enterprise GovCon Small-Business Subcontracting Plan (FAR 52.219-9 / eSRS ISR & SSR), Socioeconomic Goal Attainment & Flow-Down Compliance auditor |
 | `GET /api/v1/contracts/govcon-gfp-iuid-pmsa-audit` | `compliance:read` | Enterprise GovCon Government-Furnished Property (GFP / FAR 52.245-1), IUID (DFARS 252.211-7003) & DCMA Property Management System (PMSA) Compliance auditor |
 | `GET /api/v1/contracts/govcon-nispom-fcl-dcsa-clearance-scif-audit` | `compliance:read` | Enterprise GovCon Facility Security Clearance (FCL / NISPOM 32 CFR Part 117 / DCSA DISS), Personnel Clearance Reinvestigation, Continuous Vetting & SCIF Safeguarding auditor |
+| `GET /api/v1/contracts/govcon-oci-far95-mitigation-audit` | `compliance:read` | Enterprise GovCon Organizational Conflict of Interest (OCI / FAR Subpart 9.5), Firewall Mitigation Plan & Recusal Compliance auditor |
 | `GET /api/v1/contracts/govcon-sca-dba-prevailing-wage-audit` | `compliance:read` | Enterprise GovCon Service Contract Act (SCA / FAR 52.222-41) & Davis-Bacon Act (DBA / FAR 52.222-6) Prevailing-Wage, Fringe-Benefit & Certified-Payroll Compliance auditor |
 | `GET /api/v1/contracts/govcon-shipley-color-team-ptw-oci-proposal-audit` | `compliance:read` | Enterprise GovCon Capture-to-Win & Shipley Color-Team Proposal Readiness (Gate 1-4 Reviews, Pink/Red/Gold Team Scores, Price-to-Win, OCI Mitigation & Section L/M Compliance) auditor |
 | `GET /api/v1/contracts/gsa-prc-mfc-pricing-audit` | `compliance:read` | Enterprise & GovCon GSA MAS Price Reductions Clause (GSAR 552.238-81 / PRC), Most-Favored-Customer (MFC), IFF (0.75%) & TDR Commercial Sales Practice pricing auditor (JSON or Markdown) |
@@ -2063,6 +2089,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/external-tls13-hsts-ct-monitor-audit/audit` | `compliance:read` | Audit public HTTPS edges for TLS 1.2/1.3 only, AEAD forward-secret ciphers, HSTS preload headers & Certificate Transparency rogue-cert monitoring |
 | `POST /api/v1/network/fcoe-fip-t11-fcf-snooping-san-sec/audit` | `compliance:read` | Enterprise FCoE / FIP (T11 FC-BB-5) FCF Snooping, Rogue-Switch Fabric-Join & Storage-VLAN Isolation Guard |
 | `POST /api/v1/network/fhrp-vrrpv3-hsrpv2-glbp-hijack-sec/audit` | `compliance:read` | Audit FHRP (VRRP v3 / HSRP v2 / GLBP) first-hop gateway hijack defenses: crypto auth, access-port PACL multicast drops, preemption hold-down & BFD failover |
+| `POST /api/v1/network/finger-tcp79-ident-tcp113-sec/audit` | `compliance:read` | Audit perimeter and campus firewalls for blocking legacy Finger TCP 79, Ident/Auth TCP 113 (RFC 1413), and Systat/Netstat TCP 11/15 user-enumeration reconnaissance ports with silent drop and SIEM probe alerting |
 | `POST /api/v1/network/firewall-change-governance-cab/audit` | `compliance:read` | Audit firewall rule pushes for ITSM/CAB tickets, SoD, temp-rule expiry & pre-change risk gates |
 | `POST /api/v1/network/ftp-bounce-rfc2577-alg-sec/audit` | `compliance:read` | Audit perimeter firewalls for FTP Bounce (RFC 2577) third-party PORT/EPRT blocking, passive-port bounds, and SFTP/FTPS migration |
 | `POST /api/v1/network/fw-ha-stateful-failover-parity/audit` | `compliance:read` | Audit firewall HA clusters for encrypted HA1/HA2 sync links, OS/content parity, link/path monitoring & quarterly stateful failover drills |
@@ -2096,13 +2123,16 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/http-altsvc-rfc7838-sec/audit` | `compliance:read` | Audit HTTP Alt-Svc (RFC 7838) origin allowlists, max-age caps, and upstream header stripping on edge proxies and WAFs |
 | `POST /api/v1/network/http-cache-deception-rfc9111-sec/audit` | `compliance:read` | Audit CDN/WAF reverse proxies for RFC 9111 Web Cache Deception path-delimiter defenses, private/no-store enforcement, and Vary hygiene |
 | `POST /api/v1/network/http-clickjacking-xfo-coop-sec/audit` | `compliance:read` | Audit edge WAFs and CDNs for CWE-1021 clickjacking defenses, enforcing X-Frame-Options DENY/SAMEORIGIN paired with CSP frame-ancestors, setting COOP/CORP cross-origin isolation headers, and rejecting legacy ALLOW-FROM |
+| `POST /api/v1/network/http-command-injection-cwe78-sec/audit` | `compliance:read` | Audit edge WAFs and reverse proxies for CWE-78 OS command injection defenses, blocking shell chaining metacharacters, $IFS whitespace evasion, subshell substitution, and reverse-shell payloads across query, body, and headers |
 | `POST /api/v1/network/http-cookie-rfc6265-samesite-sec/audit` | `compliance:read` | Audit edge WAFs and ADCs for RFC 6265bis session cookie flags (Secure, HttpOnly, SameSite=Lax/Strict), __Host- prefix pinning, and cookie-tossing defense |
 | `POST /api/v1/network/http-cors-rfc6454-preflight-sec/audit` | `compliance:read` | Audit API gateways and edge WAFs for strict RFC 6454 CORS Origin allowlisting, blocking null/reflected origins with credentials, and Vary: Origin hygiene |
 | `POST /api/v1/network/http-crlf-splitting-cwe113-sec/audit` | `compliance:read` | Audit edge WAFs and reverse proxies for CWE-113 HTTP CRLF injection and response-splitting defenses, blocking encoded %0d%0a and Unicode line breaks in query/header/redirect parameters, and preventing Set-Cookie cache poisoning |
 | `POST /api/v1/network/http-csp-level3-nonce-frame-sec/audit` | `compliance:read` | Audit edge WAFs and reverse proxies for strict CSP Level 3 script-src nonces, blocking unsafe-inline/unsafe-eval, object-src none, and frame-ancestors clickjacking defense |
+| `POST /api/v1/network/http-deserialization-cwe502-sec/audit` | `compliance:read` | Audit edge WAFs and API gateways for CWE-502 insecure deserialization defenses, blocking Java rO0AB/aced0005 magic bytes, unsigned .NET ViewState/BinaryFormatter, PHP object injection, and Python pickle streams |
 | `POST /api/v1/network/http-early-hints-rfc8297-sec/audit` | `compliance:read` | Audit HTTP 103 Early Hints (RFC 8297) HTTP/1.1 downgrade stripping, Link-header allowlisting, and response-desync guards on edge proxies |
 | `POST /api/v1/network/http-expect-100-rfc9110-sec/audit` | `compliance:read` | Audit WAF and reverse-proxy HTTP Expect: 100-continue (RFC 9110) timeout caps, unknown-expectation 417 rejection, and desync protection |
 | `POST /api/v1/network/http-host-header-rfc9110-vhost-sec/audit` | `compliance:read` | Audit reverse proxies and edge WAFs for RFC 9110 Host allowlisting, rejecting duplicate Host/X-Forwarded-Host overrides, and default-vhost 421/444 drop |
+| `POST /api/v1/network/http-mass-assignment-cwe915-sec/audit` | `compliance:read` | Audit API gateways and edge WAFs for CWE-915 mass assignment and OWASP API3 BOPLA defenses, blocking privileged field injection (isAdmin/role/tenant_id) in JSON PATCH/POST bodies via strict OpenAPI schema allowlisting |
 | `POST /api/v1/network/http-nosql-injection-cwe943-sec/audit` | `compliance:read` | Audit API gateways and edge WAFs for CWE-943 NoSQL operator injection defenses, blocking MongoDB/Elasticsearch $where/$function/$ne/$gt/$regex payloads in JSON and bracketed query parameters, and enforcing strict OpenAPI schema typing |
 | `POST /api/v1/network/http-open-redirect-cwe601-sec/audit` | `compliance:read` | Audit edge WAFs and API gateways for CWE-601 open redirect prevention, strict exact-match OAuth redirect_uri allowlisting, blocking protocol-relative // and backslash bypasses, and denying javascript:/data: redirect schemes |
 | `POST /api/v1/network/http-path-traversal-cwe22-sec/audit` | `compliance:read` | Audit edge WAFs and reverse proxies for CWE-22 path traversal defenses, blocking ../, double-encoded %252e%252e%252f, overlong UTF-8 %c0%af, null-byte %00 truncation, and archive Zip-Slip uploads with RFC 3986 path canonicalization |

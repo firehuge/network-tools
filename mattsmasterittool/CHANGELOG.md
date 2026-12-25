@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 25.4.0-beta.1 (2026-12-25)
+
+### Highlights
+- **1,450 Server + 100 Network = 1,550 Combined Posture (`v2490-server-posture-1450p-deep-govcon-finops-esg-insider-ops`):**
+  - Added `+25` live operational Server Posture pillars (`1426`–`1450`) covering deep GovCon, FinOps, ESG, and insider-threat operations.
+- **Enterprise GovCon OCI (`FAR Subpart 9.5`) Firewall Mitigation Auditor (`v2370-govcon-oci-far95-firewall-mitigation-audit`):**
+  - Added `k_govcon_oci_mitigation_plans` and `GET /api/v1/contracts/govcon-oci-far95-mitigation-audit` auditing CO disclosures, firewall enclaves, NDA attestations, and recusal compliance.
+- **Enterprise Firewall Suite `FWV141A`–`FWV141D` (`v2510-fw-finger79-deserial502-cmdi78-massassign915-suite`):**
+  - Added Legacy Finger (`TCP 79`) / Ident (`TCP 113`) Recon FW, Insecure Deserialization (`CWE-502`) WAF, OS Command Injection (`CWE-78`) Shell WAF, and API Mass Assignment (`CWE-915`) & BOPLA API WAF guards.
+
 ## 25.3.0-beta.1 (2026-12-25)
 
 ### Highlights

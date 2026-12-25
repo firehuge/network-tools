@@ -59,8 +59,8 @@ def test_v2420_1275p_full_schema_endpoints_and_detection():
             from app.p4 import grc
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1425
-            assert len(rollup["pillars"]) == 1425
+            assert rollup["summary"]["pillars_total"] == 1450
+            assert len(rollup["pillars"]) == 1450
 
             con = sqlite3.connect(db_path)
             con.execute(

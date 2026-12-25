@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_oci_mitigation_plans_table()
         ensure_govcon_domestic_sourcing_items_table()
         ensure_govcon_gfp_property_records_table()
         ensure_govcon_prevailing_wage_contracts_table()
@@ -50719,3 +50720,302 @@ def api_contracts_govcon_baa_taa_berry_sourcing_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_baa_taa_berry_sourcing_audit(
         org_id=org_id, regime=p.get("regime") or "", status=p.get("status") or ""))
+
+
+
+
+# ---------------- v23.70 enterprise GovCon Organizational Conflict of Interest (OCI / FAR Subpart 9.5), firewall mitigation plan and recusal compliance auditor ----------------
+GOVCON_OCI_MITIGATION_PLANS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_oci_mitigation_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    plan_code TEXT NOT NULL,
+    contract_or_rfp TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    oci_category TEXT NOT NULL,
+    co_disclosure_submitted INTEGER NOT NULL DEFAULT 1,
+    co_plan_approved INTEGER NOT NULL DEFAULT 1,
+    firewall_enclave_enforced INTEGER NOT NULL DEFAULT 1,
+    nda_attestations_complete INTEGER NOT NULL DEFAULT 1,
+    recusal_list_current INTEGER NOT NULL DEFAULT 1,
+    subcontractor_oci_cleared INTEGER NOT NULL DEFAULT 1,
+    last_audit_date TEXT,
+    open_protest_or_inquiry INTEGER NOT NULL DEFAULT 0,
+    contract_value_usd REAL NOT NULL,
+    ethics_officer TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_oci_mitigation_plans_org_code
+    ON k_govcon_oci_mitigation_plans (org_id, plan_code);
+"""
+
+
+GOVCON_OCI_CATEGORIES = ("UNEQUAL_ACCESS", "BIASED_GROUND_RULES", "IMPAIRED_OBJECTIVITY")
+
+
+GOVCON_OCI_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_OCI_AUDIT_MAX_AGE_DAYS = 365
+
+
+GOVCON_OCI_PENALTIES = {
+    "co_disclosure_missing": 40,
+    "co_approval_pending": 15,
+    "firewall_enclave_breach": 40,
+    "nda_attestations_incomplete": 15,
+    "recusal_list_stale": 10,
+    "subcontractor_oci_uncleared": 30,
+    "annual_oci_audit_overdue": 15,
+    "active_protest_or_inquiry": 35,
+}
+
+
+GOVCON_OCI_NONCOMPLIANT_FLAGS = (
+    "co_disclosure_missing", "firewall_enclave_breach", "subcontractor_oci_uncleared", "active_protest_or_inquiry",
+)
+
+
+GOVCON_OCI_FAR_CLAUSES = [
+    "FAR Subpart 9.5 (OCI)",
+    "FAR 9.504 Contracting officer responsibilities",
+    "FAR 9.505 General rules (OCI)",
+    "FAR 9.505-1 Providing systems engineering and technical direction",
+    "FAR 9.505-2 Preparing specifications or work statements",
+    "FAR 9.505-3 Providing evaluation services",
+    "FAR 9.505-4 Obtaining access to proprietary information",
+    "FAR 9.506 Procedures",
+    "FAR 9.507 Solicitation provisions and contract clause",
+    "FAR 9.508 Examples",
+]
+
+
+def ensure_govcon_oci_mitigation_plans_table() -> None:
+    """Create k_govcon_oci_mitigation_plans if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_OCI_MITIGATION_PLANS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _oci_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _oci_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _oci_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _oci_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_oci_far95_mitigation_audit(org_id=None, category: str = "", status: str = "") -> dict:
+    """Audit GovCon Organizational Conflict of Interest (OCI / FAR Subpart 9.5) mitigation plans for missing Contracting Officer disclosures, pending Contracting Officer plan approvals, firewall enclave breaches, incomplete NDA attestations, stale recusal lists, uncleared subcontractor OCI, annual OCI audits older than 365 days, and active protests or inquiries."""
+    ensure_govcon_oci_mitigation_plans_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _oci_org_int(org_id)
+    category_filter = str(category or "").strip().upper().replace("-", "_").replace(" ", "_")
+    if category_filter not in GOVCON_OCI_CATEGORIES:
+        category_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_OCI_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, plan_code, contract_or_rfp, program_name, oci_category, co_disclosure_submitted, "
+            "co_plan_approved, firewall_enclave_enforced, nda_attestations_complete, recusal_list_current, "
+            "subcontractor_oci_cleared, last_audit_date, open_protest_or_inquiry, contract_value_usd, "
+            "ethics_officer, notes, updated_at "
+            "FROM k_govcon_oci_mitigation_plans WHERE org_id = ? ORDER BY plan_code, id",
+            (org_filter,),
+        )
+
+    plans: list[dict] = []
+    for r in rows:
+        code = str(r.get("plan_code") or "").strip()
+        ref = str(r.get("contract_or_rfp") or "").strip()
+        program = str(r.get("program_name") or "").strip()
+        cat = str(r.get("oci_category") or "").strip().upper()
+        label = f"{code} {program}".strip()
+        disclosed = _oci_flag(r.get("co_disclosure_submitted"), 1)
+        approved = _oci_flag(r.get("co_plan_approved"), 1)
+        firewall_ok = _oci_flag(r.get("firewall_enclave_enforced"), 1)
+        nda_ok = _oci_flag(r.get("nda_attestations_complete"), 1)
+        recusal_ok = _oci_flag(r.get("recusal_list_current"), 1)
+        sub_ok = _oci_flag(r.get("subcontractor_oci_cleared"), 1)
+        protest = _oci_flag(r.get("open_protest_or_inquiry"), 0)
+        audit_raw = str(r.get("last_audit_date") or "").strip()
+        audit_d = _oci_date(audit_raw)
+        audit_age = (today - audit_d).days if audit_d is not None else None
+        value = max(0.0, _oci_float(r.get("contract_value_usd")))
+
+        flags = {
+            "co_disclosure_missing": bool(disclosed == 0),
+            "co_approval_pending": bool(disclosed == 1 and approved == 0),
+            "firewall_enclave_breach": bool(firewall_ok == 0),
+            "nda_attestations_incomplete": bool(nda_ok == 0),
+            "recusal_list_stale": bool(recusal_ok == 0),
+            "subcontractor_oci_uncleared": bool(sub_ok == 0),
+            "annual_oci_audit_overdue": bool(audit_d is None or audit_age > GOVCON_OCI_AUDIT_MAX_AGE_DAYS),
+            "active_protest_or_inquiry": bool(protest == 1),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause):
+            found.append({"code": flag, "severity": severity, "plan_code": code, "program_name": program,
+                          "message": message, "far_clause": clause, "penalty": GOVCON_OCI_PENALTIES[flag]})
+
+        if flags["co_disclosure_missing"]:
+            add("co_disclosure_missing", "critical",
+                f"{label}: OCI disclosure and mitigation plan not submitted to the Contracting Officer",
+                "FAR 9.504 / FAR 9.506")
+        if flags["co_approval_pending"]:
+            add("co_approval_pending", "medium",
+                f"{label}: OCI mitigation plan submitted but Contracting Officer approval is still pending",
+                "FAR 9.506 Procedures")
+        if flags["firewall_enclave_breach"]:
+            add("firewall_enclave_breach", "critical",
+                f"{label}: OCI firewall enclave separating conflicted personnel and information is not enforced",
+                "FAR 9.505-4 Obtaining access to proprietary information")
+        if flags["nda_attestations_incomplete"]:
+            add("nda_attestations_incomplete", "medium",
+                f"{label}: OCI non-disclosure agreement attestations are incomplete for assigned personnel",
+                "FAR 9.505-4 Obtaining access to proprietary information")
+        if flags["recusal_list_stale"]:
+            add("recusal_list_stale", "medium",
+                f"{label}: OCI recusal list is not current", "FAR 9.505 General rules (OCI)")
+        if flags["subcontractor_oci_uncleared"]:
+            add("subcontractor_oci_uncleared", "high",
+                f"{label}: subcontractor or teammate OCI has not been cleared", "FAR Subpart 9.5 (OCI)")
+        if flags["annual_oci_audit_overdue"]:
+            if audit_d is None:
+                detail = "missing" if not audit_raw else f"invalid ({audit_raw})"
+                msg = f"{label}: annual OCI audit date is {detail}"
+            else:
+                msg = (f"{label}: annual OCI audit last performed on {audit_raw} ({audit_age} days ago, "
+                       f"limit {GOVCON_OCI_AUDIT_MAX_AGE_DAYS} days)")
+            add("annual_oci_audit_overdue", "medium", msg, "FAR 9.504 Contracting officer responsibilities")
+        if flags["active_protest_or_inquiry"]:
+            add("active_protest_or_inquiry", "critical",
+                f"{label}: active OCI protest or inquiry is open", "FAR 9.504 / FAR 9.507")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_OCI_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        plan = {
+            "id": int(r["id"]),
+            "org_id": _oci_org_int(r.get("org_id")),
+            "plan_code": code,
+            "contract_or_rfp": ref,
+            "program_name": program,
+            "oci_category": cat,
+            "co_disclosure_submitted": disclosed,
+            "co_plan_approved": approved,
+            "firewall_enclave_enforced": firewall_ok,
+            "nda_attestations_complete": nda_ok,
+            "recusal_list_current": recusal_ok,
+            "subcontractor_oci_cleared": sub_ok,
+            "last_audit_date": audit_raw or None,
+            "days_since_last_audit": audit_age,
+            "annual_audit_max_age_days": GOVCON_OCI_AUDIT_MAX_AGE_DAYS,
+            "open_protest_or_inquiry": protest,
+            "contract_value_usd": value,
+            "ethics_officer": str(r.get("ethics_officer") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        plan.update(flags)
+        plan["findings"] = found
+        plan["finding_count"] = len(found)
+        plan["risk_score"] = risk
+        plan["compliance_status"] = comp
+        plans.append(plan)
+
+    if category_filter:
+        plans = [p for p in plans if p["oci_category"] == category_filter]
+    if status_filter:
+        plans = [p for p in plans if p["compliance_status"] == status_filter]
+
+    findings = [f for p in plans for f in p["findings"]]
+    n = len(plans)
+    compliant_n = sum(1 for p in plans if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in plans if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in plans if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_plans": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "unequal_access_count": sum(1 for p in plans if p["oci_category"] == "UNEQUAL_ACCESS"),
+        "biased_ground_rules_count": sum(1 for p in plans if p["oci_category"] == "BIASED_GROUND_RULES"),
+        "impaired_objectivity_count": sum(1 for p in plans if p["oci_category"] == "IMPAIRED_OBJECTIVITY"),
+        "disclosure_gap_count": sum(1 for p in plans if p["co_disclosure_missing"] or p["co_approval_pending"]),
+        "firewall_gap_count": sum(1 for p in plans if p["firewall_enclave_breach"]),
+        "nda_gap_count": sum(1 for p in plans if p["nda_attestations_incomplete"]),
+        "subcontractor_gap_count": sum(1 for p in plans if p["subcontractor_oci_uncleared"]),
+        "active_protest_count": sum(1 for p in plans if p["active_protest_or_inquiry"]),
+        "total_contract_value_usd": round(sum(p["contract_value_usd"] for p in plans), 2),
+        "at_risk_value_usd": round(sum(p["contract_value_usd"] for p in plans
+                                       if p["compliance_status"] != "compliant"), 2),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in plans) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_OCI_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"category": category_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "plans": plans,
+        "findings": findings,
+        "far_clauses": list(GOVCON_OCI_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-oci-far95-mitigation-audit")
+def api_contracts_govcon_oci_far95_mitigation_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_oci_far95_mitigation_audit(
+        org_id=org_id, category=p.get("category") or "", status=p.get("status") or ""))
