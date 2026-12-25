@@ -59,8 +59,8 @@ def test_v2280_925p_live_ops_endpoints_and_detection():
             from app.p4 import grc
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1300
-            assert len(rollup["pillars"]) == 1300
+            assert rollup["summary"]["pillars_total"] == 1325
+            assert len(rollup["pillars"]) == 1325
 
             # Seed realistic live-ops violations using RFC 5737 test IPs
             con = sqlite3.connect(db_path)

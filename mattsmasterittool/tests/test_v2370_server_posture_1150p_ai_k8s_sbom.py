@@ -59,8 +59,8 @@ def test_v2370_1150p_ai_k8s_sbom_endpoints_and_detection():
             from app.p4 import grc
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1300
-            assert len(rollup["pillars"]) == 1300
+            assert rollup["summary"]["pillars_total"] == 1325
+            assert len(rollup["pillars"]) == 1325
 
             con = sqlite3.connect(db_path)
             con.execute(

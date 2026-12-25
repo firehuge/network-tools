@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 24.6.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Server Posture 1,325P / 1,425 Combined (`v2440-server-posture-1325p-deep-zero-trust-compliance-audit`):**
+  - Added Server Posture pillars `1301`–`1325` covering deep Zero Trust & compliance audits (`1,325 Server + 100 Network = 1,425 Combined Posture`).
+- **Certification Pack v24 & 4 Buyer GTM / Testing Matrix Docs Refresh (`v2310-cert-pack-v24-landmark-240-gtm-refresh`):**
+  - Added `v24_milestone` and `v24_subcontracting_cpars_evms_nispom_rollups` to `GET /api/v1/exec/enterprise-certification-pack`.
+  - Refreshed `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, `docs/EXECUTIVE-OVERVIEW.md`, `docs/COMPETITIVE-BATTLECARD.md`, and `docs/TESTING-MATRIX.md`.
+
 ## 24.5.0-beta.1 (2026-12-25)
 
 ### Highlights (Ed25519-Signed Landmark Release — 1,400 Combined Posture)

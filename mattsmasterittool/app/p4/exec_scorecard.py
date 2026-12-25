@@ -4196,6 +4196,93 @@ def v23_shipley_dcaa_ma_ai_rollups(org_id=None):
     return out
 
 
+
+
+V24_MILESTONE = "24.0.0-beta.1"
+V24_FRAMEWORKS_ADDED = [
+    "FAR 52.219-9 / eSRS Small Business Subcontracting & Flow-Downs",
+    "FAR 42.15 CPARS / FAPIIS Past Performance & Cure-Notice Guard",
+    "ANSI/EIA-748 & DFARS 252.234-7002 EVMS CPI/SPI & IBR Governance",
+    "32 CFR Part 117 NISPOM FCL / DCSA SVA / DISS CV & ICD 705 SCIF",
+]
+# Fixed statements per register (table names are never built at runtime). Each entry is
+# (scoped to the caller organization, whole register). A register that is not provisioned yet counts as zero.
+V24_SQL = {
+    "subcontracting_plan_count": (
+        "SELECT COUNT(*) AS n FROM k_govcon_subcontracting_plans WHERE org_id = ?",
+        "SELECT COUNT(*) AS n FROM k_govcon_subcontracting_plans",
+    ),
+    "subcontracting_total_dollars_usd": (
+        "SELECT COALESCE(SUM(total_subcontract_dollars_usd), 0.0) AS n FROM k_govcon_subcontracting_plans WHERE org_id = ?",
+        "SELECT COALESCE(SUM(total_subcontract_dollars_usd), 0.0) AS n FROM k_govcon_subcontracting_plans",
+    ),
+    "cpars_evaluation_count": (
+        "SELECT COUNT(*) AS n FROM k_govcon_cpars_evaluations WHERE org_id = ?",
+        "SELECT COUNT(*) AS n FROM k_govcon_cpars_evaluations",
+    ),
+    "cpars_contract_value_usd": (
+        "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_cpars_evaluations WHERE org_id = ?",
+        "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_cpars_evaluations",
+    ),
+    "evms_program_count": (
+        "SELECT COUNT(*) AS n FROM k_govcon_evms_programs WHERE org_id = ?",
+        "SELECT COUNT(*) AS n FROM k_govcon_evms_programs",
+    ),
+    "evms_total_bac_usd": (
+        "SELECT COALESCE(SUM(bac_usd), 0.0) AS n FROM k_govcon_evms_programs WHERE org_id = ?",
+        "SELECT COALESCE(SUM(bac_usd), 0.0) AS n FROM k_govcon_evms_programs",
+    ),
+    "nispom_facility_count": (
+        "SELECT COUNT(*) AS n FROM k_govcon_nispom_facilities WHERE org_id = ?",
+        "SELECT COUNT(*) AS n FROM k_govcon_nispom_facilities",
+    ),
+    "nispom_cleared_personnel": (
+        "SELECT COALESCE(SUM(cleared_personnel_count), 0) AS n FROM k_govcon_nispom_facilities WHERE org_id = ?",
+        "SELECT COALESCE(SUM(cleared_personnel_count), 0) AS n FROM k_govcon_nispom_facilities",
+    ),
+}
+V24_INT_KEYS = (
+    "subcontracting_plan_count", "cpars_evaluation_count", "evms_program_count",
+    "nispom_facility_count", "nispom_cleared_personnel",
+)
+V24_USD_KEYS = ("subcontracting_total_dollars_usd", "cpars_contract_value_usd", "evms_total_bac_usd")
+
+
+def _v24_value(key, org):
+    """Run one fixed v24 rollup query; a missing register or any query error counts as zero."""
+    if org is False:
+        return 0
+    try:
+        scoped, whole = V24_SQL[key]
+        rows = q(scoped, (org,)) if isinstance(org, int) else q(whole)
+        rows = [dict(r) for r in rows]
+        val = rows[0]["n"] if rows else 0
+        if key in V24_INT_KEYS:
+            return int(val or 0)
+        return round(float(val or 0.0), 2)
+    except Exception:
+        return 0 if key in V24_INT_KEYS else 0.0
+
+
+def v24_subcontracting_cpars_evms_nispom_rollups(org_id=None):
+    """Live 24.0.0-beta.1 Ed25519-signed landmark rollups for the caller's organization: FAR 52.219-9 / eSRS small business subcontracting plans and subcontract dollars, FAR 42.15 CPARS / FAPIIS past performance evaluations and contract value, ANSI/EIA-748 & DFARS 252.234-7002 EVMS programs and budget at completion, and 32 CFR Part 117 NISPOM facilities and cleared personnel, beside the dynamic server, network and combined posture pillar counts. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    srv = _server_posture_pillars()
+    net = _network_posture_domains()
+    out = {
+        "signed_landmark_version": V24_MILESTONE,
+        "cert_pack_tier": "v24",
+        "server_posture_pillars": srv,
+        "network_posture_pillars": net,
+        "combined_posture_pillars": srv + net,
+    }
+    for key in V24_SQL:
+        out[key] = _v24_value(key, org)
+    out["frameworks_added"] = list(V24_FRAMEWORKS_ADDED)
+    out["org_id"] = org if isinstance(org, int) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -4232,6 +4319,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v21 = v21_zta_ssdf_sec_rollups(org_id)
     v22 = v22_kev_pqc_finops_cscrm_rollups(org_id)
     v23 = v23_shipley_dcaa_ma_ai_rollups(org_id)
+    v24 = v24_subcontracting_cpars_evms_nispom_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -4291,6 +4379,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v21_milestone": V21_MILESTONE,
         "v22_milestone": V22_MILESTONE,
         "v23_milestone": V23_MILESTONE,
+        "v24_milestone": V24_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -4342,6 +4431,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v22_kev_pqc_finops_cscrm_rollups": v22,
         "total_v22_records": v22["total_v22_records"],
         "v23_shipley_dcaa_ma_ai_rollups": v23,
+        "v24_subcontracting_cpars_evms_nispom_rollups": v24,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
