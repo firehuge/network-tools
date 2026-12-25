@@ -55700,6 +55700,105 @@
         ]
       }
     },
+    "/api/v1/network/bastion-jumpbox-pam-session/audit": {
+      "post": {
+        "description": "Evaluates privileged administrative boundaries against NIST AC-6 and PCI-DSS 4.0 Req 8.3.",
+        "operationId": "auditBastionJumpboxPamSession",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bastion_id": {
+                      "description": "Bastion or PAM gateway identifier",
+                      "type": "string"
+                    },
+                    "direct_internet_ssh_rdp_blocked": {
+                      "description": "Direct internet SSH/RDP to internal hosts blocked",
+                      "type": "boolean"
+                    },
+                    "dual_control_breakglass": {
+                      "description": "Dual-control approval required for break-glass admin access",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified bastion/PAM boundary gaps",
+                      "type": "array"
+                    },
+                    "jit_ephemeral_creds": {
+                      "description": "Just-In-Time (JIT) ephemeral admin credentials enforced",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "Bastion/PAM boundary score (0-100)",
+                      "type": "integer"
+                    },
+                    "session_recording_immutable": {
+                      "description": "Full keystroke/video session recording stored immutably",
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit PAM bastions for zero direct SSH/RDP, JIT ephemeral creds, immutable recording & break-glass",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bgp-flowspec-rtbh-ddos/audit": {
       "post": {
         "description": "Audits Cisco IOS-XR, Juniper Junos, Arista EOS, and scrubbing centers for RFC 8955 FlowSpec origin validation, TCAM max-prefix caps, RFC 7999 RTBH/scrubbing triggers, BCP 38 uRPF anti-spoofing, NetFlow/IPFIX anomaly detection, and SIEM logging.",
@@ -59039,6 +59138,109 @@
           }
         ],
         "summary": "Audit Secure Email Gateway, DMARC/SPF/DKIM, MTA-STS & DANE (CISA BOD 18-01)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/email-gateway-smtp-tls-dmarc/audit": {
+      "post": {
+        "description": "Evaluates email security gateways against CISA BOD 18-01 and NIST SP 800-177r1.",
+        "operationId": "auditEmailGatewaySmtpTlsDmarc",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dane_tlsa_published": {
+                      "description": "DNSSEC-backed DANE TLSA record published",
+                      "type": "boolean"
+                    },
+                    "dkim_key_bits": {
+                      "description": "DKIM signing key size in bits",
+                      "type": "integer"
+                    },
+                    "dmarc_policy": {
+                      "description": "DMARC policy (reject/quarantine/none)",
+                      "type": "string"
+                    },
+                    "domain_gateway": {
+                      "description": "Mail domain or SEG cluster identifier",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified email gateway gaps",
+                      "type": "array"
+                    },
+                    "mta_sts_enforced": {
+                      "description": "MTA-STS (RFC 8461) enforce mode & TLS 1.2+ enabled",
+                      "type": "boolean"
+                    },
+                    "open_relay_blocked": {
+                      "description": "External unauthenticated open-relay blocked",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "Email perimeter security score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit perimeter email gateways for DMARC p=reject, MTA-STS, DANE, DKIM-2048 & open-relay blocking",
         "tags": [
           "Firewall"
         ]
@@ -73765,6 +73967,109 @@
         ]
       }
     },
+    "/api/v1/network/voip-sip-tls-srtp-sbc/audit": {
+      "post": {
+        "description": "Evaluates enterprise voice perimeters against NIST SP 800-58 and DISA UC STIG.",
+        "operationId": "auditVoipSipTlsSrtpSbc",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified VoIP/SBC gaps",
+                      "type": "array"
+                    },
+                    "sbc_id": {
+                      "description": "SBC or voice gateway identifier",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "VoIP/SBC security score (0-100)",
+                      "type": "integer"
+                    },
+                    "sip_alg_disabled": {
+                      "description": "Legacy firewall SIP ALG disabled to prevent mangling/bypass",
+                      "type": "boolean"
+                    },
+                    "sip_tls_enforced": {
+                      "description": "SIP signaling encrypted with TLS (TCP/5061)",
+                      "type": "boolean"
+                    },
+                    "srtp_media_enforced": {
+                      "description": "Voice media encrypted with SRTP",
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    },
+                    "toll_fraud_limits_enabled": {
+                      "description": "International/premium toll-fraud rate limits enabled",
+                      "type": "boolean"
+                    },
+                    "voip_vlan_isolated": {
+                      "description": "VoIP VLAN strictly isolated from corporate data VLANs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit VoIP SBCs for SIP-TLS, SRTP media encryption, VoIP VLAN isolation, toll-fraud & SIP ALG",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/vpn-audit": {
       "get": {
         "description": "Audits PAN-OS (GlobalProtect & IKE/IPsec), FortiGate (IPsec & SSL-VPN), Junos, pfSense, and Cisco IOS-XE/FTD configs for IKEv1/aggressive mode, weak DH groups (1/2/5), weak ciphers/hashes (DES/3DES/MD5/SHA-1), missing PFS, PSK auth, and MFA-less or split-tunnel remote access.",
@@ -74689,6 +74994,105 @@
           }
         ],
         "summary": "Audit Direct Connect, ExpressRoute, Interconnect & MPLS WAN security (NIST SC-7/SC-8)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/wan-mpls-macsec-encryption/audit": {
+      "post": {
+        "description": "Evaluates inter-site link encryption against NSA CSfC, FIPS 140-3, and NIST SC-8.",
+        "operationId": "auditWanMplsMacsecEncryption",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "carrier_diverse_dual_homed": {
+                      "description": "Physically diverse dual-carrier redundancy verified",
+                      "type": "boolean"
+                    },
+                    "circuit_id": {
+                      "description": "WAN/DCI circuit identifier",
+                      "type": "string"
+                    },
+                    "encryption_mode": {
+                      "description": "Transit encryption (MACsec-GCM-256/IPsec-IKEv2-GCM256/none)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified WAN/DCI link encryption gaps",
+                      "type": "array"
+                    },
+                    "key_rotation_hours": {
+                      "description": "Automatic MKA/IKE key rekey interval in hours",
+                      "type": "integer"
+                    },
+                    "link_type": {
+                      "description": "Circuit type (dark_fiber/dci/mpls/wavelength)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "WAN/DCI link encryption score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit WAN MPLS, dark-fiber & DCI circuits for MACsec/IPsec GCM-256, <=24h rekey & carrier diversity",
         "tags": [
           "Firewall"
         ]

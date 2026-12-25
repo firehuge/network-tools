@@ -172,6 +172,10 @@ from . import fw_ips_ids_signature_tuning_auditor as FWIPST
 from . import fw_dhcp_snooping_arp_ndp_spoof_auditor as FWDAIS
 from . import fw_bgp_ospf_routing_auth_bfd_auditor as FWRTAU
 from . import fw_network_asset_shadow_iot_discovery_auditor as FWSIOT
+from . import fw_email_gateway_smtp_tls_dmarc_auditor as FWSEGM
+from . import fw_voip_sip_tls_srtp_sbc_auditor as FWSBCV
+from . import fw_bastion_jumpbox_pam_session_auditor as FWPAMB
+from . import fw_wan_mpls_macsec_link_encryption_auditor as FWMACS
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
 from . import fw_snmp_telemetry_security as FWSNMP
@@ -651,6 +655,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/dhcp-snooping-arp-ndp-spoof/audit"): _I("auditDhcpSnoopingArpNdpSpoof", "Audit access VLANs for DHCP Snooping, Dynamic ARP Inspection, IP Source Guard & IPv6 SAVI", "compliance:read", "Firewall", FWDAIS.COLS_FIRST_HOP_SPOOF, desc="Evaluates first-hop Layer-2/Layer-3 anti-spoofing defenses against NIST SC-7 and CIS L2 Benchmarks."),
     ("POST", "/api/v1/network/routing-protocol-auth-bfd/audit"): _I("auditRoutingProtocolAuthBfd", "Audit BGP/OSPF/IS-IS peering for TCP-AO/HMAC-SHA256 auth, GTSM TTL security, max-prefix & BFD", "compliance:read", "Firewall", FWRTAU.COLS_ROUTING_AUTH, desc="Evaluates L3 routing control-plane security against DISA STIG Router L3 and RFC 7454."),
     ("POST", "/api/v1/network/shadow-iot-unmanaged-asset/audit"): _I("auditShadowIotUnmanagedAsset", "Audit network zones for unmanaged endpoints, rogue NAT/APs, IoT VLAN isolation & auto-quarantine", "compliance:read", "Firewall", FWSIOT.COLS_SHADOW_IOT, desc="Evaluates asset visibility and shadow IoT containment against CISA BOD 23-01 and NIST CM-8."),
+    ("POST", "/api/v1/network/email-gateway-smtp-tls-dmarc/audit"): _I("auditEmailGatewaySmtpTlsDmarc", "Audit perimeter email gateways for DMARC p=reject, MTA-STS, DANE, DKIM-2048 & open-relay blocking", "compliance:read", "Firewall", FWSEGM.COLS_EMAIL_GW, desc="Evaluates email security gateways against CISA BOD 18-01 and NIST SP 800-177r1."),
+    ("POST", "/api/v1/network/voip-sip-tls-srtp-sbc/audit"): _I("auditVoipSipTlsSrtpSbc", "Audit VoIP SBCs for SIP-TLS, SRTP media encryption, VoIP VLAN isolation, toll-fraud & SIP ALG", "compliance:read", "Firewall", FWSBCV.COLS_VOIP_SBC, desc="Evaluates enterprise voice perimeters against NIST SP 800-58 and DISA UC STIG."),
+    ("POST", "/api/v1/network/bastion-jumpbox-pam-session/audit"): _I("auditBastionJumpboxPamSession", "Audit PAM bastions for zero direct SSH/RDP, JIT ephemeral creds, immutable recording & break-glass", "compliance:read", "Firewall", FWPAMB.COLS_BASTION_PAM, desc="Evaluates privileged administrative boundaries against NIST AC-6 and PCI-DSS 4.0 Req 8.3."),
+    ("POST", "/api/v1/network/wan-mpls-macsec-encryption/audit"): _I("auditWanMplsMacsecEncryption", "Audit WAN MPLS, dark-fiber & DCI circuits for MACsec/IPsec GCM-256, <=24h rekey & carrier diversity", "compliance:read", "Firewall", FWMACS.COLS_WAN_MACSEC, desc="Evaluates inter-site link encryption against NSA CSfC, FIPS 140-3, and NIST SC-8."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1436,6 +1444,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/dhcp-snooping-arp-ndp-spoof/audit"): {c[0]: True for c in FWDAIS.COLS_FIRST_HOP_SPOOF},
     ("POST", "/api/v1/network/routing-protocol-auth-bfd/audit"): {c[0]: True for c in FWRTAU.COLS_ROUTING_AUTH},
     ("POST", "/api/v1/network/shadow-iot-unmanaged-asset/audit"): {c[0]: True for c in FWSIOT.COLS_SHADOW_IOT},
+    ("POST", "/api/v1/network/email-gateway-smtp-tls-dmarc/audit"): {c[0]: True for c in FWSEGM.COLS_EMAIL_GW},
+    ("POST", "/api/v1/network/voip-sip-tls-srtp-sbc/audit"): {c[0]: True for c in FWSBCV.COLS_VOIP_SBC},
+    ("POST", "/api/v1/network/bastion-jumpbox-pam-session/audit"): {c[0]: True for c in FWPAMB.COLS_BASTION_PAM},
+    ("POST", "/api/v1/network/wan-mpls-macsec-encryption/audit"): {c[0]: True for c in FWMACS.COLS_WAN_MACSEC},
     ("POST", "/api/v1/network/split-tunnel-local-breakout/audit"): {c[0]: True for c in FWST.COLS_SPLIT_TUNNEL_BREAKOUT},
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): {c[0]: True for c in FWMAC.COLS_MACSEC_LINK_ENCRYPTION},
     ("POST", "/api/v1/network/api-gateway-mtls/audit"): {c[0]: True for c in FWAGW.COLS_API_GATEWAY_MTLS},
