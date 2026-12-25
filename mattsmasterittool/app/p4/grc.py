@@ -2685,6 +2685,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_audit_pbc_overdue_and_window_readiness_audit", "Active Audit Window PBC Overdue & Evidence Gaps", "Audit Readiness / Evidence Collection", "/api/v1/compliance/server-audit-pbc-overdue-and-window-readiness-audit", lambda: audit_server_audit_pbc_overdue_and_window_readiness_audit()),
         ("server_auth_lockout_and_stepup_failure_audit", "Authentication Lockout Storms & AD Step-Up Failures", "Identity Defense / Brute-Force Protection", "/api/v1/compliance/server-auth-lockout-and-stepup-failure-audit", lambda: audit_server_auth_lockout_and_stepup_failure_audit()),
         ("server_vuln_scanner_target_and_high_cvss_audit", "Vulnerability Scanner Target Health & High-CVSS Exposure", "Vulnerability Management / Patch SLA", "/api/v1/compliance/server-vuln-scanner-target-and-high-cvss-audit", lambda: audit_server_vuln_scanner_target_and_high_cvss_audit()),
+        ("server_audit_bundle_signing_and_anchor_audit", "Audit Bundle Signing & Tamper-Evident Anchor Chain", "Audit Integrity / Cryptographic Provenance", "/api/v1/compliance/server-audit-bundle-signing-and-anchor-audit", lambda: audit_server_audit_bundle_signing_and_anchor_audit()),
+        ("server_vendor_attestation_expiry_and_risk_audit", "Vendor Attestation Expiry & Critical Risk Cadence", "Third-Party Risk / Vendor Governance", "/api/v1/compliance/server-vendor-attestation-expiry-and-risk-audit", lambda: audit_server_vendor_attestation_expiry_and_risk_audit()),
+        ("server_webauthn_passkey_hygiene_and_revocation_audit", "WebAuthn / FIDO2 Passkey Hygiene & Revocation", "Phishing-Resistant MFA / Passkey Governance", "/api/v1/compliance/server-webauthn-passkey-hygiene-and-revocation-audit", lambda: audit_server_webauthn_passkey_hygiene_and_revocation_audit()),
+        ("server_agent_script_host_allow_custom_and_nic_audit", "Agent Custom-Script Host Guardrails & NIC Link State", "Endpoint Execution Control / Host Networking", "/api/v1/compliance/server-agent-script-host-allow-custom-and-nic-audit", lambda: audit_server_agent_script_host_allow_custom_and_nic_audit()),
+        ("server_ai_eval_golden_citation_and_regression_audit", "AI Golden-Set Evaluation, Citation & Regression", "AI Governance / NIST AI RMF", "/api/v1/compliance/server-ai-eval-golden-citation-and-regression-audit", lambda: audit_server_ai_eval_golden_citation_and_regression_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -10906,6 +10911,398 @@ async def api_server_vuln_scanner_target_and_high_cvss_audit(request: Request, f
     from . import tenancy as _ten
     _ten.api_auth(request, "compliance:read")
     data = audit_server_vuln_scanner_target_and_high_cvss_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 266: Audit Bundle Signing & Tamper-Evident Anchor Chain ───────────
+def audit_server_audit_bundle_signing_and_anchor_audit() -> dict:
+    """Audit audit_bundle_runs for unsigned bundles/missing digests and audit_anchors for unsigned or stale anchors."""
+    import datetime as _dt
+    from ..db import q as _q
+
+    cutoff_30d = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=30)).isoformat()
+    bundles = _q(
+        "SELECT id, bundle_id, filename, bundle_sha256, manifest_sha256, signed, signer_fingerprint, created_at "
+        "FROM audit_bundle_runs ORDER BY id DESC LIMIT 100"
+    )
+    anchors = _q("SELECT id, ts, last_id, head_hash, sig, alg FROM audit_anchors ORDER BY id DESC LIMIT 50")
+    findings = []
+    unsigned_bundles = 0
+    unsigned_anchors = 0
+
+    for b in bundles:
+        if not b.get("signed") or not (b.get("signer_fingerprint") or "").strip():
+            unsigned_bundles += 1
+            findings.append({
+                "severity": "high",
+                "code": "AUDIT_BUNDLE_UNSIGNED",
+                "resource": b.get("bundle_id") or b.get("filename") or f"bundle:{b.get('id')}",
+                "detail": f"Audit bundle '{b.get('filename')}' exported without cryptographic signature.",
+                "remediation": "Enable Ed25519 bundle signing for non-repudiation (NIST AU-10).",
+            })
+        if not (b.get("bundle_sha256") or "").strip() or not (b.get("manifest_sha256") or "").strip():
+            findings.append({
+                "severity": "high",
+                "code": "AUDIT_BUNDLE_DIGEST_MISSING",
+                "resource": b.get("bundle_id") or f"bundle:{b.get('id')}",
+                "detail": f"Audit bundle '{b.get('filename')}' missing bundle_sha256 or manifest_sha256.",
+                "remediation": "Compute and persist SHA-256 digests for every audit export.",
+            })
+
+    for a in anchors:
+        if not (a.get("sig") or "").strip() or not (a.get("head_hash") or "").strip():
+            unsigned_anchors += 1
+            findings.append({
+                "severity": "critical",
+                "code": "AUDIT_ANCHOR_UNSIGNED",
+                "resource": f"anchor:{a.get('id')}",
+                "detail": f"Audit anchor #{a.get('id')} missing signature or head_hash (alg={a.get('alg') or 'none'}).",
+                "remediation": "Re-sign tamper-evident audit anchor chain (NIST AU-9).",
+            })
+    if anchors and (anchors[0].get("ts") or "") < cutoff_30d:
+        findings.append({
+            "severity": "medium",
+            "code": "AUDIT_ANCHOR_STALE",
+            "resource": f"anchor:{anchors[0].get('id')}",
+            "detail": f"Latest audit anchor timestamp is older than 30 days ({anchors[0].get('ts')}).",
+            "remediation": "Rotate/emit a fresh tamper-evident audit anchor checkpoint.",
+        })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_audit_bundle_signing_and_anchor_audit",
+        "title": "Audit Bundle Signing & Tamper-Evident Anchor Chain Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "bundles_checked": len(bundles),
+            "anchors_checked": len(anchors),
+            "unsigned_bundles": unsigned_bundles,
+            "unsigned_anchors": unsigned_anchors,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-audit-bundle-signing-and-anchor-audit")
+async def api_server_audit_bundle_signing_and_anchor_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_audit_bundle_signing_and_anchor_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 267: Vendor Attestation Expiry & Critical Risk Cadence ────────────
+def audit_server_vendor_attestation_expiry_and_risk_audit() -> dict:
+    """Audit vendor_attestations for expired SOC2/ISO reports and vendor_risk_profiles for overdue critical reviews."""
+    import datetime as _dt
+    from ..db import q as _q
+
+    today = _dt.datetime.now(_dt.timezone.utc).date().isoformat()
+    atts = _q(
+        "SELECT id, vendor_id, attestation_type, issuer, expires_date, sha256 FROM vendor_attestations"
+    )
+    profs = _q(
+        "SELECT id, vendor_name, criticality, owner_name, review_cadence_days, last_reviewed_at, status "
+        "FROM vendor_risk_profiles"
+    )
+    findings = []
+    expired_atts = 0
+    overdue_critical = 0
+
+    for a in atts:
+        exp = (a.get("expires_date") or "").strip()
+        if exp and exp < today:
+            expired_atts += 1
+            findings.append({
+                "severity": "high",
+                "code": "VENDOR_ATTESTATION_EXPIRED",
+                "resource": f"vendor:{a.get('vendor_id')}:{a.get('attestation_type')}",
+                "detail": f"Vendor #{a.get('vendor_id')} {a.get('attestation_type')} attestation expired on {exp}.",
+                "remediation": "Collect renewed SOC 2 Type II / ISO 27001 attestation and bridge letter (NIST SR-6).",
+            })
+        if not (a.get("sha256") or "").strip():
+            findings.append({
+                "severity": "medium",
+                "code": "VENDOR_ATTESTATION_UNHASHED",
+                "resource": f"vendor:{a.get('vendor_id')}:{a.get('attestation_type')}",
+                "detail": f"Vendor attestation #{a.get('id')} lacks SHA-256 integrity hash.",
+                "remediation": "Store SHA-256 digest of uploaded attestation artifact.",
+            })
+
+    now_dt = _dt.datetime.now(_dt.timezone.utc).date()
+    for p in profs:
+        if (p.get("status") or "").lower() != "active":
+            continue
+        crit = (p.get("criticality") or "").lower()
+        cadence = int(p.get("review_cadence_days") or 365)
+        lr = (p.get("last_reviewed_at") or "").strip()[:10]
+        is_overdue = not lr
+        if lr:
+            try:
+                is_overdue = (now_dt - _dt.date.fromisoformat(lr)).days > cadence
+            except Exception:
+                is_overdue = True
+        if is_overdue and crit in ("critical", "high"):
+            overdue_critical += 1
+            findings.append({
+                "severity": "critical" if crit == "critical" else "high",
+                "code": "VENDOR_RISK_REVIEW_OVERDUE",
+                "resource": p.get("vendor_name") or f"vendor:{p.get('id')}",
+                "detail": f"{crit.title()} vendor '{p.get('vendor_name')}' review overdue (last_reviewed_at={lr or 'never'}, cadence={cadence}d).",
+                "remediation": "Complete annual third-party risk reassessment (NIST SA-9).",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_vendor_attestation_expiry_and_risk_audit",
+        "title": "Vendor Attestation Expiry & Critical Risk Cadence Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "attestations_checked": len(atts),
+            "profiles_checked": len(profs),
+            "expired_attestations": expired_atts,
+            "overdue_critical_vendors": overdue_critical,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-vendor-attestation-expiry-and-risk-audit")
+async def api_server_vendor_attestation_expiry_and_risk_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vendor_attestation_expiry_and_risk_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 268: WebAuthn / FIDO2 Passkey Hygiene & Revocation ────────────────
+def audit_server_webauthn_passkey_hygiene_and_revocation_audit() -> dict:
+    """Audit webauthn_credentials for stale unused passkeys and uncleaned revoked keys."""
+    import datetime as _dt
+    from ..db import q as _q
+
+    cutoff_180d = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=180)).isoformat()
+    creds = _q(
+        "SELECT id, user_id, cred_id, alg, sign_count, label, created_at, last_used_at, revoked_at "
+        "FROM webauthn_credentials"
+    )
+    findings = []
+    stale_keys = 0
+    revoked_keys = 0
+
+    for c in creds:
+        label = c.get("label") or f"cred:{c.get('id')}"
+        if c.get("revoked_at"):
+            revoked_keys += 1
+            continue
+        lu = (c.get("last_used_at") or "").strip()
+        ca = (c.get("created_at") or "").strip()
+        if (lu and lu < cutoff_180d) or (not lu and ca and ca < cutoff_180d):
+            stale_keys += 1
+            findings.append({
+                "severity": "medium",
+                "code": "WEBAUTHN_PASSKEY_STALE",
+                "resource": f"user:{c.get('user_id')}:{label}",
+                "detail": f"Active FIDO2/WebAuthn passkey '{label}' unused for >180 days (last_used={lu or 'never'}).",
+                "remediation": "Re-attest or revoke dormant hardware security keys (NIST IA-2(6)).",
+            })
+        if int(c.get("sign_count") or 0) == 0 and lu:
+            findings.append({
+                "severity": "high",
+                "code": "WEBAUTHN_ZERO_SIGN_COUNT_USED",
+                "resource": f"user:{c.get('user_id')}:{label}",
+                "detail": f"Passkey '{label}' shows last_used_at={lu} with sign_count=0 (possible cloned or non-incrementing authenticator).",
+                "remediation": "Verify authenticator attestation and replace non-compliant security key.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_webauthn_passkey_hygiene_and_revocation_audit",
+        "title": "WebAuthn / FIDO2 Passkey Hygiene & Revocation Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "credentials_checked": len(creds),
+            "stale_keys": stale_keys,
+            "revoked_keys": revoked_keys,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-webauthn-passkey-hygiene-and-revocation-audit")
+async def api_server_webauthn_passkey_hygiene_and_revocation_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_webauthn_passkey_hygiene_and_revocation_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 269: Agent Custom-Script Host Guardrails & NIC Link State ─────────
+def audit_server_agent_script_host_allow_custom_and_nic_audit() -> dict:
+    """Audit agent_script_hosts for unrestricted custom script execution/excessive timeouts and agent_nics link anomalies."""
+    from ..db import q as _q
+
+    hosts = _q("SELECT id, asset_id, enabled, allow_custom, max_timeout_sec, updated_by FROM agent_script_hosts")
+    nics = _q("SELECT id, asset_id, iface, mac, state, mtu FROM agent_nics")
+    findings = []
+    custom_enabled = 0
+    down_nics = 0
+
+    for h in hosts:
+        if h.get("enabled") and h.get("allow_custom"):
+            custom_enabled += 1
+            findings.append({
+                "severity": "high",
+                "code": "AGENT_CUSTOM_SCRIPT_EXEC_ENABLED",
+                "resource": f"asset:{h.get('asset_id')}",
+                "detail": f"Asset #{h.get('asset_id')} allows arbitrary custom agent script execution (allow_custom=1).",
+                "remediation": "Restrict agent execution to signed/approved runbook catalog scripts (NIST CM-7 / AC-6).",
+            })
+        if h.get("enabled") and int(h.get("max_timeout_sec") or 0) > 600:
+            findings.append({
+                "severity": "medium",
+                "code": "AGENT_SCRIPT_TIMEOUT_EXCESSIVE",
+                "resource": f"asset:{h.get('asset_id')}",
+                "detail": f"Asset #{h.get('asset_id')} max_timeout_sec={h.get('max_timeout_sec')} exceeds 600s guardrail.",
+                "remediation": "Cap remote agent script timeout at <= 600 seconds.",
+            })
+
+    for n in nics:
+        st = (n.get("state") or "").lower()
+        iface = n.get("iface") or f"nic:{n.get('id')}"
+        if st in ("down", "error", "lowerlayerdown") and iface != "lo":
+            down_nics += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AGENT_HOST_NIC_DOWN",
+                "resource": f"asset:{n.get('asset_id')}:{iface}",
+                "detail": f"Host NIC '{iface}' on asset #{n.get('asset_id')} reports state={n.get('state')}.",
+                "remediation": "Verify physical/virtual link redundancy or decommission unused NIC.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_agent_script_host_allow_custom_and_nic_audit",
+        "title": "Agent Custom-Script Host Guardrails & NIC Link State Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "script_hosts_checked": len(hosts),
+            "nics_checked": len(nics),
+            "custom_script_hosts": custom_enabled,
+            "down_nics": down_nics,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-agent-script-host-allow-custom-and-nic-audit")
+async def api_server_agent_script_host_allow_custom_and_nic_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_agent_script_host_allow_custom_and_nic_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 270: AI Golden-Set Evaluation, Citation & Regression ──────────────
+def audit_server_ai_eval_golden_citation_and_regression_audit() -> dict:
+    """Audit ai_golden_runs for failed evaluation suites, citation hallucinations, and agreement regressions."""
+    from ..db import q as _q
+
+    runs = _q(
+        "SELECT id, family, ts, model, cases, agree, citation_fail, pass, who "
+        "FROM ai_golden_runs ORDER BY id DESC LIMIT 100"
+    )
+    findings = []
+    failed_suites = 0
+    citation_failures = 0
+
+    for r in runs:
+        cases = int(r.get("cases") or 0)
+        agree = int(r.get("agree") or 0)
+        cfail = int(r.get("citation_fail") or 0)
+        passed = int(r.get("pass") or 0)
+        res = f"{r.get('family') or 'eval'}:{r.get('model') or 'model'}#{r.get('id')}"
+        if not passed:
+            failed_suites += 1
+            findings.append({
+                "severity": "critical",
+                "code": "AI_GOLDEN_EVAL_FAILED",
+                "resource": res,
+                "detail": f"AI golden-set eval #{r.get('id')} failed (agree={agree}/{cases}, citation_fail={cfail}).",
+                "remediation": "Block model/prompt promotion until golden-set evaluation passes (NIST AI RMF MEASURE).",
+            })
+        if cfail > 0:
+            citation_failures += cfail
+            findings.append({
+                "severity": "high",
+                "code": "AI_GOLDEN_CITATION_FAILURE",
+                "resource": res,
+                "detail": f"AI golden-set eval #{r.get('id')} recorded {cfail} citation failure(s).",
+                "remediation": "Audit grounding citations and tighten retrieval/prompt constraints.",
+            })
+        elif cases > 0 and (agree / cases) < 0.8:
+            findings.append({
+                "severity": "medium",
+                "code": "AI_GOLDEN_AGREEMENT_LOW",
+                "resource": res,
+                "detail": f"AI golden-set agreement {agree}/{cases} ({100.0 * agree / cases:.1f}%) below 80% threshold.",
+                "remediation": "Calibrate rubric or model template before production rollout.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_ai_eval_golden_citation_and_regression_audit",
+        "title": "AI Golden-Set Evaluation, Citation & Regression Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "runs_checked": len(runs),
+            "failed_suites": failed_suites,
+            "citation_failures": citation_failures,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-ai-eval-golden-citation-and-regression-audit")
+async def api_server_ai_eval_golden_citation_and_regression_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ai_eval_golden_citation_and_regression_audit()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)

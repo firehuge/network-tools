@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 14.8.0-beta.1 (2026-12-25) — 370 Combined Posture Domains & Pillars (270 Server + 100 Network), SWIFT CSCF v2025/ISO 20022 & PQC/MACsec/SDN/CGNAT FW Suite
+
+### Highlights
+- **270-Pillar Enterprise Server Posture Milestone (`v1460-server-posture-270p-milestone`):**
+  - Added Pillars 266–270 (AuditBundle, VendorAttest, WebAuthn, AgentScriptNIC, AIGolden), bringing MMIT to **370 Combined Posture Domains & Pillars** (100 Network + 270 Server).
+- **SWIFT CSCF v2025 & ISO 20022 Payment Rail Auditor (`v1450-swift-cscf-iso20022-payment-audit`):**
+  - Added Customer Security Controls Framework v2025 & ISO 20022 payment rail / KYC-SA independent attestation auditor with demo seeding.
+- **Enterprise Network & Firewall v14.8.0 Suite (`v1480-fw-pqc-macsec-sdn-cgnat-suite`, `FWV52A`–`FWV52D`):**
+  - Post-Quantum PQC ML-KEM Hybrid VPN/TLS Readiness (`POST /api/v1/network/pqc-mlkem-hybrid-vpn-tls-sec/audit` + `.md`).
+  - MACsec IEEE 802.1AE DCI Dark-Fiber Wire-Speed Crypto (`POST /api/v1/network/macsec-8021ae-dci-darkfiber-sec/audit` + `.md`).
+  - SDN Controller ACI / NSX / DNAC / APIC East-West Fabric (`POST /api/v1/network/sdn-aci-nsx-dnac-controlplane-sec/audit` + `.md`).
+  - CGNAT / NAT64 Egress IP Reputation & Abuse Logging (`POST /api/v1/network/cgnat-egress-nat-reputation-log-sec/audit` + `.md`).
+
 ## 14.7.0-beta.1 (2026-12-25) — 365 Combined Posture Domains & Pillars (265 Server + 100 Network), TISAX/ISO 21434 CSMS & Proxy/BGP-RPKI/gNMI/OT-SCADA FW Suite
 
 ### Highlights

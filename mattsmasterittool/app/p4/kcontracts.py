@@ -565,6 +565,7 @@ def migrate():
         c.executescript(CIRCIA_TSA_SCHEMA)
         c.executescript(ZTMM_M2209_SCHEMA)
         c.executescript(TISAX_CSMS_SCHEMA)
+        c.executescript(SWIFT_CSCF_PAYMENT_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -25841,6 +25842,29 @@ CREATE TABLE IF NOT EXISTS k_tisax_vda_csms_suppliers (
 );
 """
 
+SWIFT_CSCF_PAYMENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_swift_cscf_payment_entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    bic_code TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    arch_type TEXT NOT NULL DEFAULT 'A1',
+    kyc_sa_attestation_date TEXT,
+    independent_assessor_verified INTEGER NOT NULL DEFAULT 0,
+    mandatory_controls_total INTEGER NOT NULL DEFAULT 0,
+    mandatory_controls_met INTEGER NOT NULL DEFAULT 0,
+    secure_zone_isolated INTEGER NOT NULL DEFAULT 0,
+    operator_mfa_enforced INTEGER NOT NULL DEFAULT 0,
+    hsm_pki_token_verified INTEGER NOT NULL DEFAULT 0,
+    iso20022_mx_migrated INTEGER NOT NULL DEFAULT 0,
+    anomaly_payment_controls_active INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, bic_code)
+);
+"""
+
 
 CIRCIA_TSA_SECTORS = ("energy_pipeline", "aviation", "rail_transit", "maritime", "water_wastewater", "dib_federal")
 
@@ -26849,5 +26873,307 @@ def api_contracts_tisax_vda_iso21434_csms_audit(request: Request):
             render_tisax_vda_iso21434_csms_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-tisax-vda-iso21434-csms-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+SWIFT_CSCF_PAYMENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_swift_cscf_payment_entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    bic_code TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    arch_type TEXT NOT NULL DEFAULT 'A1',
+    kyc_sa_attestation_date TEXT,
+    independent_assessor_verified INTEGER NOT NULL DEFAULT 0,
+    mandatory_controls_total INTEGER NOT NULL DEFAULT 0,
+    mandatory_controls_met INTEGER NOT NULL DEFAULT 0,
+    secure_zone_isolated INTEGER NOT NULL DEFAULT 0,
+    operator_mfa_enforced INTEGER NOT NULL DEFAULT 0,
+    hsm_pki_token_verified INTEGER NOT NULL DEFAULT 0,
+    iso20022_mx_migrated INTEGER NOT NULL DEFAULT 0,
+    anomaly_payment_controls_active INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, bic_code)
+);
+"""
+
+
+SWIFT_CSCF_ARCH_TYPES = ("A1", "A2", "A3", "A4", "B")
+
+
+SWIFT_CSCF_STATUSES = ("pass", "warn", "fail")
+
+
+SWIFT_CSCF_CROSSWALK_IDS = [
+    "SWIFT-CSCF-v2025",
+    "SWIFT-KYC-SA-Independent",
+    "SWIFT-1.1-Secure-Zone",
+    "SWIFT-4.2-Operator-MFA",
+    "ISO-20022-CBPR-MX",
+]
+
+
+SWIFT_KYC_SA_MAX_DAYS = 365
+
+
+def ensure_swift_cscf_payment_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SWIFT_CSCF_PAYMENT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _swift_cscf_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_swift_cscf_iso20022_payment_audit(arch_type: str = "", status: str = "", independent_assessor_verified=None,
+                                            iso20022_mx_migrated=None, has_mandatory_gap=None, q: str = "") -> dict:
+    """Audit SWIFT user entities against SWIFT CSCF v2025 mandatory controls, the annual KYC-SA independent attestation, secure zone, operator MFA, HSM/PKI token, payment anomaly controls and ISO 20022 CBPR+ MX migration."""
+    ensure_swift_cscf_payment_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    arch_filter = str(arch_type or "").strip().upper()
+    if arch_filter not in SWIFT_CSCF_ARCH_TYPES:
+        arch_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SWIFT_CSCF_STATUSES:
+        status_filter = ""
+    assessor_filter = _vt_bool_filter(independent_assessor_verified)
+    iso_filter = _vt_bool_filter(iso20022_mx_migrated)
+    gap_filter = _vt_bool_filter(has_mandatory_gap)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, bic_code, entity_name, arch_type, kyc_sa_attestation_date, independent_assessor_verified, "
+        "mandatory_controls_total, mandatory_controls_met, secure_zone_isolated, operator_mfa_enforced, "
+        "hsm_pki_token_verified, iso20022_mx_migrated, anomaly_payment_controls_active, "
+        "owner_name, notes, created_at FROM k_swift_cscf_payment_entities ORDER BY bic_code, id"
+    )
+
+    entities: list[dict] = []
+    for r in rows:
+        bic = str(r.get("bic_code") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        arch = str(r.get("arch_type") or "").strip().upper()
+        label = f"{bic} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        total = max(0, _ci_int(r.get("mandatory_controls_total"), 0))
+        met = max(0, _ci_int(r.get("mandatory_controls_met"), 0))
+        gap = max(0, total - met)
+        if gap > 0:
+            add("critical", "swift_cscf_mandatory_control_shortfall", "SWIFT-CSCF-v2025", 35,
+                f"{label}: SWIFT CSCF v2025 mandatory control shortfall, {met} of {total} applicable mandatory controls verified compliant ({gap} gap)")
+
+        att_raw = str(r.get("kyc_sa_attestation_date") or "").strip()
+        att_d = _vt_date(att_raw)
+        days_att = max(0, (today - att_d).days) if att_d is not None else None
+        overdue_att = days_att is None or days_att > SWIFT_KYC_SA_MAX_DAYS
+        if days_att is None:
+            add("critical", "swift_kyc_sa_attestation_overdue", "SWIFT-KYC-SA-Independent", 30,
+                f"{label}: annual SWIFT KYC-SA attestation overdue > 365 days (attestation date missing)")
+        elif days_att > SWIFT_KYC_SA_MAX_DAYS:
+            add("critical", "swift_kyc_sa_attestation_overdue", "SWIFT-KYC-SA-Independent", 30,
+                f"{label}: annual SWIFT KYC-SA attestation overdue > 365 days (last attested {days_att} days ago)")
+
+        assessor = 1 if _bcp_flag(r.get("independent_assessor_verified"), 0) else 0
+        if assessor == 0:
+            add("critical", "swift_cscf_independent_assessment_missing", "SWIFT-KYC-SA-Independent", 25,
+                f"{label}: CSCF independent assessment sign-off missing (CSCF v2025 mandatory independent external or internal audit assessment)")
+
+        secure_zone = 1 if _bcp_flag(r.get("secure_zone_isolated"), 0) else 0
+        if secure_zone == 0:
+            add("critical", "swift_cscf_1_1_secure_zone_unverified", "SWIFT-1.1-Secure-Zone", 25,
+                f"{label}: CSCF 1.1 SWIFT secure zone isolation unverified (SWIFT Environment Protection)")
+
+        mfa = 1 if _bcp_flag(r.get("operator_mfa_enforced"), 0) else 0
+        if mfa == 0:
+            add("critical", "swift_cscf_4_2_operator_mfa_not_enforced", "SWIFT-4.2-Operator-MFA", 25,
+                f"{label}: CSCF 4.2 operator MFA not enforced for all SWIFT operators")
+
+        hsm = 1 if _bcp_flag(r.get("hsm_pki_token_verified"), 0) else 0
+        if hsm == 0:
+            add("high", "swift_cscf_5_hsm_pki_token_gap", "SWIFT-CSCF-v2025", 15,
+                f"{label}: CSCF 5.1/5.2 HSM/PKI operator token hardening gap")
+
+        anomaly = 1 if _bcp_flag(r.get("anomaly_payment_controls_active"), 0) else 0
+        if anomaly == 0:
+            add("high", "swift_cscf_6_anomaly_payment_controls_inactive", "SWIFT-CSCF-v2025", 15,
+                f"{label}: CSCF 6.1/6.4 wire anomaly & payment-limit controls inactive")
+
+        iso = 1 if _bcp_flag(r.get("iso20022_mx_migrated"), 0) else 0
+        if iso == 0:
+            add("high", "iso20022_cbpr_mx_migration_incomplete", "ISO-20022-CBPR-MX", 15,
+                f"{label}: ISO 20022 CBPR+ MX migration incomplete")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        entities.append({
+            "entity_id": int(r["id"]), "org_id": r.get("org_id"),
+            "bic_code": bic, "entity_name": name,
+            "arch_type": arch,
+            "kyc_sa_attestation_date": att_raw or None,
+            "days_since_attestation": days_att,
+            "overdue_attestation": bool(overdue_att),
+            "independent_assessor_verified": assessor,
+            "mandatory_controls_total": total,
+            "mandatory_controls_met": met,
+            "mandatory_control_gap": gap,
+            "has_mandatory_gap": bool(gap > 0),
+            "secure_zone_isolated": secure_zone,
+            "operator_mfa_enforced": mfa,
+            "hsm_pki_token_verified": hsm,
+            "iso20022_mx_migrated": iso,
+            "anomaly_payment_controls_active": anomaly,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if arch_filter:
+        entities = [x for x in entities if x["arch_type"] == arch_filter]
+    if status_filter:
+        entities = [x for x in entities if x["status"] == status_filter]
+    if assessor_filter is not None:
+        entities = [x for x in entities if x["independent_assessor_verified"] == assessor_filter]
+    if iso_filter is not None:
+        entities = [x for x in entities if x["iso20022_mx_migrated"] == iso_filter]
+    if gap_filter is not None:
+        entities = [x for x in entities if (1 if x["has_mandatory_gap"] else 0) == gap_filter]
+    if q_filter:
+        entities = [x for x in entities if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("bic_code", "entity_name", "owner_name"))]
+
+    n = len(entities)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "arch_type": arch_filter or None,
+            "status": status_filter or None,
+            "independent_assessor_verified": None if assessor_filter is None else bool(assessor_filter),
+            "iso20022_mx_migrated": None if iso_filter is None else bool(iso_filter),
+            "has_mandatory_gap": None if gap_filter is None else bool(gap_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_entities": n,
+            "pass_count": sum(1 for x in entities if x["status"] == "pass"),
+            "warn_count": sum(1 for x in entities if x["status"] == "warn"),
+            "fail_count": sum(1 for x in entities if x["status"] == "fail"),
+            "mandatory_gap_entities": sum(1 for x in entities if x["has_mandatory_gap"]),
+            "total_mandatory_gaps": sum(x["mandatory_control_gap"] for x in entities),
+            "overdue_attestation_count": sum(1 for x in entities if x["overdue_attestation"]),
+            "missing_assessor_count": sum(1 for x in entities if x["independent_assessor_verified"] == 0),
+            "secure_zone_gap_count": sum(1 for x in entities if x["secure_zone_isolated"] == 0),
+            "mfa_gap_count": sum(1 for x in entities if x["operator_mfa_enforced"] == 0),
+            "hsm_pki_gap_count": sum(1 for x in entities if x["hsm_pki_token_verified"] == 0),
+            "anomaly_gap_count": sum(1 for x in entities if x["anomaly_payment_controls_active"] == 0),
+            "iso20022_pending_count": sum(1 for x in entities if x["iso20022_mx_migrated"] == 0),
+            "avg_readiness_score": round(sum(x["score"] for x in entities) / n, 1) if n else 100.0,
+        },
+        "entities": entities,
+        "crosswalk_ids": list(SWIFT_CSCF_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "a SWIFT CSCF v2025 mandatory control shortfall, an annual SWIFT KYC-SA attestation missing or more than 365 days old, a missing independent assessment sign-off, unverified CSCF 1.1 secure zone isolation and CSCF 4.2 operator MFA not enforced are critical",
+            "a CSCF 5.1/5.2 HSM/PKI operator token hardening gap, inactive CSCF 6.1/6.4 wire anomaly and payment-limit controls and an incomplete ISO 20022 CBPR+ MX migration are high",
+            "mandatory_control_gap is the applicable mandatory controls total minus the controls verified compliant, floored at 0",
+            "has_mandatory_gap matches entities whose mandatory controls verified compliant are below the applicable mandatory controls total",
+        ],
+    }
+
+
+def render_swift_cscf_iso20022_payment_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _swift_cscf_md
+    lines = [
+        "# SWIFT CSCF v2025 (Customer Security Controls Framework) & ISO 20022 Payment Rail / KYC-SA Independent Attestation Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- SWIFT payment entities audited: {s['total_entities']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Entities with a mandatory control shortfall: {s['mandatory_gap_entities']} ({s['total_mandatory_gaps']} mandatory controls short)",
+        f"- Overdue or missing annual KYC-SA attestations: {s['overdue_attestation_count']}",
+        f"- Missing independent assessment sign-offs: {s['missing_assessor_count']}",
+        f"- Unverified CSCF 1.1 secure zone isolation: {s['secure_zone_gap_count']}",
+        f"- CSCF 4.2 operator MFA not enforced: {s['mfa_gap_count']}",
+        f"- CSCF 5.1/5.2 HSM/PKI token hardening gaps: {s['hsm_pki_gap_count']}",
+        f"- CSCF 6.1/6.4 anomaly and payment-limit controls inactive: {s['anomaly_gap_count']}",
+        f"- ISO 20022 CBPR+ MX migrations pending: {s['iso20022_pending_count']}",
+        "",
+        "## Entities",
+        "",
+        "| BIC | Name | Arch | Score | Status | Mandatory met / total | Gap | Days since KYC-SA | Assessor | ISO 20022 MX |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["entities"]:
+        lines.append(
+            f"| {md(x['bic_code'])} | {md(x['entity_name'])} | {md(x['arch_type'])} | {x['score']} | {x['status']} | "
+            f"{x['mandatory_controls_met']} / {x['mandatory_controls_total']} | {x['mandatory_control_gap']} | "
+            f"{dv(x['days_since_attestation'])} | {x['independent_assessor_verified']} | {x['iso20022_mx_migrated']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["entities"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['bic_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/swift-cscf-iso20022-payment-audit")
+def api_contracts_swift_cscf_iso20022_payment_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_swift_cscf_iso20022_payment_audit(
+        arch_type=p.get("arch_type") or "", status=p.get("status") or "",
+        independent_assessor_verified=p.get("independent_assessor_verified"),
+        iso20022_mx_migrated=p.get("iso20022_mx_migrated"),
+        has_mandatory_gap=p.get("has_mandatory_gap"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_swift_cscf_iso20022_payment_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-swift-cscf-iso20022-payment-audit.md"'},
         )
     return JSONResponse(rep)
