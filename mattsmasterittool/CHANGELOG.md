@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 12.3.0-beta.1 (2026-12-25) — Firewall HA, OOB Console, DoH/DoT Sinkhole & Guest Wi-Fi Suite
+
+### Highlights
+- **Enterprise Network & Firewall HA / OOB / DoH-DoT / Guest Wi-Fi Suite (`v1230-fw-ha-oob-doh-guestwifi-suite`):**
+  - Firewall HA Cluster Stateful-Failover, Split-Brain & Parity Auditor (`POST /api/v1/network/fw-ha-stateful-failover-parity/audit` + `.md`).
+  - Out-of-Band (OOB) Console Server, Cellular Failover & Serial Break-Glass Auditor (`POST /api/v1/network/oob-console-server-lte-breakglass/audit` + `.md`).
+  - DoH / DoT Bypass Prevention, Internal Resolver Pinning & Sinkhole Auditor (`POST /api/v1/network/doh-dot-bypass-resolver-sinkhole/audit` + `.md`).
+  - Guest Wi-Fi Captive Portal, L2 Client Isolation & Bandwidth-QoS Auditor (`POST /api/v1/network/guest-wifi-client-iso-captive/audit` + `.md`).
+
 ## 12.2.0-beta.1 (2026-12-25) — Double-Bot Sweep (GLBA/NYDFS-500 FinServ + IPS/SD-WAN/Syslog-TLS/EVPN Suite)
 
 ### Highlights

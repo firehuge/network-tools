@@ -72501,6 +72501,113 @@
         ]
       }
     },
+    "/api/v1/network/doh-dot-bypass-resolver-sinkhole/audit": {
+      "post": {
+        "description": "Evaluates Protective DNS (PDNS) DoH/DoT bypass prevention and sinkholing against NSA/CISA PDNS Guidance and NIST SP 800-81-2.",
+        "operationId": "auditDohDotBypassResolverSinkhole",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "c2_malware_sinkhole_active": {
+                      "description": "Malicious/C2 domains redirected to internal sinkhole IP for infected-host ID",
+                      "type": "boolean"
+                    },
+                    "direct_port53_egress_denied": {
+                      "description": "Direct endpoint UDP/TCP 53 internet egress denied (pinned to internal resolvers)",
+                      "type": "boolean"
+                    },
+                    "doh_bypass_sinkhole_siem": {
+                      "description": "DoH bypass attempts and sinkhole hits trigger high-priority SIEM alerts",
+                      "type": "boolean"
+                    },
+                    "egress_zone": {
+                      "description": "Enterprise egress firewall or protective-DNS zone",
+                      "type": "string"
+                    },
+                    "endpoint_ip_attribution_logged": {
+                      "description": "DNS query logs preserve original client IP/user (not hidden behind resolver NAT)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified DoH/DoT bypass & protective-DNS sinkhole findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "pdns_stack": {
+                      "description": "Protective DNS Stack (Infoblox BloxOne, Cisco Umbrella, Cloudflare Gateway, PAN-OS)",
+                      "type": "string"
+                    },
+                    "public_doh_dot_blocked": {
+                      "description": "Unauthorized public DoH endpoints & DoT (TCP/853) blocked at NGFW/SWG",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise perimeters for blocking public DoH/DoT bypasses, denying direct port-53 egress & active C2 malware DNS sinkholing",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dr-gslb-anycast-bgp-failover/audit": {
       "post": {
         "description": "Evaluates network DR GSLB and BGP failover resilience against ISO 22301, NIST CP-10 and FFIEC BCM.",
@@ -74426,6 +74533,113 @@
         ]
       }
     },
+    "/api/v1/network/fw-ha-stateful-failover-parity/audit": {
+      "post": {
+        "description": "Evaluates enterprise firewall HA failover and split-brain resilience against NIST CP-10/SC-5 and CIS Controls v8.",
+        "operationId": "auditFwHaStatefulFailoverParity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dedicated_encrypted_ha_links": {
+                      "description": "Dedicated HA control & stateful session-sync links encrypted (with backup path)",
+                      "type": "boolean"
+                    },
+                    "failover_drill_tested_90d": {
+                      "description": "Live stateful HA failover drill executed & verified within last 90 days",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified firewall HA cluster & stateful-failover findings",
+                      "type": "string"
+                    },
+                    "firmware_content_parity_100": {
+                      "description": "Primary & passive nodes run identical OS, IPS/AV content & cert bundles",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ha_cluster": {
+                      "description": "Firewall HA cluster or active/passive pair name",
+                      "type": "string"
+                    },
+                    "ha_state_flaps_siem": {
+                      "description": "HA failover events, sync-link drops and config-out-of-sync alerts sent to SIEM",
+                      "type": "boolean"
+                    },
+                    "ha_vendor": {
+                      "description": "Vendor (PAN-OS HA, FortiGate FGCP, F5 DSC, pfSense CARP)",
+                      "type": "string"
+                    },
+                    "link_path_monitor_no_blackhole": {
+                      "description": "Link & upstream path monitoring enabled to prevent silent split-brain blackholes",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit firewall HA clusters for encrypted HA1/HA2 sync links, OS/content parity, link/path monitoring & quarterly stateful failover drills",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-rulebase-shadow-unused-hygiene/audit": {
       "post": {
         "description": "Evaluates multi-vendor firewall rulebase hygiene and recertification against PCI-DSS v4.0.1 Req 1.2.7, NIST SP 800-41 and CIS v8.",
@@ -75138,6 +75352,113 @@
           }
         ],
         "summary": "Audit guest/BYOD enclaves for L2 client isolation, RFC 1918 blocking, HTTPS portal & SMTP/SMB blocks",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/guest-wifi-client-iso-captive/audit": {
+      "post": {
+        "description": "Evaluates enterprise guest wireless isolation and egress NAT hygiene against PCI-DSS v4.0.1 Req 1.3, NIST SP 800-153 and CIS v8.",
+        "operationId": "auditGuestWifiClientIsoCaptive",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dedicated_guest_nat_ip": {
+                      "description": "Guest egress NATs to a dedicated non-corporate public IP (reputation isolation)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified guest Wi-Fi client isolation & egress-NAT findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "guest_nat_logs_siem": {
+                      "description": "Guest DHCP leases and NAT translation logs retained in SIEM for abuse traceability",
+                      "type": "boolean"
+                    },
+                    "guest_ssid": {
+                      "description": "Enterprise guest wireless SSID or campus site cohort",
+                      "type": "string"
+                    },
+                    "l2_client_isolation_on": {
+                      "description": "Strict L2 wireless client-to-client isolation blocks peer ARP/lateral scans",
+                      "type": "boolean"
+                    },
+                    "qos_bandwidth_and_aup_portal": {
+                      "description": "Per-client bandwidth/session QoS caps and AUP captive portal enforced",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "wlan_platform": {
+                      "description": "WLAN Platform (Cisco Catalyst 9800, Aruba Central, Meraki, UniFi)",
+                      "type": "string"
+                    },
+                    "zero_rfc1918_corp_access": {
+                      "description": "Guest VLAN firewall denies all RFC 1918 corporate LAN & management subnets",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise guest Wi-Fi SSIDs for L2 client-to-client isolation, zero RFC 1918 corp reachability, dedicated guest NAT IP & QoS/AUP caps",
         "tags": [
           "Firewall"
         ]
@@ -86010,6 +86331,113 @@
           }
         ],
         "summary": "Audit out-of-band (OOB) management networks, serial consoles & BMC/iDRAC/iLO isolation against NIST SC-7 & CISA OOB",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/oob-console-server-lte-breakglass/audit": {
+      "post": {
+        "description": "Evaluates OOB serial console server and cellular break-glass security against NIST AC-17/CP-8 and DISA STIG.",
+        "operationId": "auditOobConsoleServerLteBreakglass",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "console_vendor": {
+                      "description": "Vendor (Opengear OM2200, Digi Connect IT, Perle IOLAN, Avocent)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified OOB console server & cellular break-glass findings",
+                      "type": "string"
+                    },
+                    "firmware_current_zero_default_pw": {
+                      "description": "Console server firmware patched with zero default vendor passwords",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "isolated_oob_plus_lte_failover": {
+                      "description": "OOB plane isolated from prod LAN with encrypted LTE/5G cellular failover",
+                      "type": "boolean"
+                    },
+                    "oob_breakglass_alerts_siem": {
+                      "description": "Every OOB cellular dial-in and serial break-glass login triggers SIEM alert",
+                      "type": "boolean"
+                    },
+                    "oob_site": {
+                      "description": "Data-center or branch OOB console server site name",
+                      "type": "string"
+                    },
+                    "per_port_ssh_mfa_no_telnet": {
+                      "description": "Every serial port enforces SSHv2 + TACACS+/MFA (zero raw TCP/Telnet ports)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "serial_session_logs_archived": {
+                      "description": "All console-port keystroke/output transcripts archived immutably to SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit out-of-band serial console servers for isolated OOB+LTE failover, per-port SSH/MFA (zero Telnet) & immutable serial session logging",
         "tags": [
           "Firewall"
         ]

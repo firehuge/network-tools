@@ -74,6 +74,10 @@ from . import fw_enterprise_ips_ids_signature_tuning_false_positive_sla_auditor 
 from . import fw_enterprise_sdwan_overlay_segmentation_dia_breakout_auditor as FWV29B
 from . import fw_enterprise_network_time_syslog_tls_rfc5425_siem_pipeline_auditor as FWV29C
 from . import fw_enterprise_datacenter_leaf_spine_vxlan_evpn_microseg_auditor as FWV29D
+from . import fw_enterprise_firewall_ha_cluster_stateful_failover_splitbrain_auditor as FWV30A
+from . import fw_enterprise_oob_console_server_cellular_lte_breakglass_auditor as FWV30B
+from . import fw_enterprise_zero_trust_dns_over_https_doh_bypass_sinkhole_auditor as FWV30C
+from . import fw_enterprise_branch_guest_wifi_captive_portal_client_isolation_auditor as FWV30D
 from . import fw_enterprise_firewall_rule_shadow_unused_bloat_hygiene_auditor as FWV27A
 from . import fw_enterprise_multicloud_transit_hub_inspection_east_west_auditor as FWV27B
 from . import fw_enterprise_ot_ics_purdue_data_diode_unidirectional_gw_auditor as FWV27C
@@ -915,6 +919,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/sdwan-overlay-vrf-dia-control/audit"): _I("auditSdwanOverlayVrfDiaControl", "Audit SD-WAN fabrics for end-to-end VRF isolation, inspected local DIA breakout, auto-rotated control-plane X.509 certs & TPM ZTP onboarding", "compliance:read", "Firewall", FWV29B.COLS_SDWAN_VRF, desc="Evaluates enterprise SD-WAN overlay segmentation and control-plane security against NIST SC-7/IA-3 and CISA Zero Trust."),
     ("POST", "/api/v1/network/fw-syslog-tls-rfc5425-pipeline/audit"): _I("auditFwSyslogTlsRfc5425Pipeline", "Audit firewall logging pipelines for RFC 5425 Syslog-over-mTLS, persistent disk-spool buffers, <100ms NTP sync & <15m SIEM silence alerts", "compliance:read", "Firewall", FWV29C.COLS_SYSLOG_TLS, desc="Evaluates firewall syslog-TLS and tamper-resilient logging pipelines against RFC 5425, OMB M-21-31 (EL3) and NIST AU-4/AU-8/AU-9."),
     ("POST", "/api/v1/network/dc-vxlan-evpn-vtep-underlay-sec/audit"): _I("auditDcVxlanEvpnVtepUnderlaySec", "Audit data-center VXLAN/EVPN fabrics for underlay-to-overlay isolation, BGP EVPN auth, rogue-VTEP/MAC-move guards & inter-VRF NGFW chaining", "compliance:read", "Firewall", FWV29D.COLS_DC_EVPN, desc="Evaluates data-center leaf-spine VXLAN/EVPN security controls against RFC 7432, NIST SP 800-53 SC-7 and DISA STIG."),
+    ("POST", "/api/v1/network/fw-ha-stateful-failover-parity/audit"): _I("auditFwHaStatefulFailoverParity", "Audit firewall HA clusters for encrypted HA1/HA2 sync links, OS/content parity, link/path monitoring & quarterly stateful failover drills", "compliance:read", "Firewall", FWV30A.COLS_FW_HA, desc="Evaluates enterprise firewall HA failover and split-brain resilience against NIST CP-10/SC-5 and CIS Controls v8."),
+    ("POST", "/api/v1/network/oob-console-server-lte-breakglass/audit"): _I("auditOobConsoleServerLteBreakglass", "Audit out-of-band serial console servers for isolated OOB+LTE failover, per-port SSH/MFA (zero Telnet) & immutable serial session logging", "compliance:read", "Firewall", FWV30B.COLS_OOB_CONSOLE, desc="Evaluates OOB serial console server and cellular break-glass security against NIST AC-17/CP-8 and DISA STIG."),
+    ("POST", "/api/v1/network/doh-dot-bypass-resolver-sinkhole/audit"): _I("auditDohDotBypassResolverSinkhole", "Audit enterprise perimeters for blocking public DoH/DoT bypasses, denying direct port-53 egress & active C2 malware DNS sinkholing", "compliance:read", "Firewall", FWV30C.COLS_DOH_BYPASS, desc="Evaluates Protective DNS (PDNS) DoH/DoT bypass prevention and sinkholing against NSA/CISA PDNS Guidance and NIST SP 800-81-2."),
+    ("POST", "/api/v1/network/guest-wifi-client-iso-captive/audit"): _I("auditGuestWifiClientIsoCaptive", "Audit enterprise guest Wi-Fi SSIDs for L2 client-to-client isolation, zero RFC 1918 corp reachability, dedicated guest NAT IP & QoS/AUP caps", "compliance:read", "Firewall", FWV30D.COLS_GUEST_WIFI, desc="Evaluates enterprise guest wireless isolation and egress NAT hygiene against PCI-DSS v4.0.1 Req 1.3, NIST SP 800-153 and CIS v8."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1787,6 +1795,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/sdwan-overlay-vrf-dia-control/audit"): {c[0]: True for c in FWV29B.COLS_SDWAN_VRF},
     ("POST", "/api/v1/network/fw-syslog-tls-rfc5425-pipeline/audit"): {c[0]: True for c in FWV29C.COLS_SYSLOG_TLS},
     ("POST", "/api/v1/network/dc-vxlan-evpn-vtep-underlay-sec/audit"): {c[0]: True for c in FWV29D.COLS_DC_EVPN},
+    ("POST", "/api/v1/network/fw-ha-stateful-failover-parity/audit"): {c[0]: True for c in FWV30A.COLS_FW_HA},
+    ("POST", "/api/v1/network/oob-console-server-lte-breakglass/audit"): {c[0]: True for c in FWV30B.COLS_OOB_CONSOLE},
+    ("POST", "/api/v1/network/doh-dot-bypass-resolver-sinkhole/audit"): {c[0]: True for c in FWV30C.COLS_DOH_BYPASS},
+    ("POST", "/api/v1/network/guest-wifi-client-iso-captive/audit"): {c[0]: True for c in FWV30D.COLS_GUEST_WIFI},
     ("POST", "/api/v1/network/enterprise-posture/audit"): {c[0]: True for c in FWEP.COLS_ENTERPRISE_NET_POSTURE},
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): {c[0]: True for c in FWSSLVPN.COLS_SSL_VPN_EDGE},
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): {c[0]: True for c in FWPQC.COLS_POST_QUANTUM_TLS_VPN},
