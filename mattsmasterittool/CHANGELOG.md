@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 8.6.0-beta.1 (2026-12-25)
+- **CDN Edge/Bot WAF, GitOps Drift, Guest/BYOD Isolation & 5G/Starlink Failover Suite (`v850-fw-cdn-gitops-guest-5g-suite`):** Added 4 enterprise edge & branch resilience auditors (`fw_cdn_edge_bot_ddos_waf_auditor`, `fw_network_automation_gitops_drift_auditor`, `fw_guest_byod_captive_portal_isolation_auditor`, `fw_branch_cellular_5g_starlink_failover_auditor`).
+
 ## 8.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
 - **Zero Trust, Protective DNS, Packet Broker/NDR & Firewall Change Governance Suite (`v840-fw-zerotrust-netops-milestone850-suite`):** Added ZTNA/IAP Per-App Authorization, DNS Tunneling/DGA/NRD Guard, Packet Broker/TAP/NDR Visibility, and Firewall Rule Change Governance/CAB/SoD Auditors.
 - **Signed Milestone Rollup (`8.1.0-beta.1` → `8.5.0-beta.1`):** Consolidates the 85-Pillar Enterprise Server Posture Milestone (185 combined Network + Server domains & pillars), DoD 8140 / NICE Cyber-Workforce Key-Personnel Bench Auditor, OMB M-22-09 / CISA ZTMM 2.0 Zero Trust Executive Governance Auditor, and 16 new enterprise network/firewall security auditors.
