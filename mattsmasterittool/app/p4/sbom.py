@@ -2994,3 +2994,382 @@ def api_software_license_cmdb_cm8_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_software_license_cmdb_cm8_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def _is_any_cidr(cidr: str) -> bool:
+    import ipaddress as _ip
+
+    s = str(cidr or "").strip().lower()
+    if s in ("any", "*"):
+        return True
+    try:
+        net = _ip.ip_network(s, strict=False)
+        return net.prefixlen == 0
+    except Exception:
+        return False
+
+
+def audit_fim_hostfw_patching(
+    max_fim_age_hours: int = 48,
+    max_patch_age_days: int = 14,
+) -> dict:
+    """NIST SP 800-53 SI-2/SI-7/SC-7(12), PCI-DSS 4.0 Req 1.3/6.3/11.5, CIS v8 #4/#7/#10 & SOC 2 CC7.1/CC7.2 auditor."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_fim_age_hours = max(1, min(int(max_fim_age_hours or 48), 720))
+    max_patch_age_days = max(1, min(int(max_patch_age_days or 14), 365))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    def _parse_ts(val: str):
+        s = str(val or "").strip()
+        if not s:
+            return None
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            return None
+
+    fim_hosts = _safe_rows("SELECT id, name, os, asset_id, last_seen, files FROM fim_hosts ORDER BY id")
+    fim_events = _safe_rows(
+        "SELECT id, ts, host_id, path, change, critical, status FROM fim_events WHERE LOWER(COALESCE(status, 'open')) = 'open' ORDER BY id"
+    )
+    fw_hosts = _safe_rows(
+        "SELECT asset_id, mode, backend, last_sync_ts, last_status, drift FROM host_fw_hosts ORDER BY asset_id"
+    )
+    fw_rules = _safe_rows(
+        "SELECT id, asset_id, direction, action, protocol, port, remote_cidr, status, expires_at FROM host_fw_rules ORDER BY id"
+    )
+    fw_syncs = _safe_rows(
+        "SELECT id, asset_id, ts, mode, drift, status FROM host_fw_sync_runs ORDER BY id DESC LIMIT 200"
+    )
+    patch_rows = _safe_rows(
+        "SELECT asset_id, os_family, os_name, pending_total, pending_security, pending_error, reboot_required, last_checked FROM asset_patch_status ORDER BY asset_id"
+    )
+    patch_jobs = _safe_rows(
+        "SELECT id, asset_id, kind, status, exit_code, finished FROM patch_jobs ORDER BY id DESC LIMIT 200"
+    )
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    fim_host_map = {int(h["id"]): str(h.get("name") or f"fim-host-{h['id']}") for h in fim_hosts}
+
+    # 1. File Integrity Monitoring (SI-7 / PCI-DSS 11.5)
+    fim_stale = 0
+    fim_no_baseline = 0
+    for h in fim_hosts:
+        hname = str(h.get("name") or f"fim-host-{h['id']}")
+        if int(h.get("files") or 0) <= 0:
+            fim_no_baseline += 1
+            _add(
+                "high",
+                "SI-7 / PCI-DSS 11.5",
+                "FIM_NO_BASELINE",
+                hname,
+                f"FIM host {hname} has 0 baselined critical system files.",
+                "Capture an initial cryptographic SHA-256 baseline for sensitive OS paths on this host.",
+            )
+        dt = _parse_ts(h.get("last_seen"))
+        if dt is None or (now - dt).total_seconds() / 3600.0 > max_fim_age_hours:
+            fim_stale += 1
+            age_txt = "never" if dt is None else f"{round((now - dt).total_seconds() / 3600.0, 1)}h ago"
+            _add(
+                "medium",
+                "SI-7",
+                "FIM_HOST_STALE",
+                hname,
+                f"FIM host {hname} last checked in {age_txt} (threshold {max_fim_age_hours}h).",
+                "Verify the host FIM agent service and network reachability.",
+            )
+
+    fim_crit_open = 0
+    fim_noncrit_open = 0
+    for ev in fim_events:
+        hname = fim_host_map.get(int(ev["host_id"]), f"fim-host-{ev['host_id']}")
+        path = str(ev.get("path") or "unknown")
+        chg = str(ev.get("change") or "modified")
+        if int(ev.get("critical") or 0):
+            fim_crit_open += 1
+            _add(
+                "critical",
+                "SI-7 / PCI-DSS 11.5",
+                "FIM_CRITICAL_DRIFT_OPEN",
+                f"{hname}:{path}",
+                f"Unreviewed critical FIM drift ({chg}) on {hname} at {path}.",
+                "Investigate unauthorized file modification immediately, verify against an approved change ticket, and re-baseline only after validation.",
+            )
+        else:
+            fim_noncrit_open += 1
+            _add(
+                "medium",
+                "SI-7",
+                "FIM_DRIFT_OPEN",
+                f"{hname}:{path}",
+                f"Open FIM event ({chg}) on {hname} at {path} awaits review.",
+                "Review and close or approve the file change event in FIM triage.",
+            )
+
+    # 2. Host-Based Firewall Enforcement (SC-7(12) / PCI-DSS 1.3)
+    fw_drift_hosts = 0
+    fw_disabled_hosts = 0
+    for fh in fw_hosts:
+        aid = int(fh["asset_id"])
+        res_name = f"asset-{aid}"
+        mode = str(fh.get("mode") or "monitor_only").strip().lower()
+        status = str(fh.get("last_status") or "").strip().lower()
+        if mode in ("disabled", "off") or status in ("disabled", "inactive", "stopped"):
+            fw_disabled_hosts += 1
+            _add(
+                "critical",
+                "SC-7(12) / PCI-DSS 1.3",
+                "HOSTFW_DISABLED",
+                res_name,
+                f"Host firewall on {res_name} is disabled/inactive (mode={mode}, status={status or 'unknown'}).",
+                "Enable and enforce host firewall policy (nftables/ufw/firewalld/Windows Firewall).",
+            )
+        if int(fh.get("drift") or 0):
+            fw_drift_hosts += 1
+            _add(
+                "high",
+                "SC-7(12) / CM-3",
+                "HOSTFW_POLICY_DRIFT",
+                res_name,
+                f"Host firewall on {res_name} has live ruleset drift against approved baseline hash.",
+                "Reconcile out-of-band host firewall changes and re-sync approved ruleset.",
+            )
+
+    fw_permissive_rules = 0
+    fw_expired_rules = 0
+    for r in fw_rules:
+        st = str(r.get("status") or "").strip().lower()
+        if st not in ("applied", "approved", "active"):
+            continue
+        aid = int(r["asset_id"])
+        direction = str(r.get("direction") or "").strip().lower()
+        action = str(r.get("action") or "").strip().lower()
+        port = str(r.get("port") or "").strip().lower()
+        cidr = str(r.get("remote_cidr") or "").strip()
+        rlabel = f"asset-{aid}:rule-{r['id']}"
+        if direction in ("in", "inbound", "ingress") and action in ("allow", "accept", "permit"):
+            if _is_any_cidr(cidr) and port in ("*", "any", "all", "1-65535", "0-65535", "22", "3389", "5985", "5986"):
+                fw_permissive_rules += 1
+                _add(
+                    "high",
+                    "SC-7(12) / CIS v8 #4",
+                    "HOSTFW_PERMISSIVE_ALLOW_ANY",
+                    rlabel,
+                    f"Active inbound host firewall rule allows {cidr} to sensitive/all port ({port}).",
+                    "Restrict inbound host firewall source CIDR to explicit management or service subnets.",
+                )
+        exp_dt = _parse_ts(r.get("expires_at"))
+        if exp_dt is not None and exp_dt < now:
+            fw_expired_rules += 1
+            _add(
+                "medium",
+                "SC-7(12) / CM-3",
+                "HOSTFW_RULE_EXPIRED",
+                rlabel,
+                f"Temporary host firewall rule expired on {r.get('expires_at')} but remains {st}.",
+                "Revoke expired temporary host firewall exception and re-sync host ruleset.",
+            )
+
+    # Latest sync run per asset
+    seen_sync_assets: set[int] = set()
+    fw_sync_failures = 0
+    for sr in fw_syncs:
+        aid = int(sr["asset_id"])
+        if aid in seen_sync_assets:
+            continue
+        seen_sync_assets.add(aid)
+        st = str(sr.get("status") or "").strip().lower()
+        if st in ("error", "failed", "fail"):
+            fw_sync_failures += 1
+            _add(
+                "medium",
+                "SC-7(12)",
+                "HOSTFW_SYNC_FAILED",
+                f"asset-{aid}",
+                f"Latest host firewall sync run #{sr['id']} failed (status={st}).",
+                "Inspect agent firewall sync logs and resolve backend permission or syntax errors.",
+            )
+
+    # 3. Enterprise Patch & Reboot Compliance (SI-2 / PCI-DSS 6.3)
+    sec_patch_hosts = 0
+    reboot_pending_hosts = 0
+    patch_stale_hosts = 0
+    total_pending_security = 0
+    for pr in patch_rows:
+        aid = int(pr["asset_id"])
+        rname = f"asset-{aid}"
+        p_sec = int(pr.get("pending_security") or 0)
+        total_pending_security += p_sec
+        if p_sec > 0:
+            sec_patch_hosts += 1
+            sev = "critical" if p_sec >= 10 else "high"
+            _add(
+                sev,
+                "SI-2 / PCI-DSS 6.3",
+                "PATCH_SECURITY_UPDATES_PENDING",
+                rname,
+                f"Asset {rname} ({pr.get('os_name') or pr.get('os_family') or 'OS'}) has {p_sec} pending security update(s) ({int(pr.get('pending_total') or 0)} total).",
+                "Schedule and apply security patches within SLA window.",
+            )
+        if int(pr.get("reboot_required") or 0):
+            reboot_pending_hosts += 1
+            _add(
+                "medium",
+                "SI-2",
+                "PATCH_REBOOT_REQUIRED",
+                rname,
+                f"Asset {rname} requires a reboot to activate installed kernel/security patches.",
+                "Reboot during the next approved maintenance window to clear pending kernel updates.",
+            )
+        chk_dt = _parse_ts(pr.get("last_checked"))
+        if chk_dt is None or (now - chk_dt).total_seconds() / 86400.0 > max_patch_age_days:
+            patch_stale_hosts += 1
+            age_txt = "never" if chk_dt is None else f"{round((now - chk_dt).total_seconds() / 86400.0, 1)}d ago"
+            _add(
+                "low",
+                "SI-2 / CM-8",
+                "PATCH_TELEMETRY_STALE",
+                rname,
+                f"Asset {rname} patch inventory last checked {age_txt} (threshold {max_patch_age_days}d).",
+                "Trigger a patch inventory refresh on this endpoint.",
+            )
+
+    seen_job_assets: set[int] = set()
+    patch_job_failures = 0
+    for pj in patch_jobs:
+        aid = int(pj["asset_id"] or 0)
+        if aid in seen_job_assets:
+            continue
+        seen_job_assets.add(aid)
+        st = str(pj.get("status") or "").strip().lower()
+        ec = pj.get("exit_code")
+        if st in ("failed", "error") or (ec is not None and int(ec) != 0):
+            patch_job_failures += 1
+            _add(
+                "medium",
+                "SI-2",
+                "PATCH_JOB_FAILED",
+                f"asset-{aid}:job-{pj['id']}",
+                f"Latest patch job #{pj['id']} ({pj.get('kind') or 'patch'}) failed (status={st}, exit_code={ec}).",
+                "Inspect patch job output for package lock or repo errors and re-run.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 SI-2 / SI-7 / SC-7(12)",
+            "PCI-DSS 4.0 Req 1.3 / 6.3 / 11.5",
+            "CIS Controls v8 #4 / #7 / #10",
+            "SOC 2 CC7.1 / CC7.2",
+        ],
+        "thresholds": {
+            "max_fim_age_hours": max_fim_age_hours,
+            "max_patch_age_days": max_patch_age_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "fim_hosts_total": len(fim_hosts),
+            "fim_no_baseline": fim_no_baseline,
+            "fim_stale_hosts": fim_stale,
+            "fim_critical_drift_open": fim_crit_open,
+            "fim_noncritical_drift_open": fim_noncrit_open,
+            "hostfw_hosts_total": len(fw_hosts),
+            "hostfw_disabled_hosts": fw_disabled_hosts,
+            "hostfw_drift_hosts": fw_drift_hosts,
+            "hostfw_permissive_rules": fw_permissive_rules,
+            "hostfw_expired_rules": fw_expired_rules,
+            "hostfw_sync_failures": fw_sync_failures,
+            "patch_assets_total": len(patch_rows),
+            "patch_hosts_with_security_pending": sec_patch_hosts,
+            "total_pending_security_updates": total_pending_security,
+            "patch_reboot_required_hosts": reboot_pending_hosts,
+            "patch_stale_hosts": patch_stale_hosts,
+            "patch_job_failures": patch_job_failures,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _fim_hostfw_patching_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# FIM, Host Firewall & Enterprise Patch Compliance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **FIM:** {s['fim_hosts_total']} hosts ({s['fim_critical_drift_open']} critical open drift, {s['fim_noncritical_drift_open']} open drift, {s['fim_no_baseline']} unbaselined)",
+        f"- **Host Firewall:** {s['hostfw_hosts_total']} hosts ({s['hostfw_disabled_hosts']} disabled, {s['hostfw_drift_hosts']} drifted, {s['hostfw_permissive_rules']} permissive rules, {s['hostfw_expired_rules']} expired)",
+        f"- **Patching:** {s['patch_assets_total']} assets ({s['total_pending_security_updates']} pending security updates across {s['patch_hosts_with_security_pending']} hosts, {s['patch_reboot_required_hosts']} reboot required)",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | SI-2/SI-7/SC-7(12) | CLEAN | fleet | Zero FIM, host firewall, or patch compliance findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/fim-hostfw-patching-audit")
+def api_fim_hostfw_patching_audit(
+    request: Request,
+    max_fim_age_hours: int = 48,
+    max_patch_age_days: int = 14,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_fim_hostfw_patching(
+        max_fim_age_hours=max_fim_age_hours,
+        max_patch_age_days=max_patch_age_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_fim_hostfw_patching_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

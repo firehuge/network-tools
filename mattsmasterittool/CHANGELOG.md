@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 1.5.0-beta.1 (2026-12-24)
+- Added Kubernetes NetworkPolicy, Ingress TLS & Service-Mesh mTLS Auditor (`POST /api/v1/network/k8s-netpol-mesh/audit` & `.md`, NSA/CISA K8s Hardening Guide / NIST SP 800-190 & 800-204 across K8s NetworkPolicy, Istio, Cilium, Calico & Linkerd).
+- Added FAR 52.203-13 Contractor Code of Business Ethics, OIG Mandatory Disclosure, Anti-Kickback, Byrd Anti-Lobbying & FAR 52.209-6 SAM Suspension/Debarment Screening Auditor (`GET /api/v1/contracts/ethics-mandatory-disclosure-audit`, JSON & Markdown, `seed_120_ethics_compliance_demo`).
+- Added NIST SI-2/SI-7/SC-7(12), PCI-DSS 4.0 & CIS v8 File Integrity Monitoring (FIM), Host Firewall & Enterprise Patch Compliance Auditor (`GET /api/v1/sbom/fim-hostfw-patching-audit`, JSON & Markdown).
+
 ## 1.4.0-beta.1 (2026-12-24)
 - Added Network Management-Plane, SNMPv3, NTP Auth & OOB Hardening Auditor (`POST /api/v1/network/mgmt-plane/audit` & `.md`, DISA STIG / NIST CM-7 & AU-8 across PAN-OS, FortiGate, Cisco, Junos, MikroTik & VyOS).
 - Added NIST PE-2/PE-3/PE-9/PE-10/PE-14, SOC 2 CC6.4/A1.2, ISO 27001 A.7.11 & Uptime Tier III/IV DCIM Physical Infrastructure, Rack Power Redundancy & Thermal Readiness Auditor (`GET /api/v1/compliance/dcim-physical-power-audit`, JSON & Markdown).

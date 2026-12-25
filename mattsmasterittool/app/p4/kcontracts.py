@@ -356,9 +356,34 @@ CREATE TABLE IF NOT EXISTS k_cas_ics_filings (
 """
 
 
+ETHICS_COMPLIANCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ethics_compliance_controls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    business_unit TEXT NOT NULL,
+    code_of_ethics_current INTEGER NOT NULL DEFAULT 1,
+    code_last_reviewed_ts TEXT DEFAULT '',
+    training_assigned_count INTEGER NOT NULL DEFAULT 0,
+    training_completed_count INTEGER NOT NULL DEFAULT 0,
+    hotline_verified INTEGER NOT NULL DEFAULT 1,
+    oig_disclosure_status TEXT NOT NULL DEFAULT 'none',
+    credible_evidence_days_open INTEGER NOT NULL DEFAULT 0,
+    sam_screened_count INTEGER NOT NULL DEFAULT 0,
+    sam_total_entities INTEGER NOT NULL DEFAULT 0,
+    sam_active_exclusions INTEGER NOT NULL DEFAULT 0,
+    anti_kickback_certified INTEGER NOT NULL DEFAULT 1,
+    byrd_lobbying_certified INTEGER NOT NULL DEFAULT 1,
+    overpayment_unrefunded_dollars REAL NOT NULL DEFAULT 0.0,
+    notes TEXT DEFAULT '',
+    created_ts TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(ETHICS_COMPLIANCE_SCHEMA)
         c.executescript(CAS_ICS_SCHEMA)
         c.executescript(EXPORT_FOCI_SCHEMA)
         c.executescript(LABOR_CLEARANCE_SCHEMA)
@@ -7608,6 +7633,325 @@ def api_contracts_cas_ics_audit(request: Request):
             render_cas_ics_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-cas-ics-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+ETHICS_REFERENCES = [
+    {"citation": "FAR 52.203-13", "title": "Contractor Code of Business Ethics and Conduct", "relevance": "Written code of business ethics, ethics and compliance training, internal control system, ethics hotline, and timely disclosure to the OIG and Contracting Officer"},
+    {"citation": "FAR 9.4 Suspension & Debarment", "title": "Debarment, Suspension, and Ineligibility", "relevance": "Causes for suspension or debarment, including knowing failure to timely disclose credible evidence of fraud, false claims, or significant overpayment"},
+    {"citation": "31 USC 3729 False Claims Act", "title": "False Claims Act", "relevance": "Civil liability for knowingly presenting false claims or knowingly concealing or improperly avoiding an obligation to pay the Government"},
+    {"citation": "FAR 52.209-6 SAM Exclusions", "title": "Protecting the Government's Interest When Subcontracting with Contractors Debarred, Suspended, or Proposed for Debarment", "relevance": "Screen principals and subcontractors in SAM.gov and do not subcontract with excluded parties"},
+    {"citation": "FAR 52.203-7 Anti-Kickback", "title": "Anti-Kickback Procedures", "relevance": "Prohibition on kickbacks, reasonable procedures to detect and prevent them, and reporting suspected violations"},
+    {"citation": "FAR 52.203-12 Byrd Anti-Lobbying", "title": "Limitation on Payments to Influence Certain Federal Transactions", "relevance": "Certification that no appropriated funds were used for lobbying, with disclosure of lobbying paid from other funds"},
+]
+
+
+_ETHICS_ACTIONS = {
+    "oig_mandatory_disclosure_overdue": ("Make the mandatory disclosure to the agency OIG and Contracting Officer now, preserve evidence, and document the investigation and corrective action.", "FAR 52.203-13(b)(3) / FAR 9.4"),
+    "sam_active_exclusion_detected": ("Stop new awards and subcontracting with the excluded party, notify the Contracting Officer, and replace the excluded tier-2 vendor.", "FAR 52.209-6 / FAR 9.4"),
+    "ethics_training_critical_gap": ("Launch a mandatory make-up cycle for annual ethics and False Claims Act training and track completion until it reaches the target.", "FAR 52.203-13(c)"),
+    "code_of_ethics_outdated": ("Review, approve, and reissue the written contractor code of business ethics and conduct, and record the review date.", "FAR 52.203-13(b)(1)"),
+    "ethics_hotline_unverified": ("Verify the ethics and compliance hotline is posted, reachable, and monitored, and record the verification.", "FAR 52.203-13(b)(2)"),
+    "ethics_training_below_target": ("Assign outstanding annual ethics and False Claims Act training and follow up until completion meets the target.", "FAR 52.203-13(c)"),
+    "significant_overpayment_unrefunded": ("Quantify the significant overpayment, refund it to the Government promptly, and include it in the OIG disclosure where credible evidence exists.", "FAR 52.203-13(b)(3) / 31 USC 3729"),
+    "sam_screening_incomplete": ("Screen every remaining principal and subcontractor in SAM.gov before award or subcontract and retain the screening record.", "FAR 52.209-6"),
+    "anti_kickback_certification_missing": ("Complete the anti-kickback certification and confirm reasonable procedures to prevent and detect kickbacks are in place.", "FAR 52.203-7"),
+    "byrd_lobbying_certification_missing": ("Obtain and file the Byrd Anti-Lobbying certification (and SF-LLL disclosure if applicable) for the affected business unit.", "FAR 52.203-12"),
+}
+
+
+_ETHICS_ORDER = list(_ETHICS_ACTIONS)
+
+
+def ensure_ethics_compliance_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ETHICS_COMPLIANCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _eth_int(v, default: int = 0) -> int:
+    try:
+        return int(v if v is not None else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _eth_debarment_risk(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Severe \u2014 FAR 9.4 Suspension/Debarment Risk"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_ethics_disclosure_audit(business_unit: str = "", training_min_pct: float = 95.0) -> dict:
+    """Audit FAR 52.203-13 ethics program controls, OIG mandatory disclosure, overpayments, SAM exclusion screening, and anti-kickback / Byrd certifications by business unit."""
+    ensure_ethics_compliance_table()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    try:
+        tmin = float(training_min_pct if training_min_pct not in (None, "") else 95.0)
+    except (TypeError, ValueError):
+        tmin = 95.0
+    tmin = max(0.0, min(100.0, tmin))
+    bu_filter = str(business_unit or "").strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, business_unit, code_of_ethics_current, code_last_reviewed_ts, training_assigned_count, training_completed_count, "
+        "hotline_verified, oig_disclosure_status, credible_evidence_days_open, sam_screened_count, sam_total_entities, sam_active_exclusions, "
+        "anti_kickback_certified, byrd_lobbying_certified, overpayment_unrefunded_dollars, notes FROM k_ethics_compliance_controls ORDER BY business_unit, id"
+    )
+    if bu_filter:
+        rows = [r for r in rows if str(r.get("business_unit") or "").strip().lower() == bu_filter.lower()]
+
+    findings: list[dict] = []
+    controls = []
+    by_unit: dict[str, dict] = {}
+    assigned_total = completed_total = 0
+    sam_screened_total = sam_entities_total = 0
+    exclusions_total = 0
+    overpay_total = 0.0
+
+    for r in rows:
+        rid = int(r["id"])
+        unit = str(r.get("business_unit") or "").strip() or f"Record #{rid}"
+        code_ok = _eth_int(r.get("code_of_ethics_current"), 1) != 0
+        hotline_ok = _eth_int(r.get("hotline_verified"), 1) != 0
+        assigned = max(0, _eth_int(r.get("training_assigned_count")))
+        completed = max(0, _eth_int(r.get("training_completed_count")))
+        tpct = round((completed / assigned) * 100.0, 2) if assigned > 0 else 100.0
+        oig = str(r.get("oig_disclosure_status") or "none").strip().lower()
+        days_open = max(0, _eth_int(r.get("credible_evidence_days_open")))
+        screened = max(0, _eth_int(r.get("sam_screened_count")))
+        entities = max(0, _eth_int(r.get("sam_total_entities")))
+        exclusions = max(0, _eth_int(r.get("sam_active_exclusions")))
+        ak_ok = _eth_int(r.get("anti_kickback_certified"), 1) != 0
+        byrd_ok = _eth_int(r.get("byrd_lobbying_certified"), 1) != 0
+        overpay = max(0.0, _safe_float(r.get("overpayment_unrefunded_dollars")))
+
+        assigned_total += assigned
+        completed_total += min(completed, assigned) if assigned > 0 else 0
+        sam_screened_total += min(screened, entities)
+        sam_entities_total += entities
+        exclusions_total += exclusions
+        overpay_total += overpay
+
+        bu = by_unit.setdefault(unit.lower(), {
+            "business_unit": unit, "records": 0, "training_assigned": 0, "training_completed": 0,
+            "sam_screened": 0, "sam_total_entities": 0, "sam_active_exclusions": 0,
+            "unrefunded_overpayments_dollars": 0.0, "critical": 0, "high": 0, "medium": 0,
+        })
+        bu["records"] += 1
+        bu["training_assigned"] += assigned
+        bu["training_completed"] += completed
+        bu["sam_screened"] += screened
+        bu["sam_total_entities"] += entities
+        bu["sam_active_exclusions"] += exclusions
+        bu["unrefunded_overpayments_dollars"] += overpay
+        rec_findings = []
+
+        def add(severity, code, detail, clause, amount=0.0):
+            findings.append({
+                "severity": severity, "code": code, "control_id": rid, "business_unit": unit,
+                "detail": detail, "clause": clause, "exposure_dollars": round(amount, 2),
+            })
+            rec_findings.append(code)
+
+        if not code_ok:
+            add("HIGH", "code_of_ethics_outdated",
+                f"{unit}: written contractor code of business ethics and conduct is not current (last reviewed {str(r.get('code_last_reviewed_ts') or '').strip() or 'never'})",
+                "FAR 52.203-13(b)(1)")
+        if not hotline_ok:
+            add("HIGH", "ethics_hotline_unverified",
+                f"{unit}: ethics and compliance hotline posting and monitoring not verified",
+                "FAR 52.203-13(b)(2)")
+        if assigned > 0 and tpct < 85.0:
+            add("CRITICAL", "ethics_training_critical_gap",
+                f"{unit}: annual ethics and False Claims Act training completion {tpct}% ({completed}/{assigned}) is below 85%",
+                "FAR 52.203-13(c)")
+        elif assigned > 0 and tpct < tmin:
+            add("HIGH", "ethics_training_below_target",
+                f"{unit}: annual ethics and False Claims Act training completion {tpct}% ({completed}/{assigned}) is below the {tmin}% target",
+                "FAR 52.203-13(c)")
+        if oig == "open_unreported":
+            add("CRITICAL", "oig_mandatory_disclosure_overdue",
+                f"{unit}: credible evidence of a violation has been open {days_open} day(s) without disclosure to the OIG and Contracting Officer",
+                "FAR 52.203-13(b)(3) / FAR 9.4")
+        if overpay > 0:
+            add("HIGH", "significant_overpayment_unrefunded",
+                f"{unit}: significant overpayment of ${overpay:,.2f} has not been refunded to the Government",
+                "FAR 52.203-13(b)(3) / 31 USC 3729", overpay)
+        if exclusions > 0:
+            add("CRITICAL", "sam_active_exclusion_detected",
+                f"{unit}: {exclusions} active SAM.gov suspension/debarment exclusion(s) detected among screened entities",
+                "FAR 52.209-6 / FAR 9.4")
+        if entities > 0 and screened < entities:
+            add("HIGH", "sam_screening_incomplete",
+                f"{unit}: {entities - screened} of {entities} principals/subcontractors not screened in SAM.gov ({screened}/{entities} screened)",
+                "FAR 52.209-6")
+        if not ak_ok:
+            add("HIGH", "anti_kickback_certification_missing",
+                f"{unit}: FAR 52.203-7 anti-kickback certification missing",
+                "FAR 52.203-7")
+        if not byrd_ok:
+            add("MEDIUM", "byrd_lobbying_certification_missing",
+                f"{unit}: FAR 52.203-12 Byrd Anti-Lobbying certification missing",
+                "FAR 52.203-12")
+
+        controls.append({
+            "control_id": rid, "business_unit": unit,
+            "code_of_ethics_current": 1 if code_ok else 0,
+            "code_last_reviewed": str(r.get("code_last_reviewed_ts") or "").strip(),
+            "training_assigned_count": assigned, "training_completed_count": completed, "training_pct": tpct,
+            "hotline_verified": 1 if hotline_ok else 0,
+            "oig_disclosure_status": oig, "credible_evidence_days_open": days_open,
+            "sam_screened_count": screened, "sam_total_entities": entities,
+            "sam_screening_pct": round(screened / entities * 100.0, 2) if entities > 0 else 100.0,
+            "sam_active_exclusions": exclusions,
+            "anti_kickback_certified": 1 if ak_ok else 0,
+            "byrd_lobbying_certified": 1 if byrd_ok else 0,
+            "overpayment_unrefunded_dollars": round(overpay, 2),
+            "notes": str(r.get("notes") or ""),
+            "finding_codes": rec_findings,
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["business_unit"].lower(), f["control_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    for f in findings:
+        by_unit[f["business_unit"].lower()][f["severity"].lower()] += 1
+
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med)), 1)
+    grade = _letter_grade(score)
+    risk = _eth_debarment_risk(crit, high, med)
+    portfolio_training = round(completed_total / assigned_total * 100.0, 2) if assigned_total > 0 else 100.0
+    sam_pct = round(sam_screened_total / sam_entities_total * 100.0, 2) if sam_entities_total > 0 else 100.0
+
+    remediation = []
+    for code in _ETHICS_ORDER:
+        hits = [f for f in findings if f["code"] == code]
+        if hits:
+            action, clause = _ETHICS_ACTIONS[code]
+            remediation.append({
+                "priority": 0, "code": code, "severity": hits[0]["severity"],
+                "affected_findings": len(hits),
+                "business_units": sorted({h["business_unit"] for h in hits}),
+                "exposure_dollars": round(sum(h["exposure_dollars"] for h in hits), 2),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    units_out = []
+    for bu in sorted(by_unit.values(), key=lambda x: x["business_unit"].lower()):
+        bu["training_pct"] = round(bu["training_completed"] / bu["training_assigned"] * 100.0, 2) if bu["training_assigned"] > 0 else 100.0
+        bu["sam_screening_pct"] = round(min(bu["sam_screened"], bu["sam_total_entities"]) / bu["sam_total_entities"] * 100.0, 2) if bu["sam_total_entities"] > 0 else 100.0
+        bu["unrefunded_overpayments_dollars"] = round(bu["unrefunded_overpayments_dollars"], 2)
+        bu["unit_score"] = round(max(0.0, min(100.0, 100.0 - 20.0 * bu["critical"] - 10.0 * bu["high"] - 4.0 * bu["medium"])), 1)
+        bu["grade"] = _letter_grade(bu["unit_score"])
+        bu["debarment_risk_level"] = _eth_debarment_risk(bu["critical"], bu["high"], bu["medium"])
+        units_out.append(bu)
+
+    return {
+        "generated_at": now_s,
+        "business_unit_filter": bu_filter or None,
+        "training_min_pct": tmin,
+        "ethics_compliance_score": score,
+        "grade": grade,
+        "debarment_risk_level": risk,
+        "portfolio_training_pct": portfolio_training,
+        "sam_screening_pct": sam_pct,
+        "total_active_exclusions": exclusions_total,
+        "total_unrefunded_overpayments_dollars": round(overpay_total, 2),
+        "summary": {
+            "controls_audited": len(rows),
+            "business_units": len(by_unit),
+            "training_assigned": assigned_total,
+            "training_completed": completed_total,
+            "portfolio_training_pct": portfolio_training,
+            "training_min_pct": tmin,
+            "sam_screened_entities": sam_screened_total,
+            "sam_total_entities": sam_entities_total,
+            "sam_screening_pct": sam_pct,
+            "total_active_exclusions": exclusions_total,
+            "total_unrefunded_overpayments_dollars": round(overpay_total, 2),
+            "ethics_compliance_score": score,
+            "grade": grade,
+            "debarment_risk_level": risk,
+            "findings_total": len(findings),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "by_unit": units_out,
+        "controls": controls,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": ETHICS_REFERENCES,
+    }
+
+
+def render_ethics_disclosure_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Executive Business Ethics, OIG Mandatory Disclosure & Debarment Readiness Report \u2014 Grade {rep['grade']} ({rep['ethics_compliance_score']}/100)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Debarment Risk Level: **{rep['debarment_risk_level']}**",
+        f"- Control Records: **{s['controls_audited']}** across **{s['business_units']}** business unit(s)" + (f" (filter: {rep['business_unit_filter']})" if rep.get("business_unit_filter") else ""),
+        f"- Portfolio Ethics Training: **{rep['portfolio_training_pct']}%** ({s['training_completed']}/{s['training_assigned']}, target {rep['training_min_pct']}%) | SAM Screening: **{rep['sam_screening_pct']}%** ({s['sam_screened_entities']}/{s['sam_total_entities']})",
+        f"- Active SAM Exclusions: **{rep['total_active_exclusions']}** | Unrefunded Overpayments: **${rep['total_unrefunded_overpayments_dollars']:,.2f}**",
+        f"- Findings: **{s['critical_findings']}** critical | **{s['high_findings']}** high | **{s['medium_findings']}** medium",
+    ]
+    if rep["by_unit"]:
+        lines.extend(["", "## Business Unit Breakdown", "", "| Business Unit | Score | Grade | Risk | Training % | SAM Screened % | Active Exclusions | Unrefunded Overpayments | Critical | High | Medium |", "|---|---|---|---|---|---|---|---|---|---|---|"])
+        for b in rep["by_unit"]:
+            lines.append(f"| {b['business_unit']} | {b['unit_score']} | {b['grade']} | {b['debarment_risk_level']} | {b['training_pct']}% | {b['sam_screening_pct']}% | {b['sam_active_exclusions']} | ${b['unrefunded_overpayments_dollars']:,.2f} | {b['critical']} | {b['high']} | {b['medium']} |")
+    if rep["controls"]:
+        lines.extend(["", "## Ethics Control Records", "", "| Business Unit | Code Current | Hotline | Training % | OIG Status | Days Open | SAM Screened | Exclusions | Anti-Kickback | Byrd | Findings |", "|---|---|---|---|---|---|---|---|---|---|---|"])
+        for x in rep["controls"]:
+            yn = lambda v: "Yes" if v else "No"
+            lines.append(f"| {x['business_unit']} | {yn(x['code_of_ethics_current'])} | {yn(x['hotline_verified'])} | {x['training_pct']}% | {x['oig_disclosure_status']} | {x['credible_evidence_days_open']} | {x['sam_screened_count']}/{x['sam_total_entities']} | {x['sam_active_exclusions']} | {yn(x['anti_kickback_certified'])} | {yn(x['byrd_lobbying_certified'])} | {', '.join(x['finding_codes']) or 'none'} |")
+    lines.extend(["", "## Findings"])
+    if rep["findings"]:
+        lines.extend(["", "| Severity | Code | Business Unit | Detail | Clause |", "|---|---|---|---|---|"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {f['business_unit']} | {f['detail']} | {f['clause']} |")
+    else:
+        lines.append("No findings. Business ethics, OIG disclosure, SAM screening, and certification records meet the audited checks.")
+    lines.extend(["", "## Remediation Checklist"])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References"])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ethics-mandatory-disclosure-audit")
+def api_contracts_ethics_disclosure_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    bu = str(p.get("business_unit") or "").strip()
+    raw_min = p.get("training_min_pct")
+    try:
+        tmin = float(raw_min) if raw_min not in (None, "") else 95.0
+    except (TypeError, ValueError):
+        tmin = 95.0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ethics_disclosure_audit(business_unit=bu, training_min_pct=tmin)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ethics_disclosure_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ethics-mandatory-disclosure-audit.md"'},
         )
     return JSONResponse(rep)
 
