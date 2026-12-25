@@ -1,36 +1,5 @@
-# Harmless false positives in mattsmasterittool (placeholder curl example, "SCCM/Intune/Jamf" prose, synthetic e2e test string)
-c0e3a4832bc2342b31fc431a62f4b536d5e41a37:mattsmasterittool/app/templates/api_docs.html:curl-auth-user:5
-c0e3a4832bc2342b31fc431a62f4b536d5e41a37:mattsmasterittool/docs/FEATURES.md:generic-api-key:352
-c0e3a4832bc2342b31fc431a62f4b536d5e41a37:mattsmasterittool/tests/e2e_harden.py:generic-api-key:34
-# 2026-12-17: 12 more fingerprints (13 findings) from the full-history scan (gitleaks 8.30.1), each checked by hand: synthetic test
-# fixtures (idempotency-key strings, mock Meraki SSID auth mode, redaction-test dummy secrets and a dummy OpenSSH 'none' key
-# header, synthetic test passwords, a synthetic verify key) and doc prose/placeholders (vendor list in juniper-live-plan,
-# CLIENT_ID:CLIENT_SECRET placeholder in the curl examples). No real secrets.
-4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/meraki_mock.py:generic-api-key:30
-4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_api_followup.py:generic-api-key:133
-4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_api_followup.py:generic-api-key:134
-4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_api_followup.py:generic-api-key:135
-4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_b74_control_artifacts.py:generic-api-key:45
-4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_b74_control_artifacts.py:generic-api-key:46
-4aced193ca9e9a136a84b50bd65636f00b43ec3a:mattsmasterittool/tests/test_b74_control_artifacts.py:private-key:55
-50c2f5dfd743a56c9ccf40e20363fc080556db9f:mattsmasterittool/docs/juniper-live-plan.md:generic-api-key:11
-bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/docs/api/examples/curl-examples.sh:curl-auth-user:24
-bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/tests/test_pwpolicy.py:generic-api-key:69
-bbf1727314b3df280c16370a923a64d1d6b9aced:mattsmasterittool/tests/test_servicenow.py:generic-api-key:224
-fe3864a30b4c32c938e241341f51f9755347ac16:mattsmasterittool/tests/test_netpatch_live_verify.py:generic-api-key:18
-798e7070f9e8ede280e9af57f4888d5da7a9145b:mattsmasterittool/tests/test_b81_catalog_framework.py:generic-api-key:324
-2813bcff9cb6fcc40c149bffc23d13432cc9bb91:mattsmasterittool/tests/test_b38_netbox.py:generic-api-key:30
-2813bcff9cb6fcc40c149bffc23d13432cc9bb91:mattsmasterittool/tests/test_b38_netbox.py:generic-api-key:31
-# 2026-12-18: 1 verified gitleaks false positive: synthetic encryption key in the 0.44 upgrade-test fixture keyring (test data only, 192.0.2.x fixtures)
-65be1384310da04bc9e0f526fdf5f5d590ea299d:mattsmasterittool/tests/fixtures/upgrade/v044-keyring.json:generic-api-key:6
-# 2026-12-18: 1 verified gitleaks false positive: synthetic SQLCipher rotation passphrase ("b90-...-passphrase") in test_b90_encrypted_db_live.py (test data only)
-7cee89d4938e7ad972848444f08b79388c70f87b:mattsmasterittool/tests/test_b90_encrypted_db_live.py:generic-api-key:27
-055440476883f60b8bdd811ac38d6595c7a247dc:mattsmasterittool/tests/test_b37_itential.py:generic-api-key:159
-055440476883f60b8bdd811ac38d6595c7a247dc:mattsmasterittool/tests/test_b37_itential.py:generic-api-key:185
-055440476883f60b8bdd811ac38d6595c7a247dc:mattsmasterittool/tests/test_b37_itential.py:generic-api-key:198
-# 2026-12-20: 2 verified gitleaks false positives in 0.55.0-beta.1: docstring ("secret-redacted, SHA-256-hashed") in auto_evidence.py and synthetic redaction test fixture in test_b16_integrations_hub.py
-d8c33b23ba4155bebc0f4a6d91b061444e966f31:mattsmasterittool/app/p4/auto_evidence.py:generic-api-key:3
-d8c33b23ba4155bebc0f4a6d91b061444e966f31:mattsmasterittool/tests/test_b16_integrations_hub.py:generic-api-key:177
-# 2026-12-25: 2 verified gitleaks false positives: synthetic "CN=EnterpriseCA" cert issuer in test_crypto_posture_audit.py and fake EC key redaction test fixture ("IFakeSecretKeyMaterial...") in test_vendor_diag.py
+# Verified false positives in synthetic unit-test fixtures (no real secrets):
+# 1. Synthetic CN=api.example cert fixture string in test_crypto_posture_audit.py
 c12fa46cfc7687d5797815f932e7bf50c8b7a678:mattsmasterittool/tests/test_crypto_posture_audit.py:generic-api-key:119
+# 2. Synthetic fake PEM block used to verify secret redaction in test_vendor_diag.py
 0f512645d9796f5e63cfdfc6d82ba453f5149860:mattsmasterittool/tests/test_vendor_diag.py:private-key:42
