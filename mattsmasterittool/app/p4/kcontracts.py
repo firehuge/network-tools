@@ -599,6 +599,7 @@ def migrate():
         c.execute("INSERT OR IGNORE INTO settings(k, v) VALUES('k_runout_days', '60')")
 
         c.executescript(IAM_JML_ACCESS_REVIEW_SCHEMA)
+        c.executescript(PHYSICAL_FACILITY_PE_SCHEMA)
 
 
 # ---------------- access ----------------
@@ -32566,5 +32567,310 @@ def api_contracts_iam_jml_access_review_audit(request: Request):
             render_iam_jml_access_review_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iam-jml-access-review-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ---------------- v16.30 physical facility security, SCIF / classified-area access, visitor-escort & CCTV retention ----------------
+
+PHYSICAL_FACILITY_PE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_physical_facility_pe_sites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    site_code TEXT NOT NULL,
+    site_name TEXT NOT NULL,
+    facility_class TEXT NOT NULL DEFAULT 'hq_office',
+    badge_mfa_server_room INTEGER NOT NULL DEFAULT 0,
+    cctv_retention_days INTEGER NOT NULL DEFAULT 0,
+    visitor_escort_log_verified INTEGER NOT NULL DEFAULT 0,
+    badge_recert_date TEXT,
+    env_fire_hvac_monitored INTEGER NOT NULL DEFAULT 0,
+    tailgate_pentest_date TEXT,
+    open_tailgate_findings INTEGER NOT NULL DEFAULT 0,
+    facility_officer TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, site_code)
+);
+"""
+
+
+PHYSICAL_FACILITY_CLASSES = ("scif_classified", "data_center", "hq_office", "manufacturing_ot", "branch_office")
+
+
+PHYSICAL_FACILITY_STATUSES = ("pass", "warn", "fail")
+
+
+PHYSICAL_FACILITY_CCTV_CRITICAL_DAYS = 30
+PHYSICAL_FACILITY_CCTV_MIN_DAYS = 90
+PHYSICAL_FACILITY_BADGE_RECERT_MAX_DAYS = 90
+PHYSICAL_FACILITY_PENTEST_MAX_DAYS = 365
+
+
+PHYSICAL_FACILITY_CROSSWALK_IDS = [
+    "NIST-SP-800-53-PE-2-PE-3-PE-6",
+    "ICD-705-SCIF-Physical",
+    "NISPOM-32-CFR-117-Physical",
+    "PCI-DSS-v4-Req-9",
+    "ISO-27001-A7-Physical",
+]
+
+
+def ensure_physical_facility_pe_sites_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(PHYSICAL_FACILITY_PE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _physical_facility_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_physical_facility_scif_pe_audit(facility_class: str = "", status: str = "", badge_mfa_server_room=None,
+                                          visitor_escort_log_verified=None, has_open_tailgate_findings=None, q: str = "") -> dict:
+    """Audit enterprise, defense and GovCon physical facilities (SCIF / classified areas, data centers, headquarters offices, manufacturing OT plants and branch offices) for physical and environmental protection: dual-factor badge plus PIN or biometric access on server rooms and restricted cages, video surveillance retention, signed visitor sign-in with government ID check and mandatory escort logs, quarterly physical badge access recertification, fire suppression, water-leak and HVAC environmental alarm testing, annual physical intrusion and tailgating assessments, and unresolved physical breach, propped-door or tailgating findings."""
+    ensure_physical_facility_pe_sites_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    class_filter = str(facility_class or "").strip().lower().replace("-", "_")
+    if class_filter not in PHYSICAL_FACILITY_CLASSES:
+        class_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in PHYSICAL_FACILITY_STATUSES:
+        status_filter = ""
+    mfa_filter = _vt_bool_filter(badge_mfa_server_room)
+    visitor_filter = _vt_bool_filter(visitor_escort_log_verified)
+    tailgate_filter = _vt_bool_filter(has_open_tailgate_findings)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, site_code, site_name, facility_class, badge_mfa_server_room, cctv_retention_days, "
+        "visitor_escort_log_verified, badge_recert_date, env_fire_hvac_monitored, tailgate_pentest_date, "
+        "open_tailgate_findings, facility_officer, notes, created_at "
+        "FROM k_physical_facility_pe_sites ORDER BY site_code, id"
+    )
+
+    sites: list[dict] = []
+    for r in rows:
+        code = str(r.get("site_code") or "").strip()
+        name = str(r.get("site_name") or "").strip()
+        fclass = str(r.get("facility_class") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        tailgate_n = max(0, _ci_int(r.get("open_tailgate_findings"), 0))
+        mfa = 1 if _bcp_flag(r.get("badge_mfa_server_room"), 0) else 0
+        cctv = max(0, _ci_int(r.get("cctv_retention_days"), 0))
+        visitor = 1 if _bcp_flag(r.get("visitor_escort_log_verified"), 0) else 0
+        env = 1 if _bcp_flag(r.get("env_fire_hvac_monitored"), 0) else 0
+
+        if tailgate_n > 0:
+            add("critical", "physical_open_tailgate_findings", "NIST-SP-800-53-PE-2-PE-3-PE-6", 35,
+                f"{label}: unresolved physical tailgating or propped-door breach findings ({tailgate_n} finding(s))")
+        if mfa == 0:
+            add("critical", "physical_badge_mfa_server_room_missing", "ICD-705-SCIF-Physical", 30,
+                f"{label}: dual-factor physical access missing on server room / restricted cage")
+        if cctv < PHYSICAL_FACILITY_CCTV_CRITICAL_DAYS:
+            add("critical", "physical_cctv_retention_below_30d", "PCI-DSS-v4-Req-9", 30,
+                f"{label}: CCTV retention below 30 days ({cctv} day(s)) - severe NIST PE-6 / PCI Req 9 gap")
+        elif cctv < PHYSICAL_FACILITY_CCTV_MIN_DAYS:
+            add("high", "physical_cctv_retention_below_90d", "PCI-DSS-v4-Req-9", 15,
+                f"{label}: CCTV retention below 90-day minimum ({cctv} day(s))")
+        if visitor == 0:
+            add("high", "physical_visitor_escort_log_unverified", "ISO-27001-A7-Physical", 20,
+                f"{label}: visitor ID check & mandatory escort log unverified")
+
+        recert_raw = str(r.get("badge_recert_date") or "").strip()
+        recert_d = _vt_date(recert_raw)
+        days_recert = (today - recert_d).days if recert_d is not None else None
+        recert_overdue = days_recert is None or days_recert > PHYSICAL_FACILITY_BADGE_RECERT_MAX_DAYS
+        if days_recert is None:
+            add("high", "physical_badge_recert_overdue_90d", "NISPOM-32-CFR-117-Physical", 20,
+                f"{label}: quarterly physical badge access recertification overdue > 90 days (recertification date missing)")
+        elif days_recert > PHYSICAL_FACILITY_BADGE_RECERT_MAX_DAYS:
+            add("high", "physical_badge_recert_overdue_90d", "NISPOM-32-CFR-117-Physical", 20,
+                f"{label}: quarterly physical badge access recertification overdue > 90 days (last review {days_recert} days ago)")
+
+        if env == 0:
+            add("high", "physical_env_fire_hvac_unmonitored", "ISO-27001-A7-Physical", 15,
+                f"{label}: fire suppression / water-leak / HVAC environmental telemetry unmonitored")
+
+        pentest_raw = str(r.get("tailgate_pentest_date") or "").strip()
+        pentest_d = _vt_date(pentest_raw)
+        days_pentest = (today - pentest_d).days if pentest_d is not None else None
+        pentest_overdue = days_pentest is None or days_pentest > PHYSICAL_FACILITY_PENTEST_MAX_DAYS
+        if days_pentest is None:
+            add("medium", "physical_tailgate_pentest_overdue_365d", "NIST-SP-800-53-PE-2-PE-3-PE-6", 10,
+                f"{label}: annual physical intrusion / tailgating assessment overdue > 365 days (assessment date missing)")
+        elif days_pentest > PHYSICAL_FACILITY_PENTEST_MAX_DAYS:
+            add("medium", "physical_tailgate_pentest_overdue_365d", "NIST-SP-800-53-PE-2-PE-3-PE-6", 10,
+                f"{label}: annual physical intrusion / tailgating assessment overdue > 365 days (last assessment {days_pentest} days ago)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        sites.append({
+            "site_id": int(r["id"]), "org_id": r.get("org_id"),
+            "site_code": code, "site_name": name,
+            "facility_class": fclass,
+            "badge_mfa_server_room": mfa,
+            "cctv_retention_days": cctv,
+            "cctv_gap": bool(cctv < PHYSICAL_FACILITY_CCTV_MIN_DAYS),
+            "visitor_escort_log_verified": visitor,
+            "badge_recert_date": recert_raw or None,
+            "days_since_badge_recert": days_recert,
+            "badge_recert_overdue": bool(recert_overdue),
+            "env_fire_hvac_monitored": env,
+            "tailgate_pentest_date": pentest_raw or None,
+            "days_since_tailgate_pentest": days_pentest,
+            "pentest_overdue": bool(pentest_overdue),
+            "open_tailgate_findings": tailgate_n,
+            "has_open_tailgate_findings": bool(tailgate_n > 0),
+            "facility_officer": str(r.get("facility_officer") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if class_filter:
+        sites = [x for x in sites if x["facility_class"] == class_filter]
+    if status_filter:
+        sites = [x for x in sites if x["status"] == status_filter]
+    if mfa_filter is not None:
+        sites = [x for x in sites if x["badge_mfa_server_room"] == mfa_filter]
+    if visitor_filter is not None:
+        sites = [x for x in sites if x["visitor_escort_log_verified"] == visitor_filter]
+    if tailgate_filter is not None:
+        sites = [x for x in sites if int(x["has_open_tailgate_findings"]) == tailgate_filter]
+    if q_filter:
+        sites = [x for x in sites if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("site_code", "site_name", "facility_officer"))]
+
+    n = len(sites)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "facility_class": class_filter or None,
+            "status": status_filter or None,
+            "badge_mfa_server_room": None if mfa_filter is None else bool(mfa_filter),
+            "visitor_escort_log_verified": None if visitor_filter is None else bool(visitor_filter),
+            "has_open_tailgate_findings": None if tailgate_filter is None else bool(tailgate_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_sites": n,
+            "pass_count": sum(1 for x in sites if x["status"] == "pass"),
+            "warn_count": sum(1 for x in sites if x["status"] == "warn"),
+            "fail_count": sum(1 for x in sites if x["status"] == "fail"),
+            "tailgate_sites_count": sum(1 for x in sites if x["has_open_tailgate_findings"]),
+            "total_tailgate_findings": sum(x["open_tailgate_findings"] for x in sites),
+            "badge_mfa_gap_count": sum(1 for x in sites if x["badge_mfa_server_room"] == 0),
+            "cctv_gap_count": sum(1 for x in sites if x["cctv_gap"]),
+            "visitor_log_gap_count": sum(1 for x in sites if x["visitor_escort_log_verified"] == 0),
+            "badge_recert_overdue_count": sum(1 for x in sites if x["badge_recert_overdue"]),
+            "env_monitor_gap_count": sum(1 for x in sites if x["env_fire_hvac_monitored"] == 0),
+            "pentest_overdue_count": sum(1 for x in sites if x["pentest_overdue"]),
+            "avg_pe_score": round(sum(x["score"] for x in sites) / n, 1) if n else 100.0,
+        },
+        "sites": sites,
+        "crosswalk_ids": list(PHYSICAL_FACILITY_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_badge_recert is the number of days since the last quarterly physical badge access review, or null when the date is missing",
+            "days_since_tailgate_pentest is the number of days since the last annual physical intrusion / tailgating assessment, or null when the date is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "unresolved physical tailgating or propped-door breach findings, missing dual-factor physical access on server rooms / restricted cages and CCTV retention below 30 days are critical",
+            "CCTV retention of 30 to 89 days, an unverified visitor ID check and mandatory escort log, a missing or more than 90-day-old quarterly physical badge access recertification and unmonitored fire suppression / water-leak / HVAC environmental telemetry are high",
+            "an annual physical intrusion / tailgating assessment missing or more than 365 days old is medium",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_physical_facility_scif_pe_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _physical_facility_md
+    lines = [
+        "# Physical Facility Security, SCIF / Classified-Area Access, Visitor-Escort & CCTV Retention Audit (NIST SP 800-53 PE-2/PE-3/PE-6 / ICD 705 / PCI-DSS Req 9 / ISO 27001 A.7)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Sites audited: {s['total_sites']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average physical security score: {s['avg_pe_score']} / 100",
+        f"- Sites with open tailgating / propped-door findings: {s['tailgate_sites_count']} ({s['total_tailgate_findings']} findings)",
+        f"- Sites missing dual-factor physical access on server rooms / restricted cages: {s['badge_mfa_gap_count']}",
+        f"- Sites with CCTV retention below 90 days: {s['cctv_gap_count']}",
+        f"- Sites with unverified visitor ID check & escort log: {s['visitor_log_gap_count']}",
+        f"- Sites with quarterly physical badge access recertification overdue > 90 days: {s['badge_recert_overdue_count']}",
+        f"- Sites with unmonitored fire suppression / water-leak / HVAC telemetry: {s['env_monitor_gap_count']}",
+        f"- Sites with annual physical intrusion / tailgating assessment overdue > 365 days: {s['pentest_overdue_count']}",
+        "",
+        "## Sites",
+        "",
+        "| Site | Name | Class | Score | Status | Badge MFA | CCTV days | Visitor log | Days since badge recert | Env monitored | Days since tailgate test | Open tailgate findings | Facility officer |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["sites"]:
+        lines.append(
+            f"| {md(x['site_code'])} | {md(x['site_name'])} | {md(x['facility_class'])} | {x['score']} | {x['status']} | "
+            f"{x['badge_mfa_server_room']} | {x['cctv_retention_days']} | {x['visitor_escort_log_verified']} | "
+            f"{dv(x['days_since_badge_recert'])} | {x['env_fire_hvac_monitored']} | {dv(x['days_since_tailgate_pentest'])} | "
+            f"{x['open_tailgate_findings']} | {md(x['facility_officer'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["sites"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['site_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Sites meet the audited physical access, CCTV retention, visitor escort, badge recertification, environmental monitoring and physical intrusion assessment checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/physical-facility-scif-pe-audit")
+def api_contracts_physical_facility_scif_pe_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_physical_facility_scif_pe_audit(
+        facility_class=p.get("facility_class") or "", status=p.get("status") or "",
+        badge_mfa_server_room=p.get("badge_mfa_server_room"),
+        visitor_escort_log_verified=p.get("visitor_escort_log_verified"),
+        has_open_tailgate_findings=p.get("has_open_tailgate_findings"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_physical_facility_scif_pe_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-physical-facility-scif-pe-audit.md"'},
         )
     return JSONResponse(rep)

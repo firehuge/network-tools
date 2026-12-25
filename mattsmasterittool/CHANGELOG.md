@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 16.8.0-beta.1 (2026-12-25) — Physical Facility / SCIF Security & DNSSEC/RPKI/EVPN-VXLAN/Post-Quantum IPsec Auditors
+
+### Highlights
+- **Physical Facility Security, SCIF / Classified-Area Access, Visitor-Escort & CCTV Retention Auditor (`v1630-physical-facility-scif-pe-audit`):**
+  - Added enterprise & GovCon NIST 800-53 PE / SCIF physical security compliance auditing with 6 seeded demo sites (`PHY-01`–`PHY-06`).
+- **4 Enterprise Routing, Fabric & Post-Quantum Crypto Auditors (`v1670-fw-dnssec-rpki-bgpsec-evpn-suite`, `FWV68A`–`FWV68D`):**
+  - **DNSSEC KSK/ZSK Rollover, NSEC3 & DANE/TLSA** auditor.
+  - **BGP RPKI ROV Drop-Invalid, ASPA & RFC 9234 Roles** auditor.
+  - **Data-Center EVPN-VXLAN Rogue VTEP, MAC-Mobility & BUM Guard** auditor.
+  - **Post-Quantum IPsec IKEv2 PPK (RFC 8784) & ML-KEM-1024 (RFC 9370)** auditor.
+
 ## 16.7.0-beta.1 (2026-12-25) — 430 Combined Posture Domains & Pillars (330 Server + 100 Network)
 
 ### Highlights
