@@ -2388,12 +2388,12 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 26-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 28-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
     from . import sbom as _sbom
-    from . import tenancy as _tenancy, backup_verify as _bv
+    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2425,6 +2425,8 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("tenancy_rbac_isolation", "Multi-Tenant Isolation, RBAC & API Clients", "AC-2 / AC-4 / AC-6", "/api/v1/compliance/tenancy-rbac-isolation-audit", lambda: _tenancy.audit_tenancy_rbac_isolation()),
         ("sbom_supply_chain_provenance", "SBOM Provenance, License Risk & OpenSSF", "EO 14028 / SR-3 / RA-5", "/api/v1/sbom/supply-chain-provenance-audit", lambda: _sbom.audit_sbom_supply_chain_provenance()),
         ("backup_restore_resilience", "Backup Resilience, TLS & Restore Verification", "CP-9 / CP-10 / AU-9", "/api/v1/compliance/backup-restore-resilience-audit", lambda: _bv.audit_backup_restore_resilience()),
+        ("mfa_passkey_session", "MFA, FIDO2 Passkeys & Session Assurance", "IA-2(1) / AC-12 / AAL3", "/api/v1/compliance/mfa-passkey-session-audit", lambda: _mfa.audit_mfa_passkey_session_assurance()),
+        ("ir_runbook_readiness", "IR Runbooks, Tabletop Drills & DFARS 72h", "IR-3 / IR-4 / IR-8", "/api/v1/compliance/ir-runbook-readiness-audit", lambda: _ir.audit_ir_runbook_readiness()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2505,7 +2507,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 26-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 28-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

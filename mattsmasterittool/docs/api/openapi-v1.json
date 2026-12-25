@@ -18736,6 +18736,101 @@
         ]
       }
     },
+    "/api/v1/compliance/ir-runbook-readiness-audit": {
+      "get": {
+        "operationId": "auditIrRunbookReadiness",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_runbook_age_days",
+            "required": false,
+            "schema": {
+              "default": 365,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_drill_age_days",
+            "required": false,
+            "schema": {
+              "default": 180,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Incident Response Playbook Ownership, Annual Review Freshness, Tabletop Drill Cadence, AAR Evidence & DFARS 72h Clocks (NIST IR-3/IR-4/IR-8, DFARS 7012)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/itil-iso20k": {
       "get": {
         "description": "Returns IDs, short factual topic labels, MMIT module crosswalks, NIST SP 800-53 tags, live org record counts, and optional org-scoped auditor notes (zero copyrighted prose). Supports optional framework (itil4|iso20000-1), status (evidenced|partial|gap), org_id, and q query parameters.",
@@ -34446,7 +34541,7 @@
     },
     "/api/v1/exec/enterprise-certification-pack": {
       "get": {
-        "description": "Rolls live instance data into 8 executive & regulatory readiness pillars with per-pillar score/status/evidence, overall certification score, grade and tier, an attestation manifest spanning the 1.1.0-2.0.0 GovCon, firewall and server audit endpoints, live 1.1.0-1.9.0 GovCon suite metrics (labor/clearance, export/FOCI, CAS/ICS, ethics, data rights, supply origin, closeout), blockers and executive next actions (?format=md|markdown&org_label=...).",
+        "description": "Rolls live instance data into 8 executive & regulatory readiness pillars with per-pillar score/status/evidence, overall certification score, grade and tier, an attestation manifest spanning the 1.1.0-3.0.0 GovCon, firewall and server audit endpoints, live 1.1.0-1.9.0 GovCon suite metrics (labor/clearance, export/FOCI, CAS/ICS, ethics, data rights, supply origin, closeout) plus live 2.1.0-3.0.0 GovCon metrics (DFARS 7012 / CIRCIA / SEC 8-K cyber incident SLAs, DCAA timekeeping and floor checks, vendor TPRM when present), blockers and executive next actions (?format=md|markdown&org_label=...).",
         "operationId": "getEnterpriseCertificationPack",
         "parameters": [],
         "responses": {
@@ -34506,7 +34601,7 @@
             "bearer": []
           }
         ],
-        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 2.0.0-beta.1 enterprise suite (JSON or Markdown)",
+        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 enterprise suite (JSON or Markdown)",
         "tags": [
           "Executive"
         ]
@@ -59610,6 +59705,101 @@
           }
         ],
         "summary": "Audit multi-vendor firewall logging & SIEM telemetry against OMB M-21-31 & NIST SP 800-92",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/snmp-telemetry-security/audit": {
+      "post": {
+        "description": "Audits Cisco IOS-XE/NX-OS, Juniper Junos, FortiGate, and PAN-OS for SNMPv3 authPriv (SHA-256/AES), removal of SNMPv1/v2c/MD5/DES, encrypted gNMI/NETCONF/RESTCONF telemetry, read-only monitoring RBAC, mgmt-VRF pinning, and SIEM logging.",
+        "operationId": "auditSnmpTelemetrySecurity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control SNMPv3, gNMI & NETCONF check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized SNMPv3 & telemetry hardening actions",
+                      "type": "array"
+                    },
+                    "stig_snmp_ready": {
+                      "description": "Whether SNMPv3 & telemetry controls meet DISA STIG baseline",
+                      "type": "boolean"
+                    },
+                    "telemetry_sec_grade": {
+                      "description": "SNMPv3 & telemetry security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "telemetry_sec_score": {
+                      "description": "NIST CM-7 / DISA STIG SNMPv3 & telemetry security score (0-100)",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified network device platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SNMPv3 authPriv, gNMI/NETCONF & Streaming Telemetry Security (NIST CM-7 / DISA STIG)",
         "tags": [
           "Firewall"
         ]

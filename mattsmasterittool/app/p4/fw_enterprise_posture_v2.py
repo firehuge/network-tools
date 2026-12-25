@@ -1,4 +1,4 @@
-"""Unified 42-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 43-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
 Aggregates all 40 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
@@ -72,6 +72,7 @@ from . import (
     fw_email_gateway_dmarc,
     fw_dhcp_ipam_security,
     fw_macsec_link_encryption,
+    fw_api_gateway_mtls,
     fw_iot_nac_profiling,
     fw_oob_bastion_console,
     fw_san_storage_network,
@@ -150,6 +151,7 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("email_gateway_dmarc", "Secure Email Gateway, DMARC & MTA-STS (CISA BOD 18-01)", lambda t, v: fw_email_gateway_dmarc.audit_email_gateway_dmarc(t, vendor=v), "email_sec_score", "bod_18_01_ready"),
     ("dhcp_ipam_security", "DHCP Snooping, IPAM, DAI & IPv6 RA-Guard (NIST SC-7 / RFC 6105)", lambda t, v: fw_dhcp_ipam_security.audit_dhcp_ipam_security(t, vendor=v), "dhcp_ipam_score", "stig_dhcp_ready"),
     ("macsec_link_encryption", "IEEE 802.1AE MACsec L2 Link Encryption & MKA (NIST SC-8 / CSfC)", lambda t, v: fw_macsec_link_encryption.audit_macsec_link_encryption(t, vendor=v), "macsec_score", "csfc_l2_ready"),
+    ("api_gateway_mtls", "API Gateway mTLS, OAuth2/JWT & Rate Limiting (NIST 800-204B)", lambda t, v: fw_api_gateway_mtls.audit_api_gateway_mtls(t, vendor=v), "api_gw_score", "nist_800_204b_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -230,7 +232,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 42-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 43-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -282,7 +284,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 42-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 43-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",

@@ -1671,3 +1671,214 @@ def api_mutate_ir_runbooks(
 
 
 migrate()
+
+
+def audit_ir_runbook_readiness(
+    max_runbook_age_days: int = 365,
+    max_drill_age_days: int = 180,
+) -> dict:
+    """NIST SP 800-53 IR-3/IR-4/IR-8, DFARS 252.204-7012 & SOC 2 CC7.4 Incident Response Runbook, Tabletop Drill & AAR Evidence Auditor."""
+    now_dt = dt.datetime.now(dt.timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_runbook_age_days = max(30, min(int(max_runbook_age_days or 365), 1825))
+    max_drill_age_days = max(30, min(int(max_drill_age_days or 180), 730))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return db.q(sql) or []
+        except Exception:
+            return []
+
+    def _parse_iso(ts: str):
+        if not ts:
+            return None
+        s = str(ts).strip().replace("Z", "+00:00")
+        for fmt in (None, "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+            try:
+                d = dt.datetime.fromisoformat(s) if fmt is None else dt.datetime.strptime(s[:19], fmt)
+                return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+            except Exception:
+                continue
+        return None
+
+    runbooks = _safe_rows("SELECT id, org_id, title, category, severity, dfars_72h_applicable, owner, updated_at FROM ir_runbooks ORDER BY id")
+    exercises = _safe_rows(
+        "SELECT id, org_id, runbook_id, runbook_title, run_type, title, dfars_72h_applicable, "
+        "started_at, dfars_deadline_at, status, aar_summary, report_sha256, completed_at FROM ir_exercises ORDER BY id DESC"
+    )
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Runbook Ownership & Annual Review Freshness (IR-8)
+    unowned_runbooks = 0
+    stale_runbooks = 0
+    for rb in runbooks:
+        rlabel = f"ir-runbook-{rb['id']}:{rb.get('title') or 'playbook'}"
+        if not str(rb.get("owner") or "").strip():
+            unowned_runbooks += 1
+            _add(
+                "medium",
+                "NIST IR-8 / ISO 27001 A.5.24",
+                "IR_RUNBOOK_UNOWNED",
+                rlabel,
+                f"Incident response playbook '{rb.get('title')}' has no assigned owner.",
+                "Assign a named incident commander or security operations owner to every IR playbook.",
+            )
+        dt_up = _parse_iso(rb.get("updated_at") or "")
+        age_d = (now_dt - dt_up).days if dt_up else None
+        if age_d is None or age_d > max_runbook_age_days:
+            stale_runbooks += 1
+            _add(
+                "medium",
+                "NIST IR-8",
+                "IR_RUNBOOK_STALE",
+                rlabel,
+                f"IR playbook '{rb.get('title')}' was last reviewed {age_d if age_d is not None else 'never'}d ago (max {max_runbook_age_days}d).",
+                "Review and update playbook escalation paths, contacts, and containment steps annually.",
+            )
+
+    # 2. Exercises: DFARS 72h Clock, AAR Evidence & Tabletop Drill Freshness (IR-3 / IR-4 / DFARS 7012)
+    dfars_overdue = 0
+    missing_aar = 0
+    newest_completed = None
+    for ex_row in exercises:
+        st = str(ex_row.get("status") or "").strip().lower()
+        elabel = f"ir-exercise-{ex_row['id']}:{ex_row.get('title') or ex_row.get('runbook_title') or 'drill'}"
+        if st not in ("completed", "closed", "done") and int(ex_row.get("dfars_72h_applicable") or 0) == 1:
+            dl = _parse_iso(ex_row.get("dfars_deadline_at") or "")
+            if dl and dl < now_dt:
+                dfars_overdue += 1
+                _add(
+                    "critical",
+                    "DFARS 252.204-7012 / IR-6",
+                    "IR_DFARS_72H_OVERDUE",
+                    elabel,
+                    f"Open DFARS-applicable incident/exercise '{ex_row.get('title')}' passed its 72-hour reporting deadline ({ex_row.get('dfars_deadline_at')}).",
+                    "Escalate immediately to CISO/ISSO and submit mandatory DoD DIBNet cyber incident report.",
+                )
+        if st in ("completed", "closed", "done"):
+            dt_c = _parse_iso(ex_row.get("completed_at") or "")
+            if dt_c and (newest_completed is None or dt_c > newest_completed):
+                newest_completed = dt_c
+            if not str(ex_row.get("aar_summary") or "").strip() or not str(ex_row.get("report_sha256") or "").strip():
+                missing_aar += 1
+                _add(
+                    "high",
+                    "NIST IR-3 / IR-4",
+                    "IR_EXERCISE_MISSING_AAR_EVIDENCE",
+                    elabel,
+                    f"Completed IR exercise '{ex_row.get('title')}' is missing an After-Action Report summary or SHA-256 evidence hash.",
+                    "Record AAR lessons learned and seal the immutable SHA-256 IR-3/IR-4 evidence artifact.",
+                )
+
+    stale_drill = 0
+    if exercises:
+        if newest_completed is None or (now_dt - newest_completed).days > max_drill_age_days:
+            stale_drill = 1
+            age_d = (now_dt - newest_completed).days if newest_completed else "none"
+            _add(
+                "high",
+                "NIST IR-3 / SOC 2 CC7.4",
+                "IR_TABLETOP_DRILL_STALE",
+                "ir-exercises:latest",
+                f"No completed IR tabletop or live exercise within the last {max_drill_age_days} days (latest: {age_d}).",
+                "Schedule and complete a cross-functional IR tabletop exercise and archive its AAR.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 IR-3 / IR-4 / IR-6 / IR-8",
+            "DFARS 252.204-7012 (72-Hour Cyber Incident Reporting)",
+            "SOC 2 CC7.4 & ISO 27001 A.5.24",
+        ],
+        "thresholds": {
+            "max_runbook_age_days": max_runbook_age_days,
+            "max_drill_age_days": max_drill_age_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "runbooks_total": len(runbooks),
+            "unowned_runbooks": unowned_runbooks,
+            "stale_runbooks": stale_runbooks,
+            "exercises_total": len(exercises),
+            "dfars_72h_overdue": dfars_overdue,
+            "missing_aar_evidence": missing_aar,
+            "stale_tabletop_drill": stale_drill,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _ir_runbook_readiness_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Incident Response Runbook, Tabletop Drill & DFARS 72h Readiness Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Runbooks:** {s['runbooks_total']} total ({s['unowned_runbooks']} unowned, {s['stale_runbooks']} stale)",
+        f"- **Exercises & Drills:** {s['exercises_total']} total ({s['dfars_72h_overdue']} DFARS 72h overdue, {s['missing_aar_evidence']} missing AAR/SHA-256, stale_drill={s['stale_tabletop_drill']})",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | IR-3 / IR-8 | CLEAN | ir_runbooks | Zero IR playbook, tabletop drill, AAR evidence, or DFARS 72h readiness findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/ir-runbook-readiness-audit")
+def api_ir_runbook_readiness_audit(
+    request: Request,
+    max_runbook_age_days: int = 365,
+    max_drill_age_days: int = 180,
+    format: str = "json",
+):
+    from fastapi.responses import PlainTextResponse
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_ir_runbook_readiness(
+        max_runbook_age_days=max_runbook_age_days,
+        max_drill_age_days=max_drill_age_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_ir_runbook_readiness_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

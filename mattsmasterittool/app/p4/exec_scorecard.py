@@ -18,6 +18,7 @@ router = APIRouter()
 
 RELEASE_MILESTONE = "1.0.0-beta.1"
 SUITE_MILESTONE = "2.0.0-beta.1"
+REFRESH_MILESTONE = "3.0.0-beta.1"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
 
@@ -103,6 +104,31 @@ ATTESTATION_MANIFEST = [
     {"endpoint": "GET /api/v1/compliance/pki-tls-audit", "domain": "Server PKI and TLS certificate lifecycle", "frameworks": ["NIST SP 800-52r2", "CNSA 2.0"]},
     {"endpoint": "GET /api/v1/sbom/software-license-cmdb-audit", "domain": "Software license true-up, prohibited software, CMDB freshness & EOL", "frameworks": ["NIST SP 800-53 CM-8/SA-22", "ISO 19770-1"]},
     {"endpoint": "GET /api/v1/sbom/fleet-drift-audit", "domain": "Server fleet compliance & patch-posture drift", "frameworks": ["NIST SP 800-53 CM-6", "CIS v8"]},
+    # 2.1.0 - 3.0.0 GovCon lane
+    {"endpoint": "GET /api/v1/contracts/cyber-incident-sla-audit", "domain": "DFARS 252.204-7012 72-hour DIBNet, CIRCIA / CISA & SEC Form 8-K Item 1.05 cyber incident reporting SLAs", "frameworks": ["DFARS 252.204-7012", "CIRCIA", "SEC Form 8-K Item 1.05"]},
+    {"endpoint": "GET /api/v1/contracts/dcaa-timekeeping-audit", "domain": "DCAA timekeeping, labor distribution, floor checks & uncompensated overtime", "frameworks": ["DCAA Contract Audit Manual 5-909", "FAR 52.237-10", "FAR 31.201-2"]},
+    # 2.1.0 - 3.0.0 firewall & network lane
+    {"endpoint": "POST /api/v1/network/evpn-vxlan-fabric/audit", "domain": "Data-center spine-leaf, EVPN-VXLAN & overlay fabric security", "frameworks": ["NIST SP 800-53 SC-7/SC-8", "RFC 7432"]},
+    {"endpoint": "POST /api/v1/network/change-blast-radius/audit", "domain": "Pre-change blast radius, regression & CAB risk gate", "frameworks": ["NIST SP 800-53 CM-3/CM-4"]},
+    {"endpoint": "POST /api/v1/network/config-backup-dr/audit", "domain": "Network config backup, golden-baseline drift & ransomware restoration", "frameworks": ["NIST SP 800-53 CP-9/CM-2"]},
+    {"endpoint": "POST /api/v1/network/voip-sip-sbc/audit", "domain": "VoIP, SIP trunking, SRTP & SBC firewall security", "frameworks": ["NIST SP 800-58"]},
+    {"endpoint": "POST /api/v1/network/dnssec-zone-security/audit", "domain": "Authoritative DNS, DNSSEC, TSIG zone transfer & response rate limiting", "frameworks": ["NIST SP 800-81-2"]},
+    {"endpoint": "POST /api/v1/network/wan-cloud-interconnect/audit", "domain": "Cloud Direct Connect, ExpressRoute, Interconnect & MPLS WAN peering security", "frameworks": ["NIST SP 800-53 SC-7/SC-8"]},
+    {"endpoint": "POST /api/v1/network/rule-decommission/audit", "domain": "Firewall rule hit-counts, recertification & stale-policy decommission", "frameworks": ["PCI-DSS 4.0 Req 1.2.7"]},
+    {"endpoint": "POST /api/v1/network/ntp-time-security/audit", "domain": "NTP, NTS & network time-synchronization security", "frameworks": ["NIST SP 800-53 AU-8", "RFC 8915"]},
+    {"endpoint": "POST /api/v1/network/oob-bastion-console/audit", "domain": "OOB console server, BMC / IPMI VLAN & SSH bastion network security", "frameworks": ["NIST SP 800-53 AC-17", "DISA STIG"]},
+    {"endpoint": "POST /api/v1/network/iot-nac-profiling/audit", "domain": "IoT, BMS & medical-device profiling, VLAN isolation & NAC quarantine", "frameworks": ["NIST SP 800-213"]},
+    {"endpoint": "POST /api/v1/network/san-storage-network/audit", "domain": "Data center storage network security (SAN, iSCSI, Fibre Channel & NVMe-oF)", "frameworks": ["NIST SP 800-209"]},
+    # 2.1.0 - 3.0.0 server & compliance lane
+    {"endpoint": "GET /api/v1/sbom/endpoint-agent-hygiene-audit", "domain": "Endpoint agent hygiene, risky wildcard listeners, local certificate expiry & remote script governance", "frameworks": ["NIST SP 800-53 CM-6/CM-7/SC-12/SI-4"]},
+    {"endpoint": "GET /api/v1/compliance/api-token-webhook-audit", "domain": "API token lifecycle & scopes, webhook TLS & HMAC signing governance", "frameworks": ["NIST SP 800-53 IA-5/SC-8/SC-23", "SOC 2", "OWASP"]},
+    {"endpoint": "GET /api/v1/sbom/cloud-posture-evidence-audit", "domain": "Multi-cloud CSPM posture, connector sync & auth hygiene, compliance evidence vault integrity", "frameworks": ["NIST SP 800-53 CA-7/CM-8/RA-5/AU-9"]},
+    {"endpoint": "GET /api/v1/sbom/acr-cert-automation-audit", "domain": "Automated certificate renewal runs, renewal milestones & CT shadow-certificate detection", "frameworks": ["NIST SP 800-53 SC-12/CM-8", "CA/B Forum"]},
+    {"endpoint": "GET /api/v1/compliance/vuln-scan-hostkey-audit", "domain": "Vulnerability scanner SLA (CISA KEV, critical CVSS, high EPSS), scan-run scope & SSH host-key hygiene", "frameworks": ["NIST SP 800-53 RA-5/SC-13", "CISA KEV"]},
+    {"endpoint": "GET /api/v1/compliance/tenancy-rbac-isolation-audit", "domain": "Multi-tenant organization isolation, admin role sprawl & API client scoping", "frameworks": ["NIST SP 800-53 AC-2/AC-4/AC-6", "SOC 2 CC6.1/CC6.3"]},
+    {"endpoint": "GET /api/v1/sbom/supply-chain-provenance-audit", "domain": "SBOM software supply-chain provenance, license risk, OpenSSF Scorecard & OSV findings", "frameworks": ["EO 14028", "NTIA SBOM", "NIST SP 800-161 SR-3"]},
+    {"endpoint": "GET /api/v1/compliance/backup-restore-resilience-audit", "domain": "Backup transport TLS, job freshness, restore integrity & automated drill schedules", "frameworks": ["NIST SP 800-53 CP-9/CP-10/AU-9", "ISO 27001 A.8.13", "SOC 2 A1.2"]},
+    {"endpoint": "GET /api/v1/compliance/enterprise-server-posture", "domain": "Unified 24-pillar enterprise server & compliance posture index (rolling to 25)", "frameworks": ["NIST SP 800-53", "FedRAMP", "CMMC 2.0", "SOC 2"]},
 ]
 
 FRAMEWORKS = [
@@ -198,11 +224,12 @@ GOVCON_SUITE_TABLES = (
     "k_labor_clearance_roster", "k_export_foci_controls", "k_cas_ics_filings", "k_ethics_compliance_controls",
     "k_ip_data_rights", "k_supply_origin_889", "k_contract_closeout_pkg",
 )
+MILESTONE_TABLES = ("k_cyber_incident_reports", "k_dcaa_timekeeping_audits", "k_vendor_tprm_assessments")
 
 
 def _table_rows(table):
     """Read a GovCon suite table only when it exists; any failure yields no rows."""
-    if table not in GOVCON_SUITE_TABLES:
+    if table not in GOVCON_SUITE_TABLES and table not in MILESTONE_TABLES:
         return []
     if not _rows("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,)):
         return []
@@ -214,6 +241,9 @@ def _table_rows(table):
         "k_ip_data_rights": "SELECT * FROM k_ip_data_rights",
         "k_supply_origin_889": "SELECT * FROM k_supply_origin_889",
         "k_contract_closeout_pkg": "SELECT * FROM k_contract_closeout_pkg",
+        "k_cyber_incident_reports": "SELECT * FROM k_cyber_incident_reports",
+        "k_dcaa_timekeeping_audits": "SELECT * FROM k_dcaa_timekeeping_audits",
+        "k_vendor_tprm_assessments": "SELECT * FROM k_vendor_tprm_assessments",
     }
     return _rows(statements[table])
 
@@ -347,6 +377,151 @@ def govcon_suite_metrics(today):
         "closeout_records": len(closeout), "closeout_overdue": closeout_overdue,
         "fee_holdback_dollars": round(holdback, 2), "open_claim_dollars": round(claims, 2),
     }
+
+
+def _stamp(v):
+    s = str(v or "").strip().replace("Z", "").replace("T", " ")
+    if not s:
+        return None
+    try:
+        return dt.datetime.fromisoformat(s[:19] if len(s) >= 19 else s[:10])
+    except ValueError:
+        return None
+
+
+def _hours_between(a, b):
+    if a is None or b is None:
+        return None
+    return (b - a).total_seconds() / 3600.0
+
+
+_CLOSED = ("closed", "resolved", "complete", "completed", "reported", "notified")
+
+
+def milestone_suite_metrics(today):
+    """Live metrics from the 2.1.0-3.0.0 GovCon tables (cyber incident SLA, DCAA timekeeping, vendor TPRM when present)."""
+    cyber = _table_rows("k_cyber_incident_reports")
+    dcaa = _table_rows("k_dcaa_timekeeping_audits")
+    vendor = _table_rows("k_vendor_tprm_assessments")
+
+    cyber_gaps = dibnet_late = circia_late = sec_late = open_incidents = 0
+    exposure = 0.0
+    for r in cyber:
+        status = _s(r.get("status"))
+        is_open = status not in _CLOSED
+        open_incidents += 1 if is_open else 0
+        exposure += _f(r.get("estimated_exposure_usd"))
+        det = _stamp(r.get("detected_at"))
+        cui = _flag(r.get("cui_involved")) == 1
+        ransom = _flag(r.get("ransomware_payment_made")) == 1 or "ransomware" in _s(r.get("regime"))
+        dib = _stamp(r.get("dibnet_reported_at"))
+        cis = _stamp(r.get("cisa_reported_at"))
+        late_d = cui and ((dib is None and is_open) or ((_hours_between(det, dib) or 0) > 72))
+        late_c = ransom and ((cis is None and is_open) or ((_hours_between(det, cis) or 0) > 24))
+        material = _s(r.get("material_determination")) in ("material", "yes", "determined_material")
+        sec = _stamp(r.get("sec_8k_filed_at"))
+        decided = _stamp(r.get("materiality_decided_at"))
+        late_s = material and ((sec is None and is_open) or ((_hours_between(decided, sec) or 0) > 96))
+        dibnet_late += 1 if late_d else 0
+        circia_late += 1 if late_c else 0
+        sec_late += 1 if late_s else 0
+        if late_d or late_c or late_s or status in ("overdue", "late", "breach", "breached"):
+            cyber_gaps += 1
+
+    dcaa_gaps = floor_fail = ot_dilution = 0
+    questioned = 0.0
+    for r in dcaa:
+        questioned += _f(r.get("questioned_cost_usd"))
+        floor = _flag(r.get("floor_check_passed"), 1) == 0
+        hours = _f(r.get("hours_recorded"))
+        ot = _f(r.get("uncompensated_ot_hours"))
+        dilution = hours > 0 and ot / hours > 0.10
+        floor_fail += 1 if floor else 0
+        ot_dilution += 1 if dilution else 0
+        adjustments_unlogged = _f(r.get("adjustment_count")) > 0 and _flag(r.get("adjustment_reason_logged"), 1) == 0
+        if (floor or dilution or _f(r.get("questioned_cost_usd")) > 0 or adjustments_unlogged
+                or _flag(r.get("daily_entry_compliant"), 1) == 0 or _flag(r.get("prefilled_or_future_entry")) == 1
+                or _flag(r.get("supervisor_approved"), 1) == 0 or _flag(r.get("lcat_qualified"), 1) == 0
+                or _s(r.get("audit_status")) in ("exception", "fail", "failed")):
+            dcaa_gaps += 1
+
+    vendor_gaps = soc2_stale = critical_vendor = 0
+    spend = 0.0
+    for r in vendor:
+        spend += _f(r.get("annual_spend_usd"))
+        end = _date(r.get("soc2_type2_end_date"))
+        stale = end is None or (today - end).days > 365
+        opinion_bad = _s(r.get("soc2_opinion")) not in ("", "unqualified", "clean")
+        crit = int(_f(r.get("open_critical_findings"))) > 0
+        soc2_stale += 1 if stale else 0
+        critical_vendor += 1 if crit else 0
+        if (stale or opinion_bad or crit or _flag(r.get("dpa_baa_signed"), 1) == 0
+                or _flag(r.get("cuec_mapped"), 1) == 0 or _flag(r.get("single_source_spof")) == 1):
+            vendor_gaps += 1
+
+    vendor_present = bool(_rows("SELECT name FROM sqlite_master WHERE type='table' AND name=?", ("k_vendor_tprm_assessments",)))
+    domains = [
+        {"domain": "Cyber incident reporting SLAs (DFARS 7012, CIRCIA, SEC 8-K)", "table": "k_cyber_incident_reports",
+         "records": len(cyber), "gaps": cyber_gaps, "endpoint": "GET /api/v1/contracts/cyber-incident-sla-audit"},
+        {"domain": "DCAA timekeeping, labor distribution & floor checks", "table": "k_dcaa_timekeeping_audits",
+         "records": len(dcaa), "gaps": dcaa_gaps, "endpoint": "GET /api/v1/contracts/dcaa-timekeeping-audit"},
+        {"domain": "Vendor TPRM, SOC 2 Type II & sub-processor concentration", "table": "k_vendor_tprm_assessments",
+         "records": len(vendor), "gaps": vendor_gaps, "endpoint": "GET /api/v1/contracts/vendor-tprm-soc2-audit",
+         "table_present": vendor_present},
+    ]
+    return {
+        "refresh_milestone": REFRESH_MILESTONE,
+        "domains": domains,
+        "records_total": len(cyber) + len(dcaa) + len(vendor),
+        "gaps_total": cyber_gaps + dcaa_gaps + vendor_gaps,
+        "cyber_incident_records": len(cyber), "cyber_incident_gaps": cyber_gaps,
+        "cyber_incident_open": open_incidents, "dibnet_72h_late": dibnet_late,
+        "circia_ransomware_24h_late": circia_late, "sec_8k_late": sec_late,
+        "cyber_incident_exposure_usd": round(exposure, 2),
+        "dcaa_timekeeping_records": len(dcaa), "dcaa_timekeeping_gaps": dcaa_gaps,
+        "dcaa_floor_check_failures": floor_fail, "dcaa_uncompensated_ot_dilution": ot_dilution,
+        "dcaa_questioned_cost_usd": round(questioned, 2),
+        "vendor_tprm_records": len(vendor), "vendor_tprm_gaps": vendor_gaps,
+        "vendor_soc2_stale": soc2_stale, "vendor_open_critical": critical_vendor,
+        "vendor_annual_spend_usd": round(spend, 2),
+    }
+
+
+def _fold_milestone_into_pillars(pillars, m):
+    by_id = {p["id"]: p for p in pillars}
+    issues, blockers = [], []
+    if m["dibnet_72h_late"]:
+        blockers.append(f"{m['dibnet_72h_late']} CUI cyber incident(s) not reported to DIBNet within 72 hours (DFARS 252.204-7012)")
+    if m["circia_ransomware_24h_late"]:
+        issues.append(f"{m['circia_ransomware_24h_late']} ransomware incident(s) past the 24-hour CIRCIA / CISA reporting window")
+    if m["sec_8k_late"]:
+        issues.append(f"{m['sec_8k_late']} material cyber incident(s) without a timely SEC Form 8-K Item 1.05 filing")
+    suffix = ""
+    if m["cyber_incident_records"]:
+        suffix = (f"{m['cyber_incident_records']} cyber incident reports ({m['cyber_incident_gaps']} SLA gaps, "
+                  f"{m['cyber_incident_open']} open)")
+    _apply_suite(by_id["cyber_cmmc_nist"], m["cyber_incident_records"], 6 * m["cyber_incident_gaps"], issues, blockers, suffix)
+
+    issues, blockers = [], []
+    if m["dcaa_floor_check_failures"]:
+        issues.append(f"{m['dcaa_floor_check_failures']} DCAA timekeeping record(s) failed a floor check (DCAA Contract Audit Manual 5-909)")
+    elif m["dcaa_timekeeping_gaps"]:
+        issues.append(f"{m['dcaa_timekeeping_gaps']} DCAA timekeeping record(s) with daily-entry, approval, adjustment or labor-category gaps")
+    suffix = ""
+    if m["dcaa_timekeeping_records"]:
+        suffix = (f"{m['dcaa_timekeeping_records']} DCAA timekeeping records ({m['dcaa_timekeeping_gaps']} gaps, "
+                  f"${m['dcaa_questioned_cost_usd']:,.0f} questioned labor cost)")
+    _apply_suite(by_id["govcon_financial_dcaa"], m["dcaa_timekeeping_records"], 5 * m["dcaa_timekeeping_gaps"], issues, blockers, suffix)
+
+    issues, blockers = [], []
+    if m["vendor_open_critical"]:
+        issues.append(f"{m['vendor_open_critical']} vendor(s) with open critical TPRM findings")
+    if m["vendor_soc2_stale"]:
+        issues.append(f"{m['vendor_soc2_stale']} vendor(s) missing a current SOC 2 Type II report (NIST SP 800-161)")
+    suffix = ""
+    if m["vendor_tprm_records"]:
+        suffix = f"{m['vendor_tprm_records']} vendor TPRM assessments ({m['vendor_tprm_gaps']} gaps)"
+    _apply_suite(by_id["dcma_business_systems_property"], m["vendor_tprm_records"], 4 * m["vendor_tprm_gaps"], issues, blockers, suffix)
 
 
 def _apply_suite(pillar, evidence_add, penalty, issues, blockers, metric_suffix):
@@ -849,6 +1024,8 @@ def build_enterprise_certification_pack(org_label=None):
     ]
     suite = govcon_suite_metrics(today)
     _fold_suite_into_pillars(pillars, suite)
+    milestone = milestone_suite_metrics(today)
+    _fold_milestone_into_pillars(pillars, milestone)
     pillars.append(pillar_governance(pillars))
     wsum = sum(p["weight"] for p in pillars) or 1.0
     score = _clamp(sum(p["score"] * p["weight"] for p in pillars) / wsum)
@@ -872,6 +1049,7 @@ def build_enterprise_certification_pack(org_label=None):
         "generated_at": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
         "release_milestone": RELEASE_MILESTONE,
         "suite_milestone": SUITE_MILESTONE,
+        "refresh_milestone": REFRESH_MILESTONE,
         "org_label": label,
         "certification_score": score,
         "grade": _grade(score),
@@ -890,6 +1068,7 @@ def build_enterprise_certification_pack(org_label=None):
         "pillars": pillars,
         "attestation_manifest": ATTESTATION_MANIFEST,
         "govcon_suite_metrics": suite,
+        "milestone_suite_metrics": milestone,
         "frameworks": FRAMEWORKS,
         "blockers": blockers,
         "executive_next_actions": actions,
@@ -909,7 +1088,8 @@ def render_certification_pack_markdown(rep):
         f"**Generated:** {rep['generated_at']}  ",
         f"**Certification Score:** {rep['certification_score']}/100 (Grade {rep['grade']})  ",
         f"**Certification Tier:** {rep['certification_tier']}  ",
-        f"**Enterprise Suite Milestone:** {rep.get('suite_milestone', SUITE_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)",
+        f"**Enterprise Suite Milestone:** {rep.get('suite_milestone', SUITE_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
+        f"**Certification Pack Refresh:** {rep.get('refresh_milestone', REFRESH_MILESTONE)}",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -931,6 +1111,18 @@ def render_certification_pack_markdown(rep):
                   f"Fee holdback outstanding: ${suite.get('fee_holdback_dollars', 0):,.2f} | "
                   f"Open REA/CDA claims: ${suite.get('open_claim_dollars', 0):,.2f} | "
                   f"NDAA 889 hits: {suite.get('ndaa_889_hits', 0)} | SAM active exclusions: {suite.get('sam_active_exclusions', 0)}"]
+    ms = rep.get("milestone_suite_metrics") or {}
+    if ms.get("domains"):
+        lines += ["", f"## 2.1.0-{rep.get('refresh_milestone', REFRESH_MILESTONE)} GovCon Live Metrics", "",
+                  "| Domain | Evidence Endpoint | Records | Gaps |", "|---|---|---|---|"]
+        for d in ms["domains"]:
+            lines.append(f"| {_md(d['domain'])} | {BT}{d['endpoint']}{BT} | {d['records']} | {d['gaps']} |")
+        lines += ["", f"DIBNet 72-hour late: {ms.get('dibnet_72h_late', 0)} | "
+                  f"CIRCIA ransomware 24-hour late: {ms.get('circia_ransomware_24h_late', 0)} | "
+                  f"SEC 8-K late: {ms.get('sec_8k_late', 0)} | "
+                  f"DCAA floor-check failures: {ms.get('dcaa_floor_check_failures', 0)} | "
+                  f"DCAA questioned labor cost: ${ms.get('dcaa_questioned_cost_usd', 0):,.2f} | "
+                  f"Vendor TPRM gaps: {ms.get('vendor_tprm_gaps', 0)}"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")
