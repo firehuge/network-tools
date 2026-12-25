@@ -28388,6 +28388,74 @@
         ]
       }
     },
+    "/api/v1/contracts/finops-cloud-cost-audit": {
+      "get": {
+        "description": "Audits k_finops_cloud_budgets for actual spend more than 10% over the monthly budget, end-of-month forecasts above budget, untagged spend above the 5% FOCUS allocation threshold, RI/Savings Plan/CUD commitment utilization below 80%, idle or unattached resource waste, direct cloud spend not reconciled to a billable contract CLIN or DCAA cost pool, unexplained spend spikes of 25% or more, and rightsizing savings or missing FOCUS 1.0 billing exports; returns score, grade, risk level, budget variance, idle waste, rightsizing and reclaimable savings (?contract_id=&provider=AWS|AZURE|GCP|OCI|MULTI_CLOUD&environment=PROD|GOVCLOUD|STAGING|DEV&format=md).",
+        "operationId": "getFinopsCloudCostAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "FinOps FOCUS 1.0 cloud-cost allocation, tagging hygiene, commitment utilization (RI/SP/CUD), idle-waste savings & GovCon CLIN chargeback auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/gfp-property-audit": {
       "get": {
         "description": "Audits k_gfp_property records for missing IUID on items >= $5,000, overdue annual physical inventory, unreported loss/theft/damage/destruction, missing custodian/location, and closeout plant-clearance disposition; returns PMSA score, grade, status and DFARS 252.242-7005 withholding exposure (?contract_id=&inventory_max_age_days=365&format=md).",
@@ -59111,6 +59179,101 @@
           }
         ],
         "summary": "Audit SAN, iSCSI, Fibre Channel & NVMe-oF storage network security (NIST SP 800-209)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/sase-casb-dlp/audit": {
+      "post": {
+        "description": "Audits Zscaler, Netskope, Palo Alto Prisma Access, and Cloudflare One SSE configs for inline CASB tenant restrictions, CUI/PII Cloud-DLP exfil blocking, IdP + managed device posture, Remote Browser Isolation, inline cloud-sandbox, and real-time SIEM streaming.",
+        "operationId": "auditSaseCasbDlp",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control CASB, DLP, RBI & device-posture check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized SASE, CASB & Cloud-DLP hardening actions",
+                      "type": "array"
+                    },
+                    "sase_dlp_grade": {
+                      "description": "SASE / CASB / DLP security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "sase_dlp_score": {
+                      "description": "NIST SC-7 / CISA ZTMM SASE, CASB & Cloud-DLP score (0-100)",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified SASE / SSE / CASB platform",
+                      "type": "string"
+                    },
+                    "ztmm_sse_ready": {
+                      "description": "Whether SASE/CASB/DLP controls meet CISA ZTMM SSE baseline",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SASE, SSE, CASB & Inline Cloud-DLP Edge Security (NIST SC-7 / CISA ZTMM)",
         "tags": [
           "Firewall"
         ]

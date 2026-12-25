@@ -488,6 +488,7 @@ def migrate():
         c.executescript(CYBER_INCIDENT_SLA_SCHEMA)
         c.executescript(DCAA_TIMEKEEPING_SCHEMA)
         c.executescript(VENDOR_TPRM_SCHEMA)
+        c.executescript(FINOPS_CLOUD_COST_SCHEMA)
         c.executescript(CLOSEOUT_CLAIMS_SCHEMA)
         c.executescript(SUPPLY_ORIGIN_889_SCHEMA)
         c.executescript(IP_DATA_RIGHTS_SCHEMA)
@@ -10335,5 +10336,398 @@ def api_contracts_vendor_tprm_soc2_audit(request: Request):
             render_vendor_tprm_soc2_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-vendor-tprm-soc2-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+FINOPS_CLOUD_COST_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_finops_cloud_budgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    account_code TEXT NOT NULL,
+    account_name TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    environment TEXT NOT NULL,
+    billing_period TEXT NOT NULL,
+    monthly_budget_usd REAL NOT NULL DEFAULT 0.0,
+    actual_spend_usd REAL NOT NULL DEFAULT 0.0,
+    forecast_eom_usd REAL NOT NULL DEFAULT 0.0,
+    untagged_spend_pct REAL NOT NULL DEFAULT 0.0,
+    commitment_utilization_pct REAL NOT NULL DEFAULT 100.0,
+    idle_waste_usd REAL NOT NULL DEFAULT 0.0,
+    rightsizing_savings_usd REAL NOT NULL DEFAULT 0.0,
+    anomaly_spike_pct REAL NOT NULL DEFAULT 0.0,
+    focus_schema_compliant INTEGER NOT NULL DEFAULT 1,
+    clin_chargeback_reconciled INTEGER NOT NULL DEFAULT 1,
+    notes TEXT,
+    created_at TEXT,
+    UNIQUE (org_id, account_code)
+);
+"""
+
+FINOPS_PROVIDERS = ("AWS", "AZURE", "GCP", "OCI", "MULTI_CLOUD")
+FINOPS_ENVIRONMENTS = ("PROD", "GOVCLOUD", "STAGING", "DEV")
+FINOPS_BUDGET_OVERRUN_FACTOR = 1.10
+FINOPS_UNTAGGED_MAX_PCT = 5.0
+FINOPS_COMMITMENT_MIN_PCT = 80.0
+FINOPS_IDLE_WASTE_MIN_USD = 2500.0
+FINOPS_IDLE_WASTE_MIN_RATIO = 0.10
+FINOPS_ANOMALY_MIN_PCT = 25.0
+FINOPS_RIGHTSIZING_MIN_USD = 1500.0
+
+FINOPS_REFERENCES = [
+    {"citation": "FinOps Foundation Framework v2", "title": "FinOps Framework: Inform, Optimize and Operate", "relevance": "Budgeting, forecasting, allocation tagging, commitment management, workload optimization and anomaly management practices"},
+    {"citation": "FinOps Open Cost and Usage Specification FOCUS 1.0", "title": "FOCUS 1.0 Billing Data Specification", "relevance": "Normalize billing exports across providers and require allocation metadata so untagged spend stays within the 5% threshold"},
+    {"citation": "OMB Cloud Smart / FITARA", "title": "Federal Cloud Smart Strategy and IT Acquisition Reform", "relevance": "Federal agencies manage cloud spend, utilization and savings through accountable cloud governance"},
+    {"citation": "FAR 31.201-2", "title": "Determining Allowability of Costs", "relevance": "Direct cloud costs charged to a contract must be allocable to the billable CLIN and supported by adequate records in the DCAA cost pool"},
+]
+
+FINOPS_REMEDIATION = {
+    "budget_overrun_critical": ("Freeze non-essential spend on the account, review the overrun with the budget owner and reset or re-approve the monthly budget", "FinOps Foundation Framework v2"),
+    "budget_forecast_breach": ("Re-forecast end-of-month spend, apply savings actions before month end and notify the budget owner of the projected breach", "FinOps Foundation Framework v2"),
+    "focus_allocation_tagging_gap": ("Enforce mandatory FOCUS allocation tags (cost center, owner, environment, contract) and backfill untagged resources", "FinOps Open Cost and Usage Specification FOCUS 1.0"),
+    "commitment_utilization_under_target": ("Rebalance or exchange under-used Reserved Instances, Savings Plans or committed use discounts to reach at least 80% utilization", "FinOps Foundation Framework v2"),
+    "idle_unattached_waste_high": ("Delete or snapshot-and-remove unattached volumes, zombie snapshots, idle NAT gateways and load balancers, and stopped-but-billed databases", "OMB Cloud Smart / FITARA"),
+    "clin_chargeback_unreconciled": ("Map direct cloud spend to the billable contract CLIN and reconcile it to the DCAA cost pool", "FAR 31.201-2"),
+    "unit_cost_anomaly_spike": ("Investigate the unexplained spend spike, identify the driving service and record the root cause and corrective action", "FinOps Foundation Framework v2"),
+    "rightsizing_or_focus_schema_gap": ("Apply rightsizing recommendations for over-provisioned compute and storage and enable the FOCUS 1.0 billing export", "FinOps Open Cost and Usage Specification FOCUS 1.0"),
+}
+FINOPS_ORDER = list(FINOPS_REMEDIATION)
+
+
+def ensure_finops_cloud_cost_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(FINOPS_CLOUD_COST_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fo_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Critical \u2014 Cloud Budget Overrun"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def _fo_norm(v, allowed) -> str:
+    s = str(v or "").strip().upper().replace("-", "_").replace(" ", "_")
+    return s if s in allowed else ""
+
+
+def build_finops_cloud_cost_audit(contract_id: int = 0, provider: str = "", environment: str = "") -> dict:
+    """Audit cloud accounts for budget overruns, forecast breaches, FOCUS allocation tagging gaps, commitment utilization, idle waste, CLIN chargeback reconciliation, spend anomalies and rightsizing or FOCUS export gaps."""
+    ensure_finops_cloud_cost_table()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    cid_filter = max(0, _ci_int(contract_id, 0))
+    prov_filter = _fo_norm(provider, FINOPS_PROVIDERS)
+    env_filter = _fo_norm(environment, FINOPS_ENVIRONMENTS)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, account_code, account_name, provider, environment, billing_period, monthly_budget_usd, "
+        "actual_spend_usd, forecast_eom_usd, untagged_spend_pct, commitment_utilization_pct, idle_waste_usd, rightsizing_savings_usd, "
+        "anomaly_spike_pct, focus_schema_compliant, clin_chargeback_reconciled, notes "
+        "FROM k_finops_cloud_budgets ORDER BY account_code, id"
+    )
+    contracts = _safe_rows("SELECT id, name, contract_no, status FROM fin_customer_contracts")
+    cmap = {int(r["id"]): r for r in contracts}
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if prov_filter:
+        rows = [r for r in rows if str(r.get("provider") or "").strip().upper() == prov_filter]
+    if env_filter:
+        rows = [r for r in rows if str(r.get("environment") or "").strip().upper() == env_filter]
+
+    def cinfo(cid):
+        if not cid:
+            return {"contract_no": "", "contract_name": "Enterprise shared (no contract)"}
+        c = cmap.get(cid) or {}
+        return {"contract_no": str(c.get("contract_no") or ""), "contract_name": str(c.get("name") or f"Contract #{cid}")}
+
+    findings: list[dict] = []
+    accounts: list[dict] = []
+    by_provider: dict[str, dict] = {}
+    by_contract: dict[int, dict] = {}
+    budget_total = actual_total = forecast_total = idle_total = right_total = 0.0
+    untagged_sum = commit_sum = 0.0
+
+    for r in rows:
+        aid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("account_code") or "").strip()
+        name = str(r.get("account_name") or "").strip() or code or f"Account #{aid}"
+        prov = str(r.get("provider") or "").strip().upper()
+        env = str(r.get("environment") or "").strip().upper()
+        period = str(r.get("billing_period") or "").strip()
+        budget = max(0.0, _safe_float(r.get("monthly_budget_usd"), 0.0))
+        actual = max(0.0, _safe_float(r.get("actual_spend_usd"), 0.0))
+        forecast = max(0.0, _safe_float(r.get("forecast_eom_usd"), 0.0))
+        untagged = max(0.0, _safe_float(r.get("untagged_spend_pct"), 0.0))
+        commit = max(0.0, _safe_float(r.get("commitment_utilization_pct"), 100.0))
+        idle = max(0.0, _safe_float(r.get("idle_waste_usd"), 0.0))
+        right = max(0.0, _safe_float(r.get("rightsizing_savings_usd"), 0.0))
+        anomaly = max(0.0, _safe_float(r.get("anomaly_spike_pct"), 0.0))
+        focus_ok = _ci_int(r.get("focus_schema_compliant"), 1) == 1
+        clin_ok = _ci_int(r.get("clin_chargeback_reconciled"), 1) == 1
+        info = cinfo(cid)
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "account_id": aid, "account_code": code, "account_name": name,
+                "provider": prov, "environment": env, "billing_period": period, "contract_id": cid or None,
+                "detail": detail, "clause": FINOPS_REMEDIATION[fcode][1], "actual_spend_usd": round(actual, 2),
+            }
+            f.update(info)
+            findings.append(f)
+            row_findings.append(f)
+
+        overrun = budget > 0 and actual > budget * FINOPS_BUDGET_OVERRUN_FACTOR
+        if overrun:
+            add("CRITICAL", "budget_overrun_critical",
+                f"{label}: actual spend {actual:,.2f} USD exceeds 110% of the {budget:,.2f} USD monthly budget")
+        if budget > 0 and forecast > budget and not overrun:
+            add("HIGH", "budget_forecast_breach",
+                f"{label}: end-of-month forecast {forecast:,.2f} USD exceeds the {budget:,.2f} USD monthly budget")
+        if untagged > FINOPS_UNTAGGED_MAX_PCT:
+            add("HIGH", "focus_allocation_tagging_gap",
+                f"{label}: {untagged:.1f}% of spend lacks FOCUS allocation tags (threshold 5%)")
+        if commit < FINOPS_COMMITMENT_MIN_PCT:
+            add("HIGH", "commitment_utilization_under_target",
+                f"{label}: RI/Savings Plan/CUD commitment utilization {commit:.1f}% is below the 80% target")
+        idle_ratio = (idle / actual) if actual > 0 else 0.0
+        if idle >= FINOPS_IDLE_WASTE_MIN_USD or (actual > 0 and idle_ratio >= FINOPS_IDLE_WASTE_MIN_RATIO):
+            add("HIGH", "idle_unattached_waste_high",
+                f"{label}: idle or unattached resource waste {idle:,.2f} USD ({idle_ratio * 100.0:.1f}% of actual spend)")
+        if cid and not clin_ok:
+            add("HIGH", "clin_chargeback_unreconciled",
+                f"{label}: direct cloud spend is not reconciled to a billable contract CLIN / DCAA cost pool")
+        if anomaly >= FINOPS_ANOMALY_MIN_PCT:
+            add("MEDIUM", "unit_cost_anomaly_spike",
+                f"{label}: unexplained spend spike of {anomaly:.1f}% (threshold 25%)")
+        if right >= FINOPS_RIGHTSIZING_MIN_USD or not focus_ok:
+            bits = []
+            if right >= FINOPS_RIGHTSIZING_MIN_USD:
+                bits.append(f"rightsizing savings opportunity {right:,.2f} USD")
+            if not focus_ok:
+                bits.append("FOCUS 1.0 billing export not enabled")
+            add("MEDIUM", "rightsizing_or_focus_schema_gap", f"{label}: " + "; ".join(bits))
+
+        budget_total += budget
+        actual_total += actual
+        forecast_total += forecast
+        idle_total += idle
+        right_total += right
+        untagged_sum += untagged
+        commit_sum += commit
+
+        bp = by_provider.setdefault(prov or "UNKNOWN", {
+            "provider": prov or "UNKNOWN", "accounts": 0, "at_risk_accounts": 0, "monthly_budget_usd": 0.0,
+            "actual_spend_usd": 0.0, "forecast_eom_usd": 0.0, "idle_waste_usd": 0.0, "rightsizing_savings_usd": 0.0,
+            "reclaimable_savings_usd": 0.0, "critical": 0, "high": 0, "medium": 0, "low": 0,
+        })
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None, **info, "accounts": 0, "at_risk_accounts": 0, "monthly_budget_usd": 0.0,
+            "actual_spend_usd": 0.0, "forecast_eom_usd": 0.0, "idle_waste_usd": 0.0, "rightsizing_savings_usd": 0.0,
+            "reclaimable_savings_usd": 0.0, "critical": 0, "high": 0, "medium": 0, "low": 0,
+        })
+        for grp in (bp, bc):
+            grp["accounts"] += 1
+            grp["at_risk_accounts"] += 1 if row_findings else 0
+            grp["monthly_budget_usd"] += budget
+            grp["actual_spend_usd"] += actual
+            grp["forecast_eom_usd"] += forecast
+            grp["idle_waste_usd"] += idle
+            grp["rightsizing_savings_usd"] += right
+            grp["reclaimable_savings_usd"] += idle + right
+            for f in row_findings:
+                k = f["severity"].lower()
+                if k in grp:
+                    grp[k] += 1
+
+        accounts.append({
+            "account_id": aid, "org_id": _ci_int(r.get("org_id"), 0), "contract_id": cid or None, **info,
+            "account_code": code, "account_name": name, "provider": prov, "environment": env, "billing_period": period,
+            "monthly_budget_usd": round(budget, 2), "actual_spend_usd": round(actual, 2), "forecast_eom_usd": round(forecast, 2),
+            "budget_variance_usd": round(actual - budget, 2), "untagged_spend_pct": round(untagged, 2),
+            "commitment_utilization_pct": round(commit, 2), "idle_waste_usd": round(idle, 2),
+            "idle_waste_pct": round(idle_ratio * 100.0, 1), "rightsizing_savings_usd": round(right, 2),
+            "reclaimable_savings_usd": round(idle + right, 2), "anomaly_spike_pct": round(anomaly, 2),
+            "focus_schema_compliant": 1 if focus_ok else 0, "clin_chargeback_reconciled": 1 if clin_ok else 0,
+            "notes": str(r.get("notes") or ""), "at_risk": bool(row_findings),
+            "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["account_code"], f["account_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low = sum(1 for f in findings if f["severity"] == "LOW")
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med - 1.0 * low)), 1)
+    grade = _letter_grade(score)
+    total = len(rows)
+    reclaim = idle_total + right_total
+    reclaim_pct = round(100.0 * reclaim / actual_total, 1) if actual_total > 0 else 0.0
+
+    remediation = []
+    for fcode in FINOPS_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = FINOPS_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "accounts": sorted({h["account_code"] or h["account_name"] for h in hits}),
+                "actual_spend_usd": round(sum(h["actual_spend_usd"] for h in hits), 2),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    def finish(groups, key):
+        out = []
+        for g in sorted(groups.values(), key=key):
+            for k in ("monthly_budget_usd", "actual_spend_usd", "forecast_eom_usd", "idle_waste_usd", "rightsizing_savings_usd", "reclaimable_savings_usd"):
+                g[k] = round(g[k], 2)
+            g["budget_variance_usd"] = round(g["actual_spend_usd"] - g["monthly_budget_usd"], 2)
+            g["score"] = round(max(0.0, min(100.0, 100.0 - 20.0 * g["critical"] - 10.0 * g["high"] - 4.0 * g["medium"] - 1.0 * g["low"])), 1)
+            g["grade"] = _letter_grade(g["score"])
+            out.append(g)
+        return out
+
+    prov_rank = {p: i for i, p in enumerate(FINOPS_PROVIDERS)}
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": cid_filter or None,
+        "provider_filter": prov_filter or None,
+        "environment_filter": env_filter or None,
+        "summary": {
+            "total_accounts": total,
+            "total_monthly_budget_usd": round(budget_total, 2),
+            "total_actual_spend_usd": round(actual_total, 2),
+            "total_forecast_eom_usd": round(forecast_total, 2),
+            "budget_variance_usd": round(actual_total - budget_total, 2),
+            "total_idle_waste_usd": round(idle_total, 2),
+            "total_rightsizing_savings_usd": round(right_total, 2),
+            "total_reclaimable_savings_usd": round(reclaim, 2),
+            "reclaimable_savings_pct": reclaim_pct,
+            "avg_untagged_spend_pct": round(untagged_sum / total, 1) if total else 0.0,
+            "avg_commitment_utilization_pct": round(commit_sum / total, 1) if total else 100.0,
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+            "low_findings": low,
+            "score": score,
+            "grade": grade,
+            "risk_level": _fo_risk_level(crit, high, med),
+        },
+        "by_provider": finish(by_provider, lambda g: (prov_rank.get(g["provider"], 9), g["provider"])),
+        "by_contract": finish(by_contract, lambda g: (g["contract_id"] is None, g["contract_no"] or "", g["contract_name"])),
+        "accounts": accounts,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": FINOPS_REFERENCES,
+    }
+
+
+def _fo_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def render_finops_cloud_cost_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive FinOps FOCUS Cloud-Cost, Commitment & CLIN Chargeback Audit",
+        "",
+        f"Generated: {rep['generated_at']}",
+        "",
+        f"**Grade {s['grade']} ({s['score']}/100) \u2014 Risk level: {s['risk_level']}**",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Total cloud accounts | {s['total_accounts']} |",
+        f"| Total monthly budget (USD) | {s['total_monthly_budget_usd']:,.2f} |",
+        f"| Total actual spend (USD) | {s['total_actual_spend_usd']:,.2f} |",
+        f"| Total end-of-month forecast (USD) | {s['total_forecast_eom_usd']:,.2f} |",
+        f"| Budget variance, actual minus budget (USD) | {s['budget_variance_usd']:,.2f} |",
+        f"| Total idle waste (USD) | {s['total_idle_waste_usd']:,.2f} |",
+        f"| Total rightsizing savings (USD) | {s['total_rightsizing_savings_usd']:,.2f} |",
+        f"| Total reclaimable savings (USD) | {s['total_reclaimable_savings_usd']:,.2f} |",
+        f"| Reclaimable savings (% of actual spend) | {s['reclaimable_savings_pct']} |",
+        f"| Average untagged spend (%) | {s['avg_untagged_spend_pct']} |",
+        f"| Average commitment utilization (%) | {s['avg_commitment_utilization_pct']} |",
+        f"| Critical / High / Medium / Low findings | {s['critical_findings']} / {s['high_findings']} / {s['medium_findings']} / {s['low_findings']} |",
+        f"| Score | {s['score']} ({s['grade']}) |",
+        f"| Risk level | {s['risk_level']} |",
+        "",
+        "## By Provider",
+        "",
+        "| Provider | Accounts | At risk | Budget (USD) | Actual (USD) | Forecast (USD) | Reclaimable (USD) | Critical | High | Medium | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for g in rep["by_provider"]:
+        lines.append(f"| {g['provider']} | {g['accounts']} | {g['at_risk_accounts']} | {g['monthly_budget_usd']:,.2f} | {g['actual_spend_usd']:,.2f} | {g['forecast_eom_usd']:,.2f} | {g['reclaimable_savings_usd']:,.2f} | {g['critical']} | {g['high']} | {g['medium']} | {g['score']} | {g['grade']} |")
+    if not rep["by_provider"]:
+        lines.append("| \u2014 | 0 | 0 | 0.00 | 0.00 | 0.00 | 0.00 | 0 | 0 | 0 | 100.0 | A |")
+    lines.extend(["", "## By Contract", "",
+                  "| Contract | Accounts | At risk | Budget (USD) | Actual (USD) | Reclaimable (USD) | Score | Grade |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- |"])
+    for g in rep["by_contract"]:
+        lines.append(f"| {_fo_md(g['contract_no'] or g['contract_name'])} | {g['accounts']} | {g['at_risk_accounts']} | {g['monthly_budget_usd']:,.2f} | {g['actual_spend_usd']:,.2f} | {g['reclaimable_savings_usd']:,.2f} | {g['score']} | {g['grade']} |")
+    if not rep["by_contract"]:
+        lines.append("| \u2014 | 0 | 0 | 0.00 | 0.00 | 0.00 | 100.0 | A |")
+    lines.extend(["", "## Cloud Accounts", "",
+                  "| Account | Name | Provider | Environment | Period | Contract | Budget (USD) | Actual (USD) | Forecast (USD) | Untagged % | Commitment % | Idle waste (USD) | Rightsizing (USD) | Findings |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"])
+    for a in rep["accounts"]:
+        lines.append(
+            f"| {_fo_md(a['account_code'])} | {_fo_md(a['account_name'])} | {a['provider']} | {a['environment']} | {_fo_md(a['billing_period'])} | {_fo_md(a['contract_no'] or a['contract_name'])} | "
+            f"{a['monthly_budget_usd']:,.2f} | {a['actual_spend_usd']:,.2f} | {a['forecast_eom_usd']:,.2f} | {a['untagged_spend_pct']} | {a['commitment_utilization_pct']} | "
+            f"{a['idle_waste_usd']:,.2f} | {a['rightsizing_savings_usd']:,.2f} | {_fo_md(', '.join(a['finding_codes']) or 'None')} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.extend(["| Severity | Code | Account | Contract | Detail | Reference |", "| --- | --- | --- | --- | --- | --- |"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_fo_md(f['account_code'])} | {_fo_md(f['contract_no'] or f['contract_name'])} | {_fo_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Cloud accounts meet the audited budget, forecast, FOCUS tagging, commitment utilization, idle waste, CLIN chargeback, anomaly and rightsizing checks.")
+    lines.extend(["", "## Remediation Checklist", ""])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References", ""])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/finops-cloud-cost-audit")
+def api_contracts_finops_cloud_cost_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_finops_cloud_cost_audit(contract_id=cid, provider=p.get("provider") or "", environment=p.get("environment") or "")
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_finops_cloud_cost_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-finops-cloud-cost-audit.md"'},
         )
     return JSONResponse(rep)

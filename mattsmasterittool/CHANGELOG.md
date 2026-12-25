@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 3.6.0-beta.1 (2026-12-25)
+- Added FinOps FOCUS 1.0 Cloud-Cost Allocation, Tagging Hygiene, RI/SP Commitment Utilization, Idle-Waste Savings & GovCon CLIN Chargeback Auditor (`GET /api/v1/contracts/finops-cloud-cost-audit`, `k_finops_cloud_budgets`).
+- Added SASE, SSE, CASB & Inline Cloud-DLP Security Auditor (`POST /api/v1/network/sase-casb-dlp/audit` & `.md`, NIST SC-7 / CISA ZTMM) and upgraded Unified Enterprise Network & Firewall Security Posture Index to **46 domains**.
+
 ## 3.5.0-beta.1 (2026-12-25)
 - **Ed25519-signed Milestone Release (`mmit-v3.5.0-beta.1`)**.
 - Added BGP RPKI Route Origin Validation (ROV) & MANRS Peering Security Auditor (`POST /api/v1/network/bgp-rpki-manrs/audit` & `.md`, RFC 6811 / NIST SP 800-189) and upgraded Unified Enterprise Network & Firewall Security Posture Index to **45 domains**.
