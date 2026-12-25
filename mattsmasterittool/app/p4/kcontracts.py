@@ -45761,3 +45761,330 @@ def api_contracts_ssdf_slsa_cisa_attestation_sbom_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-ssdf-slsa-cisa-attestation-sbom-audit.md"'},
         )
     return JSONResponse(rep)
+
+# ---------------- v21.40 enterprise SEC Cyber Disclosure Form 8-K Item 1.05 4-business-day materiality, board cyber governance and Item 1C 10-K annual-filing readiness auditor ----------------
+SEC_CYBER_DISCLOSURE_FILINGS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_sec_cyber_disclosure_filings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    filing_code TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    ticker_cik TEXT NOT NULL,
+    incident_or_cycle_ref TEXT NOT NULL,
+    disclosure_track TEXT NOT NULL,
+    materiality_determined_date TEXT,
+    form_8k_filed_date TEXT,
+    business_days_to_file INTEGER DEFAULT 0,
+    ag_national_security_delay_granted INTEGER DEFAULT 0,
+    ag_delay_letter_ref TEXT DEFAULT '',
+    disclosure_committee_quorum INTEGER DEFAULT 1,
+    ciso_and_gc_signoff INTEGER DEFAULT 1,
+    board_audit_committee_oversight INTEGER DEFAULT 1,
+    board_briefing_date TEXT DEFAULT '',
+    item_1c_risk_process_documented INTEGER DEFAULT 1,
+    third_party_assessor_engaged INTEGER DEFAULT 1,
+    material_impact_quantified INTEGER DEFAULT 1,
+    amendment_8ka_pending INTEGER DEFAULT 0,
+    insider_trading_blackout_active INTEGER DEFAULT 1,
+    last_tabletop_date TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, filing_code)
+);
+"""
+
+
+SEC_FILING_TRACKS = ("8k_item_105_incident", "10k_item_1c_annual", "6k_foreign_private")
+
+
+SEC_FILING_SLA_BUSINESS_DAYS = 4
+
+
+SEC_FILING_STALE_DAYS = 365
+
+
+SEC_FILING_FRAMEWORK_REFS = [
+    "SEC Final Rule 33-11216",
+    "Form 8-K Item 1.05",
+    "Reg S-K Item 106 (Form 10-K Item 1C)",
+    "Form 6-K / 20-F Foreign Private Issuers",
+    "DOJ/FBI National Security Delay Guidance",
+]
+
+
+SEC_FILING_SEVERITY_RANK = {"critical": 3, "high": 2, "medium": 1, "none": 0}
+
+
+def ensure_sec_cyber_disclosure_filings_table() -> None:
+    """Create k_sec_cyber_disclosure_filings if missing."""
+    try:
+        with conn() as c:
+            c.executescript(SEC_CYBER_DISCLOSURE_FILINGS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sec_filing_org(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def build_sec_8k_item105_materiality_10k_governance_audit(disclosure_track: str = "", status: str = "", org_id=None) -> dict:
+    """Audit SEC registrant cyber disclosure filings for the Form 8-K Item 1.05 four-business-day materiality window, Attorney General national-security delay letters, insider-trading blackouts, disclosure committee and CISO/GC sign-off, board audit committee oversight, Reg S-K Item 106 (Form 10-K Item 1C) risk-process documentation, third-party assessor engagement, material impact quantification, pending Form 8-K/A amendments, board briefing freshness and tabletop freshness."""
+    ensure_sec_cyber_disclosure_filings_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    track_filter = str(disclosure_track or "").strip().lower()
+    if track_filter not in SEC_FILING_TRACKS:
+        track_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ("pass", "warn", "fail"):
+        status_filter = ""
+    org_filter = _sec_filing_org(org_id)
+
+    cols = (
+        "SELECT id, org_id, filing_code, entity_name, ticker_cik, incident_or_cycle_ref, disclosure_track, "
+        "materiality_determined_date, form_8k_filed_date, business_days_to_file, ag_national_security_delay_granted, "
+        "ag_delay_letter_ref, disclosure_committee_quorum, ciso_and_gc_signoff, board_audit_committee_oversight, "
+        "board_briefing_date, item_1c_risk_process_documented, third_party_assessor_engaged, material_impact_quantified, "
+        "amendment_8ka_pending, insider_trading_blackout_active, last_tabletop_date, notes FROM k_sec_cyber_disclosure_filings"
+    )
+    if org_filter is None:
+        rows = _safe_rows(cols + " ORDER BY filing_code, id")
+    else:
+        rows = _safe_rows(cols + " WHERE org_id=? ORDER BY filing_code, id", (org_filter,))
+
+    filings: list[dict] = []
+    flat: list[dict] = []
+    for r in rows:
+        code = str(r.get("filing_code") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        label = f"{code} {name}".strip()
+        track = str(r.get("disclosure_track") or "").strip().lower()
+        mat_raw = str(r.get("materiality_determined_date") or "").strip()
+        filed_raw = str(r.get("form_8k_filed_date") or "").strip()
+        mat_d = _vt_date(mat_raw)
+        filed_d = _vt_date(filed_raw)
+        stored_bd = max(0, _ci_int(r.get("business_days_to_file"), 0))
+        ag_granted = 1 if _bcp_flag(r.get("ag_national_security_delay_granted"), 0) else 0
+        ag_ref = str(r.get("ag_delay_letter_ref") or "").strip()
+        quorum = 1 if _bcp_flag(r.get("disclosure_committee_quorum"), 1) else 0
+        signoff = 1 if _bcp_flag(r.get("ciso_and_gc_signoff"), 1) else 0
+        board = 1 if _bcp_flag(r.get("board_audit_committee_oversight"), 1) else 0
+        brief_raw = str(r.get("board_briefing_date") or "").strip()
+        brief_d = _vt_date(brief_raw)
+        brief_age = (today - brief_d).days if brief_d is not None else None
+        item1c = 1 if _bcp_flag(r.get("item_1c_risk_process_documented"), 1) else 0
+        assessor = 1 if _bcp_flag(r.get("third_party_assessor_engaged"), 1) else 0
+        impact = 1 if _bcp_flag(r.get("material_impact_quantified"), 1) else 0
+        amend = 1 if _bcp_flag(r.get("amendment_8ka_pending"), 0) else 0
+        blackout = 1 if _bcp_flag(r.get("insider_trading_blackout_active"), 1) else 0
+        tt_raw = str(r.get("last_tabletop_date") or "").strip()
+        tt_d = _vt_date(tt_raw)
+        tt_age = (today - tt_d).days if tt_d is not None else None
+
+        is_8k = track == "8k_item_105_incident"
+        is_10k = track == "10k_item_1c_annual"
+        filed = bool(filed_raw)
+        valid_delay = bool(ag_granted and ag_ref)
+        unfiled_material = is_8k and mat_d is not None and not filed
+
+        if filed and mat_d is not None and filed_d is not None:
+            elapsed_bd = max(stored_bd, _business_days_between(mat_d, filed_d))
+        elif filed:
+            elapsed_bd = stored_bd
+        elif mat_d is not None:
+            elapsed_bd = max(stored_bd, _business_days_between(mat_d, today))
+        else:
+            elapsed_bd = stored_bd
+        sla_delta = SEC_FILING_SLA_BUSINESS_DAYS - elapsed_bd
+        late_unfiled = unfiled_material and not ag_granted and elapsed_bd > SEC_FILING_SLA_BUSINESS_DAYS
+        late_filed = is_8k and filed and not ag_granted and stored_bd > SEC_FILING_SLA_BUSINESS_DAYS
+        late_filed_calc = is_8k and filed and not ag_granted and elapsed_bd > SEC_FILING_SLA_BUSINESS_DAYS
+        late_filed = late_filed or late_filed_calc
+        sla_met = True
+        if is_8k and (mat_d is not None or filed):
+            sla_met = valid_delay or not (late_unfiled or late_filed or (not filed and not ag_granted and stored_bd > SEC_FILING_SLA_BUSINESS_DAYS))
+            if not filed and not ag_granted and stored_bd > SEC_FILING_SLA_BUSINESS_DAYS and mat_d is not None:
+                late_unfiled = True
+                sla_met = valid_delay
+
+        found: list[dict] = []
+
+        def add(sev, rule, msg, ref):
+            found.append({"filing_code": code, "rule_id": rule, "severity": sev, "message": msg, "regulation_ref": ref})
+
+        if late_unfiled:
+            add("critical", "item105_material_incident_unfiled_past_4bd",
+                f"{label}: material cyber incident determined on {mat_raw} is unfiled {elapsed_bd} business day(s) later, past the 4-business-day Form 8-K Item 1.05 window, with no Attorney General national-security delay",
+                "Form 8-K Item 1.05")
+        if late_filed:
+            add("critical", "item105_form8k_filed_past_4bd",
+                f"{label}: Form 8-K Item 1.05 was filed {elapsed_bd} business day(s) after the materiality determination, past the 4-business-day window, with no Attorney General national-security delay",
+                "Form 8-K Item 1.05")
+        if ag_granted and not ag_ref:
+            add("critical", "ag_national_security_delay_letter_missing",
+                f"{label}: an Attorney General national-security delay is claimed but no delay letter reference is recorded",
+                "DOJ/FBI National Security Delay Guidance")
+        if unfiled_material and not blackout:
+            add("critical", "insider_trading_blackout_missing_unfiled_incident",
+                f"{label}: no insider-trading blackout is active while a material cyber incident remains undisclosed",
+                "SEC Final Rule 33-11216")
+        if not quorum:
+            add("high", "disclosure_committee_quorum_missing",
+                f"{label}: the disclosure committee did not reach quorum for the cyber disclosure decision",
+                "SEC Final Rule 33-11216")
+        if not signoff:
+            add("high", "ciso_gc_signoff_missing",
+                f"{label}: CISO and General Counsel sign-off on the cyber disclosure is missing",
+                "SEC Final Rule 33-11216")
+        if is_10k and not board:
+            add("high", "board_audit_committee_oversight_missing",
+                f"{label}: board or audit committee oversight of cybersecurity risk is not documented for the annual Item 1C filing",
+                "Reg S-K Item 106 (Form 10-K Item 1C)")
+        if is_10k and not item1c:
+            add("high", "item1c_risk_process_undocumented",
+                f"{label}: the Item 1C process for assessing, identifying and managing material cybersecurity risks is not documented",
+                "Reg S-K Item 106 (Form 10-K Item 1C)")
+        if filed and not impact and not amend:
+            add("high", "material_impact_not_quantified",
+                f"{label}: the filed Form 8-K does not quantify the material impact and no Form 8-K/A amendment is pending",
+                "Form 8-K Item 1.05")
+        if brief_age is not None and brief_age > SEC_FILING_STALE_DAYS:
+            add("high", "board_briefing_stale",
+                f"{label}: the last board cyber briefing was {brief_age} day(s) ago, more than 365 days",
+                "Reg S-K Item 106 (Form 10-K Item 1C)")
+        if amend:
+            add("medium", "form8ka_amendment_pending",
+                f"{label}: a Form 8-K/A amendment is still pending",
+                "Form 8-K Item 1.05")
+        if is_10k and not assessor:
+            add("medium", "third_party_assessor_missing",
+                f"{label}: no third-party assessor is engaged for the annual Item 1C cyber governance disclosure",
+                "Reg S-K Item 106 (Form 10-K Item 1C)")
+        if tt_age is None or tt_age > SEC_FILING_STALE_DAYS:
+            add("medium", "cyber_disclosure_tabletop_stale",
+                f"{label}: the cyber disclosure tabletop is missing or more than 365 days old",
+                "SEC Final Rule 33-11216")
+
+        sev = "none"
+        for f in found:
+            if SEC_FILING_SEVERITY_RANK[f["severity"]] > SEC_FILING_SEVERITY_RANK[sev]:
+                sev = f["severity"]
+        if sev == "critical":
+            verdict = "fail"
+        elif sev in ("high", "medium"):
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        flat.extend(found)
+        filings.append({
+            "filing_id": int(r["id"]), "org_id": r.get("org_id"),
+            "filing_code": code, "entity_name": name,
+            "ticker_cik": str(r.get("ticker_cik") or ""),
+            "incident_or_cycle_ref": str(r.get("incident_or_cycle_ref") or ""),
+            "disclosure_track": track,
+            "materiality_determined_date": mat_raw or None,
+            "form_8k_filed_date": filed_raw or None,
+            "business_days_to_file": stored_bd,
+            "business_days_elapsed": elapsed_bd,
+            "ag_national_security_delay_granted": ag_granted,
+            "ag_delay_letter_ref": ag_ref,
+            "ag_delay_valid": valid_delay,
+            "disclosure_committee_quorum": quorum,
+            "ciso_and_gc_signoff": signoff,
+            "board_audit_committee_oversight": board,
+            "board_briefing_date": brief_raw or None,
+            "board_briefing_age_days": brief_age,
+            "item_1c_risk_process_documented": item1c,
+            "third_party_assessor_engaged": assessor,
+            "material_impact_quantified": impact,
+            "amendment_8ka_pending": amend,
+            "insider_trading_blackout_active": blackout,
+            "last_tabletop_date": tt_raw or None,
+            "tabletop_age_days": tt_age,
+            "four_business_day_sla_met": bool(sla_met),
+            "sla_days_remaining_or_overdue": sla_delta,
+            "late_8k_filing": bool(late_filed),
+            "unfiled_material_incident": bool(unfiled_material and not valid_delay),
+            "severity": sev,
+            "status": verdict,
+            "findings": found,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if track_filter:
+        filings = [x for x in filings if x["disclosure_track"] == track_filter]
+    if status_filter:
+        filings = [x for x in filings if x["status"] == status_filter]
+    kept = {x["filing_code"] for x in filings}
+    if track_filter or status_filter:
+        flat = [f for f in flat if f["filing_code"] in kept]
+
+    n = len(filings)
+    crit = sum(1 for f in flat if f["severity"] == "critical")
+    high = sum(1 for f in flat if f["severity"] == "high")
+    med = sum(1 for f in flat if f["severity"] == "medium")
+    fail_n = sum(1 for x in filings if x["status"] == "fail")
+    warn_n = sum(1 for x in filings if x["status"] == "warn")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    penalty = 0.0
+    for x in filings:
+        p = 0
+        for f in x["findings"]:
+            p += {"critical": 30, "high": 15, "medium": 5}[f["severity"]]
+        penalty += max(0, 100 - p)
+    score = round(penalty / n, 1) if n else 100.0
+    summary = {
+        "total_filings": n,
+        "critical_findings": crit,
+        "high_findings": high,
+        "medium_findings": med,
+        "compliant_filings": sum(1 for x in filings if not x["findings"]),
+        "late_8k_filings": sum(1 for x in filings if x["late_8k_filing"]),
+        "unfiled_material_incidents": sum(1 for x in filings if x["unfiled_material_incident"]),
+        "missing_board_oversight": sum(1 for x in filings if x["board_audit_committee_oversight"] != 1),
+        "missing_item1c_governance": sum(1 for x in filings if x["disclosure_track"] == "10k_item_1c_annual" and x["item_1c_risk_process_documented"] != 1),
+        "pending_8ka_amendments": sum(1 for x in filings if x["amendment_8ka_pending"] == 1),
+        "stale_tabletops": sum(1 for x in filings if x["tabletop_age_days"] is None or x["tabletop_age_days"] > SEC_FILING_STALE_DAYS),
+        "disclosure_readiness_score_pct": score,
+        "overall_status": overall,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {"disclosure_track": track_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "filings": filings,
+        "findings": flat,
+        "framework_refs": list(SEC_FILING_FRAMEWORK_REFS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "business days count Monday-Friday strictly after the materiality determination date",
+            "the Form 8-K Item 1.05 window is 4 business days unless a documented Attorney General national-security delay applies",
+            "sla_days_remaining_or_overdue is 4 minus business days elapsed; negative values are business days overdue",
+            "filing status is fail with any critical finding, warn with only high or medium findings, otherwise pass",
+            "disclosure_readiness_score_pct averages per-filing scores that start at 100 and subtract 30 per critical, 15 per high and 5 per medium finding, floor 0",
+            "framework references only; no licensed rule text is stored",
+        ],
+    }
+
+
+@router.get("/api/v1/contracts/sec-8k-item105-materiality-10k-governance-audit")
+def api_contracts_sec_8k_item105_materiality_10k_governance_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_sec_8k_item105_materiality_10k_governance_audit(
+        disclosure_track=p.get("disclosure_track") or "", status=p.get("status") or "", org_id=org_id,
+    )
+    return JSONResponse(rep)

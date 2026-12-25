@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 22.6.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 876P / 976 Combined — 100% of ALL `k_*` Tables (`v2260-server-posture-876p-100pct-all-k-tables`):**
+  - Added the final 26 `k_*` Enterprise posture audit pillars (`851`–`876`), achieving **100% coverage of all `k_*` tables** and advancing MMIT to **976 combined posture domains & pillars (`876 Server + 100 Network`)**.
+- **Enterprise SEC Form 8-K Item 1.05 Cyber Materiality & 10-K Reg S-K 106 Auditor (`v2140-sec-8k-item105-materiality-10k-governance-audit`):**
+  - Added SEC 4-business-day Form 8-K Item 1.05 materiality disclosure & 10-K Reg S-K 106 board-oversight governance auditor with demo seeding and JSON + Markdown output.
+- **Enterprise Firewall Suite `FWV116A`–`FWV116D` (`v2260-fw-dhcpfailover-igmp3376-smtp25-tlsech-suite`):**
+  - Added DHCPv4 Failover (RFC 3074 / ISC-Kea HA) `MCLT` & Split-Brain Guard (`FWV116A`), Multicast IGMPv3/MLDv2 (RFC 3376 / RFC 3810) Querier-Election Spoof Guard (`FWV116B`), Egress SMTP Port-25 (RFC 6409) Botnet-Relay Blocking Guard (`FWV116C`), and TLS 1.3 Encrypted Client Hello (ECH, RFC 9460) Decryption-Bypass Guard (`FWV116D`).
+
 ## 22.5.0-beta.1 (2026-12-25) — Ed25519-Signed Landmark Milestone: 950 Combined Posture (850 Server + 100 Network), 1,000+ Single-Object APIs, Cert Pack v20, ZTA/SSDF & FWV115A–D
 
 ### Highlights
