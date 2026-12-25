@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 15.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 400 Combined Posture Domains & Pillars (300 Server + 100 Network), Cyber Insurance Underwriting, NIST AI RMF / ISO 42001 & FW Milestone 15.5 Mega Suite
+
+### Highlights
+- **300-Pillar Enterprise Server Posture Milestone (`v1530-server-posture-300p-milestone`):**
+  - Added Pillars 291–300, reaching **300 Enterprise Server Posture Pillars** and **400 Combined Posture Domains & Pillars** (100 Network + 300 Server)!
+- **Cyber Insurance Policy Underwriting Readiness & Ransomware Control Attestation Auditor (`v1540-cyber-insurance-underwriting-audit`):**
+  - `GET /api/v1/contracts/cyber-insurance-underwriting-audit`: audits policy underwriting controls, MFA/EDR/immutable-backup/IR warranties, sublimits, and questionnaire misrepresentation risk (6 seeded demo policies `CYI-01`..`CYI-06`).
+- **NIST AI RMF 1.0 / ISO/IEC 42001:2023 (AIMS) & OMB M-24-10 Enterprise AI Governance Auditor (`v1550-nist-ai-rmf-iso42001-audit`):**
+  - `GET /api/v1/contracts/nist-ai-rmf-iso42001-audit`: audits enterprise AI systems, model cards, GenAI shadow-AI controls, and OMB M-24-10 safety/rights-impacting safeguards (`k_ai_rmf_iso42001_systems`, 6 seeded AI systems `AIR-01`..`AIR-06`).
+- **Enterprise Network & Firewall Milestone 15.5 Mega Suite (`v1550-fw-milestone-155-mega-suite`, `FWV59A`–`FWV59D`):**
+  - Identity-Aware Proxy (IAP/Teleport) Bastionless SSH/RDP, DDI (Infoblox/BlueCat) Grid HA & Split-Horizon, CDN/Edge WAF Origin mTLS & Cache-Poisoning Guard, and Full-PCAP Network Forensics Chain-of-Custody Auditors.
+
 ## 15.3.0-beta.1 (2026-12-25) — 390 Combined Posture Domains & Pillars (290 Server + 100 Network), FinOps FOCUS v1.1 Multi-Cloud Spend Auditor & FW v15.3.0 + v15.4.0 Suites
 
 ### Highlights

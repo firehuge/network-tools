@@ -569,6 +569,8 @@ def migrate():
         c.executescript(NDAA_889_FASC_SCHEMA)
         c.executescript(ISO22301_BCMS_SCHEMA)
         c.executescript(FINOPS_FOCUS_CLOUD_SCHEMA)
+        _ensure_cyber_insurance_underwriting_columns(c)
+        c.executescript(AI_RMF_ISO42001_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -13472,7 +13474,8 @@ def build_cyber_insurance_liability_audit(policy_tier: str = "", status: str = "
         "ransomware_sublimit_usd, retention_deductible_usd, contractual_liability_cap_usd, mfa_warranty_met, "
         "edr_warranty_met, immutable_backup_warranty_met, war_exclusion_carveout_verified, far_52_228_5_coi_on_file, "
         "breach_notice_sla_hours, renewal_date, status, notes, created_at, updated_at "
-        "FROM k_cyber_insurance_policies ORDER BY policy_code, id"
+        "FROM k_cyber_insurance_policies WHERE COALESCE(policy_code, '') NOT LIKE 'CYI-%' "
+        "ORDER BY policy_code, id"
     )
     if cid_filter > 0:
         rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
@@ -28160,5 +28163,2586 @@ def api_contracts_finops_focus_cloud_spend_audit(request: Request):
             render_finops_focus_cloud_spend_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-finops-focus-cloud-spend-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+CYBER_INS_UNDERWRITING_COLUMNS = (
+    ("org_id", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN org_id INTEGER"),
+    ("insured_entity_name", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN insured_entity_name TEXT"),
+    ("policy_limit_usd", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN policy_limit_usd REAL NOT NULL DEFAULT 0.0"),
+    ("policy_expiry_date", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN policy_expiry_date TEXT"),
+    ("mfa_all_remote_priv_backups", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN mfa_all_remote_priv_backups INTEGER NOT NULL DEFAULT 0"),
+    ("edr_deployment_pct", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN edr_deployment_pct INTEGER NOT NULL DEFAULT 0"),
+    ("immutable_offline_backups", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN immutable_offline_backups INTEGER NOT NULL DEFAULT 0"),
+    ("eol_systems_isolated", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN eol_systems_isolated INTEGER NOT NULL DEFAULT 0"),
+    ("ir_retainer_panel_approved", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN ir_retainer_panel_approved INTEGER NOT NULL DEFAULT 0"),
+    ("questionnaire_mismatch_count", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN questionnaire_mismatch_count INTEGER NOT NULL DEFAULT 0"),
+    ("owner_name", "ALTER TABLE k_cyber_insurance_policies ADD COLUMN owner_name TEXT"),
+)
+
+
+CYBER_INS_UNDERWRITING_TIERS = ("primary", "excess_layer1", "excess_layer2", "tech_eo_combo")
+
+
+CYBER_INS_UNDERWRITING_STATUSES = ("pass", "warn", "fail")
+
+
+CYBER_INS_UNDERWRITING_CROSSWALK_IDS = [
+    "NAIC-Cyber-Insurance-Model",
+    "CISA-Ransomware-Readiness",
+    "NIST-CSF-2.0-GV.RM",
+    "CIS-v8-IG2-Underwriting",
+    "Carrier-Warranty-Attestation",
+]
+
+
+CYBER_INS_UNDERWRITING_RENEWAL_DAYS = 60
+CYBER_INS_UNDERWRITING_EDR_MIN_PCT = 95
+CYBER_INS_UNDERWRITING_SUBLIMIT_MIN_RATIO = 0.5
+
+
+def _ensure_cyber_insurance_underwriting_columns(c) -> None:
+    """Add the v15.40 underwriting columns to the shared k_cyber_insurance_policies table when they are missing (idempotent, static SQL only)."""
+    c.execute(CYBER_INSURANCE_POLICY_SCHEMA)
+    have = {r[1] for r in c.execute("PRAGMA table_info(k_cyber_insurance_policies)").fetchall()}
+    for col, stmt in CYBER_INS_UNDERWRITING_COLUMNS:
+        if col not in have:
+            c.execute(stmt)
+
+
+def ensure_cyber_insurance_underwriting_table() -> None:
+    try:
+        with conn() as c:
+            _ensure_cyber_insurance_underwriting_columns(c)
+    except Exception:
+        pass
+
+
+def _cyu_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_cyber_insurance_underwriting_audit(policy_tier: str = "", status: str = "", mfa_all_remote_priv_backups=None,
+                                             immutable_offline_backups=None, has_questionnaire_mismatch=None, q: str = "") -> dict:
+    """Audit cyber insurance policies for underwriting readiness, ransomware control attestations, carrier warranty fulfillment, questionnaire misrepresentation risk and ransomware sublimit exposure."""
+    ensure_cyber_insurance_underwriting_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(policy_tier or "").strip().lower()
+    if tier_filter not in CYBER_INS_UNDERWRITING_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in CYBER_INS_UNDERWRITING_STATUSES:
+        status_filter = ""
+    mfa_filter = _vt_bool_filter(mfa_all_remote_priv_backups)
+    backup_filter = _vt_bool_filter(immutable_offline_backups)
+    mismatch_filter = _vt_bool_filter(has_questionnaire_mismatch)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, policy_code, insured_entity_name, carrier_name, policy_tier, policy_limit_usd, "
+        "ransomware_sublimit_usd, retention_deductible_usd, policy_expiry_date, mfa_all_remote_priv_backups, "
+        "edr_deployment_pct, immutable_offline_backups, eol_systems_isolated, ir_retainer_panel_approved, "
+        "questionnaire_mismatch_count, owner_name, notes, created_at "
+        "FROM k_cyber_insurance_policies WHERE insured_entity_name IS NOT NULL AND TRIM(insured_entity_name) <> '' "
+        "ORDER BY policy_code, id"
+    )
+
+    policies: list[dict] = []
+    for r in rows:
+        code = str(r.get("policy_code") or "").strip()
+        entity = str(r.get("insured_entity_name") or "").strip()
+        carrier = str(r.get("carrier_name") or "").strip()
+        tier_v = str(r.get("policy_tier") or "").strip().lower()
+        label = f"{code} {entity}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        mismatches = max(0, _ci_int(r.get("questionnaire_mismatch_count"), 0))
+        if mismatches > 0:
+            add("critical", "cyu_questionnaire_misrepresentation_risk", "Carrier-Warranty-Attestation", 35,
+                f"{label}: underwriting questionnaire misrepresentation risk; live controls diverge from the signed warranty ({mismatches} discrepancies)")
+
+        exp_raw = str(r.get("policy_expiry_date") or "").strip()
+        exp_d = _vt_date(exp_raw)
+        days_exp = (exp_d - today).days if exp_d is not None else None
+        expired = days_exp is None or days_exp < 0
+        expiring_60d = days_exp is not None and 0 <= days_exp <= CYBER_INS_UNDERWRITING_RENEWAL_DAYS
+        if days_exp is None:
+            add("critical", "cyu_policy_expired_or_missing", "NAIC-Cyber-Insurance-Model", 30,
+                f"{label}: cyber insurance policy expired or missing (expiry date missing)")
+        elif days_exp < 0:
+            add("critical", "cyu_policy_expired_or_missing", "NAIC-Cyber-Insurance-Model", 30,
+                f"{label}: cyber insurance policy expired or missing (expired {-days_exp} days ago)")
+        elif expiring_60d:
+            add("medium", "cyu_policy_renewal_due_60d", "NAIC-Cyber-Insurance-Model", 10,
+                f"{label}: cyber insurance policy renewal due within 60 days ({days_exp} days until expiry)")
+
+        mfa = 1 if _bcp_flag(r.get("mfa_all_remote_priv_backups"), 0) else 0
+        if mfa == 0:
+            add("critical", "cyu_mfa_warranty_unfulfilled", "CIS-v8-IG2-Underwriting", 30,
+                f"{label}: underwriting MFA warranty unfulfilled across remote, privileged and backup consoles")
+
+        backup = 1 if _bcp_flag(r.get("immutable_offline_backups"), 0) else 0
+        if backup == 0:
+            add("critical", "cyu_immutable_backup_warranty_unfulfilled", "CISA-Ransomware-Readiness", 25,
+                f"{label}: underwriting immutable or offline backup warranty unfulfilled")
+
+        edr = max(0, _ci_int(r.get("edr_deployment_pct"), 0))
+        if edr < CYBER_INS_UNDERWRITING_EDR_MIN_PCT:
+            add("high", "cyu_edr_below_underwriting_threshold", "CISA-Ransomware-Readiness", 20,
+                f"{label}: EDR deployment below 95% underwriting threshold ({edr}%)")
+
+        eol = 1 if _bcp_flag(r.get("eol_systems_isolated"), 0) else 0
+        if eol == 0:
+            add("high", "cyu_eol_systems_not_segmented", "CIS-v8-IG2-Underwriting", 15,
+                f"{label}: EOL systems not segmented per carrier warranty")
+
+        retainer = 1 if _bcp_flag(r.get("ir_retainer_panel_approved"), 0) else 0
+        if retainer == 0:
+            add("high", "cyu_ir_retainer_panel_missing", "Carrier-Warranty-Attestation", 15,
+                f"{label}: carrier-panel breach counsel or DFIR retainer missing")
+
+        limit_usd = max(0.0, _safe_float(r.get("policy_limit_usd"), 0.0))
+        sublimit_usd = max(0.0, _safe_float(r.get("ransomware_sublimit_usd"), 0.0))
+        ratio = round(sublimit_usd / limit_usd * 100.0, 1) if limit_usd > 0 else 0.0
+        sublimit_low = limit_usd > 0 and sublimit_usd < (CYBER_INS_UNDERWRITING_SUBLIMIT_MIN_RATIO * limit_usd)
+        if sublimit_low:
+            add("medium", "cyu_ransomware_sublimit_below_half", "NIST-CSF-2.0-GV.RM", 10,
+                f"{label}: ransomware sublimit is under 50% of aggregate policy limit ({ratio}%)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        policies.append({
+            "policy_id": int(r["id"]), "org_id": r.get("org_id"),
+            "policy_code": code, "insured_entity_name": entity, "carrier_name": carrier,
+            "policy_tier": tier_v,
+            "policy_limit_usd": round(limit_usd, 2),
+            "ransomware_sublimit_usd": round(sublimit_usd, 2),
+            "sublimit_ratio_pct": ratio,
+            "sublimit_exposure": bool(sublimit_low),
+            "retention_deductible_usd": round(max(0.0, _safe_float(r.get("retention_deductible_usd"), 0.0)), 2),
+            "policy_expiry_date": exp_raw or None,
+            "days_until_expiry": days_exp,
+            "expired": bool(expired),
+            "expiring_60d": bool(expiring_60d),
+            "mfa_all_remote_priv_backups": mfa,
+            "edr_deployment_pct": edr,
+            "immutable_offline_backups": backup,
+            "eol_systems_isolated": eol,
+            "ir_retainer_panel_approved": retainer,
+            "questionnaire_mismatch_count": mismatches,
+            "has_questionnaire_mismatch": bool(mismatches > 0),
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        policies = [x for x in policies if x["policy_tier"] == tier_filter]
+    if status_filter:
+        policies = [x for x in policies if x["status"] == status_filter]
+    if mfa_filter is not None:
+        policies = [x for x in policies if x["mfa_all_remote_priv_backups"] == mfa_filter]
+    if backup_filter is not None:
+        policies = [x for x in policies if x["immutable_offline_backups"] == backup_filter]
+    if mismatch_filter is not None:
+        policies = [x for x in policies if (1 if x["has_questionnaire_mismatch"] else 0) == mismatch_filter]
+    if q_filter:
+        policies = [x for x in policies if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("policy_code", "insured_entity_name", "carrier_name", "owner_name"))]
+
+    n = len(policies)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "policy_tier": tier_filter or None,
+            "status": status_filter or None,
+            "mfa_all_remote_priv_backups": None if mfa_filter is None else bool(mfa_filter),
+            "immutable_offline_backups": None if backup_filter is None else bool(backup_filter),
+            "has_questionnaire_mismatch": None if mismatch_filter is None else bool(mismatch_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_policies": n,
+            "pass_count": sum(1 for x in policies if x["status"] == "pass"),
+            "warn_count": sum(1 for x in policies if x["status"] == "warn"),
+            "fail_count": sum(1 for x in policies if x["status"] == "fail"),
+            "total_policy_limit_usd": round(sum(x["policy_limit_usd"] for x in policies), 2),
+            "total_ransomware_sublimit_usd": round(sum(x["ransomware_sublimit_usd"] for x in policies), 2),
+            "expired_policy_count": sum(1 for x in policies if x["expired"]),
+            "expiring_60d_count": sum(1 for x in policies if x["expiring_60d"]),
+            "mismatch_policies_count": sum(1 for x in policies if x["has_questionnaire_mismatch"]),
+            "total_mismatches": sum(x["questionnaire_mismatch_count"] for x in policies),
+            "mfa_warranty_gap_count": sum(1 for x in policies if x["mfa_all_remote_priv_backups"] == 0),
+            "backup_warranty_gap_count": sum(1 for x in policies if x["immutable_offline_backups"] == 0),
+            "edr_gap_count": sum(1 for x in policies if x["edr_deployment_pct"] < CYBER_INS_UNDERWRITING_EDR_MIN_PCT),
+            "eol_gap_count": sum(1 for x in policies if x["eol_systems_isolated"] == 0),
+            "retainer_gap_count": sum(1 for x in policies if x["ir_retainer_panel_approved"] == 0),
+            "sublimit_exposure_count": sum(1 for x in policies if x["sublimit_exposure"]),
+            "avg_readiness_score": round(sum(x["score"] for x in policies) / n, 1) if n else 100.0,
+        },
+        "policies": policies,
+        "crosswalk_ids": list(CYBER_INS_UNDERWRITING_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "questionnaire discrepancies against the signed underwriting warranty, an expired or missing policy, an unfulfilled MFA warranty and an unfulfilled immutable or offline backup warranty are critical",
+            "EDR deployment below 95%, unsegmented EOL systems and a missing carrier-panel breach counsel or DFIR retainer are high",
+            "a policy renewal due within 60 days and a ransomware sublimit under 50% of the aggregate policy limit are medium",
+            "sublimit_ratio_pct is the ransomware sublimit divided by the policy limit, as a percentage rounded to 1 decimal",
+            "only rows with an insured_entity_name are underwriting policies; legacy liability-cap rows in the shared table are not scored here",
+        ],
+    }
+
+
+def render_cyber_insurance_underwriting_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _cyu_md
+    lines = [
+        "# Cyber Insurance Policy Underwriting Readiness, Ransomware Control Attestation & Sublimit / Warranty-Risk Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Cyber insurance policies audited: {s['total_policies']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Total policy limit: ${s['total_policy_limit_usd']:,.2f}",
+        f"- Total ransomware sublimit: ${s['total_ransomware_sublimit_usd']:,.2f}",
+        f"- Expired or missing policies: {s['expired_policy_count']}",
+        f"- Policies renewing within 60 days: {s['expiring_60d_count']}",
+        f"- Policies with questionnaire discrepancies: {s['mismatch_policies_count']} ({s['total_mismatches']} discrepancies)",
+        f"- MFA warranty gaps: {s['mfa_warranty_gap_count']}",
+        f"- Immutable or offline backup warranty gaps: {s['backup_warranty_gap_count']}",
+        f"- EDR deployment below 95%: {s['edr_gap_count']}",
+        f"- EOL segmentation gaps: {s['eol_gap_count']}",
+        f"- Carrier-panel breach counsel or DFIR retainer gaps: {s['retainer_gap_count']}",
+        f"- Ransomware sublimit under 50% of policy limit: {s['sublimit_exposure_count']}",
+        "",
+        "## Policies",
+        "",
+        "| Policy | Insured entity | Carrier | Tier | Score | Status | Policy limit | Ransomware sublimit | Sublimit ratio | Days until expiry | MFA | EDR % | Immutable backup | Mismatches |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["policies"]:
+        lines.append(
+            f"| {md(x['policy_code'])} | {md(x['insured_entity_name'])} | {md(x['carrier_name'])} | {md(x['policy_tier'])} | "
+            f"{x['score']} | {x['status']} | ${x['policy_limit_usd']:,.0f} | ${x['ransomware_sublimit_usd']:,.0f} | "
+            f"{x['sublimit_ratio_pct']}% | {dv(x['days_until_expiry'])} | {x['mfa_all_remote_priv_backups']} | "
+            f"{x['edr_deployment_pct']} | {x['immutable_offline_backups']} | {x['questionnaire_mismatch_count']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["policies"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['policy_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cyber-insurance-underwriting-audit")
+def api_contracts_cyber_insurance_underwriting_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cyber_insurance_underwriting_audit(
+        policy_tier=p.get("policy_tier") or "", status=p.get("status") or "",
+        mfa_all_remote_priv_backups=p.get("mfa_all_remote_priv_backups"),
+        immutable_offline_backups=p.get("immutable_offline_backups"),
+        has_questionnaire_mismatch=p.get("has_questionnaire_mismatch"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cyber_insurance_underwriting_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cyber-insurance-underwriting-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+AI_RMF_ISO42001_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ai_rmf_iso42001_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    ai_system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    model_provider TEXT,
+    deployment_mode TEXT NOT NULL DEFAULT 'internal_llm',
+    risk_tier TEXT NOT NULL DEFAULT 'enterprise_std',
+    shadow_ai_unapproved INTEGER NOT NULL DEFAULT 0,
+    model_card_published INTEGER NOT NULL DEFAULT 0,
+    cui_pii_training_optout INTEGER NOT NULL DEFAULT 0,
+    red_team_bias_eval_date TEXT,
+    human_override_enabled INTEGER NOT NULL DEFAULT 0,
+    aims_impact_assessment_date TEXT,
+    open_hallucination_incidents INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, ai_system_code)
+);
+"""
+
+
+
+CIRCIA_TSA_SECTORS = ("energy_pipeline", "aviation", "rail_transit", "maritime", "water_wastewater", "dib_federal")
+
+
+CIRCIA_TSA_STATUSES = ("pass", "warn", "fail")
+
+
+CIRCIA_TSA_CROSSWALK_IDS = [
+    "CIRCIA-6USC681b-72h-Incident",
+    "CIRCIA-6USC681b-24h-Ransom",
+    "CIRCIA-24Mo-Preservation",
+    "TSA-SD-Pipeline-Rail-Aviation",
+    "CISA-CPG-v1.0.1-OT-IT",
+]
+
+
+CIRCIA_INCIDENT_SLA_HOURS = 72
+
+
+TSA_INCIDENT_SLA_HOURS = 24
+
+
+CIRCIA_RANSOM_SLA_HOURS = 24
+
+
+CIRCIA_RETENTION_MONTHS = 24
+
+
+CIRCIA_CAP_AUDIT_MAX_DAYS = 365
+
+
+def ensure_circia_tsa_ci_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CIRCIA_TSA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _circia_tsa_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_circia_tsa_72h_incident_audit(ci_sector: str = "", status: str = "", tsa_directive_applicable=None,
+                                        cip_approved=None, has_unreported_incident=None, q: str = "") -> dict:
+    """Audit critical-infrastructure entities against CISA CIRCIA (72h substantial cyber incident, 24h ransom payment, 24-month preservation) and TSA Security Directive (24h incident reporting, CIP/CAP) expectations."""
+    ensure_circia_tsa_ci_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    sector_filter = str(ci_sector or "").strip().lower().replace("-", "_").replace("/", "_").replace(" ", "_")
+    if sector_filter not in CIRCIA_TSA_SECTORS:
+        sector_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in CIRCIA_TSA_STATUSES:
+        status_filter = ""
+    tsa_filter = _vt_bool_filter(tsa_directive_applicable)
+    cip_filter = _vt_bool_filter(cip_approved)
+    unrep_filter = _vt_bool_filter(has_unreported_incident)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, entity_code, entity_name, ci_sector, tsa_directive_applicable, cisa_coordinator_designated, "
+        "incident_report_sla_hours, ransom_report_sla_hours, evidence_retention_months, cip_approved, cap_last_audit_date, "
+        "unreported_substantial_incidents, unreported_ransom_payments, ot_it_segmentation_verified, "
+        "owner_name, notes, created_at FROM k_circia_tsa_ci_entities ORDER BY entity_code, id"
+    )
+
+    entities: list[dict] = []
+    for r in rows:
+        code = str(r.get("entity_code") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        sector = str(r.get("ci_sector") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        tsa = 1 if _bcp_flag(r.get("tsa_directive_applicable"), 0) else 0
+        unrep_inc = max(0, _ci_int(r.get("unreported_substantial_incidents"), 0))
+        if unrep_inc > 0:
+            add("critical", "unreported_substantial_cyber_incident", "CIRCIA-6USC681b-72h-Incident", 35,
+                f"{label}: {unrep_inc} substantial cyber incident(s) past the statutory reporting window (CIRCIA 72h / TSA 24h) and unreported")
+
+        unrep_ransom = max(0, _ci_int(r.get("unreported_ransom_payments"), 0))
+        if unrep_ransom > 0:
+            add("critical", "unreported_ransom_payment", "CIRCIA-6USC681b-24h-Ransom", 35,
+                f"{label}: {unrep_ransom} ransom payment(s) past the 24h CIRCIA reporting window and unreported")
+
+        inc_sla = max(0, _ci_int(r.get("incident_report_sla_hours"), 0))
+        tsa_sla_breach = tsa == 1 and inc_sla > TSA_INCIDENT_SLA_HOURS
+        circia_sla_breach = tsa == 0 and inc_sla > CIRCIA_INCIDENT_SLA_HOURS
+        if tsa_sla_breach:
+            add("critical", "tsa_incident_reporting_sla_exceeds_24h", "TSA-SD-Pipeline-Rail-Aviation", 25,
+                f"{label}: TSA Security Directive incident reporting SLA is {inc_sla}h, exceeding 24h")
+        if circia_sla_breach:
+            add("critical", "circia_incident_reporting_sla_exceeds_72h", "CIRCIA-6USC681b-72h-Incident", 25,
+                f"{label}: CIRCIA substantial cyber incident reporting SLA is {inc_sla}h, exceeding 72h")
+        incident_sla_breach = tsa_sla_breach or circia_sla_breach
+
+        ransom_sla = max(0, _ci_int(r.get("ransom_report_sla_hours"), 0))
+        ransom_sla_breach = ransom_sla > CIRCIA_RANSOM_SLA_HOURS
+        if ransom_sla_breach:
+            add("high", "circia_ransom_reporting_sla_exceeds_24h", "CIRCIA-6USC681b-24h-Ransom", 20,
+                f"{label}: CIRCIA ransom-payment reporting SLA is {ransom_sla}h, exceeding 24h")
+
+        retention = max(0, _ci_int(r.get("evidence_retention_months"), 0))
+        retention_shortfall = retention < CIRCIA_RETENTION_MONTHS
+        if retention_shortfall:
+            add("high", "incident_evidence_retention_below_24_months", "CIRCIA-24Mo-Preservation", 20,
+                f"{label}: incident data and evidence preservation is {retention} month(s), short of the CIRCIA 2-year / 24-month requirement")
+
+        coordinator = 1 if _bcp_flag(r.get("cisa_coordinator_designated"), 0) else 0
+        missing_coordinator = coordinator == 0
+        if missing_coordinator:
+            add("high", "cybersecurity_coordinator_unassigned", "TSA-SD-Pipeline-Rail-Aviation", 15,
+                f"{label}: 24/7 Cybersecurity Coordinator and alternate are not designated")
+
+        cip = 1 if _bcp_flag(r.get("cip_approved"), 0) else 0
+        unapproved_cip = cip == 0
+        if unapproved_cip:
+            add("high", "cybersecurity_implementation_plan_unapproved", "TSA-SD-Pipeline-Rail-Aviation", 20,
+                f"{label}: Cybersecurity Implementation Plan (CIP) is not approved")
+
+        cap_raw = str(r.get("cap_last_audit_date") or "").strip()
+        cap_d = _vt_date(cap_raw)
+        days_cap = max(0, (today - cap_d).days) if cap_d is not None else None
+        overdue_cap = days_cap is None or days_cap > CIRCIA_CAP_AUDIT_MAX_DAYS
+        if days_cap is None:
+            add("high", "cap_annual_audit_overdue", "TSA-SD-Pipeline-Rail-Aviation", 15,
+                f"{label}: annual Cybersecurity Assessment Plan (CAP) audit date is missing")
+        elif days_cap > CIRCIA_CAP_AUDIT_MAX_DAYS:
+            add("high", "cap_annual_audit_overdue", "TSA-SD-Pipeline-Rail-Aviation", 15,
+                f"{label}: annual Cybersecurity Assessment Plan (CAP) audit was {days_cap} days ago, more than 365 days")
+
+        ot_it = 1 if _bcp_flag(r.get("ot_it_segmentation_verified"), 0) else 0
+        ot_it_gap = ot_it == 0
+        if ot_it_gap:
+            add("high", "ot_it_boundary_segmentation_unverified", "CISA-CPG-v1.0.1-OT-IT", 15,
+                f"{label}: TSA/CISA OT/IT boundary segmentation is not verified")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        entities.append({
+            "entity_id": int(r["id"]), "org_id": r.get("org_id"),
+            "entity_code": code, "entity_name": name,
+            "ci_sector": sector,
+            "tsa_directive_applicable": tsa,
+            "cisa_coordinator_designated": coordinator,
+            "missing_coordinator": bool(missing_coordinator),
+            "incident_report_sla_hours": inc_sla,
+            "incident_sla_target_hours": TSA_INCIDENT_SLA_HOURS if tsa == 1 else CIRCIA_INCIDENT_SLA_HOURS,
+            "incident_sla_breach": bool(incident_sla_breach),
+            "ransom_report_sla_hours": ransom_sla,
+            "ransom_sla_breach": bool(ransom_sla_breach),
+            "evidence_retention_months": retention,
+            "retention_shortfall": bool(retention_shortfall),
+            "cip_approved": cip,
+            "unapproved_cip": bool(unapproved_cip),
+            "cap_last_audit_date": cap_raw or None,
+            "days_since_cap_audit": days_cap,
+            "overdue_cap": bool(overdue_cap),
+            "unreported_substantial_incidents": unrep_inc,
+            "unreported_ransom_payments": unrep_ransom,
+            "ot_it_segmentation_verified": ot_it,
+            "ot_it_gap": bool(ot_it_gap),
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if sector_filter:
+        entities = [x for x in entities if x["ci_sector"] == sector_filter]
+    if status_filter:
+        entities = [x for x in entities if x["status"] == status_filter]
+    if tsa_filter is not None:
+        entities = [x for x in entities if x["tsa_directive_applicable"] == tsa_filter]
+    if cip_filter is not None:
+        entities = [x for x in entities if x["cip_approved"] == cip_filter]
+    if unrep_filter is not None:
+        entities = [x for x in entities if (1 if x["unreported_substantial_incidents"] > 0 else 0) == unrep_filter]
+    if q_filter:
+        entities = [x for x in entities if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("entity_code", "entity_name", "owner_name"))]
+
+    n = len(entities)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "ci_sector": sector_filter or None,
+            "status": status_filter or None,
+            "tsa_directive_applicable": None if tsa_filter is None else bool(tsa_filter),
+            "cip_approved": None if cip_filter is None else bool(cip_filter),
+            "has_unreported_incident": None if unrep_filter is None else bool(unrep_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_entities": n,
+            "pass_count": sum(1 for x in entities if x["status"] == "pass"),
+            "warn_count": sum(1 for x in entities if x["status"] == "warn"),
+            "fail_count": sum(1 for x in entities if x["status"] == "fail"),
+            "tsa_applicable_count": sum(1 for x in entities if x["tsa_directive_applicable"] == 1),
+            "unreported_incidents_total": sum(x["unreported_substantial_incidents"] for x in entities),
+            "unreported_ransom_total": sum(x["unreported_ransom_payments"] for x in entities),
+            "incident_sla_breach_count": sum(1 for x in entities if x["incident_sla_breach"]),
+            "ransom_sla_breach_count": sum(1 for x in entities if x["ransom_sla_breach"]),
+            "retention_shortfall_count": sum(1 for x in entities if x["retention_shortfall"]),
+            "missing_coordinator_count": sum(1 for x in entities if x["missing_coordinator"]),
+            "unapproved_cip_count": sum(1 for x in entities if x["unapproved_cip"]),
+            "overdue_cap_count": sum(1 for x in entities if x["overdue_cap"]),
+            "ot_it_gap_count": sum(1 for x in entities if x["ot_it_gap"]),
+            "avg_readiness_score": round(sum(x["score"] for x in entities) / n, 1) if n else 100.0,
+        },
+        "entities": entities,
+        "crosswalk_ids": list(CIRCIA_TSA_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "unreported substantial cyber incidents and unreported ransom payments are critical",
+            "an incident reporting SLA above 24 hours for TSA Security Directive entities, or above 72 hours for other CIRCIA entities, is critical",
+            "a ransom-payment reporting SLA above 24 hours, incident evidence preservation below 24 months and an unapproved Cybersecurity Implementation Plan are high",
+            "an undesignated 24/7 Cybersecurity Coordinator, an annual Cybersecurity Assessment Plan audit missing or more than 365 days old and unverified OT/IT boundary segmentation are high",
+            "has_unreported_incident matches entities with one or more unreported substantial cyber incidents",
+        ],
+    }
+
+
+def render_circia_tsa_72h_incident_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _circia_tsa_md
+    lines = [
+        "# CISA CIRCIA (72h Substantial Cyber Incident / 24h Ransom Payment) & TSA Critical-Infrastructure Security Directive (CIP/CAP & 2-Year Evidence Preservation) Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Critical-infrastructure entities audited: {s['total_entities']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- TSA Security Directive entities: {s['tsa_applicable_count']}",
+        f"- Unreported substantial cyber incidents: {s['unreported_incidents_total']}",
+        f"- Unreported ransom payments: {s['unreported_ransom_total']}",
+        f"- Incident reporting SLA breaches: {s['incident_sla_breach_count']}",
+        f"- Ransom-payment reporting SLA breaches: {s['ransom_sla_breach_count']}",
+        f"- Evidence preservation shortfalls (below 24 months): {s['retention_shortfall_count']}",
+        f"- Entities without a designated 24/7 Cybersecurity Coordinator: {s['missing_coordinator_count']}",
+        f"- Unapproved Cybersecurity Implementation Plans: {s['unapproved_cip_count']}",
+        f"- Overdue or missing annual CAP audits: {s['overdue_cap_count']}",
+        f"- Unverified OT/IT boundary segmentation: {s['ot_it_gap_count']}",
+        "",
+        "## Entities",
+        "",
+        "| Entity | Name | Sector | TSA SD | Score | Status | Incident SLA (h) | Ransom SLA (h) | Retention (mo) | Days since CAP audit |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["entities"]:
+        lines.append(
+            f"| {md(x['entity_code'])} | {md(x['entity_name'])} | {md(x['ci_sector'])} | {x['tsa_directive_applicable']} | "
+            f"{x['score']} | {x['status']} | {x['incident_report_sla_hours']} | {x['ransom_report_sla_hours']} | "
+            f"{x['evidence_retention_months']} | {dv(x['days_since_cap_audit'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["entities"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['entity_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/circia-tsa-72h-incident-audit")
+def api_contracts_circia_tsa_72h_incident_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_circia_tsa_72h_incident_audit(
+        ci_sector=p.get("ci_sector") or "", status=p.get("status") or "",
+        tsa_directive_applicable=p.get("tsa_directive_applicable"), cip_approved=p.get("cip_approved"),
+        has_unreported_incident=p.get("has_unreported_incident"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_circia_tsa_72h_incident_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-circia-tsa-72h-incident-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+ZTMM_M2209_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ztmm_dod_m2209_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    authority_profile TEXT NOT NULL DEFAULT 'enterprise',
+    ztmm_identity_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_devices_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_networks_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_apps_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_data_stage TEXT NOT NULL DEFAULT 'traditional',
+    phishing_resistant_mfa_pct INTEGER NOT NULL DEFAULT 0,
+    encrypted_dns_tls13_enforced INTEGER NOT NULL DEFAULT 0,
+    omb_m2131_el_tier TEXT NOT NULL DEFAULT 'EL0',
+    dod_fy27_target_pct INTEGER NOT NULL DEFAULT 0,
+    edr_endpoint_pct INTEGER NOT NULL DEFAULT 0,
+    last_zt_assessment_date TEXT,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, program_code)
+);
+"""
+
+
+ZTMM_M2209_AUTHORITY_PROFILES = ("federal_civilian", "dod_mission", "dib_contractor", "enterprise")
+
+
+ZTMM_M2209_STAGES = ("traditional", "initial", "advanced", "optimal")
+
+
+ZTMM_M2209_PILLARS = (
+    ("identity", "ztmm_identity_stage"),
+    ("devices", "ztmm_devices_stage"),
+    ("networks", "ztmm_networks_stage"),
+    ("apps", "ztmm_apps_stage"),
+    ("data", "ztmm_data_stage"),
+)
+
+
+ZTMM_M2209_EL_TIERS = ("EL0", "EL1", "EL2", "EL3")
+
+
+ZTMM_M2209_STATUSES = ("pass", "warn", "fail")
+
+
+ZTMM_M2209_DOD_PROFILES = ("dod_mission", "dib_contractor")
+
+
+ZTMM_M2209_CROSSWALK_IDS = [
+    "OMB-M-22-09-ZTA",
+    "OMB-M-21-31-EL3",
+    "CISA-ZTMM-v2.0",
+    "DoD-ZT-Strategy-FY2027",
+    "NIST-SP-800-207",
+]
+
+
+ZTMM_M2209_ASSESSMENT_STALE_DAYS = 365
+
+
+def ensure_ztmm_dod_m2209_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ZTMM_M2209_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ztmm_m2209_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _ztmm_m2209_pct(v) -> int:
+    return max(0, min(100, _ci_int(v, 0)))
+
+
+def build_omb_m2209_dod_ztmm_maturity_audit(authority_profile: str = "", status: str = "", omb_m2131_el_tier: str = "",
+                                           encrypted_dns_tls13_enforced=None, has_traditional_pillar=None, q: str = "") -> dict:
+    """Audit Zero Trust programs against OMB M-22-09, OMB M-21-31 event logging tiers, the CISA Zero Trust Maturity Model v2.0 five pillars and the DoD Zero Trust Strategy FY2027 Target Level."""
+    ensure_ztmm_dod_m2209_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    profile_filter = str(authority_profile or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if profile_filter not in ZTMM_M2209_AUTHORITY_PROFILES:
+        profile_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ZTMM_M2209_STATUSES:
+        status_filter = ""
+    el_filter = str(omb_m2131_el_tier or "").strip().upper()
+    if el_filter not in ZTMM_M2209_EL_TIERS:
+        el_filter = ""
+    dns_filter = _vt_bool_filter(encrypted_dns_tls13_enforced)
+    trad_filter = _vt_bool_filter(has_traditional_pillar)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, program_code, program_name, authority_profile, ztmm_identity_stage, ztmm_devices_stage, "
+        "ztmm_networks_stage, ztmm_apps_stage, ztmm_data_stage, phishing_resistant_mfa_pct, encrypted_dns_tls13_enforced, "
+        "omb_m2131_el_tier, dod_fy27_target_pct, edr_endpoint_pct, last_zt_assessment_date, owner_name, notes, created_at "
+        "FROM k_ztmm_dod_m2209_programs ORDER BY program_code, id"
+    )
+
+    programs: list[dict] = []
+    for r in rows:
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        profile = str(r.get("authority_profile") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        stages = {}
+        for pillar, col in ZTMM_M2209_PILLARS:
+            st = str(r.get(col) or "").strip().lower()
+            stages[pillar] = st if st in ZTMM_M2209_STAGES else "traditional"
+        traditional = [p for p, _ in ZTMM_M2209_PILLARS if stages[p] == "traditional"]
+        optimal = [p for p, _ in ZTMM_M2209_PILLARS if stages[p] == "optimal"]
+        if traditional:
+            add("critical", "ztmm_pillar_traditional", "CISA-ZTMM-v2.0", 25,
+                f"{label}: CISA ZTMM v2.0 pillar stuck at Traditional maturity ({', '.join(traditional)})")
+
+        mfa = _ztmm_m2209_pct(r.get("phishing_resistant_mfa_pct"))
+        if mfa < 80:
+            add("critical", "omb_m2209_phishing_resistant_mfa_below_80", "OMB-M-22-09-ZTA", 25,
+                f"{label}: OMB M-22-09 phishing-resistant MFA at {mfa}%, below 80% threshold")
+        elif mfa < 95:
+            add("medium", "omb_m2209_phishing_resistant_mfa_below_95", "OMB-M-22-09-ZTA", 10,
+                f"{label}: OMB M-22-09 phishing-resistant MFA at {mfa}%, below 95% target")
+
+        el = str(r.get("omb_m2131_el_tier") or "").strip().upper()
+        if el not in ZTMM_M2209_EL_TIERS:
+            el = "EL0"
+        if el in ("EL0", "EL1"):
+            add("critical", "omb_m2131_event_logging_below_el2", "OMB-M-21-31-EL3", 25,
+                f"{label}: OMB M-21-31 event logging at {el}, below EL2")
+        elif el == "EL2":
+            add("medium", "omb_m2131_event_logging_el2_short_of_el3", "OMB-M-21-31-EL3", 10,
+                f"{label}: OMB M-21-31 event logging at EL2, short of EL3 target")
+
+        dns = 1 if _bcp_flag(r.get("encrypted_dns_tls13_enforced"), 0) else 0
+        if dns == 0:
+            add("high", "omb_m2209_encrypted_dns_tls13_not_enforced", "OMB-M-22-09-ZTA", 15,
+                f"{label}: OMB M-22-09 encrypted DNS / TLS 1.3 not enforced")
+
+        edr = _ztmm_m2209_pct(r.get("edr_endpoint_pct"))
+        if edr < 95:
+            add("high", "omb_m2209_edr_deployment_below_95", "OMB-M-22-09-ZTA", 15,
+                f"{label}: OMB M-22-09 EDR deployment at {edr}% of managed endpoints, below 95% target")
+
+        fy27 = _ztmm_m2209_pct(r.get("dod_fy27_target_pct"))
+        dod_scope = profile in ZTMM_M2209_DOD_PROFILES
+        fy27_gap = False
+        if dod_scope and fy27 < 80:
+            fy27_gap = True
+            add("high", "dod_zt_fy2027_target_below_80", "DoD-ZT-Strategy-FY2027", 20,
+                f"{label}: DoD Zero Trust FY2027 Target Level completion at {fy27}%, below 80%")
+        elif not dod_scope and fy27 < 70:
+            fy27_gap = True
+            add("high", "zt_target_capability_below_70", "NIST-SP-800-207", 15,
+                f"{label}: Zero Trust target capability completion at {fy27}%, below 70%")
+
+        assess_raw = str(r.get("last_zt_assessment_date") or "").strip()
+        assess_d = _vt_date(assess_raw)
+        days_assess = max(0, (today - assess_d).days) if assess_d is not None else None
+        overdue = days_assess is None or days_assess > ZTMM_M2209_ASSESSMENT_STALE_DAYS
+        if days_assess is None:
+            add("high", "annual_zt_maturity_assessment_overdue", "CISA-ZTMM-v2.0", 15,
+                f"{label}: annual Zero Trust maturity assessment date is missing")
+        elif days_assess > ZTMM_M2209_ASSESSMENT_STALE_DAYS:
+            add("high", "annual_zt_maturity_assessment_overdue", "CISA-ZTMM-v2.0", 15,
+                f"{label}: annual Zero Trust maturity assessment {days_assess} days ago, overdue > 365 days")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        programs.append({
+            "program_id": int(r["id"]), "org_id": r.get("org_id"),
+            "program_code": code, "program_name": name,
+            "authority_profile": profile,
+            "ztmm_identity_stage": stages["identity"],
+            "ztmm_devices_stage": stages["devices"],
+            "ztmm_networks_stage": stages["networks"],
+            "ztmm_apps_stage": stages["apps"],
+            "ztmm_data_stage": stages["data"],
+            "traditional_pillar_count": len(traditional),
+            "optimal_pillar_count": len(optimal),
+            "has_traditional_pillar": bool(traditional),
+            "phishing_resistant_mfa_pct": mfa,
+            "mfa_gap": bool(mfa < 95),
+            "encrypted_dns_tls13_enforced": dns,
+            "omb_m2131_el_tier": el,
+            "el3_shortfall": bool(el != "EL3"),
+            "dod_fy27_target_pct": fy27,
+            "dod_fy27_gap": bool(fy27_gap),
+            "edr_endpoint_pct": edr,
+            "edr_gap": bool(edr < 95),
+            "last_zt_assessment_date": assess_raw or None,
+            "days_since_assessment": days_assess,
+            "overdue_assessment": bool(overdue),
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if profile_filter:
+        programs = [x for x in programs if x["authority_profile"] == profile_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    if el_filter:
+        programs = [x for x in programs if x["omb_m2131_el_tier"] == el_filter]
+    if dns_filter is not None:
+        programs = [x for x in programs if x["encrypted_dns_tls13_enforced"] == dns_filter]
+    if trad_filter is not None:
+        programs = [x for x in programs if (1 if x["has_traditional_pillar"] else 0) == trad_filter]
+    if q_filter:
+        programs = [x for x in programs if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("program_code", "program_name", "owner_name"))]
+
+    n = len(programs)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "authority_profile": profile_filter or None,
+            "status": status_filter or None,
+            "omb_m2131_el_tier": el_filter or None,
+            "encrypted_dns_tls13_enforced": None if dns_filter is None else bool(dns_filter),
+            "has_traditional_pillar": None if trad_filter is None else bool(trad_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_programs": n,
+            "pass_count": sum(1 for x in programs if x["status"] == "pass"),
+            "warn_count": sum(1 for x in programs if x["status"] == "warn"),
+            "fail_count": sum(1 for x in programs if x["status"] == "fail"),
+            "traditional_pillar_programs": sum(1 for x in programs if x["has_traditional_pillar"]),
+            "mfa_gap_count": sum(1 for x in programs if x["mfa_gap"]),
+            "el3_shortfall_count": sum(1 for x in programs if x["el3_shortfall"]),
+            "dns_tls_gap_count": sum(1 for x in programs if x["encrypted_dns_tls13_enforced"] == 0),
+            "edr_gap_count": sum(1 for x in programs if x["edr_gap"]),
+            "dod_fy27_gap_count": sum(1 for x in programs if x["dod_fy27_gap"]),
+            "overdue_assessment_count": sum(1 for x in programs if x["overdue_assessment"]),
+            "avg_readiness_score": round(sum(x["score"] for x in programs) / n, 1) if n else 100.0,
+        },
+        "programs": programs,
+        "crosswalk_ids": list(ZTMM_M2209_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "any of the five CISA ZTMM v2.0 pillars at the Traditional stage, OMB M-22-09 phishing-resistant MFA below 80% and OMB M-21-31 event logging at EL0 or EL1 are critical",
+            "OMB M-22-09 phishing-resistant MFA from 80% to 94% and OMB M-21-31 event logging at EL2 are medium",
+            "OMB M-22-09 encrypted DNS / TLS 1.3 not enforced, EDR deployment below 95% of managed endpoints and an annual Zero Trust maturity assessment missing or more than 365 days old are high",
+            "DoD Zero Trust FY2027 Target Level completion below 80% for dod_mission and dib_contractor programs, or below 70% for other programs, is high",
+        ],
+    }
+
+
+def render_omb_m2209_dod_ztmm_maturity_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ztmm_m2209_md
+    lines = [
+        "# OMB M-22-09 / DoD Zero Trust Strategy 2027 & CISA ZTMM v2.0 Pillar Maturity & Evidence Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Zero Trust programs audited: {s['total_programs']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Programs with a pillar at Traditional maturity: {s['traditional_pillar_programs']}",
+        f"- Programs with phishing-resistant MFA below 95%: {s['mfa_gap_count']}",
+        f"- Programs short of OMB M-21-31 EL3 event logging: {s['el3_shortfall_count']}",
+        f"- Programs without encrypted DNS / TLS 1.3 enforced: {s['dns_tls_gap_count']}",
+        f"- Programs with EDR deployment below 95%: {s['edr_gap_count']}",
+        f"- Programs below the Zero Trust FY2027 target completion threshold: {s['dod_fy27_gap_count']}",
+        f"- Programs with an overdue or missing annual Zero Trust assessment: {s['overdue_assessment_count']}",
+        "",
+        "## Programs",
+        "",
+        "| Program | Name | Authority profile | Score | Status | Traditional pillars | Optimal pillars | MFA % | EL tier | FY27 % | Days since assessment |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["programs"]:
+        lines.append(
+            f"| {md(x['program_code'])} | {md(x['program_name'])} | {md(x['authority_profile'])} | "
+            f"{x['score']} | {x['status']} | {x['traditional_pillar_count']} | {x['optimal_pillar_count']} | "
+            f"{x['phishing_resistant_mfa_pct']} | {md(x['omb_m2131_el_tier'])} | {x['dod_fy27_target_pct']} | "
+            f"{dv(x['days_since_assessment'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["programs"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['program_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/omb-m2209-dod-ztmm-maturity-audit")
+def api_contracts_omb_m2209_dod_ztmm_maturity_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_omb_m2209_dod_ztmm_maturity_audit(
+        authority_profile=p.get("authority_profile") or "", status=p.get("status") or "",
+        omb_m2131_el_tier=p.get("omb_m2131_el_tier") or "",
+        encrypted_dns_tls13_enforced=p.get("encrypted_dns_tls13_enforced"),
+        has_traditional_pillar=p.get("has_traditional_pillar"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_omb_m2209_dod_ztmm_maturity_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-omb-m2209-dod-ztmm-maturity-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+TISAX_CSMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_tisax_vda_csms_suppliers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    supplier_code TEXT NOT NULL,
+    supplier_name TEXT NOT NULL,
+    supply_tier TEXT NOT NULL DEFAULT 'tier1_ecu',
+    enx_scope_id TEXT,
+    required_al_level TEXT NOT NULL DEFAULT 'AL3',
+    achieved_al_level TEXT NOT NULL DEFAULT 'none',
+    tisax_label_expiry TEXT,
+    prototype_protection_required INTEGER NOT NULL DEFAULT 0,
+    prototype_protection_verified INTEGER NOT NULL DEFAULT 0,
+    iso21434_csms_certified INTEGER NOT NULL DEFAULT 0,
+    unece_r155_r156_compliant INTEGER NOT NULL DEFAULT 0,
+    tara_last_updated_date TEXT,
+    open_major_nonconformities INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, supplier_code)
+);
+"""
+
+
+TISAX_CSMS_TIERS = ("oem", "tier1_ecu", "tier1_powertrain", "tier2_component", "prototype_lab")
+
+
+TISAX_CSMS_STATUSES = ("pass", "warn", "fail")
+
+
+TISAX_CSMS_REQUIRED_AL = ("AL2", "AL3")
+
+
+TISAX_AL_RANK = {"none": 0, "AL1": 1, "AL2": 2, "AL3": 3}
+
+
+TISAX_CSMS_CROSSWALK_IDS = [
+    "TISAX-VDA-ISA-6.0",
+    "ENX-TISAX-AL3-Label",
+    "VDA-Prototype-Protection",
+    "ISO-SAE-21434-CSMS",
+    "UNECE-WP29-R155-R156",
+]
+
+
+TISAX_LABEL_EXPIRY_WARN_DAYS = 90
+
+
+TISAX_TARA_MAX_DAYS = 365
+
+
+def ensure_tisax_vda_csms_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(TISAX_CSMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _tisax_csms_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _tisax_al(v, default: str = "none") -> str:
+    s = str(v or "").strip().upper()
+    if s in ("", "NONE"):
+        return default if s == "" else "none"
+    if s in ("AL1", "AL2", "AL3"):
+        return s
+    if s in ("1", "2", "3"):
+        return "AL" + s
+    return default
+
+
+def build_tisax_vda_iso21434_csms_audit(supply_tier: str = "", status: str = "", required_al_level: str = "",
+                                        iso21434_csms_certified=None, has_major_nonconformity=None, q: str = "") -> dict:
+    """Audit automotive and manufacturing suppliers against TISAX (VDA ISA 6.0) assessment levels, ENX labels, prototype protection, ISO/SAE 21434 CSMS, UNECE WP.29 R155/R156 and TARA freshness."""
+    ensure_tisax_vda_csms_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(supply_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in TISAX_CSMS_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in TISAX_CSMS_STATUSES:
+        status_filter = ""
+    al_filter = str(required_al_level or "").strip().upper()
+    if al_filter in ("2", "3"):
+        al_filter = "AL" + al_filter
+    if al_filter not in TISAX_CSMS_REQUIRED_AL:
+        al_filter = ""
+    iso_filter = _vt_bool_filter(iso21434_csms_certified)
+    nc_filter = _vt_bool_filter(has_major_nonconformity)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, supplier_code, supplier_name, supply_tier, enx_scope_id, required_al_level, "
+        "achieved_al_level, tisax_label_expiry, prototype_protection_required, prototype_protection_verified, "
+        "iso21434_csms_certified, unece_r155_r156_compliant, tara_last_updated_date, open_major_nonconformities, "
+        "owner_name, notes, created_at FROM k_tisax_vda_csms_suppliers ORDER BY supplier_code, id"
+    )
+
+    suppliers: list[dict] = []
+    for r in rows:
+        code = str(r.get("supplier_code") or "").strip()
+        name = str(r.get("supplier_name") or "").strip()
+        tier = str(r.get("supply_tier") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        required_al = _tisax_al(r.get("required_al_level"), "AL3")
+        if required_al not in TISAX_CSMS_REQUIRED_AL:
+            required_al = "AL3"
+        achieved_al = _tisax_al(r.get("achieved_al_level"), "none")
+        required_rank = TISAX_AL_RANK.get(required_al, 3)
+        achieved_rank = TISAX_AL_RANK.get(achieved_al, 0)
+        al_shortfall = achieved_rank < required_rank
+        if al_shortfall:
+            add("critical", "tisax_assessment_level_below_required", "TISAX-VDA-ISA-6.0", 35,
+                f"{label}: TISAX Assessment Level below required OEM target (achieved {achieved_al}, required {required_al})")
+
+        exp_raw = str(r.get("tisax_label_expiry") or "").strip()
+        exp_d = _vt_date(exp_raw)
+        days_until_label = (exp_d - today).days if exp_d is not None else None
+        expired_label = days_until_label is None or days_until_label < 0
+        expiring_90d = days_until_label is not None and 0 <= days_until_label <= TISAX_LABEL_EXPIRY_WARN_DAYS
+        if days_until_label is None:
+            add("critical", "tisax_enx_label_expired_or_missing", "ENX-TISAX-AL3-Label", 30,
+                f"{label}: TISAX ENX label expiry date is missing")
+        elif days_until_label < 0:
+            add("critical", "tisax_enx_label_expired_or_missing", "ENX-TISAX-AL3-Label", 30,
+                f"{label}: TISAX ENX label expired {-days_until_label} day(s) ago")
+        elif expiring_90d:
+            add("medium", "tisax_enx_label_expiring_within_90_days", "ENX-TISAX-AL3-Label", 10,
+                f"{label}: TISAX ENX label expiring within 90 days ({days_until_label} day(s) remaining)")
+
+        major_nc = max(0, _ci_int(r.get("open_major_nonconformities"), 0))
+        has_major_nc = major_nc > 0
+        if has_major_nc:
+            add("critical", "open_tisax_major_nonconformities", "TISAX-VDA-ISA-6.0", 30,
+                f"{label}: {major_nc} open TISAX major non-conformities blocking final ENX label")
+
+        proto_req = 1 if _bcp_flag(r.get("prototype_protection_required"), 0) else 0
+        proto_ver = 1 if _bcp_flag(r.get("prototype_protection_verified"), 0) else 0
+        prototype_gap = proto_req == 1 and proto_ver == 0
+        if prototype_gap:
+            add("critical", "vda_prototype_protection_label_missing", "VDA-Prototype-Protection", 25,
+                f"{label}: VDA ISA 6.0 Prototype Protection label missing for prototype-handling site")
+
+        iso_cert = 1 if _bcp_flag(r.get("iso21434_csms_certified"), 0) else 0
+        csms_gap = iso_cert == 0
+        if csms_gap:
+            add("high", "iso21434_vehicle_csms_uncertified", "ISO-SAE-21434-CSMS", 20,
+                f"{label}: ISO/SAE 21434 Vehicle CSMS uncertified")
+
+        unece = 1 if _bcp_flag(r.get("unece_r155_r156_compliant"), 0) else 0
+        unece_gap = unece == 0
+        if unece_gap:
+            add("high", "unece_r155_r156_csms_sums_gap", "UNECE-WP29-R155-R156", 15,
+                f"{label}: UNECE WP.29 R155/R156 CSMS-SUMS OTA compliance gap")
+
+        tara_raw = str(r.get("tara_last_updated_date") or "").strip()
+        tara_d = _vt_date(tara_raw)
+        days_since_tara = max(0, (today - tara_d).days) if tara_d is not None else None
+        overdue_tara = days_since_tara is None or days_since_tara > TISAX_TARA_MAX_DAYS
+        if days_since_tara is None:
+            add("high", "iso21434_tara_overdue", "ISO-SAE-21434-CSMS", 15,
+                f"{label}: ISO/SAE 21434 TARA last updated date is missing")
+        elif days_since_tara > TISAX_TARA_MAX_DAYS:
+            add("high", "iso21434_tara_overdue", "ISO-SAE-21434-CSMS", 15,
+                f"{label}: ISO/SAE 21434 TARA overdue > 365 days (last updated {days_since_tara} days ago)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        suppliers.append({
+            "supplier_id": int(r["id"]), "org_id": r.get("org_id"),
+            "supplier_code": code, "supplier_name": name,
+            "supply_tier": tier,
+            "enx_scope_id": str(r.get("enx_scope_id") or "").strip(),
+            "required_al_level": required_al,
+            "achieved_al_level": achieved_al,
+            "required_al_rank": required_rank,
+            "achieved_al_rank": achieved_rank,
+            "al_shortfall": bool(al_shortfall),
+            "tisax_label_expiry": exp_raw or None,
+            "days_until_label_expiry": days_until_label,
+            "expired_label": bool(expired_label),
+            "expiring_90d": bool(expiring_90d),
+            "prototype_protection_required": proto_req,
+            "prototype_protection_verified": proto_ver,
+            "prototype_gap": bool(prototype_gap),
+            "iso21434_csms_certified": iso_cert,
+            "csms_gap": bool(csms_gap),
+            "unece_r155_r156_compliant": unece,
+            "unece_gap": bool(unece_gap),
+            "tara_last_updated_date": tara_raw or None,
+            "days_since_tara": days_since_tara,
+            "overdue_tara": bool(overdue_tara),
+            "open_major_nonconformities": major_nc,
+            "has_major_nonconformity": bool(has_major_nc),
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        suppliers = [x for x in suppliers if x["supply_tier"] == tier_filter]
+    if status_filter:
+        suppliers = [x for x in suppliers if x["status"] == status_filter]
+    if al_filter:
+        suppliers = [x for x in suppliers if x["required_al_level"] == al_filter]
+    if iso_filter is not None:
+        suppliers = [x for x in suppliers if x["iso21434_csms_certified"] == iso_filter]
+    if nc_filter is not None:
+        suppliers = [x for x in suppliers if (1 if x["open_major_nonconformities"] > 0 else 0) == nc_filter]
+    if q_filter:
+        suppliers = [x for x in suppliers if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("supplier_code", "supplier_name", "enx_scope_id", "owner_name"))]
+
+    n = len(suppliers)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "supply_tier": tier_filter or None,
+            "status": status_filter or None,
+            "required_al_level": al_filter or None,
+            "iso21434_csms_certified": None if iso_filter is None else bool(iso_filter),
+            "has_major_nonconformity": None if nc_filter is None else bool(nc_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_suppliers": n,
+            "pass_count": sum(1 for x in suppliers if x["status"] == "pass"),
+            "warn_count": sum(1 for x in suppliers if x["status"] == "warn"),
+            "fail_count": sum(1 for x in suppliers if x["status"] == "fail"),
+            "al_shortfall_count": sum(1 for x in suppliers if x["al_shortfall"]),
+            "expired_label_count": sum(1 for x in suppliers if x["expired_label"]),
+            "expiring_90d_count": sum(1 for x in suppliers if x["expiring_90d"]),
+            "major_nc_total": sum(x["open_major_nonconformities"] for x in suppliers),
+            "prototype_gap_count": sum(1 for x in suppliers if x["prototype_gap"]),
+            "csms_gap_count": sum(1 for x in suppliers if x["csms_gap"]),
+            "unece_gap_count": sum(1 for x in suppliers if x["unece_gap"]),
+            "overdue_tara_count": sum(1 for x in suppliers if x["overdue_tara"]),
+            "avg_readiness_score": round(sum(x["score"] for x in suppliers) / n, 1) if n else 100.0,
+        },
+        "suppliers": suppliers,
+        "crosswalk_ids": list(TISAX_CSMS_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "assessment level rank is none 0, AL1 1, AL2 2, AL3 3; an achieved level below the required OEM target is critical",
+            "a TISAX ENX label expiry missing or before today, open TISAX major non-conformities and a missing VDA ISA 6.0 Prototype Protection label on a prototype-handling site are critical",
+            "a TISAX ENX label expiring within 0 to 90 days is medium",
+            "an uncertified ISO/SAE 21434 Vehicle CSMS, a UNECE WP.29 R155/R156 CSMS-SUMS OTA compliance gap and a TARA missing or more than 365 days old are high",
+            "has_major_nonconformity matches suppliers with one or more open TISAX major non-conformities",
+        ],
+    }
+
+
+def render_tisax_vda_iso21434_csms_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _tisax_csms_md
+    lines = [
+        "# TISAX (VDA ISA 6.0) Automotive / Manufacturing Information Security & ISO/SAE 21434 Vehicle CSMS / UNECE WP.29 R155-R156 Supplier Audit",
+        "",
+        f"Generated: {md(rep['generated_at'])}  ",
+        f"As of: {md(rep['as_of_date'])}",
+        "",
+        "## Summary",
+        "",
+        f"- Total suppliers: {s['total_suppliers']}",
+        f"- Pass: {s['pass_count']} / Warn: {s['warn_count']} / Fail: {s['fail_count']}",
+        f"- Assessment level shortfalls: {s['al_shortfall_count']}",
+        f"- Expired or missing ENX labels: {s['expired_label_count']}",
+        f"- ENX labels expiring within 90 days: {s['expiring_90d_count']}",
+        f"- Open major non-conformities: {s['major_nc_total']}",
+        f"- Prototype Protection gaps: {s['prototype_gap_count']}",
+        f"- ISO/SAE 21434 CSMS gaps: {s['csms_gap_count']}",
+        f"- UNECE WP.29 R155/R156 gaps: {s['unece_gap_count']}",
+        f"- Overdue TARA: {s['overdue_tara_count']}",
+        f"- Average readiness score: {s['avg_readiness_score']}",
+        "",
+        "## Suppliers",
+        "",
+        "| Code | Supplier | Tier | ENX Scope | Required AL | Achieved AL | Score | Status | Days to label expiry | Days since TARA | Open major NC |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["suppliers"]:
+        lines.append(
+            f"| {md(x['supplier_code'])} | {md(x['supplier_name'])} | {md(x['supply_tier'])} | {md(x['enx_scope_id'])} | "
+            f"{md(x['required_al_level'])} | {md(x['achieved_al_level'])} | {x['score']} | {x['status']} | "
+            f"{dv(x['days_until_label_expiry'])} | {dv(x['days_since_tara'])} | {x['open_major_nonconformities']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["suppliers"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['supplier_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/tisax-vda-iso21434-csms-audit")
+def api_contracts_tisax_vda_iso21434_csms_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_tisax_vda_iso21434_csms_audit(
+        supply_tier=p.get("supply_tier") or "", status=p.get("status") or "",
+        required_al_level=p.get("required_al_level") or "",
+        iso21434_csms_certified=p.get("iso21434_csms_certified"),
+        has_major_nonconformity=p.get("has_major_nonconformity"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_tisax_vda_iso21434_csms_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-tisax-vda-iso21434-csms-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+SWIFT_CSCF_PAYMENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_swift_cscf_payment_entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    bic_code TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    arch_type TEXT NOT NULL DEFAULT 'A1',
+    kyc_sa_attestation_date TEXT,
+    independent_assessor_verified INTEGER NOT NULL DEFAULT 0,
+    mandatory_controls_total INTEGER NOT NULL DEFAULT 0,
+    mandatory_controls_met INTEGER NOT NULL DEFAULT 0,
+    secure_zone_isolated INTEGER NOT NULL DEFAULT 0,
+    operator_mfa_enforced INTEGER NOT NULL DEFAULT 0,
+    hsm_pki_token_verified INTEGER NOT NULL DEFAULT 0,
+    iso20022_mx_migrated INTEGER NOT NULL DEFAULT 0,
+    anomaly_payment_controls_active INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, bic_code)
+);
+"""
+
+
+SWIFT_CSCF_ARCH_TYPES = ("A1", "A2", "A3", "A4", "B")
+
+
+SWIFT_CSCF_STATUSES = ("pass", "warn", "fail")
+
+
+SWIFT_CSCF_CROSSWALK_IDS = [
+    "SWIFT-CSCF-v2025",
+    "SWIFT-KYC-SA-Independent",
+    "SWIFT-1.1-Secure-Zone",
+    "SWIFT-4.2-Operator-MFA",
+    "ISO-20022-CBPR-MX",
+]
+
+
+SWIFT_KYC_SA_MAX_DAYS = 365
+
+
+def ensure_swift_cscf_payment_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SWIFT_CSCF_PAYMENT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _swift_cscf_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_swift_cscf_iso20022_payment_audit(arch_type: str = "", status: str = "", independent_assessor_verified=None,
+                                            iso20022_mx_migrated=None, has_mandatory_gap=None, q: str = "") -> dict:
+    """Audit SWIFT user entities against SWIFT CSCF v2025 mandatory controls, the annual KYC-SA independent attestation, secure zone, operator MFA, HSM/PKI token, payment anomaly controls and ISO 20022 CBPR+ MX migration."""
+    ensure_swift_cscf_payment_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    arch_filter = str(arch_type or "").strip().upper()
+    if arch_filter not in SWIFT_CSCF_ARCH_TYPES:
+        arch_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SWIFT_CSCF_STATUSES:
+        status_filter = ""
+    assessor_filter = _vt_bool_filter(independent_assessor_verified)
+    iso_filter = _vt_bool_filter(iso20022_mx_migrated)
+    gap_filter = _vt_bool_filter(has_mandatory_gap)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, bic_code, entity_name, arch_type, kyc_sa_attestation_date, independent_assessor_verified, "
+        "mandatory_controls_total, mandatory_controls_met, secure_zone_isolated, operator_mfa_enforced, "
+        "hsm_pki_token_verified, iso20022_mx_migrated, anomaly_payment_controls_active, "
+        "owner_name, notes, created_at FROM k_swift_cscf_payment_entities ORDER BY bic_code, id"
+    )
+
+    entities: list[dict] = []
+    for r in rows:
+        bic = str(r.get("bic_code") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        arch = str(r.get("arch_type") or "").strip().upper()
+        label = f"{bic} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        total = max(0, _ci_int(r.get("mandatory_controls_total"), 0))
+        met = max(0, _ci_int(r.get("mandatory_controls_met"), 0))
+        gap = max(0, total - met)
+        if gap > 0:
+            add("critical", "swift_cscf_mandatory_control_shortfall", "SWIFT-CSCF-v2025", 35,
+                f"{label}: SWIFT CSCF v2025 mandatory control shortfall, {met} of {total} applicable mandatory controls verified compliant ({gap} gap)")
+
+        att_raw = str(r.get("kyc_sa_attestation_date") or "").strip()
+        att_d = _vt_date(att_raw)
+        days_att = max(0, (today - att_d).days) if att_d is not None else None
+        overdue_att = days_att is None or days_att > SWIFT_KYC_SA_MAX_DAYS
+        if days_att is None:
+            add("critical", "swift_kyc_sa_attestation_overdue", "SWIFT-KYC-SA-Independent", 30,
+                f"{label}: annual SWIFT KYC-SA attestation overdue > 365 days (attestation date missing)")
+        elif days_att > SWIFT_KYC_SA_MAX_DAYS:
+            add("critical", "swift_kyc_sa_attestation_overdue", "SWIFT-KYC-SA-Independent", 30,
+                f"{label}: annual SWIFT KYC-SA attestation overdue > 365 days (last attested {days_att} days ago)")
+
+        assessor = 1 if _bcp_flag(r.get("independent_assessor_verified"), 0) else 0
+        if assessor == 0:
+            add("critical", "swift_cscf_independent_assessment_missing", "SWIFT-KYC-SA-Independent", 25,
+                f"{label}: CSCF independent assessment sign-off missing (CSCF v2025 mandatory independent external or internal audit assessment)")
+
+        secure_zone = 1 if _bcp_flag(r.get("secure_zone_isolated"), 0) else 0
+        if secure_zone == 0:
+            add("critical", "swift_cscf_1_1_secure_zone_unverified", "SWIFT-1.1-Secure-Zone", 25,
+                f"{label}: CSCF 1.1 SWIFT secure zone isolation unverified (SWIFT Environment Protection)")
+
+        mfa = 1 if _bcp_flag(r.get("operator_mfa_enforced"), 0) else 0
+        if mfa == 0:
+            add("critical", "swift_cscf_4_2_operator_mfa_not_enforced", "SWIFT-4.2-Operator-MFA", 25,
+                f"{label}: CSCF 4.2 operator MFA not enforced for all SWIFT operators")
+
+        hsm = 1 if _bcp_flag(r.get("hsm_pki_token_verified"), 0) else 0
+        if hsm == 0:
+            add("high", "swift_cscf_5_hsm_pki_token_gap", "SWIFT-CSCF-v2025", 15,
+                f"{label}: CSCF 5.1/5.2 HSM/PKI operator token hardening gap")
+
+        anomaly = 1 if _bcp_flag(r.get("anomaly_payment_controls_active"), 0) else 0
+        if anomaly == 0:
+            add("high", "swift_cscf_6_anomaly_payment_controls_inactive", "SWIFT-CSCF-v2025", 15,
+                f"{label}: CSCF 6.1/6.4 wire anomaly & payment-limit controls inactive")
+
+        iso = 1 if _bcp_flag(r.get("iso20022_mx_migrated"), 0) else 0
+        if iso == 0:
+            add("high", "iso20022_cbpr_mx_migration_incomplete", "ISO-20022-CBPR-MX", 15,
+                f"{label}: ISO 20022 CBPR+ MX migration incomplete")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        entities.append({
+            "entity_id": int(r["id"]), "org_id": r.get("org_id"),
+            "bic_code": bic, "entity_name": name,
+            "arch_type": arch,
+            "kyc_sa_attestation_date": att_raw or None,
+            "days_since_attestation": days_att,
+            "overdue_attestation": bool(overdue_att),
+            "independent_assessor_verified": assessor,
+            "mandatory_controls_total": total,
+            "mandatory_controls_met": met,
+            "mandatory_control_gap": gap,
+            "has_mandatory_gap": bool(gap > 0),
+            "secure_zone_isolated": secure_zone,
+            "operator_mfa_enforced": mfa,
+            "hsm_pki_token_verified": hsm,
+            "iso20022_mx_migrated": iso,
+            "anomaly_payment_controls_active": anomaly,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if arch_filter:
+        entities = [x for x in entities if x["arch_type"] == arch_filter]
+    if status_filter:
+        entities = [x for x in entities if x["status"] == status_filter]
+    if assessor_filter is not None:
+        entities = [x for x in entities if x["independent_assessor_verified"] == assessor_filter]
+    if iso_filter is not None:
+        entities = [x for x in entities if x["iso20022_mx_migrated"] == iso_filter]
+    if gap_filter is not None:
+        entities = [x for x in entities if (1 if x["has_mandatory_gap"] else 0) == gap_filter]
+    if q_filter:
+        entities = [x for x in entities if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("bic_code", "entity_name", "owner_name"))]
+
+    n = len(entities)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "arch_type": arch_filter or None,
+            "status": status_filter or None,
+            "independent_assessor_verified": None if assessor_filter is None else bool(assessor_filter),
+            "iso20022_mx_migrated": None if iso_filter is None else bool(iso_filter),
+            "has_mandatory_gap": None if gap_filter is None else bool(gap_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_entities": n,
+            "pass_count": sum(1 for x in entities if x["status"] == "pass"),
+            "warn_count": sum(1 for x in entities if x["status"] == "warn"),
+            "fail_count": sum(1 for x in entities if x["status"] == "fail"),
+            "mandatory_gap_entities": sum(1 for x in entities if x["has_mandatory_gap"]),
+            "total_mandatory_gaps": sum(x["mandatory_control_gap"] for x in entities),
+            "overdue_attestation_count": sum(1 for x in entities if x["overdue_attestation"]),
+            "missing_assessor_count": sum(1 for x in entities if x["independent_assessor_verified"] == 0),
+            "secure_zone_gap_count": sum(1 for x in entities if x["secure_zone_isolated"] == 0),
+            "mfa_gap_count": sum(1 for x in entities if x["operator_mfa_enforced"] == 0),
+            "hsm_pki_gap_count": sum(1 for x in entities if x["hsm_pki_token_verified"] == 0),
+            "anomaly_gap_count": sum(1 for x in entities if x["anomaly_payment_controls_active"] == 0),
+            "iso20022_pending_count": sum(1 for x in entities if x["iso20022_mx_migrated"] == 0),
+            "avg_readiness_score": round(sum(x["score"] for x in entities) / n, 1) if n else 100.0,
+        },
+        "entities": entities,
+        "crosswalk_ids": list(SWIFT_CSCF_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "a SWIFT CSCF v2025 mandatory control shortfall, an annual SWIFT KYC-SA attestation missing or more than 365 days old, a missing independent assessment sign-off, unverified CSCF 1.1 secure zone isolation and CSCF 4.2 operator MFA not enforced are critical",
+            "a CSCF 5.1/5.2 HSM/PKI operator token hardening gap, inactive CSCF 6.1/6.4 wire anomaly and payment-limit controls and an incomplete ISO 20022 CBPR+ MX migration are high",
+            "mandatory_control_gap is the applicable mandatory controls total minus the controls verified compliant, floored at 0",
+            "has_mandatory_gap matches entities whose mandatory controls verified compliant are below the applicable mandatory controls total",
+        ],
+    }
+
+
+def render_swift_cscf_iso20022_payment_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _swift_cscf_md
+    lines = [
+        "# SWIFT CSCF v2025 (Customer Security Controls Framework) & ISO 20022 Payment Rail / KYC-SA Independent Attestation Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- SWIFT payment entities audited: {s['total_entities']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Entities with a mandatory control shortfall: {s['mandatory_gap_entities']} ({s['total_mandatory_gaps']} mandatory controls short)",
+        f"- Overdue or missing annual KYC-SA attestations: {s['overdue_attestation_count']}",
+        f"- Missing independent assessment sign-offs: {s['missing_assessor_count']}",
+        f"- Unverified CSCF 1.1 secure zone isolation: {s['secure_zone_gap_count']}",
+        f"- CSCF 4.2 operator MFA not enforced: {s['mfa_gap_count']}",
+        f"- CSCF 5.1/5.2 HSM/PKI token hardening gaps: {s['hsm_pki_gap_count']}",
+        f"- CSCF 6.1/6.4 anomaly and payment-limit controls inactive: {s['anomaly_gap_count']}",
+        f"- ISO 20022 CBPR+ MX migrations pending: {s['iso20022_pending_count']}",
+        "",
+        "## Entities",
+        "",
+        "| BIC | Name | Arch | Score | Status | Mandatory met / total | Gap | Days since KYC-SA | Assessor | ISO 20022 MX |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["entities"]:
+        lines.append(
+            f"| {md(x['bic_code'])} | {md(x['entity_name'])} | {md(x['arch_type'])} | {x['score']} | {x['status']} | "
+            f"{x['mandatory_controls_met']} / {x['mandatory_controls_total']} | {x['mandatory_control_gap']} | "
+            f"{dv(x['days_since_attestation'])} | {x['independent_assessor_verified']} | {x['iso20022_mx_migrated']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["entities"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['bic_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/swift-cscf-iso20022-payment-audit")
+def api_contracts_swift_cscf_iso20022_payment_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_swift_cscf_iso20022_payment_audit(
+        arch_type=p.get("arch_type") or "", status=p.get("status") or "",
+        independent_assessor_verified=p.get("independent_assessor_verified"),
+        iso20022_mx_migrated=p.get("iso20022_mx_migrated"),
+        has_mandatory_gap=p.get("has_mandatory_gap"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_swift_cscf_iso20022_payment_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-swift-cscf-iso20022-payment-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+NDAA_889_FASC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ndaa_889_fasc_vendors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    vendor_code TEXT NOT NULL,
+    vendor_name TEXT NOT NULL,
+    supply_category TEXT NOT NULL DEFAULT 'network_hardware',
+    part_a_does_not_provide INTEGER NOT NULL DEFAULT 0,
+    part_b_does_not_use INTEGER NOT NULL DEFAULT 0,
+    sam_rep_date TEXT,
+    reasonable_inquiry_completed INTEGER NOT NULL DEFAULT 0,
+    fasc_order_screened INTEGER NOT NULL DEFAULT 0,
+    prohibited_oem_findings INTEGER NOT NULL DEFAULT 0,
+    waiver_active INTEGER NOT NULL DEFAULT 0,
+    subtier_flowdown_clause INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, vendor_code)
+);
+"""
+
+
+NDAA_889_SUPPLY_CATEGORIES = ("telecom_carrier", "network_hardware", "video_surveillance", "endpoint_software", "cloud_saas", "facility_iot")
+
+
+NDAA_889_STATUSES = ("pass", "warn", "fail")
+
+
+NDAA_889_CROSSWALK_IDS = [
+    "NDAA-FY2019-Sec889-PartA",
+    "NDAA-FY2019-Sec889-PartB",
+    "FAR-52.204-25",
+    "FAR-52.204-30-FASC",
+    "ICTS-15CFR-Part7",
+]
+
+
+NDAA_889_SAM_REP_MAX_DAYS = 365
+
+
+def ensure_ndaa_889_fasc_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(NDAA_889_FASC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ndaa_889_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_ndaa_889_fasc_ict_supply_audit(supply_category: str = "", status: str = "", part_a_does_not_provide=None,
+                                         part_b_does_not_use=None, has_prohibited_oem=None, q: str = "") -> dict:
+    """Audit vendors against NDAA FY2019 Section 889 Part A and Part B (FAR 52.204-24 / 52.204-25), the annual SAM.gov FAR 52.204-26 representation, documented reasonable inquiry, FASC / FAR 52.204-30 exclusion and removal order screening, prohibited OEM component hits, agency waivers and sub-tier flowdown."""
+    ensure_ndaa_889_fasc_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cat_filter = str(supply_category or "").strip().lower()
+    if cat_filter not in NDAA_889_SUPPLY_CATEGORIES:
+        cat_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in NDAA_889_STATUSES:
+        status_filter = ""
+    part_a_filter = _vt_bool_filter(part_a_does_not_provide)
+    part_b_filter = _vt_bool_filter(part_b_does_not_use)
+    oem_filter = _vt_bool_filter(has_prohibited_oem)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, vendor_code, vendor_name, supply_category, part_a_does_not_provide, part_b_does_not_use, "
+        "sam_rep_date, reasonable_inquiry_completed, fasc_order_screened, prohibited_oem_findings, waiver_active, "
+        "subtier_flowdown_clause, owner_name, notes, created_at FROM k_ndaa_889_fasc_vendors ORDER BY vendor_code, id"
+    )
+
+    vendors: list[dict] = []
+    for r in rows:
+        code = str(r.get("vendor_code") or "").strip()
+        name = str(r.get("vendor_name") or "").strip()
+        cat = str(r.get("supply_category") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        part_a = 1 if _bcp_flag(r.get("part_a_does_not_provide"), 0) else 0
+        part_b = 1 if _bcp_flag(r.get("part_b_does_not_use"), 0) else 0
+        waiver = 1 if _bcp_flag(r.get("waiver_active"), 0) else 0
+        fasc = 1 if _bcp_flag(r.get("fasc_order_screened"), 0) else 0
+        inquiry = 1 if _bcp_flag(r.get("reasonable_inquiry_completed"), 0) else 0
+        flowdown = 1 if _bcp_flag(r.get("subtier_flowdown_clause"), 0) else 0
+        oem = max(0, _ci_int(r.get("prohibited_oem_findings"), 0))
+
+        if part_a == 0 and waiver == 0:
+            add("critical", "ndaa_889_part_a_prohibited_supply_without_waiver", "NDAA-FY2019-Sec889-PartA", 35,
+                f"{label}: NDAA 889 Part A prohibited telecom/surveillance supply without waiver (FAR 52.204-25 Part A representation not affirmed)")
+        if part_b == 0 and waiver == 0:
+            add("critical", "ndaa_889_part_b_prohibited_use_without_waiver", "NDAA-FY2019-Sec889-PartB", 35,
+                f"{label}: NDAA 889 Part B prohibited telecom/surveillance use without waiver (FAR 52.204-25 Part B representation not affirmed)")
+        if oem > 0 and waiver == 0:
+            add("critical", "ndaa_889_prohibited_oem_hits_without_waiver", "ICTS-15CFR-Part7", 30,
+                f"{label}: prohibited OEM/component inventory hits detected without waiver ({oem} hit{'s' if oem != 1 else ''})")
+        elif oem > 0 and waiver == 1:
+            add("medium", "ndaa_889_prohibited_oem_hits_under_active_waiver", "ICTS-15CFR-Part7", 10,
+                f"{label}: prohibited OEM/component hits operating under active waiver ({oem} hit{'s' if oem != 1 else ''}); track waiver sunset")
+        if fasc == 0:
+            add("critical", "far_52_204_30_fasc_screening_missing", "FAR-52.204-30-FASC", 25,
+                f"{label}: FAR 52.204-30 FASC exclusion/removal order screening missing")
+
+        sam_raw = str(r.get("sam_rep_date") or "").strip()
+        sam_d = _vt_date(sam_raw)
+        days_sam = max(0, (today - sam_d).days) if sam_d is not None else None
+        overdue_sam = days_sam is None or days_sam > NDAA_889_SAM_REP_MAX_DAYS
+        if days_sam is None:
+            add("high", "sam_far_52_204_26_representation_overdue", "FAR-52.204-25", 20,
+                f"{label}: annual SAM.gov FAR 52.204-26 representation overdue > 365 days (representation date missing)")
+        elif days_sam > NDAA_889_SAM_REP_MAX_DAYS:
+            add("high", "sam_far_52_204_26_representation_overdue", "FAR-52.204-25", 20,
+                f"{label}: annual SAM.gov FAR 52.204-26 representation overdue > 365 days (last represented {days_sam} days ago)")
+        if inquiry == 0:
+            add("high", "ndaa_889_reasonable_inquiry_incomplete", "NDAA-FY2019-Sec889-PartB", 20,
+                f"{label}: NDAA 889 documented reasonable inquiry incomplete")
+        if flowdown == 0:
+            add("high", "far_52_204_25_subtier_flowdown_missing", "FAR-52.204-25", 15,
+                f"{label}: FAR 52.204-25 sub-tier flowdown clause missing")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        vendors.append({
+            "vendor_id": int(r["id"]), "org_id": r.get("org_id"),
+            "vendor_code": code, "vendor_name": name,
+            "supply_category": cat,
+            "part_a_does_not_provide": part_a,
+            "part_b_does_not_use": part_b,
+            "sam_rep_date": sam_raw or None,
+            "days_since_sam_rep": days_sam,
+            "overdue_sam_rep": bool(overdue_sam),
+            "reasonable_inquiry_completed": inquiry,
+            "fasc_order_screened": fasc,
+            "prohibited_oem_findings": oem,
+            "has_prohibited_oem": bool(oem > 0),
+            "waiver_active": waiver,
+            "subtier_flowdown_clause": flowdown,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if cat_filter:
+        vendors = [x for x in vendors if x["supply_category"] == cat_filter]
+    if status_filter:
+        vendors = [x for x in vendors if x["status"] == status_filter]
+    if part_a_filter is not None:
+        vendors = [x for x in vendors if x["part_a_does_not_provide"] == part_a_filter]
+    if part_b_filter is not None:
+        vendors = [x for x in vendors if x["part_b_does_not_use"] == part_b_filter]
+    if oem_filter is not None:
+        vendors = [x for x in vendors if (1 if x["has_prohibited_oem"] else 0) == oem_filter]
+    if q_filter:
+        vendors = [x for x in vendors if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("vendor_code", "vendor_name", "owner_name"))]
+
+    n = len(vendors)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "supply_category": cat_filter or None,
+            "status": status_filter or None,
+            "part_a_does_not_provide": None if part_a_filter is None else bool(part_a_filter),
+            "part_b_does_not_use": None if part_b_filter is None else bool(part_b_filter),
+            "has_prohibited_oem": None if oem_filter is None else bool(oem_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_vendors": n,
+            "pass_count": sum(1 for x in vendors if x["status"] == "pass"),
+            "warn_count": sum(1 for x in vendors if x["status"] == "warn"),
+            "fail_count": sum(1 for x in vendors if x["status"] == "fail"),
+            "part_a_gap_count": sum(1 for x in vendors if x["part_a_does_not_provide"] == 0),
+            "part_b_gap_count": sum(1 for x in vendors if x["part_b_does_not_use"] == 0),
+            "prohibited_oem_total": sum(x["prohibited_oem_findings"] for x in vendors),
+            "active_waiver_count": sum(1 for x in vendors if x["waiver_active"] == 1),
+            "fasc_unscreened_count": sum(1 for x in vendors if x["fasc_order_screened"] == 0),
+            "overdue_sam_rep_count": sum(1 for x in vendors if x["overdue_sam_rep"]),
+            "missing_inquiry_count": sum(1 for x in vendors if x["reasonable_inquiry_completed"] == 0),
+            "missing_flowdown_count": sum(1 for x in vendors if x["subtier_flowdown_clause"] == 0),
+            "avg_readiness_score": round(sum(x["score"] for x in vendors) / n, 1) if n else 100.0,
+        },
+        "vendors": vendors,
+        "crosswalk_ids": list(NDAA_889_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "NDAA 889 Part A prohibited supply, NDAA 889 Part B prohibited use and prohibited OEM/component hits without an active waiver, and missing FAR 52.204-30 FASC exclusion/removal order screening are critical",
+            "prohibited OEM/component hits operating under an active waiver are medium and should be tracked to the waiver sunset",
+            "an annual SAM.gov FAR 52.204-26 representation missing or more than 365 days old, an incomplete documented NDAA 889 reasonable inquiry and a missing FAR 52.204-25 sub-tier flowdown clause are high",
+            "has_prohibited_oem matches vendors with one or more prohibited OEM, MAC or component hits",
+        ],
+    }
+
+
+def render_ndaa_889_fasc_ict_supply_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ndaa_889_md
+    lines = [
+        "# NDAA Section 889 (FAR 52.204-24 / 52.204-25 Part A & Part B) & FASC / ICTS Prohibited Telecom & Hardware Supply-Chain Attestation Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Vendors audited: {s['total_vendors']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Part A representation gaps: {s['part_a_gap_count']}",
+        f"- Part B representation gaps: {s['part_b_gap_count']}",
+        f"- Prohibited OEM/component hits: {s['prohibited_oem_total']}",
+        f"- Active waivers: {s['active_waiver_count']}",
+        f"- FASC exclusion/removal order screening missing: {s['fasc_unscreened_count']}",
+        f"- Overdue or missing annual SAM.gov representations: {s['overdue_sam_rep_count']}",
+        f"- Documented reasonable inquiry incomplete: {s['missing_inquiry_count']}",
+        f"- Sub-tier flowdown clause missing: {s['missing_flowdown_count']}",
+        "",
+        "## Vendors",
+        "",
+        "| Vendor | Name | Category | Score | Status | Part A | Part B | Days since SAM rep | OEM hits | Waiver | FASC screened |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["vendors"]:
+        lines.append(
+            f"| {md(x['vendor_code'])} | {md(x['vendor_name'])} | {md(x['supply_category'])} | {x['score']} | {x['status']} | "
+            f"{x['part_a_does_not_provide']} | {x['part_b_does_not_use']} | {dv(x['days_since_sam_rep'])} | "
+            f"{x['prohibited_oem_findings']} | {x['waiver_active']} | {x['fasc_order_screened']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["vendors"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['vendor_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ndaa-889-fasc-ict-supply-audit")
+def api_contracts_ndaa_889_fasc_ict_supply_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ndaa_889_fasc_ict_supply_audit(
+        supply_category=p.get("supply_category") or "", status=p.get("status") or "",
+        part_a_does_not_provide=p.get("part_a_does_not_provide"),
+        part_b_does_not_use=p.get("part_b_does_not_use"),
+        has_prohibited_oem=p.get("has_prohibited_oem"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ndaa_889_fasc_ict_supply_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ndaa-889-fasc-ict-supply-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+ISO22301_BCMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_iso22301_bcms_services (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    service_code TEXT NOT NULL,
+    service_name TEXT NOT NULL,
+    tier TEXT NOT NULL DEFAULT 'tier3_standard',
+    bia_last_approved_date TEXT,
+    target_rto_hours INTEGER NOT NULL DEFAULT 0,
+    actual_rto_hours INTEGER NOT NULL DEFAULT 0,
+    target_rpo_hours INTEGER NOT NULL DEFAULT 0,
+    actual_rpo_hours INTEGER NOT NULL DEFAULT 0,
+    last_dr_exercise_date TEXT,
+    immutable_backup_verified INTEGER NOT NULL DEFAULT 0,
+    alternate_site_ready INTEGER NOT NULL DEFAULT 0,
+    crisis_comms_tested INTEGER NOT NULL DEFAULT 0,
+    open_capa_count INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, service_code)
+);
+"""
+
+
+ISO22301_BCMS_TIERS = ("tier0_mission", "tier1_critical", "tier2_essential", "tier3_standard")
+
+
+ISO22301_BCMS_STATUSES = ("pass", "warn", "fail")
+
+
+ISO22301_BCMS_CROSSWALK_IDS = [
+    "ISO-22301-2019-BCMS",
+    "ISO-22301-Clause-8.2.2-BIA",
+    "ISO-22301-Clause-8.5-Exercise",
+    "NIST-SP-800-34-CP",
+    "FFIEC-BCM-RTO-RPO",
+]
+
+
+ISO22301_BIA_MAX_DAYS = 365
+ISO22301_EXERCISE_MAX_DAYS_CRITICAL = 365
+ISO22301_EXERCISE_MAX_DAYS_OTHER = 540
+
+
+def ensure_iso22301_bcms_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ISO22301_BCMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _iso22301_bcms_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_iso22301_bcms_bia_dr_audit(tier: str = "", status: str = "", immutable_backup_verified=None,
+                                     alternate_site_ready=None, has_rto_rpo_breach=None, q: str = "") -> dict:
+    """Audit business services against ISO 22301:2019 business continuity management, the annual business impact analysis, failover RTO and restoration RPO exercise results, immutable backup verification, alternate site readiness, crisis communications testing and open Clause 10.2 corrective actions."""
+    ensure_iso22301_bcms_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(tier or "").strip().lower()
+    if tier_filter not in ISO22301_BCMS_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ISO22301_BCMS_STATUSES:
+        status_filter = ""
+    immutable_filter = _vt_bool_filter(immutable_backup_verified)
+    alternate_filter = _vt_bool_filter(alternate_site_ready)
+    breach_filter = _vt_bool_filter(has_rto_rpo_breach)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, service_code, service_name, tier, bia_last_approved_date, "
+        "target_rto_hours, actual_rto_hours, target_rpo_hours, actual_rpo_hours, "
+        "last_dr_exercise_date, immutable_backup_verified, alternate_site_ready, "
+        "crisis_comms_tested, open_capa_count, owner_name, notes, created_at "
+        "FROM k_iso22301_bcms_services ORDER BY service_code, id"
+    )
+
+    services: list[dict] = []
+    for r in rows:
+        code = str(r.get("service_code") or "").strip()
+        name = str(r.get("service_name") or "").strip()
+        tier_v = str(r.get("tier") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        target_rto = max(0, _ci_int(r.get("target_rto_hours"), 0))
+        actual_rto = max(0, _ci_int(r.get("actual_rto_hours"), 0))
+        target_rpo = max(0, _ci_int(r.get("target_rpo_hours"), 0))
+        actual_rpo = max(0, _ci_int(r.get("actual_rpo_hours"), 0))
+        rto_breach = actual_rto > target_rto
+        rpo_breach = actual_rpo > target_rpo
+        if rto_breach:
+            add("critical", "iso22301_failover_rto_exceeds_bia_target", "FFIEC-BCM-RTO-RPO", 30,
+                f"{label}: measured failover RTO exceeds BIA target ({actual_rto}h measured vs {target_rto}h target)")
+        if rpo_breach:
+            add("critical", "iso22301_restoration_rpo_exceeds_bia_target", "FFIEC-BCM-RTO-RPO", 30,
+                f"{label}: measured restoration RPO exceeds BIA target ({actual_rpo}h measured vs {target_rpo}h target)")
+
+        immutable = 1 if _bcp_flag(r.get("immutable_backup_verified"), 0) else 0
+        if immutable == 0:
+            add("critical", "iso22301_immutable_backup_unverified", "NIST-SP-800-34-CP", 25,
+                f"{label}: immutable or air-gapped backup unverified")
+
+        ex_raw = str(r.get("last_dr_exercise_date") or "").strip()
+        ex_d = _vt_date(ex_raw)
+        days_ex = max(0, (today - ex_d).days) if ex_d is not None else None
+        ex_limit = ISO22301_EXERCISE_MAX_DAYS_CRITICAL if tier_v in ("tier0_mission", "tier1_critical") else ISO22301_EXERCISE_MAX_DAYS_OTHER
+        overdue_ex = days_ex is None or days_ex > ex_limit
+        if days_ex is None:
+            add("critical", "iso22301_clause_8_5_failover_exercise_overdue", "ISO-22301-Clause-8.5-Exercise", 25,
+                f"{label}: ISO 22301 Clause 8.5 failover exercise overdue (exercise date missing; limit {ex_limit} days)")
+        elif days_ex > ex_limit:
+            add("critical", "iso22301_clause_8_5_failover_exercise_overdue", "ISO-22301-Clause-8.5-Exercise", 25,
+                f"{label}: ISO 22301 Clause 8.5 failover exercise overdue (last exercise {days_ex} days ago; limit {ex_limit} days)")
+
+        bia_raw = str(r.get("bia_last_approved_date") or "").strip()
+        bia_d = _vt_date(bia_raw)
+        days_bia = max(0, (today - bia_d).days) if bia_d is not None else None
+        overdue_bia = days_bia is None or days_bia > ISO22301_BIA_MAX_DAYS
+        if days_bia is None:
+            add("high", "iso22301_clause_8_2_2_annual_bia_overdue", "ISO-22301-Clause-8.2.2-BIA", 20,
+                f"{label}: ISO 22301 Clause 8.2.2 annual BIA overdue > 365 days (BIA approval date missing)")
+        elif days_bia > ISO22301_BIA_MAX_DAYS:
+            add("high", "iso22301_clause_8_2_2_annual_bia_overdue", "ISO-22301-Clause-8.2.2-BIA", 20,
+                f"{label}: ISO 22301 Clause 8.2.2 annual BIA overdue > 365 days (last approved {days_bia} days ago)")
+
+        alternate = 1 if _bcp_flag(r.get("alternate_site_ready"), 0) else 0
+        if alternate == 0:
+            add("high", "iso22301_alternate_site_unverified", "NIST-SP-800-34-CP", 15,
+                f"{label}: alternate site or region readiness unverified")
+
+        crisis = 1 if _bcp_flag(r.get("crisis_comms_tested"), 0) else 0
+        if crisis == 0:
+            add("medium", "iso22301_crisis_comms_untested", "ISO-22301-2019-BCMS", 10,
+                f"{label}: crisis-communications call tree untested in the past 12 months")
+
+        capa = max(0, _ci_int(r.get("open_capa_count"), 0))
+        if capa > 0:
+            add("high", "iso22301_clause_10_2_open_capa", "ISO-22301-2019-BCMS", 15,
+                f"{label}: open ISO 22301 Clause 10.2 exercise CAPAs unresolved ({capa} open)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        services.append({
+            "service_id": int(r["id"]), "org_id": r.get("org_id"),
+            "service_code": code, "service_name": name,
+            "tier": tier_v,
+            "bia_last_approved_date": bia_raw or None,
+            "days_since_bia": days_bia,
+            "overdue_bia": bool(overdue_bia),
+            "target_rto_hours": target_rto,
+            "actual_rto_hours": actual_rto,
+            "rto_breach": bool(rto_breach),
+            "target_rpo_hours": target_rpo,
+            "actual_rpo_hours": actual_rpo,
+            "rpo_breach": bool(rpo_breach),
+            "has_rto_rpo_breach": bool(rto_breach or rpo_breach),
+            "last_dr_exercise_date": ex_raw or None,
+            "days_since_dr_exercise": days_ex,
+            "exercise_limit_days": ex_limit,
+            "overdue_exercise": bool(overdue_ex),
+            "immutable_backup_verified": immutable,
+            "alternate_site_ready": alternate,
+            "crisis_comms_tested": crisis,
+            "open_capa_count": capa,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        services = [x for x in services if x["tier"] == tier_filter]
+    if status_filter:
+        services = [x for x in services if x["status"] == status_filter]
+    if immutable_filter is not None:
+        services = [x for x in services if x["immutable_backup_verified"] == immutable_filter]
+    if alternate_filter is not None:
+        services = [x for x in services if x["alternate_site_ready"] == alternate_filter]
+    if breach_filter is not None:
+        services = [x for x in services if (1 if x["has_rto_rpo_breach"] else 0) == breach_filter]
+    if q_filter:
+        services = [x for x in services if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("service_code", "service_name", "owner_name"))]
+
+    n = len(services)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "tier": tier_filter or None,
+            "status": status_filter or None,
+            "immutable_backup_verified": None if immutable_filter is None else bool(immutable_filter),
+            "alternate_site_ready": None if alternate_filter is None else bool(alternate_filter),
+            "has_rto_rpo_breach": None if breach_filter is None else bool(breach_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_services": n,
+            "pass_count": sum(1 for x in services if x["status"] == "pass"),
+            "warn_count": sum(1 for x in services if x["status"] == "warn"),
+            "fail_count": sum(1 for x in services if x["status"] == "fail"),
+            "rto_breach_count": sum(1 for x in services if x["rto_breach"]),
+            "rpo_breach_count": sum(1 for x in services if x["rpo_breach"]),
+            "immutable_backup_gap_count": sum(1 for x in services if x["immutable_backup_verified"] == 0),
+            "overdue_exercise_count": sum(1 for x in services if x["overdue_exercise"]),
+            "overdue_bia_count": sum(1 for x in services if x["overdue_bia"]),
+            "alternate_site_gap_count": sum(1 for x in services if x["alternate_site_ready"] == 0),
+            "crisis_comms_gap_count": sum(1 for x in services if x["crisis_comms_tested"] == 0),
+            "open_capa_total": sum(x["open_capa_count"] for x in services),
+            "avg_readiness_score": round(sum(x["score"] for x in services) / n, 1) if n else 100.0,
+        },
+        "services": services,
+        "crosswalk_ids": list(ISO22301_BCMS_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "a measured failover RTO above the BIA target, a measured restoration RPO above the BIA target, an unverified immutable or air-gapped backup, and an ISO 22301 Clause 8.5 failover exercise missing or older than 365 days for tier0_mission and tier1_critical or older than 540 days otherwise are critical",
+            "an ISO 22301 Clause 8.2.2 annual BIA missing or older than 365 days, unverified alternate site or region readiness, and open ISO 22301 Clause 10.2 exercise CAPAs are high",
+            "an untested crisis-communications call tree is medium",
+            "rto_breach is true when actual_rto_hours is greater than target_rto_hours, and rpo_breach is true when actual_rpo_hours is greater than target_rpo_hours",
+            "has_rto_rpo_breach matches services with an RTO breach or an RPO breach",
+        ],
+    }
+
+
+def render_iso22301_bcms_bia_dr_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _iso22301_bcms_md
+    lines = [
+        "# ISO 22301:2019 Business Continuity Management (BCMS), BIA & Failover RTO/RPO Exercise Readiness Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Business services audited: {s['total_services']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Services with a failover RTO breach: {s['rto_breach_count']}",
+        f"- Services with a restoration RPO breach: {s['rpo_breach_count']}",
+        f"- Immutable or air-gapped backup gaps: {s['immutable_backup_gap_count']}",
+        f"- Overdue or missing failover exercises: {s['overdue_exercise_count']}",
+        f"- Overdue or missing annual BIA approvals: {s['overdue_bia_count']}",
+        f"- Alternate site or region readiness gaps: {s['alternate_site_gap_count']}",
+        f"- Untested crisis-communications call trees: {s['crisis_comms_gap_count']}",
+        f"- Open Clause 10.2 exercise CAPAs: {s['open_capa_total']}",
+        "",
+        "## Services",
+        "",
+        "| Code | Service | Tier | Score | Status | RTO actual / target | RPO actual / target | Days since BIA | Days since exercise | Immutable backup | Alternate site |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["services"]:
+        lines.append(
+            f"| {md(x['service_code'])} | {md(x['service_name'])} | {md(x['tier'])} | {x['score']} | {x['status']} | "
+            f"{x['actual_rto_hours']} / {x['target_rto_hours']} | {x['actual_rpo_hours']} / {x['target_rpo_hours']} | "
+            f"{dv(x['days_since_bia'])} | {dv(x['days_since_dr_exercise'])} | {x['immutable_backup_verified']} | {x['alternate_site_ready']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["services"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['service_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/iso22301-bcms-bia-dr-audit")
+def api_contracts_iso22301_bcms_bia_dr_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_iso22301_bcms_bia_dr_audit(
+        tier=p.get("tier") or "", status=p.get("status") or "",
+        immutable_backup_verified=p.get("immutable_backup_verified"),
+        alternate_site_ready=p.get("alternate_site_ready"),
+        has_rto_rpo_breach=p.get("has_rto_rpo_breach"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_iso22301_bcms_bia_dr_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso22301-bcms-bia-dr-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+AI_RMF_ISO42001_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ai_rmf_iso42001_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    ai_system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    model_provider TEXT,
+    deployment_mode TEXT NOT NULL DEFAULT 'internal_llm',
+    risk_tier TEXT NOT NULL DEFAULT 'enterprise_std',
+    shadow_ai_unapproved INTEGER NOT NULL DEFAULT 0,
+    model_card_published INTEGER NOT NULL DEFAULT 0,
+    cui_pii_training_optout INTEGER NOT NULL DEFAULT 0,
+    red_team_bias_eval_date TEXT,
+    human_override_enabled INTEGER NOT NULL DEFAULT 0,
+    aims_impact_assessment_date TEXT,
+    open_hallucination_incidents INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, ai_system_code)
+);
+"""
+
+
+AI_RMF_ISO42001_RISK_TIERS = ("high_impact", "rights_safety", "enterprise_std", "low_risk")
+
+
+AI_RMF_ISO42001_DEPLOYMENT_MODES = ("internal_llm", "saas_genai", "ml_decision", "agentic_workflow")
+
+
+AI_RMF_ISO42001_STATUSES = ("pass", "warn", "fail")
+
+
+AI_RMF_ISO42001_HIGH_RISK_TIERS = ("high_impact", "rights_safety")
+
+
+AI_RMF_ISO42001_CROSSWALK_IDS = [
+    "NIST-AI-RMF-1.0-GOVERN",
+    "NIST-AI-RMF-1.0-MAP-MEASURE-MANAGE",
+    "ISO-IEC-42001-2023-AIMS",
+    "OMB-M-24-10-AI-Governance",
+    "NIST-SP-800-218A-GenAI",
+]
+
+
+AI_RMF_ISO42001_EVAL_MAX_DAYS = 365
+
+
+def ensure_ai_rmf_iso42001_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(AI_RMF_ISO42001_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ai_rmf_iso42001_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_nist_ai_rmf_iso42001_audit(risk_tier: str = "", deployment_mode: str = "", status: str = "",
+                                     shadow_ai_unapproved=None, cui_pii_training_optout=None, q: str = "") -> dict:
+    """Audit enterprise and GovCon AI systems against NIST AI RMF 1.0 (GOVERN, MAP, MEASURE, MANAGE), ISO/IEC 42001:2023 AI management systems (AIMS) and OMB M-24-10 AI governance, including AIMS intake and shadow-AI approval, model card and system card publication, contractual zero-data-retention and CUI/PII training opt-out, adversarial red-teaming and bias evaluation, human-in-the-loop override and kill-switch testing, AI impact assessments and unresolved high-severity AI safety or data-leakage incidents."""
+    ensure_ai_rmf_iso42001_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(risk_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in AI_RMF_ISO42001_RISK_TIERS:
+        tier_filter = ""
+    mode_filter = str(deployment_mode or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if mode_filter not in AI_RMF_ISO42001_DEPLOYMENT_MODES:
+        mode_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in AI_RMF_ISO42001_STATUSES:
+        status_filter = ""
+    shadow_filter = _vt_bool_filter(shadow_ai_unapproved)
+    optout_filter = _vt_bool_filter(cui_pii_training_optout)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, ai_system_code, system_name, model_provider, deployment_mode, risk_tier, "
+        "shadow_ai_unapproved, model_card_published, cui_pii_training_optout, red_team_bias_eval_date, "
+        "human_override_enabled, aims_impact_assessment_date, open_hallucination_incidents, "
+        "owner_name, notes, created_at "
+        "FROM k_ai_rmf_iso42001_systems ORDER BY ai_system_code, id"
+    )
+
+    systems: list[dict] = []
+    for r in rows:
+        code = str(r.get("ai_system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        tier_v = str(r.get("risk_tier") or "").strip().lower()
+        mode_v = str(r.get("deployment_mode") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        shadow = 1 if _bcp_flag(r.get("shadow_ai_unapproved"), 0) else 0
+        if shadow == 1:
+            add("critical", "ai_rmf_shadow_ai_unapproved", "NIST-AI-RMF-1.0-GOVERN", 35,
+                f"{label}: unapproved shadow-AI system outside the AIMS inventory and governance gate")
+
+        optout = 1 if _bcp_flag(r.get("cui_pii_training_optout"), 0) else 0
+        if optout == 0:
+            add("critical", "ai_rmf_cui_pii_training_optout_missing", "NIST-SP-800-218A-GenAI", 30,
+                f"{label}: missing zero-data-retention and CUI/PII training opt-out control")
+
+        incidents = max(0, _ci_int(r.get("open_hallucination_incidents"), 0))
+        if incidents > 0:
+            add("critical", "ai_rmf_open_hallucination_incidents", "NIST-AI-RMF-1.0-MAP-MEASURE-MANAGE", 25,
+                f"{label}: unresolved high-severity AI safety or data-leakage incidents ({incidents} open)")
+
+        override = 1 if _bcp_flag(r.get("human_override_enabled"), 0) else 0
+        if override == 0 and tier_v in AI_RMF_ISO42001_HIGH_RISK_TIERS:
+            add("critical", "ai_rmf_human_override_missing_high_impact", "OMB-M-24-10-AI-Governance", 25,
+                f"{label}: OMB M-24-10 human-in-the-loop override missing on high-impact or rights-impacting AI")
+        elif override == 0:
+            add("medium", "ai_rmf_human_override_not_enabled", "OMB-M-24-10-AI-Governance", 10,
+                f"{label}: human-in-the-loop override not enabled")
+
+        card = 1 if _bcp_flag(r.get("model_card_published"), 0) else 0
+        if card == 0:
+            add("high", "ai_rmf_model_card_missing", "NIST-AI-RMF-1.0-MAP-MEASURE-MANAGE", 20,
+                f"{label}: NIST AI RMF model card or system card missing")
+
+        rt_raw = str(r.get("red_team_bias_eval_date") or "").strip()
+        rt_d = _vt_date(rt_raw)
+        days_rt = max(0, (today - rt_d).days) if rt_d is not None else None
+        overdue_rt = days_rt is None or days_rt > AI_RMF_ISO42001_EVAL_MAX_DAYS
+        if days_rt is None:
+            add("high", "ai_rmf_red_team_bias_eval_overdue", "NIST-AI-RMF-1.0-MAP-MEASURE-MANAGE", 20,
+                f"{label}: adversarial red-team and bias evaluation missing or overdue > 365 days (evaluation date missing)")
+        elif days_rt > AI_RMF_ISO42001_EVAL_MAX_DAYS:
+            add("high", "ai_rmf_red_team_bias_eval_overdue", "NIST-AI-RMF-1.0-MAP-MEASURE-MANAGE", 20,
+                f"{label}: adversarial red-team and bias evaluation missing or overdue > 365 days (last evaluation {days_rt} days ago)")
+
+        ia_raw = str(r.get("aims_impact_assessment_date") or "").strip()
+        ia_d = _vt_date(ia_raw)
+        days_ia = max(0, (today - ia_d).days) if ia_d is not None else None
+        overdue_ia = days_ia is None or days_ia > AI_RMF_ISO42001_EVAL_MAX_DAYS
+        if days_ia is None:
+            add("high", "ai_rmf_aims_impact_assessment_overdue", "ISO-IEC-42001-2023-AIMS", 15,
+                f"{label}: ISO 42001 / OMB M-24-10 AI impact assessment missing or overdue > 365 days (assessment date missing)")
+        elif days_ia > AI_RMF_ISO42001_EVAL_MAX_DAYS:
+            add("high", "ai_rmf_aims_impact_assessment_overdue", "ISO-IEC-42001-2023-AIMS", 15,
+                f"{label}: ISO 42001 / OMB M-24-10 AI impact assessment missing or overdue > 365 days (last assessment {days_ia} days ago)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        systems.append({
+            "ai_system_id": int(r["id"]), "org_id": r.get("org_id"),
+            "ai_system_code": code, "system_name": name,
+            "model_provider": str(r.get("model_provider") or "").strip(),
+            "deployment_mode": mode_v,
+            "risk_tier": tier_v,
+            "shadow_ai_unapproved": shadow,
+            "model_card_published": card,
+            "cui_pii_training_optout": optout,
+            "red_team_bias_eval_date": rt_raw or None,
+            "days_since_red_team": days_rt,
+            "overdue_red_team": bool(overdue_rt),
+            "human_override_enabled": override,
+            "aims_impact_assessment_date": ia_raw or None,
+            "days_since_impact_assessment": days_ia,
+            "overdue_impact_assessment": bool(overdue_ia),
+            "open_hallucination_incidents": incidents,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        systems = [x for x in systems if x["risk_tier"] == tier_filter]
+    if mode_filter:
+        systems = [x for x in systems if x["deployment_mode"] == mode_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    if shadow_filter is not None:
+        systems = [x for x in systems if x["shadow_ai_unapproved"] == shadow_filter]
+    if optout_filter is not None:
+        systems = [x for x in systems if x["cui_pii_training_optout"] == optout_filter]
+    if q_filter:
+        systems = [x for x in systems if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("ai_system_code", "system_name", "model_provider", "owner_name"))]
+
+    n = len(systems)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "risk_tier": tier_filter or None,
+            "deployment_mode": mode_filter or None,
+            "status": status_filter or None,
+            "shadow_ai_unapproved": None if shadow_filter is None else bool(shadow_filter),
+            "cui_pii_training_optout": None if optout_filter is None else bool(optout_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_systems": n,
+            "pass_count": sum(1 for x in systems if x["status"] == "pass"),
+            "warn_count": sum(1 for x in systems if x["status"] == "warn"),
+            "fail_count": sum(1 for x in systems if x["status"] == "fail"),
+            "shadow_ai_count": sum(1 for x in systems if x["shadow_ai_unapproved"] == 1),
+            "optout_gap_count": sum(1 for x in systems if x["cui_pii_training_optout"] == 0),
+            "model_card_gap_count": sum(1 for x in systems if x["model_card_published"] == 0),
+            "red_team_overdue_count": sum(1 for x in systems if x["overdue_red_team"]),
+            "impact_assessment_overdue_count": sum(1 for x in systems if x["overdue_impact_assessment"]),
+            "human_override_gap_count": sum(1 for x in systems if x["human_override_enabled"] == 0),
+            "open_incidents_total": sum(x["open_hallucination_incidents"] for x in systems),
+            "avg_aims_score": round(sum(x["score"] for x in systems) / n, 1) if n else 100.0,
+        },
+        "systems": systems,
+        "crosswalk_ids": list(AI_RMF_ISO42001_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "an unapproved shadow-AI system, a missing zero-data-retention and CUI/PII training opt-out control, unresolved high-severity AI safety or data-leakage incidents, and a missing human-in-the-loop override on high_impact or rights_safety AI are critical",
+            "a missing NIST AI RMF model card or system card, an adversarial red-team and bias evaluation missing or older than 365 days, and an ISO 42001 / OMB M-24-10 AI impact assessment missing or older than 365 days are high",
+            "a human-in-the-loop override not enabled on enterprise_std or low_risk AI is medium",
+        ],
+    }
+
+
+def render_nist_ai_rmf_iso42001_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ai_rmf_iso42001_md
+    lines = [
+        "# NIST AI RMF 1.0 / ISO/IEC 42001:2023 (AIMS) & OMB M-24-10 Enterprise AI Governance, Model-Card & GenAI Shadow-AI Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- AI systems audited: {s['total_systems']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average AIMS score: {s['avg_aims_score']} / 100",
+        f"- Unapproved shadow-AI systems: {s['shadow_ai_count']}",
+        f"- Missing zero-data-retention / CUI-PII training opt-out: {s['optout_gap_count']}",
+        f"- Missing model cards or system cards: {s['model_card_gap_count']}",
+        f"- Overdue or missing red-team and bias evaluations: {s['red_team_overdue_count']}",
+        f"- Overdue or missing AI impact assessments: {s['impact_assessment_overdue_count']}",
+        f"- Human-in-the-loop override gaps: {s['human_override_gap_count']}",
+        f"- Open high-severity AI safety or data-leakage incidents: {s['open_incidents_total']}",
+        "",
+        "## AI Systems",
+        "",
+        "| Code | AI System | Provider | Mode | Risk Tier | Score | Status | Shadow AI | Model Card | Opt-Out | Human Override | Days since red team | Days since impact assessment | Open incidents |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["systems"]:
+        lines.append(
+            f"| {md(x['ai_system_code'])} | {md(x['system_name'])} | {md(x['model_provider'])} | {md(x['deployment_mode'])} | "
+            f"{md(x['risk_tier'])} | {x['score']} | {x['status']} | {x['shadow_ai_unapproved']} | {x['model_card_published']} | "
+            f"{x['cui_pii_training_optout']} | {x['human_override_enabled']} | {dv(x['days_since_red_team'])} | "
+            f"{dv(x['days_since_impact_assessment'])} | {x['open_hallucination_incidents']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["systems"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['ai_system_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/nist-ai-rmf-iso42001-audit")
+def api_contracts_nist_ai_rmf_iso42001_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_nist_ai_rmf_iso42001_audit(
+        risk_tier=p.get("risk_tier") or "", deployment_mode=p.get("deployment_mode") or "",
+        status=p.get("status") or "",
+        shadow_ai_unapproved=p.get("shadow_ai_unapproved"),
+        cui_pii_training_optout=p.get("cui_pii_training_optout"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_nist_ai_rmf_iso42001_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist-ai-rmf-iso42001-audit.md"'},
         )
     return JSONResponse(rep)

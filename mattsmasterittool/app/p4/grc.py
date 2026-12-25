@@ -2710,6 +2710,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_cfg_target_legacy_ssh_and_tls_verify_audit", "Config Backup Target Legacy SHA-1 SSH & TLS Verify", "Configuration Management / Crypto", "/api/v1/compliance/server-cfg-target-legacy-ssh-and-tls-verify-audit", lambda: audit_server_cfg_target_legacy_ssh_and_tls_verify_audit()),
         ("server_change_model_approval_and_backout_governance_audit", "Standard Change Model Backout, Test Plan & Approval", "ITSM / Change Governance", "/api/v1/compliance/server-change-model-approval-and-backout-governance-audit", lambda: audit_server_change_model_approval_and_backout_governance_audit()),
         ("server_cloud_inv_connector_sync_and_posture_findings_audit", "Cloud Inventory Connector Sync & Posture Evidence Hash", "Multi-Cloud CSPM / Inventory", "/api/v1/compliance/server-cloud-inv-connector-sync-and-posture-findings-audit", lambda: audit_server_cloud_inv_connector_sync_and_posture_findings_audit()),
+        ("server_cmdb_sync_run_errors_and_drift_audit", "CMDB Sync Run Failures & Reconciliation Errors", "CMDB Integrity / Sync Health", "/api/v1/compliance/server-cmdb-sync-run-errors-and-drift-audit", lambda: audit_server_cmdb_sync_run_errors_and_drift_audit()),
+        ("server_evidence_event_hash_chain_integrity_audit", "Evidence Event Tamper-Evident Hash Chain Integrity", "Audit Integrity / Chain of Custody", "/api/v1/compliance/server-evidence-event-hash-chain-integrity-audit", lambda: audit_server_evidence_event_hash_chain_integrity_audit()),
+        ("server_evidence_vault_artifact_verification_audit", "Evidence Vault Artifact SHA-256 & Verification", "Compliance Evidence / Vault Integrity", "/api/v1/compliance/server-evidence-vault-artifact-verification-audit", lambda: audit_server_evidence_vault_artifact_verification_audit()),
+        ("server_fim_host_silent_and_baseline_coverage_audit", "FIM Host Silent-Alert & Baseline File Coverage", "File Integrity Monitoring / EDR", "/api/v1/compliance/server-fim-host-silent-and-baseline-coverage-audit", lambda: audit_server_fim_host_silent_and_baseline_coverage_audit()),
+        ("server_host_fw_rule_expiry_and_any_source_audit", "Host Firewall Wildcard Exposure, Approval & Expiry", "Host Firewall / Micro-Segmentation", "/api/v1/compliance/server-host-fw-rule-expiry-and-any-source-audit", lambda: audit_server_host_fw_rule_expiry_and_any_source_audit()),
+        ("server_host_fw_sync_drift_and_hash_mismatch_audit", "Host Firewall Sync Drift & Ruleset Hash Mismatch", "Host Firewall / Drift Enforcement", "/api/v1/compliance/server-host-fw-sync-drift-and-hash-mismatch-audit", lambda: audit_server_host_fw_sync_drift_and_hash_mismatch_audit()),
+        ("server_host_listening_ports_wildcard_exposure_audit", "Host Listening Ports Wildcard Bind & Attribution", "Attack Surface / Listening Services", "/api/v1/compliance/server-host-listening-ports-wildcard-exposure-audit", lambda: audit_server_host_listening_ports_wildcard_exposure_audit()),
+        ("server_log_detection_rule_coverage_and_hygiene_audit", "Log Detection Rule Pattern & Ticket Routing Hygiene", "SIEM / Detection Engineering", "/api/v1/compliance/server-log-detection-rule-coverage-and-hygiene-audit", lambda: audit_server_log_detection_rule_coverage_and_hygiene_audit()),
+        ("server_domain_email_auth_bod1801_posture_audit", "Domain DNSSEC, DMARC & BOD 18-01 Email Auth Posture", "Perimeter DNS / CISA BOD 18-01", "/api/v1/compliance/server-domain-email-auth-bod1801-posture-audit", lambda: audit_server_domain_email_auth_bod1801_posture_audit()),
+        ("server_http_security_headers_owasp_baseline_audit", "HTTP Security Headers HSTS, CSP & OWASP Baseline", "Web Perimeter / OWASP Headers", "/api/v1/compliance/server-http-security-headers-owasp-baseline-audit", lambda: audit_server_http_security_headers_owasp_baseline_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -12881,6 +12891,629 @@ async def api_server_cloud_inv_connector_sync_and_posture_findings_audit(request
     from . import tenancy as _ten
     _ten.api_auth(request, "compliance:read")
     data = audit_server_cloud_inv_connector_sync_and_posture_findings_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+def _mk_finding(code: str, severity: str, title: str, control: str, remediation: str) -> dict:
+    return {
+        "id": code,
+        "code": code,
+        "resource": code,
+        "severity": severity,
+        "title": title,
+        "detail": title,
+        "control": control,
+        "remediation": remediation,
+    }
+
+
+# ── Pillar 291: CMDB Sync Run Failures & Reconciliation Errors ───────────────
+
+def audit_server_cmdb_sync_run_errors_and_drift_audit() -> dict:
+    """NIST SP 800-53 CM-8 / CA-7 CMDB Sync Run Reliability Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [dict(r) for r in _q("SELECT id, status, sources, assets, errors, summary FROM cmdb_sync_runs ORDER BY id DESC LIMIT 200")]
+    except Exception:
+        rows = []
+    failed_runs = error_rows = 0
+    for r in rows:
+        rid = r.get("id")
+        st = str(r.get("status") or "").lower()
+        errs = int(r.get("errors") or 0)
+        if st in ("error", "failed"):
+            failed_runs += 1
+            findings.append(_mk_finding(
+                f"CMDB-SYNC-FAIL-{rid}", "critical",
+                f"CMDB sync run #{rid} ({r.get('sources') or 'all'}) ended in '{st}'",
+                "NIST SP 800-53 CM-8 / CA-7",
+                "Inspect CMDB connector credentials and re-run asset reconciliation.",
+            ))
+        if errs > 0:
+            error_rows += 1
+            findings.append(_mk_finding(
+                f"CMDB-SYNC-ERR-{rid}", "high",
+                f"CMDB sync run #{rid} recorded {errs} asset reconciliation errors",
+                "NIST SP 800-53 CM-8",
+                "Resolve conflicting asset identifiers and re-sync failed CMDB records.",
+            ))
+    score = max(0, 100 - failed_runs * 25 - error_rows * 15)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_cmdb_sync_run_errors_and_drift_audit",
+        "title": "CMDB Sync Run Failures & Reconciliation Errors",
+        "score": score,
+        "status": status,
+        "summary": {"runs_checked": len(rows), "failed_runs": failed_runs, "runs_with_errors": error_rows, "findings_count": len(findings)},
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmdb-sync-run-errors-and-drift-audit")
+async def api_server_cmdb_sync_run_errors_and_drift_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmdb_sync_run_errors_and_drift_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 292: Evidence Event Tamper-Evident Hash Chain Integrity ───────────
+
+def audit_server_evidence_event_hash_chain_integrity_audit() -> dict:
+    """NIST SP 800-53 AU-9 / AU-10 Evidence Event Hash-Chain Integrity Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [dict(r) for r in _q("SELECT id, artifact_id, kind, prev_hash, hash FROM evidence_events ORDER BY id ASC LIMIT 500")]
+    except Exception:
+        rows = []
+    missing_hash = broken_links = 0
+    prev_seen = None
+    for r in rows:
+        eid = r.get("id")
+        h = str(r.get("hash") or "").strip()
+        ph = str(r.get("prev_hash") or "").strip()
+        if not h:
+            missing_hash += 1
+            findings.append(_mk_finding(
+                f"EVID-NOHASH-{eid}", "critical",
+                f"Evidence event #{eid} (artifact #{r.get('artifact_id')}) missing cryptographic hash",
+                "NIST SP 800-53 AU-9 / AU-10",
+                "Re-seal evidence event log with SHA-256 hash chaining.",
+            ))
+        if prev_seen is not None and ph and ph != prev_seen:
+            broken_links += 1
+            findings.append(_mk_finding(
+                f"EVID-CHAIN-{eid}", "critical",
+                f"Evidence event #{eid} prev_hash does not match prior event hash (chain break)",
+                "NIST SP 800-53 AU-9 / SOC 2 CC7.2",
+                "Investigate potential evidence log tampering and verify immutable backup anchor.",
+            ))
+        if h:
+            prev_seen = h
+    score = max(0, 100 - missing_hash * 25 - broken_links * 30)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_evidence_event_hash_chain_integrity_audit",
+        "title": "Evidence Event Tamper-Evident Hash Chain Integrity",
+        "score": score,
+        "status": status,
+        "summary": {"events_checked": len(rows), "missing_hash": missing_hash, "broken_chain_links": broken_links, "findings_count": len(findings)},
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-evidence-event-hash-chain-integrity-audit")
+async def api_server_evidence_event_hash_chain_integrity_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_evidence_event_hash_chain_integrity_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 293: Evidence Vault Artifact SHA-256 & Verification ───────────────
+
+def audit_server_evidence_vault_artifact_verification_audit() -> dict:
+    """NIST SP 800-53 AU-9 / CA-2 Evidence Vault Artifact Integrity Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [dict(r) for r in _q("SELECT id, title, sha256, control_id, verified_ok FROM evidence_vault_artifacts ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        rows = []
+    no_sha = failed_ver = unlinked = 0
+    for r in rows:
+        aid = r.get("id")
+        title = str(r.get("title") or f"artifact-{aid}")
+        if not str(r.get("sha256") or "").strip():
+            no_sha += 1
+            findings.append(_mk_finding(
+                f"EVAULT-SHA-{aid}", "critical",
+                f"Evidence vault artifact '{title}' (#{aid}) missing SHA-256 digest",
+                "NIST SP 800-53 AU-9 / FedRAMP",
+                "Compute and store SHA-256 digest for every evidence vault artifact.",
+            ))
+        if r.get("verified_ok") is not None and int(r.get("verified_ok")) == 0:
+            failed_ver += 1
+            findings.append(_mk_finding(
+                f"EVAULT-VER-{aid}", "critical",
+                f"Evidence vault artifact '{title}' (#{aid}) failed integrity verification",
+                "NIST SP 800-53 AU-9 / SI-7",
+                "Quarantine corrupted artifact and re-upload verified evidence from source.",
+            ))
+        if not str(r.get("control_id") or "").strip():
+            unlinked += 1
+            findings.append(_mk_finding(
+                f"EVAULT-CTRL-{aid}", "medium",
+                f"Evidence vault artifact '{title}' (#{aid}) is not linked to a control_id",
+                "NIST SP 800-53 CA-2 / SOC 2",
+                "Map evidence artifact to its target compliance framework control_id.",
+            ))
+    score = max(0, 100 - no_sha * 25 - failed_ver * 25 - unlinked * 10)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_evidence_vault_artifact_verification_audit",
+        "title": "Evidence Vault Artifact SHA-256 & Verification",
+        "score": score,
+        "status": status,
+        "summary": {"artifacts_checked": len(rows), "missing_sha256": no_sha, "failed_verification": failed_ver, "unlinked_artifacts": unlinked, "findings_count": len(findings)},
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-evidence-vault-artifact-verification-audit")
+async def api_server_evidence_vault_artifact_verification_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_evidence_vault_artifact_verification_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 294: FIM Host Silent-Alert & Baseline File Coverage ───────────────
+
+def audit_server_fim_host_silent_and_baseline_coverage_audit() -> dict:
+    """NIST SP 800-53 SI-7 & PCI-DSS v4.0 11.5.2 FIM Host Coverage Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [dict(r) for r in _q("SELECT id, name, os, files, silent_alerted FROM fim_hosts ORDER BY id")]
+    except Exception:
+        rows = []
+    silent = zero_files = 0
+    for r in rows:
+        hid = r.get("id")
+        name = str(r.get("name") or f"host-{hid}")
+        if int(r.get("silent_alerted") or 0) == 1:
+            silent += 1
+            findings.append(_mk_finding(
+                f"FIM-SILENT-{hid}", "critical",
+                f"FIM host '{name}' (#{hid}) has gone silent (silent_alerted=1)",
+                "NIST SP 800-53 SI-7 / PCI-DSS 11.5.2",
+                "Restore FIM agent heartbeat and verify host integrity against known-good baseline.",
+            ))
+        if int(r.get("files") or 0) == 0:
+            zero_files += 1
+            findings.append(_mk_finding(
+                f"FIM-NOBAS-{hid}", "high",
+                f"FIM host '{name}' (#{hid}) has 0 baselined critical files",
+                "NIST SP 800-53 SI-7 / CIS Controls 3.14",
+                "Initialize FIM baseline for /etc, /bin, /sbin, and system service binaries.",
+            ))
+    score = max(0, 100 - silent * 25 - zero_files * 15)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_fim_host_silent_and_baseline_coverage_audit",
+        "title": "FIM Host Silent-Alert & Baseline File Coverage",
+        "score": score,
+        "status": status,
+        "summary": {"hosts_checked": len(rows), "silent_hosts": silent, "zero_baseline_hosts": zero_files, "findings_count": len(findings)},
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-fim-host-silent-and-baseline-coverage-audit")
+async def api_server_fim_host_silent_and_baseline_coverage_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fim_host_silent_and_baseline_coverage_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 295: Host Firewall Wildcard Exposure, Approval & Expiry ───────────
+
+def audit_server_host_fw_rule_expiry_and_any_source_audit() -> dict:
+    """NIST SP 800-53 SC-7 / CM-3 Host Firewall Rule Governance Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q(
+                "SELECT id, asset_id, direction, action, protocol, port, remote_cidr, status, approved_by, expires_at FROM host_fw_rules ORDER BY id DESC LIMIT 500"
+            )
+        ]
+    except Exception:
+        rows = []
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    wildcard = unapproved = expired = 0
+    for r in rows:
+        st = str(r.get("status") or "active").lower()
+        if st in ("deleted", "removed", "revoked", "disabled"):
+            continue
+        rid = r.get("id")
+        act = str(r.get("action") or "").lower()
+        cidr = str(r.get("remote_cidr") or "").strip()
+        port = str(r.get("port") or "")
+        if act in ("allow", "accept") and cidr in ("0.0.0.0/0", "::/0", "any") and port in ("22", "23", "3306", "5432", "6379", "3389", "5985", "any", "*"):
+            wildcard += 1
+            findings.append(_mk_finding(
+                f"HOSTFW-ANY-{rid}", "critical",
+                f"Host FW rule #{rid} (asset #{r.get('asset_id')}) allows {cidr} to sensitive port {port}",
+                "NIST SP 800-53 SC-7 / PCI-DSS 1.2.1",
+                "Restrict host firewall rule source CIDR to management/bastion subnets.",
+            ))
+        if not str(r.get("approved_by") or "").strip():
+            unapproved += 1
+            findings.append(_mk_finding(
+                f"HOSTFW-APPR-{rid}", "high",
+                f"Host FW rule #{rid} (asset #{r.get('asset_id')}) lacks approved_by change sign-off",
+                "NIST SP 800-53 CM-3 / SC-7",
+                "Require CAB or security approval before pushing host firewall rules.",
+            ))
+        exp = str(r.get("expires_at") or "").strip()
+        if exp and exp[:10] < today_str:
+            expired += 1
+            findings.append(_mk_finding(
+                f"HOSTFW-EXP-{rid}", "high",
+                f"Temporary host FW rule #{rid} (asset #{r.get('asset_id')}) is past expires_at ({exp})",
+                "NIST SP 800-53 SC-7 / AC-2",
+                "Auto-revoke expired temporary host firewall exceptions.",
+            ))
+    score = max(0, 100 - wildcard * 25 - unapproved * 15 - expired * 15)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_host_fw_rule_expiry_and_any_source_audit",
+        "title": "Host Firewall Wildcard Exposure, Approval & Expiry",
+        "score": score,
+        "status": status,
+        "summary": {"rules_checked": len(rows), "wildcard_sensitive_rules": wildcard, "unapproved_rules": unapproved, "expired_rules": expired, "findings_count": len(findings)},
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-host-fw-rule-expiry-and-any-source-audit")
+async def api_server_host_fw_rule_expiry_and_any_source_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_host_fw_rule_expiry_and_any_source_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 296: Host Firewall Sync Drift & Ruleset Hash Mismatch ─────────────
+
+def audit_server_host_fw_sync_drift_and_hash_mismatch_audit() -> dict:
+    """NIST SP 800-53 CM-3 / SC-7 Host Firewall Sync Drift Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q(
+                "SELECT id, asset_id, backend, ruleset_hash, expected_hash, drift, status FROM host_fw_sync_runs ORDER BY id DESC LIMIT 300"
+            )
+        ]
+    except Exception:
+        rows = []
+    drift_cnt = fail_cnt = 0
+    for r in rows:
+        sid = r.get("id")
+        rh = str(r.get("ruleset_hash") or "").strip()
+        eh = str(r.get("expected_hash") or "").strip()
+        if int(r.get("drift") or 0) == 1 or (rh and eh and rh != eh):
+            drift_cnt += 1
+            findings.append(_mk_finding(
+                f"HOSTFWSYNC-DRIFT-{sid}", "critical",
+                f"Host FW sync #{sid} (asset #{r.get('asset_id')}, {r.get('backend')}) detected ruleset hash drift",
+                "NIST SP 800-53 CM-3 / SC-7",
+                "Re-apply authoritative host firewall ruleset and investigate out-of-band modification.",
+            ))
+        st = str(r.get("status") or "").lower()
+        if st in ("error", "failed"):
+            fail_cnt += 1
+            findings.append(_mk_finding(
+                f"HOSTFWSYNC-FAIL-{sid}", "high",
+                f"Host FW sync #{sid} (asset #{r.get('asset_id')}) failed with status '{st}'",
+                "NIST SP 800-53 CM-6 / SC-7",
+                "Check nftables/ufw/firewalld backend status and re-run host firewall sync.",
+            ))
+    score = max(0, 100 - drift_cnt * 25 - fail_cnt * 15)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_host_fw_sync_drift_and_hash_mismatch_audit",
+        "title": "Host Firewall Sync Drift & Ruleset Hash Mismatch",
+        "score": score,
+        "status": status,
+        "summary": {"runs_checked": len(rows), "drift_runs": drift_cnt, "failed_runs": fail_cnt, "findings_count": len(findings)},
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-host-fw-sync-drift-and-hash-mismatch-audit")
+async def api_server_host_fw_sync_drift_and_hash_mismatch_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_host_fw_sync_drift_and_hash_mismatch_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 297: Host Listening Ports Wildcard Bind & Attribution ─────────────
+
+def audit_server_host_listening_ports_wildcard_exposure_audit() -> dict:
+    """NIST SP 800-53 CM-7 / SC-7 Host Listening Port Surface Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q("SELECT id, asset_id, proto, port, bind_addr, process FROM host_listening_ports ORDER BY id DESC LIMIT 500")
+        ]
+    except Exception:
+        rows = []
+    risky_ports = {23, 3306, 5432, 6379, 27017, 3389, 5985, 2375, 9200}
+    risky_wild = no_proc = 0
+    for r in rows:
+        pid = r.get("id")
+        port = int(r.get("port") or 0)
+        bind = str(r.get("bind_addr") or "").strip()
+        proc = str(r.get("process") or "").strip()
+        if bind in ("0.0.0.0", "::", "*") and port in risky_ports:
+            risky_wild += 1
+            findings.append(_mk_finding(
+                f"LISTEN-WILD-{pid}", "critical",
+                f"Asset #{r.get('asset_id')} exposes sensitive port {port}/{r.get('proto')} on wildcard {bind} ({proc or 'unknown'})",
+                "NIST SP 800-53 CM-7 / SC-7 / CIS Benchmark",
+                "Bind internal database/admin daemons to 127.0.0.1 or dedicated management interface.",
+            ))
+        if not proc:
+            no_proc += 1
+            findings.append(_mk_finding(
+                f"LISTEN-PROC-{pid}", "medium",
+                f"Asset #{r.get('asset_id')} listening port {port}/{r.get('proto')} lacks process attribution",
+                "NIST SP 800-53 CM-7 / SI-4",
+                "Run agent port collector with CAP_NET_ADMIN/root visibility to identify owning process.",
+            ))
+    score = max(0, 100 - risky_wild * 25 - no_proc * 10)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_host_listening_ports_wildcard_exposure_audit",
+        "title": "Host Listening Ports Wildcard Bind & Attribution",
+        "score": score,
+        "status": status,
+        "summary": {"ports_checked": len(rows), "risky_wildcard_ports": risky_wild, "unattributed_ports": no_proc, "findings_count": len(findings)},
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-host-listening-ports-wildcard-exposure-audit")
+async def api_server_host_listening_ports_wildcard_exposure_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_host_listening_ports_wildcard_exposure_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 298: Log Detection Rule Pattern & Ticket Routing Hygiene ──────────
+
+def audit_server_log_detection_rule_coverage_and_hygiene_audit() -> dict:
+    """NIST SP 800-53 SI-4 / AU-6 & OMB M-21-31 Log Detection Rule Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q("SELECT id, name, pattern, alert_sev, make_ticket, ticket_group, enabled FROM log_rules ORDER BY id")
+        ]
+    except Exception:
+        rows = []
+    bad_pat = no_grp = disabled_crit = 0
+    for r in rows:
+        rid = r.get("id")
+        name = str(r.get("name") or f"rule-{rid}")
+        en = int(r.get("enabled") or 0)
+        sev = str(r.get("alert_sev") or "").lower()
+        if en == 0 and sev in ("critical", "high"):
+            disabled_crit += 1
+            findings.append(_mk_finding(
+                f"LOGRULE-DIS-{rid}", "high",
+                f"High/critical log detection rule '{name}' (#{rid}) is disabled",
+                "NIST SP 800-53 SI-4 / AU-6",
+                "Re-enable critical detection rule or document approved suppression waiver.",
+            ))
+        if en == 1 and not str(r.get("pattern") or "").strip():
+            bad_pat += 1
+            findings.append(_mk_finding(
+                f"LOGRULE-PAT-{rid}", "critical",
+                f"Enabled log detection rule '{name}' (#{rid}) has empty match pattern",
+                "NIST SP 800-53 SI-4",
+                "Define a valid regex/substring match pattern for every active detection rule.",
+            ))
+        if en == 1 and int(r.get("make_ticket") or 0) == 1 and not str(r.get("ticket_group") or "").strip():
+            no_grp += 1
+            findings.append(_mk_finding(
+                f"LOGRULE-GRP-{rid}", "medium",
+                f"Auto-ticketing log rule '{name}' (#{rid}) lacks ticket_group routing queue",
+                "NIST SP 800-53 IR-4 / SI-4",
+                "Assign a SOC/ops ticket_group so triggered alerts route to on-call responders.",
+            ))
+    score = max(0, 100 - bad_pat * 25 - disabled_crit * 15 - no_grp * 10)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_log_detection_rule_coverage_and_hygiene_audit",
+        "title": "Log Detection Rule Pattern & Ticket Routing Hygiene",
+        "score": score,
+        "status": status,
+        "summary": {"rules_checked": len(rows), "empty_pattern_rules": bad_pat, "disabled_high_crit_rules": disabled_crit, "missing_ticket_group": no_grp, "findings_count": len(findings)},
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-log-detection-rule-coverage-and-hygiene-audit")
+async def api_server_log_detection_rule_coverage_and_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_log_detection_rule_coverage_and_hygiene_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 299: Domain DNSSEC, DMARC & BOD 18-01 Email Auth Posture ──────────
+
+def audit_server_domain_email_auth_bod1801_posture_audit() -> dict:
+    """CISA BOD 18-01 / NIST SP 800-53 SC-20 / SC-8 Domain DNSSEC & DMARC Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q("SELECT domain, dnssec_valid, dmarc_policy, bod_18_01_compliant, score FROM net_intel_domain_posture_cache ORDER BY domain")
+        ]
+    except Exception:
+        rows = []
+    non_bod = no_dnssec = weak_dmarc = 0
+    for r in rows:
+        dom = str(r.get("domain") or "unknown")
+        if int(r.get("bod_18_01_compliant") if r.get("bod_18_01_compliant") is not None else 1) == 0:
+            non_bod += 1
+            findings.append(_mk_finding(
+                f"DOM-BOD1801-{dom}", "critical",
+                f"Domain '{dom}' is non-compliant with CISA BOD 18-01 email/web trust baseline",
+                "CISA BOD 18-01 / NIST SP 800-53 SC-8",
+                "Enforce DMARC p=reject, STARTTLS/MTA-STS, and HTTPS-only HSTS on domain.",
+            ))
+        if int(r.get("dnssec_valid") if r.get("dnssec_valid") is not None else 1) == 0:
+            no_dnssec += 1
+            findings.append(_mk_finding(
+                f"DOM-DNSSEC-{dom}", "high",
+                f"Domain '{dom}' lacks valid DNSSEC signing (dnssec_valid=0)",
+                "NIST SP 800-53 SC-20 / SC-21",
+                "Enable DNSSEC zone signing and publish DS records at the parent registrar.",
+            ))
+        dp = str(r.get("dmarc_policy") or "").lower()
+        if dp not in ("reject", "quarantine"):
+            weak_dmarc += 1
+            findings.append(_mk_finding(
+                f"DOM-DMARC-{dom}", "high",
+                f"Domain '{dom}' DMARC policy is '{dp or 'none'}' (must be quarantine or reject)",
+                "CISA BOD 18-01 / RFC 7489",
+                "Transition DMARC policy from p=none to p=reject after verifying SPF/DKIM alignment.",
+            ))
+    score = max(0, 100 - non_bod * 25 - no_dnssec * 15 - weak_dmarc * 15)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_domain_email_auth_bod1801_posture_audit",
+        "title": "Domain DNSSEC, DMARC & BOD 18-01 Email Auth Posture",
+        "score": score,
+        "status": status,
+        "summary": {"domains_checked": len(rows), "non_bod1801_domains": non_bod, "no_dnssec_domains": no_dnssec, "weak_dmarc_domains": weak_dmarc, "findings_count": len(findings)},
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-domain-email-auth-bod1801-posture-audit")
+async def api_server_domain_email_auth_bod1801_posture_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_domain_email_auth_bod1801_posture_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 300: HTTP Security Headers HSTS, CSP & OWASP Baseline ─────────────
+
+def audit_server_http_security_headers_owasp_baseline_audit() -> dict:
+    """OWASP Secure Headers / NIST SP 800-53 SC-8 / SI-10 HTTP Header Baseline Auditor."""
+    from ..db import q as _q
+    findings: list[dict] = []
+    try:
+        rows = [
+            dict(r)
+            for r in _q("SELECT host, hsts, csp_present, x_content_type_options, owasp_baseline_pass FROM net_intel_http_headers_cache ORDER BY host")
+        ]
+    except Exception:
+        rows = []
+    fail_owasp = no_hsts = no_csp = 0
+    for r in rows:
+        host = str(r.get("host") or "unknown")
+        if int(r.get("owasp_baseline_pass") if r.get("owasp_baseline_pass") is not None else 1) == 0:
+            fail_owasp += 1
+            findings.append(_mk_finding(
+                f"HTTP-OWASP-{host}", "critical",
+                f"Web host '{host}' fails OWASP Secure Headers baseline",
+                "OWASP ASVS 14.4 / NIST SP 800-53 SC-8",
+                "Configure HSTS, strict Content-Security-Policy, X-Content-Type-Options, and Referrer-Policy.",
+            ))
+        if not str(r.get("hsts") or "").strip():
+            no_hsts += 1
+            findings.append(_mk_finding(
+                f"HTTP-HSTS-{host}", "high",
+                f"Web host '{host}' missing Strict-Transport-Security (HSTS) header",
+                "CISA BOD 18-01 / NIST SP 800-53 SC-8",
+                "Set Strict-Transport-Security: max-age=31536000; includeSubDomains; preload.",
+            ))
+        if int(r.get("csp_present") if r.get("csp_present") is not None else 1) == 0:
+            no_csp += 1
+            findings.append(_mk_finding(
+                f"HTTP-CSP-{host}", "high",
+                f"Web host '{host}' missing Content-Security-Policy header",
+                "OWASP ASVS 14.4.3 / NIST SP 800-53 SI-10",
+                "Deploy strict Content-Security-Policy without unsafe-inline scripts.",
+            ))
+    score = max(0, 100 - fail_owasp * 25 - no_hsts * 15 - no_csp * 15)
+    status = "pass" if score >= 80 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_http_security_headers_owasp_baseline_audit",
+        "title": "HTTP Security Headers HSTS, CSP & OWASP Baseline",
+        "score": score,
+        "status": status,
+        "summary": {"hosts_checked": len(rows), "owasp_failed_hosts": fail_owasp, "missing_hsts_hosts": no_hsts, "missing_csp_hosts": no_csp, "findings_count": len(findings)},
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-http-security-headers-owasp-baseline-audit")
+async def api_server_http_security_headers_owasp_baseline_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_http_security_headers_owasp_baseline_audit()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)

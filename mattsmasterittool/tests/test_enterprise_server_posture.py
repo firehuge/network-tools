@@ -312,6 +312,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_cfg_target_legacy_ssh_and_tls_verify_audit",
         "server_change_model_approval_and_backout_governance_audit",
         "server_cloud_inv_connector_sync_and_posture_findings_audit",
+        "server_cmdb_sync_run_errors_and_drift_audit",
+        "server_evidence_event_hash_chain_integrity_audit",
+        "server_evidence_vault_artifact_verification_audit",
+        "server_fim_host_silent_and_baseline_coverage_audit",
+        "server_host_fw_rule_expiry_and_any_source_audit",
+        "server_host_fw_sync_drift_and_hash_mismatch_audit",
+        "server_host_listening_ports_wildcard_exposure_audit",
+        "server_log_detection_rule_coverage_and_hygiene_audit",
+        "server_domain_email_auth_bod1801_posture_audit",
+        "server_http_security_headers_owasp_baseline_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)
