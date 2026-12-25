@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 25.6.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise GovCon TINA (`FAR 15.403-4` / `FAR 52.215-10` / `52.215-12`) Defective-Pricing Auditor (`v2390-govcon-tina-far15-defective-pricing-audit`):**
+  - Added `k_govcon_tina_pricing_submissions` and `GET /api/v1/contracts/govcon-tina-far15-pricing-audit` auditing Certified Cost & Pricing Data, sweep-to-handshake timelines, and defective-pricing risk.
+- **Enterprise Firewall Suite `FWV143A`–`FWV143D` (`v2530-fw-gopher70-csrf352-ssrf918-hpp235-suite`):**
+  - Added Legacy Gopher (`TCP 70`) / WHOIS (`TCP 43`) / Dict (`TCP 2628`) SSRF-Pivot Egress FW, CSRF (`CWE-352`) Origin & Token WAF, SSRF / Cloud IMDS (`CWE-918`) WAF, and HTTP Parameter Pollution (`HPP` `CWE-235`) WAF guards.
+
 ## 25.5.0-beta.1 (2026-12-25)
 
 ### Highlights (Ed25519-Signed Landmark Release)

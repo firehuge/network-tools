@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_tina_pricing_submissions_table()
         ensure_govcon_cas_disclosure_units_table()
         ensure_govcon_oci_mitigation_plans_table()
         ensure_govcon_domestic_sourcing_items_table()
@@ -51325,3 +51326,307 @@ def api_contracts_govcon_cas_far30_ds1_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_cas_far30_ds1_audit(
         org_id=org_id, tier=p.get("tier") or "", status=p.get("status") or ""))
+
+
+
+
+
+# ---------------- v23.90 enterprise GovCon Truth in Negotiations Act (TINA / Truthful Cost or Pricing Data / FAR 15.403-4 / FAR 52.215-10) certified cost and pricing data and defective-pricing risk auditor ----------------
+GOVCON_TINA_PRICING_SUBMISSIONS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_tina_pricing_submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    submission_code TEXT NOT NULL,
+    contract_or_mod TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    proposed_value_usd REAL NOT NULL,
+    exemption_type TEXT NOT NULL,
+    exemption_documented INTEGER NOT NULL DEFAULT 1,
+    ccpd_package_submitted INTEGER NOT NULL DEFAULT 1,
+    handshake_date TEXT,
+    cert_signed_date TEXT,
+    sweep_completed_before_handshake INTEGER NOT NULL DEFAULT 1,
+    subcontractor_tina_flowdown_ok INTEGER NOT NULL DEFAULT 1,
+    open_dcaa_defective_pricing_audit INTEGER NOT NULL DEFAULT 0,
+    estimated_price_reduction_usd REAL NOT NULL DEFAULT 0.0,
+    pricing_director TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_tina_pricing_submissions_org_code
+    ON k_govcon_tina_pricing_submissions (org_id, submission_code);
+"""
+
+
+GOVCON_TINA_EXEMPTIONS = ("NONE", "ADEQUATE_COMPETITION", "COMMERCIAL_ITEM", "WAIVER")
+
+
+GOVCON_TINA_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_TINA_THRESHOLD_USD = 2000000.0
+
+
+GOVCON_TINA_CERT_MAX_DELAY_DAYS = 5
+
+
+GOVCON_TINA_PENALTIES = {
+    "exemption_undocumented": 35,
+    "ccpd_package_missing": 40,
+    "certificate_unsigned": 35,
+    "certificate_signing_delayed": 15,
+    "sweep_incomplete_at_handshake": 30,
+    "subcontractor_tina_flowdown_missing": 30,
+    "open_dcaa_defective_pricing": 40,
+}
+
+
+GOVCON_TINA_NONCOMPLIANT_FLAGS = (
+    "exemption_undocumented", "ccpd_package_missing", "certificate_unsigned", "sweep_incomplete_at_handshake",
+    "subcontractor_tina_flowdown_missing", "open_dcaa_defective_pricing",
+)
+
+
+GOVCON_TINA_FAR_CLAUSES = [
+    "FAR 15.403-4 (TINA)",
+    "FAR 15.403-1 Prohibition on obtaining certified cost or pricing data",
+    "FAR 15.406-2 Certificate of Current Cost or Pricing Data",
+    "FAR 15.407-1 Defective certified cost or pricing data",
+    "FAR 52.215-10 Price Reduction for Defective Certified Cost or Pricing Data",
+    "FAR 52.215-11 Price Reduction for Defective Certified Cost or Pricing Data - Modifications",
+    "FAR 52.215-12 Subcontractor Certified Cost or Pricing Data",
+    "FAR 52.215-13 Subcontractor Certified Cost or Pricing Data - Modifications",
+    "FAR 52.215-20 Requirements for Certified Cost or Pricing Data and Data Other Than Certified Cost or Pricing Data",
+    "FAR 52.215-21 Requirements for Certified Cost or Pricing Data and Data Other Than Certified Cost or Pricing Data - Modifications",
+    "10 U.S.C. 3702 Truthful Cost or Pricing Data (TINA)",
+]
+
+
+def ensure_govcon_tina_pricing_submissions_table() -> None:
+    """Create k_govcon_tina_pricing_submissions if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_TINA_PRICING_SUBMISSIONS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _tina_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _tina_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _tina_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _tina_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_tina_far15_pricing_audit(org_id=None, exemption: str = "", status: str = "") -> dict:
+    """Audit GovCon Truth in Negotiations Act (TINA / Truthful Cost or Pricing Data / FAR 15.403-4) pricing submissions for undocumented exemptions, missing certified cost or pricing data packages, unsigned or delayed Certificates of Current Cost or Pricing Data, incomplete pre-handshake sweeps, missing subcontractor FAR 52.215-12 flow-down, and open DCAA defective-pricing audits with estimated price reduction exposure."""
+    ensure_govcon_tina_pricing_submissions_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _tina_org_int(org_id)
+    exemption_filter = str(exemption or "").strip().upper().replace("-", "_")
+    if exemption_filter not in GOVCON_TINA_EXEMPTIONS:
+        exemption_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_TINA_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, submission_code, contract_or_mod, program_name, proposed_value_usd, exemption_type, "
+            "exemption_documented, ccpd_package_submitted, handshake_date, cert_signed_date, "
+            "sweep_completed_before_handshake, subcontractor_tina_flowdown_ok, open_dcaa_defective_pricing_audit, "
+            "estimated_price_reduction_usd, pricing_director, notes, updated_at "
+            "FROM k_govcon_tina_pricing_submissions WHERE org_id = ? ORDER BY submission_code, id",
+            (org_filter,),
+        )
+
+    submissions: list[dict] = []
+    for r in rows:
+        code = str(r.get("submission_code") or "").strip()
+        contract = str(r.get("contract_or_mod") or "").strip()
+        program = str(r.get("program_name") or "").strip()
+        label = f"{code} {program}".strip()
+        value = max(0.0, _tina_float(r.get("proposed_value_usd")))
+        exemption_type = str(r.get("exemption_type") or "NONE").strip().upper() or "NONE"
+        documented = _tina_flag(r.get("exemption_documented"), 1)
+        ccpd = _tina_flag(r.get("ccpd_package_submitted"), 1)
+        handshake_raw = str(r.get("handshake_date") or "").strip()
+        handshake_d = _tina_date(handshake_raw)
+        cert_raw = str(r.get("cert_signed_date") or "").strip()
+        cert_d = _tina_date(cert_raw)
+        sweep_ok = _tina_flag(r.get("sweep_completed_before_handshake"), 1)
+        flowdown_ok = _tina_flag(r.get("subcontractor_tina_flowdown_ok"), 1)
+        dcaa_open = _tina_flag(r.get("open_dcaa_defective_pricing_audit"), 0)
+        reduction = max(0.0, _tina_float(r.get("estimated_price_reduction_usd")))
+        tina_applies = bool(value >= GOVCON_TINA_THRESHOLD_USD and exemption_type == "NONE")
+        cert_delay = (cert_d - handshake_d).days if (cert_d is not None and handshake_d is not None) else None
+
+        flags = {
+            "exemption_undocumented": bool(exemption_type != "NONE" and documented == 0),
+            "ccpd_package_missing": bool(tina_applies and ccpd == 0),
+            "certificate_unsigned": bool(tina_applies and cert_d is None),
+            "certificate_signing_delayed": bool(
+                tina_applies and cert_delay is not None and cert_delay > GOVCON_TINA_CERT_MAX_DELAY_DAYS),
+            "sweep_incomplete_at_handshake": bool(tina_applies and sweep_ok == 0),
+            "subcontractor_tina_flowdown_missing": bool(tina_applies and flowdown_ok == 0),
+            "open_dcaa_defective_pricing": bool(dcaa_open == 1),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "submission_code": code, "contract_or_mod": contract,
+                          "program_name": program, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_TINA_PENALTIES[flag]})
+
+        if flags["exemption_undocumented"]:
+            add("exemption_undocumented", "high",
+                f"{label}: {exemption_type} TINA exemption claimed without supporting documentation",
+                "FAR 15.403-1 Prohibition on obtaining certified cost or pricing data")
+        if flags["ccpd_package_missing"]:
+            add("ccpd_package_missing", "critical",
+                f"{label}: TINA-subject proposal of $" + format(value, ",.2f")
+                + " has no certified cost or pricing data package submitted",
+                "FAR 15.403-4 (TINA)")
+        if flags["certificate_unsigned"]:
+            detail = "missing" if not cert_raw else f"invalid ({cert_raw})"
+            add("certificate_unsigned", "critical",
+                f"{label}: Certificate of Current Cost or Pricing Data is {detail}",
+                "FAR 15.406-2 Certificate of Current Cost or Pricing Data")
+        if flags["certificate_signing_delayed"]:
+            add("certificate_signing_delayed", "medium",
+                f"{label}: Certificate of Current Cost or Pricing Data signed on {cert_raw}, {cert_delay} days after "
+                f"the {handshake_raw} handshake (limit {GOVCON_TINA_CERT_MAX_DELAY_DAYS} days)",
+                "FAR 15.406-2 Certificate of Current Cost or Pricing Data")
+        if flags["sweep_incomplete_at_handshake"]:
+            add("sweep_incomplete_at_handshake", "high",
+                f"{label}: cost or pricing data sweep not completed before the handshake date",
+                "FAR 15.406-2 Certificate of Current Cost or Pricing Data")
+        if flags["subcontractor_tina_flowdown_missing"]:
+            add("subcontractor_tina_flowdown_missing", "high",
+                f"{label}: subcontractor TINA certified cost or pricing data flow-down clause missing",
+                "FAR 52.215-12 Subcontractor Certified Cost or Pricing Data")
+        if flags["open_dcaa_defective_pricing"]:
+            add("open_dcaa_defective_pricing", "critical",
+                f"{label}: open DCAA defective-pricing audit with estimated price reduction $" + format(reduction, ",.2f"),
+                "FAR 52.215-10 Price Reduction for Defective Certified Cost or Pricing Data")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_TINA_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        sub = {
+            "id": int(r["id"]),
+            "org_id": _tina_org_int(r.get("org_id")),
+            "submission_code": code,
+            "contract_or_mod": contract,
+            "program_name": program,
+            "proposed_value_usd": value,
+            "tina_threshold_usd": GOVCON_TINA_THRESHOLD_USD,
+            "exemption_type": exemption_type,
+            "exemption_documented": documented,
+            "tina_applies": tina_applies,
+            "ccpd_package_submitted": ccpd,
+            "handshake_date": handshake_raw or None,
+            "cert_signed_date": cert_raw or None,
+            "days_handshake_to_certificate": cert_delay,
+            "certificate_max_delay_days": GOVCON_TINA_CERT_MAX_DELAY_DAYS,
+            "sweep_completed_before_handshake": sweep_ok,
+            "subcontractor_tina_flowdown_ok": flowdown_ok,
+            "open_dcaa_defective_pricing_audit": dcaa_open,
+            "estimated_price_reduction_usd": reduction,
+            "pricing_director": str(r.get("pricing_director") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        sub.update(flags)
+        sub["findings"] = found
+        sub["finding_count"] = len(found)
+        sub["risk_score"] = risk
+        sub["compliance_status"] = comp
+        submissions.append(sub)
+
+    if exemption_filter:
+        submissions = [s for s in submissions if s["exemption_type"] == exemption_filter]
+    if status_filter:
+        submissions = [s for s in submissions if s["compliance_status"] == status_filter]
+
+    findings = [f for s in submissions for f in s["findings"]]
+    n = len(submissions)
+    compliant_n = sum(1 for s in submissions if s["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for s in submissions if s["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for s in submissions if s["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_submissions": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "tina_subject_count": sum(1 for s in submissions if s["tina_applies"]),
+        "exempt_count": sum(1 for s in submissions if s["exemption_type"] != "NONE"),
+        "ccpd_gap_count": sum(1 for s in submissions if s["ccpd_package_missing"]),
+        "sweep_gap_count": sum(1 for s in submissions if s["sweep_incomplete_at_handshake"]),
+        "flowdown_gap_count": sum(1 for s in submissions if s["subcontractor_tina_flowdown_missing"]),
+        "open_defective_pricing_count": sum(1 for s in submissions if s["open_dcaa_defective_pricing"]),
+        "total_proposed_value_usd": round(sum(s["proposed_value_usd"] for s in submissions), 2),
+        "total_estimated_price_reduction_usd": round(sum(s["estimated_price_reduction_usd"] for s in submissions), 2),
+        "overall_readiness_pct": round(sum(100 - s["risk_score"] for s in submissions) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_TINA_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"exemption": exemption_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "submissions": submissions,
+        "findings": findings,
+        "far_clauses": list(GOVCON_TINA_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-tina-far15-pricing-audit")
+def api_contracts_govcon_tina_far15_pricing_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_tina_far15_pricing_audit(
+        org_id=org_id, exemption=p.get("exemption") or "", status=p.get("status") or ""))

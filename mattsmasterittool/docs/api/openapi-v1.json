@@ -143401,6 +143401,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-tina-far15-pricing-audit": {
+      "get": {
+        "description": "Audits k_govcon_tina_pricing_submissions rows from the caller's organization for undocumented TINA exemptions, missing certified cost or pricing data packages on TINA-subject proposals at or above the 2000000 USD threshold, unsigned Certificates of Current Cost or Pricing Data, certificates signed more than 5 days after the handshake date, cost or pricing data sweeps incomplete at handshake, missing subcontractor FAR 52.215-12 TINA flow-down, and open DCAA defective-pricing audits with estimated price reduction exposure (FAR 15.403-4, FAR 52.215-10, FAR 52.215-12). Optional exemption (NONE, ADEQUATE_COMPETITION, COMMERCIAL_ITEM, WAIVER) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconTinaFar15PricingAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon Truth in Negotiations Act (TINA / Truthful Cost or Pricing Data / FAR 15.403-4 / FAR 52.215-10) Certified Cost & Pricing Data & Defective-Pricing Risk auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/gsa-prc-mfc-pricing-audit": {
       "get": {
         "description": "Audits k_gsa_prc_pricing_schedules against GSAR 552.238-81 Price Reductions Clause and Basis of Award monitoring, GSAR 552.238-80 Industrial Funding Fee (0.75%) and quarterly sales reporting, GSA Transactional Data Reporting (TDR) and Commercial Sales Practice (CSP-1) governance, and False Claims Act (31 U.S.C. 3729) pricing integrity and commercial MFN guardrails; flags a non-exempt commercial discount above the Basis of Award tracking discount (PRC / MFN breach with retroactive rebate exposure), GSA MAS Industrial Funding Fee remittance more than 30 days delinquent, GSA MAS Industrial Funding Fee remitted below 0.75%, a published catalog or eMod price list out of sync with the approved modification, a missing or stale (>365 days) CSP certification on non-TDR schedules, GSA MAS IFF remittance 1-30 days past due, a government / MFC net discount trailing the Basis of Award baseline, an Economic Price Adjustment modification pending more than 90 days, CSP recertification approaching the 365-day window and commercial discount headroom within 1.0% of the PRC trigger; returns per-schedule discount overage, PRC trigger, estimated clawback, expected IFF, days since CSP certification, pricing compliance score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?vehicle_type=gsa_mas_it|gsa_mas_prof_svcs|nasa_sewp|commercial_mfn|state_cooperative|cloud_marketplace&status=active|remediating|audit_hold|certified&prc_breach_only=1|true|0|false&iff_delinquent_only=1|true|0|false&contract_id=&format=md).",
@@ -194686,6 +194754,104 @@
         ]
       }
     },
+    "/api/v1/network/gopher70-whois43-dict2628-sec/audit": {
+      "post": {
+        "operationId": "auditGopher70Whois43Dict2628Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "failed_controls": {
+                      "description": "Count of failed security controls",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed remediation findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ip": {
+                      "description": "Management or VIP address (RFC 5737)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Weighted compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Pass or Fail compliance verdict",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited firewall, WAF, or gateway hostname",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or VRF",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit perimeter and egress firewalls for blocking legacy Gopher TCP 70, Dict TCP 2628, and direct internal WHOIS TCP 43 egress to stop SSRF protocol-smuggling pivots and covert cleartext exfiltration",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/govcloud-privatelink-interconnect/audit": {
       "post": {
         "description": "Audits AWS Direct Connect/PrivateLink, Azure ExpressRoute/vWAN, and GCP Cloud Interconnect for MACsec/IPsec encryption overlays, scoped endpoint policies, centralized GWLB/NGFW inspection hubs, BGP auth/BFD, dual-location HA, and Flow Logs.",
@@ -197222,6 +197388,104 @@
         ]
       }
     },
+    "/api/v1/network/http-csrf-cwe352-origin-sec/audit": {
+      "post": {
+        "operationId": "auditHttpCsrfCwe352OriginSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "failed_controls": {
+                      "description": "Count of failed security controls",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed remediation findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ip": {
+                      "description": "Management or VIP address (RFC 5737)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Weighted compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Pass or Fail compliance verdict",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited firewall, WAF, or gateway hostname",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or VRF",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and reverse proxies for CWE-352 CSRF defenses, verifying Origin/Referer host match on state-changing HTTP methods, blocking cross-site Fetch-Metadata mutations, and enforcing synchronizer/double-submit CSRF tokens",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/http-deserialization-cwe502-sec/audit": {
       "post": {
         "operationId": "auditHttpDeserializationCwe502Sec",
@@ -198078,6 +198342,104 @@
         ]
       }
     },
+    "/api/v1/network/http-param-pollution-hpp-cwe235-sec/audit": {
+      "post": {
+        "operationId": "auditHttpParamPollutionHppCwe235Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "failed_controls": {
+                      "description": "Count of failed security controls",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed remediation findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ip": {
+                      "description": "Management or VIP address (RFC 5737)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Weighted compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Pass or Fail compliance verdict",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited firewall, WAF, or gateway hostname",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or VRF",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and API gateways for CWE-235 HTTP Parameter Pollution defenses, blocking duplicate conflicting query/POST parameters, rejecting semicolon/ampersand delimiter confusion, and enforcing single-value parameter canonicalization",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/http-path-traversal-cwe22-sec/audit": {
       "post": {
         "operationId": "auditHttpPathTraversalCwe22Sec",
@@ -198583,6 +198945,104 @@
           }
         ],
         "summary": "Audit edge WAFs and API gateways for CWE-89 SQL injection defenses across query, body, Cookie, and X-Forwarded-For headers, blocking UNION/stacked queries, SLEEP/WAITFOR/pg_sleep blind probes, and inline-comment obfuscation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/http-ssrf-imds-cwe918-sec/audit": {
+      "post": {
+        "operationId": "auditHttpSsrfImdsCwe918Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "failed_controls": {
+                      "description": "Count of failed security controls",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed remediation findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ip": {
+                      "description": "Management or VIP address (RFC 5737)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Weighted compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Pass or Fail compliance verdict",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited firewall, WAF, or gateway hostname",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or VRF",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and cloud egress firewalls for CWE-918 SSRF defenses, blocking link-local cloud metadata URLs, IPv4-mapped IPv6 loopback, decimal/octal/hex IP obfuscation, and DNS-rebinding private-range targets",
         "tags": [
           "Firewall"
         ]
