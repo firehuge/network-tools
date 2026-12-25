@@ -627,6 +627,8 @@ def migrate():
 
         c.executescript(K8S_NSA_CISA_CLUSTERS_SCHEMA)
 
+        c.executescript(DB_SECURITY_TDE_CLUSTERS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -37082,5 +37084,337 @@ def api_contracts_k8s_container_nsa_cisa_admission_audit(request: Request):
             render_k8s_container_nsa_cisa_admission_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-k8s-container-nsa-cisa-admission-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v18.50 enterprise database security, TDE encryption-at-rest, dynamic data masking, privileged DBA audit-logging & non-prod PII anonymization governance ----------------
+
+DB_SECURITY_TDE_CLUSTERS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_db_security_tde_clusters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    db_code TEXT NOT NULL,
+    db_name TEXT NOT NULL,
+    db_owner TEXT,
+    db_engine TEXT,
+    data_class TEXT NOT NULL DEFAULT 'INTERNAL',
+    tde_kms_enabled INTEGER NOT NULL DEFAULT 0,
+    tls_in_transit_enforced INTEGER NOT NULL DEFAULT 0,
+    dynamic_masking_pct REAL NOT NULL DEFAULT 0,
+    dba_audit_to_siem INTEGER NOT NULL DEFAULT 0,
+    nonprod_anonymized INTEGER NOT NULL DEFAULT 0,
+    shared_dba_accounts INTEGER NOT NULL DEFAULT 0,
+    open_crit_db_patches INTEGER NOT NULL DEFAULT 0,
+    last_dba_priv_review_date TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, db_code)
+);
+"""
+
+
+DB_SECURITY_TDE_STATUSES = ("active", "remediation", "archived")
+
+
+DB_SECURITY_TDE_DATA_CLASSES = ("CUI-ITAR", "PCI-CHD", "HIPAA-PHI", "SOX-FIN", "INTERNAL")
+
+
+DB_SECURITY_TDE_REVIEW_MAX_DAYS = 90
+
+
+DB_SECURITY_TDE_MASK_FAIL_PCT = 80.0
+
+
+DB_SECURITY_TDE_MASK_WARN_PCT = 95.0
+
+
+DB_SECURITY_TDE_CROSSWALK_IDS = [
+    "NIST-SP-800-53-SC-28",
+    "NIST-SP-800-53-AU-9",
+    "NIST-SP-800-53-AC-6",
+    "PCI-DSS-v4.0-Req-3.5",
+    "PCI-DSS-v4.0-Req-10.2",
+    "HIPAA-164.312-a-2-iv",
+    "HIPAA-164.312-b",
+    "SOX-ITGC-DB-Access",
+    "DISA-Database-STIG",
+]
+
+
+def ensure_db_security_tde_clusters_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(DB_SECURITY_TDE_CLUSTERS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _db_sec_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _db_sec_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_db_security_tde_masking_dba_audit(data_class: str = "", status: str = "", tde_tls_gap=None,
+                                            masking_gap=None, dba_audit_gap=None, nonprod_pii_gap=None) -> dict:
+    """Audit enterprise database clusters for Transparent Data Encryption backed by KMS/HSM, TLS in transit, dynamic data masking of sensitive columns, privileged DBA session audit streaming to an immutable SIEM, non-production anonymization, shared DBA accounts, open critical database patches and the 90-day privileged DBA access review cadence."""
+    ensure_db_security_tde_clusters_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    dc_filter = str(data_class or "").strip().upper()
+    if dc_filter not in DB_SECURITY_TDE_DATA_CLASSES:
+        dc_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in DB_SECURITY_TDE_STATUSES:
+        status_filter = ""
+    tde_filter = _vt_bool_filter(tde_tls_gap)
+    mask_filter = _vt_bool_filter(masking_gap)
+    dba_filter = _vt_bool_filter(dba_audit_gap)
+    nonprod_filter = _vt_bool_filter(nonprod_pii_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, db_code, db_name, db_owner, db_engine, data_class, tde_kms_enabled, "
+        "tls_in_transit_enforced, dynamic_masking_pct, dba_audit_to_siem, nonprod_anonymized, "
+        "shared_dba_accounts, open_crit_db_patches, last_dba_priv_review_date, status, notes, "
+        "created_at, updated_at FROM k_db_security_tde_clusters ORDER BY db_code, id"
+    )
+
+    clusters: list[dict] = []
+    for r in rows:
+        code = str(r.get("db_code") or "").strip()
+        name = str(r.get("db_name") or "").strip()
+        label = f"{code} {name}".strip()
+        dclass = str(r.get("data_class") or "").strip().upper() or "INTERNAL"
+        tde = 1 if _bcp_flag(r.get("tde_kms_enabled"), 0) else 0
+        tls = 1 if _bcp_flag(r.get("tls_in_transit_enforced"), 0) else 0
+        mask = _db_sec_float(r.get("dynamic_masking_pct"), 0.0)
+        dba = 1 if _bcp_flag(r.get("dba_audit_to_siem"), 0) else 0
+        nonprod = 1 if _bcp_flag(r.get("nonprod_anonymized"), 0) else 0
+        shared = max(0, _ci_int(r.get("shared_dba_accounts"), 0))
+        patches = max(0, _ci_int(r.get("open_crit_db_patches"), 0))
+        cstatus = str(r.get("status") or "active").strip().lower() or "active"
+
+        rev_raw = str(r.get("last_dba_priv_review_date") or "").strip()
+        rev_d = _vt_date(rev_raw)
+        days_rev = (today - rev_d).days if rev_d is not None else None
+        review_overdue = days_rev is None or days_rev > DB_SECURITY_TDE_REVIEW_MAX_DAYS
+
+        tde_gap = tde == 0
+        tls_gap = tls == 0
+        tde_tls = tde_gap or tls_gap
+        mask_gap = mask < DB_SECURITY_TDE_MASK_WARN_PCT
+        dba_gap = dba == 0
+        shared_gap = shared > 0
+        dba_audit = dba_gap or shared_gap
+        nonprod_gap = nonprod == 0
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if tde_gap:
+            add("critical", "db_tde_kms_encryption_at_rest_missing", "NIST-SP-800-53-SC-28",
+                f"{label}: Transparent Data Encryption backed by KMS/HSM is not enabled for data at rest")
+        if tls_gap:
+            add("critical", "db_tls_in_transit_not_enforced", "NIST-SP-800-53-SC-28",
+                f"{label}: TLS encryption in transit is not enforced for database client connections")
+        if dba_gap:
+            add("critical", "db_dba_audit_not_streamed_to_siem", "NIST-SP-800-53-AU-9",
+                f"{label}: privileged DBA session audit logs are not streamed to an immutable SIEM")
+        if nonprod_gap:
+            add("critical", "db_nonprod_raw_sensitive_data_present", "PCI-DSS-v4.0-Req-3.5",
+                f"{label}: non-production dev/QA copies are not anonymized (raw production PII/CUI/PHI may be present)")
+        if shared_gap:
+            add("critical", "db_shared_dba_accounts_present", "NIST-SP-800-53-AC-6",
+                f"{label}: {shared} shared DBA account(s) in use; privileged database access must be individually attributable")
+        if mask < DB_SECURITY_TDE_MASK_FAIL_PCT:
+            add("critical", "db_dynamic_masking_below_80_pct", "HIPAA-164.312-a-2-iv",
+                f"{label}: dynamic data masking / tokenization of sensitive columns {mask}% is below 80%")
+        if patches > 0:
+            add("critical", "db_open_critical_patches_present", "DISA-Database-STIG",
+                f"{label}: {patches} critical database patch(es) remain open")
+        if DB_SECURITY_TDE_MASK_FAIL_PCT <= mask < DB_SECURITY_TDE_MASK_WARN_PCT:
+            add("medium", "db_dynamic_masking_below_95_pct", "HIPAA-164.312-a-2-iv",
+                f"{label}: dynamic data masking / tokenization of sensitive columns {mask}% is below 95%")
+        if review_overdue:
+            if days_rev is None:
+                add("medium", "db_dba_priv_review_overdue_90d", "SOX-ITGC-DB-Access",
+                    f"{label}: privileged DBA access review overdue (last review date missing; reviews required at least every 90 days)")
+            else:
+                add("medium", "db_dba_priv_review_overdue_90d", "SOX-ITGC-DB-Access",
+                    f"{label}: privileged DBA access review overdue (last review {days_rev} day(s) ago; reviews required at least every 90 days)")
+
+        fail_hit = (tde_gap or tls_gap or dba_gap or nonprod_gap or shared_gap
+                    or mask < DB_SECURITY_TDE_MASK_FAIL_PCT or patches > 0)
+        warn_hit = mask_gap or review_overdue
+        if fail_hit:
+            verdict = "fail"
+        elif warn_hit:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        clusters.append({
+            "cluster_id": int(r["id"]), "org_id": r.get("org_id"),
+            "db_code": code, "db_name": name,
+            "db_owner": str(r.get("db_owner") or "").strip(),
+            "db_engine": str(r.get("db_engine") or "").strip(),
+            "data_class": dclass,
+            "tde_kms_enabled": tde,
+            "tls_in_transit_enforced": tls,
+            "tde_tls_gap": bool(tde_tls),
+            "dynamic_masking_pct": mask,
+            "masking_gap": bool(mask_gap),
+            "dba_audit_to_siem": dba,
+            "shared_dba_accounts": shared,
+            "dba_audit_gap": bool(dba_audit),
+            "nonprod_anonymized": nonprod,
+            "nonprod_pii_gap": bool(nonprod_gap),
+            "open_crit_db_patches": patches,
+            "last_dba_priv_review_date": rev_raw or None,
+            "days_since_dba_priv_review": days_rev,
+            "priv_review_overdue": bool(review_overdue),
+            "status": cstatus,
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "findings": found,
+        })
+
+    if dc_filter:
+        clusters = [x for x in clusters if x["data_class"] == dc_filter]
+    if status_filter:
+        clusters = [x for x in clusters if x["status"] == status_filter]
+    if tde_filter is not None:
+        clusters = [x for x in clusters if int(x["tde_tls_gap"]) == tde_filter]
+    if mask_filter is not None:
+        clusters = [x for x in clusters if int(x["masking_gap"]) == mask_filter]
+    if dba_filter is not None:
+        clusters = [x for x in clusters if int(x["dba_audit_gap"]) == dba_filter]
+    if nonprod_filter is not None:
+        clusters = [x for x in clusters if int(x["nonprod_pii_gap"]) == nonprod_filter]
+
+    n = len(clusters)
+    pass_n = sum(1 for x in clusters if x["verdict"] == "pass")
+    warn_n = sum(1 for x in clusters if x["verdict"] == "warn")
+    fail_n = sum(1 for x in clusters if x["verdict"] == "fail")
+    summary = {
+        "total_clusters": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "tde_tls_gap_count": sum(1 for x in clusters if x["tde_tls_gap"]),
+        "masking_gap_count": sum(1 for x in clusters if x["masking_gap"]),
+        "dba_audit_gap_count": sum(1 for x in clusters if x["dba_audit_gap"]),
+        "nonprod_pii_gap_count": sum(1 for x in clusters if x["nonprod_pii_gap"]),
+        "priv_review_overdue_count": sum(1 for x in clusters if x["priv_review_overdue"]),
+        "shared_dba_accounts_total": sum(x["shared_dba_accounts"] for x in clusters),
+        "open_crit_db_patches_total": sum(x["open_crit_db_patches"] for x in clusters),
+        "avg_dynamic_masking_pct": round(sum(x["dynamic_masking_pct"] for x in clusters) / n, 1) if n else 0.0,
+        "compliance_score_pct": round((pass_n + 0.5 * warn_n) * 100.0 / n, 1) if n else 100.0,
+        "crosswalk_ids": list(DB_SECURITY_TDE_CROSSWALK_IDS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "data_class": dc_filter or None,
+            "status": status_filter or None,
+            "tde_tls_gap": None if tde_filter is None else bool(tde_filter),
+            "masking_gap": None if mask_filter is None else bool(mask_filter),
+            "dba_audit_gap": None if dba_filter is None else bool(dba_filter),
+            "nonprod_pii_gap": None if nonprod_filter is None else bool(nonprod_filter),
+        },
+        "summary": summary,
+        "clusters": clusters,
+        "crosswalk_ids": list(DB_SECURITY_TDE_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when TDE backed by KMS/HSM is not enabled, TLS in transit is not enforced, privileged DBA audit logs are not streamed to an immutable SIEM, non-production copies are not anonymized, any shared DBA account is in use, dynamic data masking is below 80%, or any critical database patch is open",
+            "verdict is warn when not fail and dynamic data masking is below 95%, or the last privileged DBA access review is missing or more than 90 days old; otherwise pass",
+            "compliance_score_pct is pass clusters plus half of warn clusters, divided by total clusters, times 100 (100.0 when no clusters match)",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_db_security_tde_masking_dba_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _db_sec_md
+    dv = lambda v: v if v else "-"
+    lines = [
+        "# Enterprise Database Security, TDE Encryption-at-Rest, Dynamic Data Masking, Privileged DBA Audit-Logging & Non-Prod PII Anonymization Governance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Database clusters audited: {s['total_clusters']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Compliance score: {s['compliance_score_pct']}%",
+        f"- Clusters without TDE (KMS/HSM) or TLS in transit: {s['tde_tls_gap_count']}",
+        f"- Clusters with dynamic data masking below 95%: {s['masking_gap_count']}",
+        f"- Clusters without DBA audit streaming to SIEM or with shared DBA accounts: {s['dba_audit_gap_count']}",
+        f"- Clusters with non-production copies not anonymized: {s['nonprod_pii_gap_count']}",
+        f"- Clusters with privileged DBA access review missing or older than 90 days: {s['priv_review_overdue_count']}",
+        f"- Shared DBA accounts: {s['shared_dba_accounts_total']}",
+        f"- Open critical database patches: {s['open_crit_db_patches_total']}",
+        f"- Average dynamic data masking: {s['avg_dynamic_masking_pct']}%",
+        "",
+        "## Database Clusters",
+        "",
+        "| Cluster | Name | Engine | Data class | TDE/KMS | TLS | Masking % | DBA audit to SIEM | Non-prod anonymized | Shared DBA | Open crit patches | Last DBA priv review | Status | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["clusters"]:
+        lines.append(
+            f"| {md(x['db_code'])} | {md(x['db_name'])} | {md(x['db_engine'])} | {md(x['data_class'])} | "
+            f"{x['tde_kms_enabled']} | {x['tls_in_transit_enforced']} | {x['dynamic_masking_pct']} | "
+            f"{x['dba_audit_to_siem']} | {x['nonprod_anonymized']} | {x['shared_dba_accounts']} | "
+            f"{x['open_crit_db_patches']} | {dv(x['last_dba_priv_review_date'])} | {md(x['status'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["clusters"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['db_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Database clusters meet the audited TDE / KMS encryption-at-rest, TLS in transit, dynamic data masking, privileged DBA audit streaming, non-production anonymization, shared DBA account, critical patch and 90-day privileged DBA access review checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/db-security-tde-masking-dba-audit")
+def api_contracts_db_security_tde_masking_dba_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_db_security_tde_masking_dba_audit(
+        data_class=p.get("data_class") or "", status=p.get("status") or "",
+        tde_tls_gap=p.get("tde_tls_gap"),
+        masking_gap=p.get("masking_gap"),
+        dba_audit_gap=p.get("dba_audit_gap"),
+        nonprod_pii_gap=p.get("nonprod_pii_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_db_security_tde_masking_dba_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-db-security-tde-masking-dba-audit.md"'},
         )
     return JSONResponse(rep)

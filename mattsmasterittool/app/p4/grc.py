@@ -2860,6 +2860,26 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_linux_scan_history_low_score_audit", "Linux Scan History Compliance Score Audit", "Linux Compliance & STIG", "/api/v1/compliance/server-linux-scan-history-low-score-audit", lambda: audit_server_linux_scan_history_low_score_audit()),
         ("server_linux_scan_profile_failing_rules_audit", "Linux Active Profile Failing-Rules Audit", "Linux Compliance & STIG", "/api/v1/compliance/server-linux-scan-profile-failing-rules-audit", lambda: audit_server_linux_scan_profile_failing_rules_audit()),
         ("server_syslog_critical_severity_and_asset_audit", "Syslog Critical Severity & Asset Correlation Audit", "Logging & Telemetry Integrity", "/api/v1/compliance/server-syslog-critical-severity-and-asset-audit", lambda: audit_server_syslog_critical_severity_and_asset_audit()),
+        ("server_mir_open_incident_ticket_linkage_audit", "Major Incident Report Ticket Linkage Audit", "Incident Response & MIR", "/api/v1/compliance/server-mir-open-incident-ticket-linkage-audit", lambda: audit_server_mir_open_incident_ticket_linkage_audit()),
+        ("server_mist_connection_tls_and_health_audit", "Juniper Mist Connection TLS & Health Audit", "Cloud Network Security", "/api/v1/compliance/server-mist-connection-tls-and-health-audit", lambda: audit_server_mist_connection_tls_and_health_audit()),
+        ("server_mist_device_cmdb_asset_mapping_audit", "Juniper Mist Device CMDB Mapping Audit", "Asset & CMDB Governance", "/api/v1/compliance/server-mist-device-cmdb-asset-mapping-audit", lambda: audit_server_mist_device_cmdb_asset_mapping_audit()),
+        ("server_meraki_connection_https_webhook_and_health_audit", "Meraki Connection HTTPS & Webhook Security Audit", "Cloud Network Security", "/api/v1/compliance/server-meraki-connection-https-webhook-and-health-audit", lambda: audit_server_meraki_connection_https_webhook_and_health_audit()),
+        ("server_meraki_device_eox_and_offline_audit", "Meraki Device EoX & Operational Health Audit", "Lifecycle & EOL Governance", "/api/v1/compliance/server-meraki-device-eox-and-offline-audit", lambda: audit_server_meraki_device_eox_and_offline_audit()),
+        ("server_meraki_webhook_critical_alert_triage_audit", "Meraki Webhook Critical Alert Triage Audit", "Cloud Network Security", "/api/v1/compliance/server-meraki-webhook-critical-alert-triage-audit", lambda: audit_server_meraki_webhook_critical_alert_triage_audit()),
+        ("server_meraki_log_operation_failure_audit", "Meraki Integration Log Failure Audit", "Logging & Telemetry Integrity", "/api/v1/compliance/server-meraki-log-operation-failure-audit", lambda: audit_server_meraki_log_operation_failure_audit()),
+        ("server_meraki_org_api_and_license_audit", "Meraki Organization API & License Audit", "Cloud Network Security", "/api/v1/compliance/server-meraki-org-api-and-license-audit", lambda: audit_server_meraki_org_api_and_license_audit()),
+        ("server_milestone_digest_delivery_failure_audit", "Milestone Digest Delivery Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-milestone-digest-delivery-failure-audit", lambda: audit_server_milestone_digest_delivery_failure_audit()),
+        ("server_milestone_notice_overdue_and_pending_audit", "Milestone Notice Overdue Backlog Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-milestone-notice-overdue-and-pending-audit", lambda: audit_server_milestone_notice_overdue_and_pending_audit()),
+        ("server_net_intel_asn_unannounced_and_holder_audit", "BGP ASN Cache Announcement & Holder Audit", "External Perimeter & Routing Intel", "/api/v1/compliance/server-net-intel-asn-unannounced-and-holder-audit", lambda: audit_server_net_intel_asn_unannounced_and_holder_audit()),
+        ("server_net_intel_perimeter_bod1801_and_nist80052_audit", "Perimeter BOD 18-01 & NIST 800-52 Audit", "External Perimeter & Routing Intel", "/api/v1/compliance/server-net-intel-perimeter-bod1801-and-nist80052-audit", lambda: audit_server_net_intel_perimeter_bod1801_and_nist80052_audit()),
+        ("server_net_intel_rpki_invalid_and_unknown_roa_audit", "RPKI ROA Validity & Coverage Audit", "External Perimeter & Routing Intel", "/api/v1/compliance/server-net-intel-rpki-invalid-and-unknown-roa-audit", lambda: audit_server_net_intel_rpki_invalid_and_unknown_roa_audit()),
+        ("server_net_intel_tls_nist80052_and_cert_expiry_audit", "Network-Intel TLS NIST 800-52 & Cert Expiry Audit", "Cryptography & TLS Hygiene", "/api/v1/compliance/server-net-intel-tls-nist80052-and-cert-expiry-audit", lambda: audit_server_net_intel_tls_nist80052_and_cert_expiry_audit()),
+        ("server_net_intel_github_release_prerelease_audit", "Upstream GitHub Release Cache Audit", "Supply-Chain & SCRM", "/api/v1/compliance/server-net-intel-github-release-prerelease-audit", lambda: audit_server_net_intel_github_release_prerelease_audit()),
+        ("server_net_intel_mitre_catalog_stix_url_audit", "MITRE ATT&CK STIX Catalog Audit", "Threat & GovCon Intel", "/api/v1/compliance/server-net-intel-mitre-catalog-stix-url-audit", lambda: audit_server_net_intel_mitre_catalog_stix_url_audit()),
+        ("server_netbox_connection_tls_and_health_audit", "NetBox Connection TLS & Health Audit", "DCIM & IPAM Governance", "/api/v1/compliance/server-netbox-connection-tls-and-health-audit", lambda: audit_server_netbox_connection_tls_and_health_audit()),
+        ("server_netbox_device_cmdb_mapping_and_status_audit", "NetBox Device CMDB Mapping & Status Audit", "DCIM & IPAM Governance", "/api/v1/compliance/server-netbox-device-cmdb-mapping-and-status-audit", lambda: audit_server_netbox_device_cmdb_mapping_and_status_audit()),
+        ("server_netbox_ip_address_dns_and_ipam_mapping_audit", "NetBox IP Address Mapping & DNS Hygiene Audit", "DCIM & IPAM Governance", "/api/v1/compliance/server-netbox-ip-address-dns-and-ipam-mapping-audit", lambda: audit_server_netbox_ip_address_dns_and_ipam_mapping_audit()),
+        ("server_netbox_prefix_subnet_mapping_and_status_audit", "NetBox Prefix Subnet Mapping Audit", "DCIM & IPAM Governance", "/api/v1/compliance/server-netbox-prefix-subnet-mapping-and-status-audit", lambda: audit_server_netbox_prefix_subnet_mapping_and_status_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -18724,4 +18744,682 @@ async def api_server_syslog_critical_severity_and_asset_audit(request: Request, 
     data = audit_server_syslog_critical_severity_and_asset_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Syslog Critical Severity & Asset Correlation Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_mir_open_incident_ticket_linkage_audit() -> dict:
+    """Pillar 441: Major Incident Report (MIR) Ticket Linkage & Version Tracking Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, account, title, status, ticket_id, last_version FROM mirs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        st = (r["status"] or "").lower()
+        if st in ("closed", "resolved", "cancelled"):
+            continue
+        res = f"mir:{r['id']}:{r['account'] or 'acct'}"
+        if not r["ticket_id"]:
+            findings.append({"code": "MIR_MISSING_TICKET_LINK", "severity": "high", "resource": res, "detail": f"Open Major Incident Report {res} has no linked ticket_id."})
+        if not (r["last_version"] or "").strip():
+            findings.append({"code": "MIR_NO_PUBLISHED_VERSION", "severity": "medium", "resource": res, "detail": f"Open Major Incident Report {res} has no published update version."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_mir_open_incident_ticket_linkage_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"mirs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 IR-6", "ITIL v4 Major Incident", "SOC 2 CC7.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-mir-open-incident-ticket-linkage-audit")
+async def api_server_mir_open_incident_ticket_linkage_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_mir_open_incident_ticket_linkage_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Major Incident Report Ticket Linkage Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_mist_connection_tls_and_health_audit() -> dict:
+    """Pillar 442: Juniper Mist Cloud Connection TLS Verification & Health Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, scope_key, enabled, base_url, secret_enc, verify_tls, last_test_ok FROM mist_connections ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"mist_conn:{r['id']}:{r['scope_key']}"
+        if not r["verify_tls"]:
+            findings.append({"code": "MIST_CONN_TLS_VERIFY_DISABLED", "severity": "high", "resource": res, "detail": f"Enabled Mist connection {res} disables TLS certificate verification."})
+        if not (r["secret_enc"] or "").strip():
+            findings.append({"code": "MIST_CONN_MISSING_SECRET", "severity": "high", "resource": res, "detail": f"Enabled Mist connection {res} lacks encrypted API secret."})
+        if r["last_test_ok"] == 0:
+            findings.append({"code": "MIST_CONN_HEALTH_FAILED", "severity": "medium", "resource": res, "detail": f"Enabled Mist connection {res} failed its last health test."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_mist_connection_tls_and_health_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"connections_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 IA-5", "CIS v8 12.6"],
+    }
+
+
+@router.get("/api/v1/compliance/server-mist-connection-tls-and-health-audit")
+async def api_server_mist_connection_tls_and_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_mist_connection_tls_and_health_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Juniper Mist Connection TLS & Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_mist_device_cmdb_asset_mapping_audit() -> dict:
+    """Pillar 443: Juniper Mist Discovered Device CMDB Asset-Mapping Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT conn_id, remote_id, asset_id, serial, name, present FROM mist_devices ORDER BY conn_id ASC, remote_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["present"]:
+            continue
+        res = f"mist_dev:{r['conn_id']}:{r['serial'] or r['remote_id']}"
+        if not r["asset_id"]:
+            findings.append({"code": "MIST_DEVICE_UNMAPPED_ASSET", "severity": "medium", "resource": res, "detail": f"Present Mist device {res} is not mapped to a CMDB asset_id."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_mist_device_cmdb_asset_mapping_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"devices_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-8", "CIS v8 1.1", "ISO 27001 A.5.9"],
+    }
+
+
+@router.get("/api/v1/compliance/server-mist-device-cmdb-asset-mapping-audit")
+async def api_server_mist_device_cmdb_asset_mapping_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_mist_device_cmdb_asset_mapping_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Juniper Mist Device CMDB Mapping Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_meraki_connection_https_webhook_and_health_audit() -> dict:
+    """Pillar 444: Meraki Cloud Connection HTTPS, Webhook Token & Health Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, scope_key, enabled, base_url, secret_enc, webhook_on, webhook_token, last_test_ok FROM mk_connections ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"mk_conn:{r['id']}:{r['scope_key']}"
+        url = (r["base_url"] or "").strip().lower()
+        if url and not url.startswith("https://"):
+            findings.append({"code": "MERAKI_CONN_NON_HTTPS", "severity": "high", "resource": res, "detail": f"Enabled Meraki connection {res} uses non-HTTPS base_url ({url})."})
+        if not (r["secret_enc"] or "").strip():
+            findings.append({"code": "MERAKI_CONN_MISSING_SECRET", "severity": "high", "resource": res, "detail": f"Enabled Meraki connection {res} lacks encrypted API key."})
+        if r["webhook_on"] and not (r["webhook_token"] or "").strip():
+            findings.append({"code": "MERAKI_WEBHOOK_MISSING_TOKEN", "severity": "high", "resource": res, "detail": f"Meraki connection {res} enables webhooks without a shared verification token."})
+        if r["last_test_ok"] == 0:
+            findings.append({"code": "MERAKI_CONN_HEALTH_FAILED", "severity": "medium", "resource": res, "detail": f"Meraki connection {res} failed its last connectivity test."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_meraki_connection_https_webhook_and_health_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"connections_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 IA-5", "CIS v8 12.6"],
+    }
+
+
+@router.get("/api/v1/compliance/server-meraki-connection-https-webhook-and-health-audit")
+async def api_server_meraki_connection_https_webhook_and_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_meraki_connection_https_webhook_and_health_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Meraki Connection HTTPS & Webhook Security Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_meraki_device_eox_and_offline_audit() -> dict:
+    """Pillar 445: Meraki Device End-of-Support (EoX), Offline & Asset-Mapping Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT conn_id, serial, name, model, eox_status, status, asset_id, present FROM mk_devices ORDER BY conn_id ASC, serial ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["present"]:
+            continue
+        res = f"mk_dev:{r['conn_id']}:{r['serial']}:{r['name'] or r['model'] or 'dev'}"
+        eox = (r["eox_status"] or "").lower()
+        if any(w in eox for w in ("eol", "eos", "end_of_support", "unsupported")):
+            findings.append({"code": "MERAKI_DEVICE_EOX_UNSUPPORTED", "severity": "high", "resource": res, "detail": f"Meraki device {res} has EoX status={r['eox_status']}."})
+        if (r["status"] or "").lower() in ("offline", "alerting", "dormant"):
+            findings.append({"code": "MERAKI_DEVICE_OFFLINE_OR_ALERTING", "severity": "medium", "resource": res, "detail": f"Meraki device {res} is in status={r['status']}."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_meraki_device_eox_and_offline_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"devices_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SA-22", "CIS v8 1.1", "PCI DSS 6.3.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-meraki-device-eox-and-offline-audit")
+async def api_server_meraki_device_eox_and_offline_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_meraki_device_eox_and_offline_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Meraki Device EoX & Operational Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_meraki_webhook_critical_alert_triage_audit() -> dict:
+    """Pillar 446: Meraki Inbound Webhook Critical-Alert Triage & Alert-Linkage Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, alert_type, level, serial, mmit_alert_id, digested FROM mk_hooks ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"mk_hook:{r['id']}:{r['alert_type'] or 'alert'}:{r['serial'] or 'dev'}"
+        lvl = (r["level"] or "").lower()
+        if lvl in ("critical", "high", "error") and not r["mmit_alert_id"]:
+            findings.append({"code": "MERAKI_CRITICAL_HOOK_UNLINKED", "severity": "high", "resource": res, "detail": f"Critical Meraki webhook event {res} has no linked mmit_alert_id."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_meraki_webhook_critical_alert_triage_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"hooks_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SI-4", "SOC 2 CC7.2", "ISO 27001 A.8.16"],
+    }
+
+
+@router.get("/api/v1/compliance/server-meraki-webhook-critical-alert-triage-audit")
+async def api_server_meraki_webhook_critical_alert_triage_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_meraki_webhook_critical_alert_triage_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Meraki Webhook Critical Alert Triage Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_meraki_log_operation_failure_audit() -> dict:
+    """Pillar 447: Meraki Cloud Integration Audit-Log Operation Failure Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, action, ok, status, message FROM mk_log ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"mk_log:{r['id']}:{r['action'] or 'op'}"
+        code = int(r["status"] or 0)
+        if r["ok"] == 0 or code >= 400:
+            findings.append({"code": "MERAKI_LOG_OPERATION_FAILED", "severity": "high", "resource": res, "detail": f"Meraki integration action {res} failed (ok={r['ok']}, http={code})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_meraki_log_operation_failure_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"logs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 AU-6", "SOC 2 CC7.2", "ISO 27001 A.8.15"],
+    }
+
+
+@router.get("/api/v1/compliance/server-meraki-log-operation-failure-audit")
+async def api_server_meraki_log_operation_failure_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_meraki_log_operation_failure_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Meraki Integration Log Failure Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_meraki_org_api_and_license_audit() -> dict:
+    """Pillar 448: Meraki Organization API Enablement & License-Error Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT conn_id, meraki_org_id, name, api_enabled, license_msg FROM mk_orgs ORDER BY conn_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"mk_org:{r['conn_id']}:{r['meraki_org_id']}:{r['name'] or 'org'}"
+        if r["api_enabled"] == 0:
+            findings.append({"code": "MERAKI_ORG_API_DISABLED", "severity": "medium", "resource": res, "detail": f"Meraki organization {res} has API access disabled."})
+        lm = (r["license_msg"] or "").lower()
+        if any(w in lm for w in ("expired", "violation", "error", "warning", "grace")):
+            findings.append({"code": "MERAKI_ORG_LICENSE_ISSUE", "severity": "high", "resource": res, "detail": f"Meraki organization {res} reported license issue: {r['license_msg']}."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_meraki_org_api_and_license_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"orgs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SA-22", "SOC 2 A1.1", "ITAM License Governance"],
+    }
+
+
+@router.get("/api/v1/compliance/server-meraki-org-api-and-license-audit")
+async def api_server_meraki_org_api_and_license_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_meraki_org_api_and_license_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Meraki Organization API & License Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_milestone_digest_delivery_failure_audit() -> dict:
+    """Pillar 449: Milestone Notification Digest Delivery & Stuck-Claim Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, day, state, items, sent_ts FROM ms_digests ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"ms_digest:{r['id']}:{r['day']}"
+        st = (r["state"] or "").lower()
+        if st in ("failed", "error"):
+            findings.append({"code": "MILESTONE_DIGEST_FAILED", "severity": "high", "resource": res, "detail": f"Milestone digest {res} failed delivery (state={st})."})
+        elif st == "claimed" and not (r["sent_ts"] or "").strip():
+            findings.append({"code": "MILESTONE_DIGEST_UNSENT", "severity": "medium", "resource": res, "detail": f"Milestone digest {res} remains claimed without sent_ts."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_milestone_digest_delivery_failure_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"digests_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-7", "SOC 2 CC7.3", "ISO 27001 A.5.24"],
+    }
+
+
+@router.get("/api/v1/compliance/server-milestone-digest-delivery-failure-audit")
+async def api_server_milestone_digest_delivery_failure_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_milestone_digest_delivery_failure_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Milestone Digest Delivery Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_milestone_notice_overdue_and_pending_audit() -> dict:
+    """Pillar 450: Compliance & Renewal Milestone Notice Overdue Backlog Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, kind, obj_id, due_date, milestone, days_left, state FROM ms_notices ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        st = (r["state"] or "").lower()
+        if st in ("sent", "closed", "resolved", "dismissed"):
+            continue
+        res = f"ms_notice:{r['id']}:{r['kind']}:{r['obj_id']}:{r['milestone']}"
+        dl = r["days_left"]
+        if dl is not None and int(dl) < 0:
+            findings.append({"code": "MILESTONE_NOTICE_OVERDUE", "severity": "high", "resource": res, "detail": f"Milestone notice {res} is overdue by {abs(int(dl))} days (state={st})."})
+        elif st in ("failed", "error"):
+            findings.append({"code": "MILESTONE_NOTICE_FAILED", "severity": "high", "resource": res, "detail": f"Milestone notice {res} failed processing (state={st})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_milestone_notice_overdue_and_pending_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"notices_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-7", "FedRAMP ConMon", "SOC 2 CC7.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-milestone-notice-overdue-and-pending-audit")
+async def api_server_milestone_notice_overdue_and_pending_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_milestone_notice_overdue_and_pending_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Milestone Notice Overdue Backlog Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_net_intel_asn_unannounced_and_holder_audit() -> dict:
+    """Pillar 451: BGP ASN Cache Unannounced-Origin & Missing-Holder Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT asn, holder, announced, prefix_count FROM net_intel_asn_cache ORDER BY asn ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"asn:{r['asn']}"
+        if not r["announced"]:
+            findings.append({"code": "ASN_NOT_ANNOUNCED", "severity": "medium", "resource": res, "detail": f"Tracked ASN {res} has no announced prefixes in routing intel."})
+        if not (r["holder"] or "").strip():
+            findings.append({"code": "ASN_MISSING_HOLDER", "severity": "low", "resource": res, "detail": f"Tracked ASN {res} lacks registered holder metadata."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_net_intel_asn_unannounced_and_holder_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"asns_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-189 BGP", "MANRS Routing Security", "RFC 6480"],
+    }
+
+
+@router.get("/api/v1/compliance/server-net-intel-asn-unannounced-and-holder-audit")
+async def api_server_net_intel_asn_unannounced_and_holder_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_net_intel_asn_unannounced_and_holder_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("BGP ASN Cache Announcement & Holder Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_net_intel_perimeter_bod1801_and_nist80052_audit() -> dict:
+    """Pillar 452: External Perimeter BOD 18-01, NIST SP 800-52 & OWASP Baseline Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT domain, overall_score, overall_grade, bod_18_01_compliant, nist_800_52_compliant, owasp_baseline_pass FROM net_intel_perimeter_audit_cache ORDER BY domain ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"perimeter:{r['domain']}"
+        if not r["bod_18_01_compliant"]:
+            findings.append({"code": "PERIMETER_BOD_18_01_FAIL", "severity": "high", "resource": res, "detail": f"External domain {res} fails CISA BOD 18-01 compliance (grade={r['overall_grade']})."})
+        if not r["nist_800_52_compliant"]:
+            findings.append({"code": "PERIMETER_NIST_800_52_FAIL", "severity": "high", "resource": res, "detail": f"External domain {res} fails NIST SP 800-52 TLS compliance."})
+        if not r["owasp_baseline_pass"]:
+            findings.append({"code": "PERIMETER_OWASP_BASELINE_FAIL", "severity": "medium", "resource": res, "detail": f"External domain {res} fails OWASP HTTP header baseline."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_net_intel_perimeter_bod1801_and_nist80052_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"domains_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["CISA BOD 18-01", "NIST SP 800-52r2", "OWASP Secure Headers"],
+    }
+
+
+@router.get("/api/v1/compliance/server-net-intel-perimeter-bod1801-and-nist80052-audit")
+async def api_server_net_intel_perimeter_bod1801_and_nist80052_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_net_intel_perimeter_bod1801_and_nist80052_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Perimeter BOD 18-01 & NIST 800-52 Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_net_intel_rpki_invalid_and_unknown_roa_audit() -> dict:
+    """Pillar 453: RPKI Route Origin Validation (ROV) Invalid & Unknown ROA Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT asn, prefix, status FROM net_intel_rpki_cache ORDER BY asn ASC, prefix ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"rpki:AS{r['asn']}:{r['prefix']}"
+        st = (r["status"] or "").lower()
+        if st.startswith("invalid"):
+            findings.append({"code": "RPKI_ROA_INVALID", "severity": "high", "resource": res, "detail": f"Prefix {res} has RPKI status={st} (route hijack or ROA mismatch risk)."})
+        elif st in ("unknown", "not-found", "not_found"):
+            findings.append({"code": "RPKI_ROA_NOT_FOUND", "severity": "medium", "resource": res, "detail": f"Prefix {res} has no covering RPKI ROA (status={st})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_net_intel_rpki_invalid_and_unknown_roa_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"prefixes_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["RFC 6811 RPKI ROV", "NIST SP 800-189", "MANRS"],
+    }
+
+
+@router.get("/api/v1/compliance/server-net-intel-rpki-invalid-and-unknown-roa-audit")
+async def api_server_net_intel_rpki_invalid_and_unknown_roa_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_net_intel_rpki_invalid_and_unknown_roa_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("RPKI ROA Validity & Coverage Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_net_intel_tls_nist80052_and_cert_expiry_audit() -> dict:
+    """Pillar 454: Network-Intel TLS Endpoint NIST SP 800-52 & Cert Expiry Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT host, port, tls_version, days_remaining, nist_800_52_compliant, grade FROM net_intel_tls_audit_cache ORDER BY host ASC, port ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"tls:{r['host']}:{r['port']}"
+        if not r["nist_800_52_compliant"]:
+            findings.append({"code": "TLS_ENDPOINT_NIST_800_52_FAIL", "severity": "high", "resource": res, "detail": f"TLS endpoint {res} ({r['tls_version']}, grade={r['grade']}) fails NIST SP 800-52."})
+        if int(r["days_remaining"] or 0) <= 0:
+            findings.append({"code": "TLS_ENDPOINT_CERT_EXPIRED", "severity": "high", "resource": res, "detail": f"TLS endpoint {res} presents an expired certificate."})
+        elif int(r["days_remaining"] or 0) <= 30:
+            findings.append({"code": "TLS_ENDPOINT_CERT_EXPIRING_SOON", "severity": "medium", "resource": res, "detail": f"TLS endpoint {res} certificate expires in {r['days_remaining']} days."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_net_intel_tls_nist80052_and_cert_expiry_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"endpoints_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-52r2", "PCI DSS 4.2.1", "CISA BOD 18-01"],
+    }
+
+
+@router.get("/api/v1/compliance/server-net-intel-tls-nist80052-and-cert-expiry-audit")
+async def api_server_net_intel_tls_nist80052_and_cert_expiry_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_net_intel_tls_nist80052_and_cert_expiry_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Network-Intel TLS NIST 800-52 & Cert Expiry Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_net_intel_github_release_prerelease_audit() -> dict:
+    """Pillar 455: Upstream GitHub Release Cache Prerelease & Tag-Metadata Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT repo, tag_name, html_url, prerelease FROM net_intel_github_release_cache ORDER BY repo ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"gh_release:{r['repo']}"
+        if not (r["tag_name"] or "").strip():
+            findings.append({"code": "GH_RELEASE_MISSING_TAG", "severity": "medium", "resource": res, "detail": f"Tracked upstream repo {res} has empty release tag_name."})
+        if r["prerelease"]:
+            findings.append({"code": "GH_RELEASE_TRACKING_PRERELEASE", "severity": "low", "resource": res, "detail": f"Tracked upstream repo {res} latest cached tag {r['tag_name']} is a prerelease."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_net_intel_github_release_prerelease_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"repos_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-161 SCRM", "SLSA Supply Chain", "CIS v8 2.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-net-intel-github-release-prerelease-audit")
+async def api_server_net_intel_github_release_prerelease_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_net_intel_github_release_prerelease_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Upstream GitHub Release Cache Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_net_intel_mitre_catalog_stix_url_audit() -> dict:
+    """Pillar 456: MITRE ATT&CK STIX Catalog HTTPS & Version-Metadata Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT collection_id, name, version, stix_url FROM net_intel_mitre_catalog_cache ORDER BY collection_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"mitre_cat:{r['collection_id']}:{r['name']}"
+        url = (r["stix_url"] or "").strip().lower()
+        if url and not url.startswith("https://"):
+            findings.append({"code": "MITRE_STIX_NON_HTTPS", "severity": "high", "resource": res, "detail": f"MITRE catalog {res} uses non-HTTPS stix_url ({url})."})
+        if not (r["version"] or "").strip():
+            findings.append({"code": "MITRE_CATALOG_MISSING_VERSION", "severity": "low", "resource": res, "detail": f"MITRE catalog {res} lacks version metadata."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_net_intel_mitre_catalog_stix_url_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"collections_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["MITRE ATT&CK STIX 2.1", "NIST SP 800-53 SI-5", "NIST SP 800-53 SC-8"],
+    }
+
+
+@router.get("/api/v1/compliance/server-net-intel-mitre-catalog-stix-url-audit")
+async def api_server_net_intel_mitre_catalog_stix_url_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_net_intel_mitre_catalog_stix_url_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("MITRE ATT&CK STIX Catalog Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_netbox_connection_tls_and_health_audit() -> dict:
+    """Pillar 457: NetBox DCIM/IPAM Connection HTTPS, TLS-Verify & Health Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, scope_key, enabled, base_url, secret_enc, verify_tls, last_test_ok FROM netbox_connections ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"netbox_conn:{r['id']}:{r['scope_key']}"
+        url = (r["base_url"] or "").strip().lower()
+        if url and not url.startswith("https://"):
+            findings.append({"code": "NETBOX_CONN_NON_HTTPS", "severity": "high", "resource": res, "detail": f"Enabled NetBox connection {res} uses non-HTTPS base_url ({url})."})
+        if not r["verify_tls"]:
+            findings.append({"code": "NETBOX_CONN_TLS_VERIFY_DISABLED", "severity": "high", "resource": res, "detail": f"Enabled NetBox connection {res} disables TLS verification."})
+        if not (r["secret_enc"] or "").strip():
+            findings.append({"code": "NETBOX_CONN_MISSING_SECRET", "severity": "high", "resource": res, "detail": f"Enabled NetBox connection {res} lacks encrypted API token."})
+        if r["last_test_ok"] == 0:
+            findings.append({"code": "NETBOX_CONN_HEALTH_FAILED", "severity": "medium", "resource": res, "detail": f"Enabled NetBox connection {res} failed its last health test."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_netbox_connection_tls_and_health_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"connections_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 CM-8", "CIS v8 1.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-netbox-connection-tls-and-health-audit")
+async def api_server_netbox_connection_tls_and_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_netbox_connection_tls_and_health_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("NetBox Connection TLS & Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_netbox_device_cmdb_mapping_and_status_audit() -> dict:
+    """Pillar 458: NetBox Synced Device CMDB Asset-Mapping & Failed-Status Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT conn_id, remote_id, asset_id, name, status, present FROM netbox_devices ORDER BY conn_id ASC, remote_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["present"]:
+            continue
+        res = f"netbox_dev:{r['conn_id']}:{r['name'] or r['remote_id']}"
+        if not r["asset_id"]:
+            findings.append({"code": "NETBOX_DEVICE_UNMAPPED_ASSET", "severity": "medium", "resource": res, "detail": f"Present NetBox device {res} has no mapped CMDB asset_id."})
+        if (r["status"] or "").lower() in ("failed", "offline"):
+            findings.append({"code": "NETBOX_DEVICE_FAILED_STATUS", "severity": "high", "resource": res, "detail": f"NetBox device {res} is marked status={r['status']}."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_netbox_device_cmdb_mapping_and_status_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"devices_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-8", "CIS v8 1.1", "ISO 27001 A.5.9"],
+    }
+
+
+@router.get("/api/v1/compliance/server-netbox-device-cmdb-mapping-and-status-audit")
+async def api_server_netbox_device_cmdb_mapping_and_status_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_netbox_device_cmdb_mapping_and_status_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("NetBox Device CMDB Mapping & Status Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_netbox_ip_address_dns_and_ipam_mapping_audit() -> dict:
+    """Pillar 459: NetBox Synced IP Address IPAM-Mapping & DNS Hygiene Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT conn_id, remote_id, ip_addr_id, address, dns_name, status, present FROM netbox_ip_addresses ORDER BY conn_id ASC, remote_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["present"]:
+            continue
+        res = f"netbox_ip:{r['conn_id']}:{r['address'] or r['remote_id']}"
+        if not r["ip_addr_id"]:
+            findings.append({"code": "NETBOX_IP_UNMAPPED_IPAM", "severity": "medium", "resource": res, "detail": f"Present NetBox IP {res} is not mapped to local ip_addr_id."})
+        if (r["status"] or "").lower() == "active" and not (r["dns_name"] or "").strip():
+            findings.append({"code": "NETBOX_ACTIVE_IP_MISSING_DNS", "severity": "low", "resource": res, "detail": f"Active NetBox IP {res} has no dns_name recorded."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_netbox_ip_address_dns_and_ipam_mapping_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"ips_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-8", "CIS v8 1.2", "IPAM Governance"],
+    }
+
+
+@router.get("/api/v1/compliance/server-netbox-ip-address-dns-and-ipam-mapping-audit")
+async def api_server_netbox_ip_address_dns_and_ipam_mapping_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_netbox_ip_address_dns_and_ipam_mapping_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("NetBox IP Address Mapping & DNS Hygiene Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_netbox_prefix_subnet_mapping_and_status_audit() -> dict:
+    """Pillar 460: NetBox Synced Prefix Subnet-Mapping & Deprecated-Prefix Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT conn_id, remote_id, subnet_id, prefix, status, present FROM netbox_prefixes ORDER BY conn_id ASC, remote_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["present"]:
+            continue
+        res = f"netbox_prefix:{r['conn_id']}:{r['prefix'] or r['remote_id']}"
+        if not r["subnet_id"]:
+            findings.append({"code": "NETBOX_PREFIX_UNMAPPED_SUBNET", "severity": "medium", "resource": res, "detail": f"Present NetBox prefix {res} is not mapped to local subnet_id."})
+        if (r["status"] or "").lower() in ("deprecated", "retired"):
+            findings.append({"code": "NETBOX_PREFIX_DEPRECATED", "severity": "low", "resource": res, "detail": f"Present NetBox prefix {res} is marked status={r['status']}."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_netbox_prefix_subnet_mapping_and_status_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"prefixes_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-8", "CIS v8 12.1", "IPAM Governance"],
+    }
+
+
+@router.get("/api/v1/compliance/server-netbox-prefix-subnet-mapping-and-status-audit")
+async def api_server_netbox_prefix_subnet_mapping_and_status_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_netbox_prefix_subnet_mapping_and_status_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("NetBox Prefix Subnet Mapping Audit", data), media_type="text/markdown")
     return data

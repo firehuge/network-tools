@@ -545,6 +545,26 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-mcp-outbound-server-tls-and-auth-audit` | `compliance:read` | Audit outbound MCP servers for HTTPS transport, authentication enforcement, and sync health |
 | `GET /api/v1/compliance/server-mcp-pull-record-integrity-and-url-audit` | `compliance:read` | Audit MCP pull records for HTTPS URLs, identity, and raw JSON |
 | `GET /api/v1/compliance/server-mcp-pull-run-failure-and-error-audit` | `compliance:read` | Audit outbound MCP pull runs for failures and recorded error telemetry |
+| `GET /api/v1/compliance/server-meraki-connection-https-webhook-and-health-audit` | `compliance:read` | Audit enabled Meraki connections for HTTPS, API secrets, webhook tokens, and health |
+| `GET /api/v1/compliance/server-meraki-device-eox-and-offline-audit` | `compliance:read` | Audit Meraki devices for end-of-support hardware and offline/alerting states |
+| `GET /api/v1/compliance/server-meraki-log-operation-failure-audit` | `compliance:read` | Audit Meraki integration logs for failed API operations and HTTP errors |
+| `GET /api/v1/compliance/server-meraki-org-api-and-license-audit` | `compliance:read` | Audit Meraki organizations for disabled API access and licensing warnings |
+| `GET /api/v1/compliance/server-meraki-webhook-critical-alert-triage-audit` | `compliance:read` | Audit Meraki webhook critical events for alert linkage and triage |
+| `GET /api/v1/compliance/server-milestone-digest-delivery-failure-audit` | `compliance:read` | Audit milestone notification digests for delivery failures and stuck claims |
+| `GET /api/v1/compliance/server-milestone-notice-overdue-and-pending-audit` | `compliance:read` | Audit compliance and renewal milestone notices for overdue or failed items |
+| `GET /api/v1/compliance/server-mir-open-incident-ticket-linkage-audit` | `compliance:read` | Audit open Major Incident Reports for ticket linkage and published versions |
+| `GET /api/v1/compliance/server-mist-connection-tls-and-health-audit` | `compliance:read` | Audit enabled Juniper Mist connections for TLS verification, secrets, and health |
+| `GET /api/v1/compliance/server-mist-device-cmdb-asset-mapping-audit` | `compliance:read` | Audit discovered Juniper Mist devices for CMDB asset correlation |
+| `GET /api/v1/compliance/server-net-intel-asn-unannounced-and-holder-audit` | `compliance:read` | Audit cached BGP ASNs for unannounced origins and missing holder metadata |
+| `GET /api/v1/compliance/server-net-intel-github-release-prerelease-audit` | `compliance:read` | Audit cached upstream GitHub releases for missing tags and prerelease tracking |
+| `GET /api/v1/compliance/server-net-intel-mitre-catalog-stix-url-audit` | `compliance:read` | Audit cached MITRE ATT&CK STIX catalogs for HTTPS transport and version metadata |
+| `GET /api/v1/compliance/server-net-intel-perimeter-bod1801-and-nist80052-audit` | `compliance:read` | Audit external domains for CISA BOD 18-01, NIST SP 800-52, and OWASP baseline |
+| `GET /api/v1/compliance/server-net-intel-rpki-invalid-and-unknown-roa-audit` | `compliance:read` | Audit cached RPKI prefix checks for invalid or missing Route Origin Authorizations |
+| `GET /api/v1/compliance/server-net-intel-tls-nist80052-and-cert-expiry-audit` | `compliance:read` | Audit external TLS endpoints for NIST SP 800-52 compliance and certificate expiry |
+| `GET /api/v1/compliance/server-netbox-connection-tls-and-health-audit` | `compliance:read` | Audit enabled NetBox connections for HTTPS, TLS verification, tokens, and health |
+| `GET /api/v1/compliance/server-netbox-device-cmdb-mapping-and-status-audit` | `compliance:read` | Audit NetBox devices for CMDB asset correlation and failed/offline states |
+| `GET /api/v1/compliance/server-netbox-ip-address-dns-and-ipam-mapping-audit` | `compliance:read` | Audit NetBox IP addresses for local IPAM correlation and DNS name hygiene |
+| `GET /api/v1/compliance/server-netbox-prefix-subnet-mapping-and-status-audit` | `compliance:read` | Audit NetBox prefixes for local subnet correlation and deprecated status |
 | `GET /api/v1/compliance/server-pam-checkout-overdue-and-ticket-audit` | `compliance:read` | PAM overdue active checkout, missing ticket/reason & excessive secret reveals audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-patch-job-failure-and-change-link-audit` | `compliance:read` | Server patch_jobs failure exit_code & missing CAB change_id audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-patch-window-maintenance-hygiene-audit` | `compliance:read` | Server multi-CVE unscheduled patch backlog & stalled Ansible playbook queue audit (JSON or Markdown) |
@@ -638,6 +658,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/cyber-insurance-liability-audit` | `compliance:read` | Enterprise & GovCon cyber insurance, contractual liability cap & underwriting warranty auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/cyber-insurance-underwriting-audit` | `compliance:read` | Cyber Insurance Policy Underwriting Readiness, Ransomware Control Attestation & Sublimit / Warranty-Risk auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/data-rights-ip-audit` | `compliance:read` | FAR 52.227 / DFARS 252.227-7013 & 7014 intellectual property, technical data rights (GPR/LR/RR), pre-award assertions & SBIR data protection auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/db-security-tde-masking-dba-audit` | `compliance:read` | Enterprise Database Security, TDE Encryption-at-Rest, Dynamic Data Masking, Privileged DBA Audit-Logging & Non-Prod PII Anonymization Governance auditor (NIST SP 800-53 SC-28 / AU-9 / AC-6 / PCI DSS v4.0 Req 3.5 / 10.2 / HIPAA 164.312(a)(2)(iv) / (b) / SOX ITGC DB Access / DISA Database STIG) (JSON or Markdown) |
 | `GET /api/v1/contracts/dcaa-timekeeping-audit` | `compliance:read` | DCAA timekeeping, labor distribution, floor-check & uncompensated overtime (FAR 52.237-10) compliance auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/dora-ict-tlpt-register-audit` | `compliance:read` | EU DORA (Regulation 2022/2554) Digital Operational Resilience Act ICT Third-Party Register of Information (RoI), TLPT & Major ICT Incident Readiness auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/dr-failover-immutable-rto-rpo-audit` | `compliance:read` | Enterprise DR Failover Drill, Immutable Air-Gapped Backup & RTO/RPO SLA Compliance auditor (NIST SP 800-34 / FFIEC BCM / EU DORA Art. 11-12 / ISO 27031 / SOC 2 A1.2) (JSON or Markdown) |
@@ -834,6 +855,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/backup-airgap-vault-isolation/audit` | `compliance:read` | Audit immutable backup cyber-vaults for pull-only replication, zero prod inbound, non-AD auth & <=90d restore drills |
 | `POST /api/v1/network/bastion-jumpbox-pam-session/audit` | `compliance:read` | Audit PAM bastions for zero direct SSH/RDP, JIT ephemeral creds, immutable recording & break-glass |
 | `POST /api/v1/network/bastion-ssh-ca-session-rec-audit/audit` | `compliance:read` | Audit network bastions/jump-hosts for <=8h ephemeral SSH-CA certs, FIDO2 MFA+JIT approval, immutable session recording & zero direct prod SSH/RDP |
+| `POST /api/v1/network/bcp38-urpf-antispoof-sec/audit` | `compliance:read` | Enterprise BCP 38 / Strict uRPF (RFC 3704 / RFC 8704 EFP-uRPF) Anti-Spoofing Edge Firewall Auditor |
 | `POST /api/v1/network/bgp-bmp-rfc7854-adjribin-hijack-sec/audit` | `compliance:read` | Audit BGP Monitoring Protocol (BMP / RFC 7854 & RFC 8671) pre-policy Adj-RIB-In streaming, encrypted OOB collector transport & real-time route-hijack alerting |
 | `POST /api/v1/network/bgp-flowspec-rtbh-ddos-edge-sec/audit` | `compliance:read` | Audit BGP border routers for RFC 8955 FlowSpec & RFC 7999 RTBH filtering, origin-validation + TCAM caps, ingress uRPF/BCP38 anti-spoofing & automated <15s telemetry mitigation |
 | `POST /api/v1/network/bgp-flowspec-rtbh-ddos/audit` | `compliance:read` | Audit BGP FlowSpec, RFC 7999 RTBH & volumetric DDoS scrubbing edges against RFC 8955 & CISA DDoS guidance |
@@ -954,6 +976,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/erp-sap-financial-enclave/audit` | `compliance:read` | Audit SOX financial ERP enclaves for dedicated zone, SNC/TLS RFC encryption, zero internet, DMZ MFT & PAM bastion |
 | `POST /api/v1/network/evpn-mpls-esi-multihoming-sec/audit` | `compliance:read` | Enterprise BGP EVPN-MPLS / Multihoming ESI (RFC 7432) & Split-Horizon Loop-Guard Firewall Auditor |
 | `POST /api/v1/network/evpn-vxlan-fabric/audit` | `compliance:read` | Audit data-center spine-leaf, EVPN-VXLAN & overlay fabric security (NIST SC-7/SC-8 / RFC 7432) |
+| `POST /api/v1/network/evpn-vxlan-symmetric-irb-sec/audit` | `compliance:read` | Enterprise EVPN-VXLAN Symmetric IRB (RFC 9135) & Type-5 VRF Route-Leaking Microsegmentation Auditor |
 | `POST /api/v1/network/evpn-vxlan-vtep-mac-mobility-sec/audit` | `compliance:read` | Data-Center EVPN-VXLAN Fabric (Rogue VTEP, MAC-Mobility Spoofing, ARP-Suppression & BUM Storm Guard) Auditor |
 | `POST /api/v1/network/ew-ransomware-lateral-killswitch/audit` | `compliance:read` | Audit east-west ransomware containment for workstation SMB/RDP blocking, Tier-0 AD/hypervisor isolation, air-gapped backup repos & drilled killswitches |
 | `POST /api/v1/network/executive-boardroom-scorecard/generate` | `compliance:read` | CISO & Boardroom 100-Domain Enterprise Network Security Executive Scorecard across 8 risk categories |
@@ -968,6 +991,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/fw-rulebase-hitcount-shadow-cleanup/audit` | `compliance:read` | Audit firewall rulebases for zero any-any edge permits, 90-day zero-hit rule pruning, shadowed-rule cleanup & ticket/expiry exception tagging |
 | `POST /api/v1/network/fw-rulebase-shadow-unused-hygiene/audit` | `compliance:read` | Audit firewall rulebases for shadowed rules, 90-day unused hit-count pruning, zero unapproved any-any permits & semi-annual owner recertification |
 | `POST /api/v1/network/fw-syslog-tls-rfc5425-pipeline/audit` | `compliance:read` | Audit firewall logging pipelines for RFC 5425 Syslog-over-mTLS, persistent disk-spool buffers, <100ms NTP sync & <15m SIEM silence alerts |
+| `POST /api/v1/network/geneve-nsh-sfc-overlay-sec/audit` | `compliance:read` | Enterprise Geneve (RFC 8926) & Service Function Chaining (NSH RFC 8300) Data-Center Overlay Firewall Auditor |
 | `POST /api/v1/network/gnmi-netconf-telemetry/audit` | `compliance:read` | Audit model-driven streaming telemetry (gNMI / gRPC) & NETCONF/RESTCONF security against RFC 6242/8040/8341 |
 | `POST /api/v1/network/govcloud-privatelink-interconnect/audit` | `compliance:read` | Audit GovCloud PrivateLink, Direct Connect & ExpressRoute interconnect security against FedRAMP High |
 | `POST /api/v1/network/graphql-grpc-schema-waf/audit` | `compliance:read` | Audit API gateways for positive OpenAPI/Protobuf schema WAF, GraphQL depth caps, BOLA rate limits & gRPC mTLS |
@@ -1297,6 +1321,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/wan-optical-l1-encrypt-diversity/audit` | `compliance:read` | Audit carrier WAN & DWDM circuits for L1 OTN AES-256 / MACsec encryption, KMZ-verified physical path diversity, sub-second BFD & BGP auth |
 | `POST /api/v1/network/webhook-egress-ssrf-signing/audit` | `compliance:read` | Audit outbound webhook dispatchers for post-DNS SSRF blocking, HMAC/mTLS signing, FQDN allowlists & strict TLS |
 | `POST /api/v1/network/webrtc-turn-media-perimeter/audit` | `compliance:read` | Audit WebRTC TURN/STUN & real-time media-relay perimeter security against RFC 8656 & NIST SC-7/SC-8 |
+| `POST /api/v1/network/webrtc-turn-tls-dtls13-sec/audit` | `compliance:read` | Enterprise WebRTC / TURN-TLS (RFC 8656) & DTLS 1.3 (RFC 9147) Media-Relay Perimeter Firewall Auditor |
 | `POST /api/v1/network/wifi-8021x-radsec-passpoint-wips-sec/audit` | `compliance:read` | Enterprise Wi-Fi 802.1X / RadSec (RFC 6614), Passpoint (Hotspot 2.0) & Rogue Evil-Twin WIPS Auditor |
 | `POST /api/v1/network/wifi-wpa3-eaptls-pmf-wips-guard/audit` | `compliance:read` | Audit corporate Wi-Fi 6E/7 fleets for WPA3-Enterprise EAP-TLS certs, 802.11w PMF required, WIPS rogue-AP auto-containment & dynamic VLAN role isolation |
 | `POST /api/v1/network/wifi-wpa3/audit` | `compliance:read` | Audit enterprise Wi-Fi & WPA3-Enterprise WLAN security against NIST SP 800-153 & PCI-DSS 4.0 |

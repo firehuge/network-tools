@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 18.7.0-beta.1 (2026-12-25) — 560 Combined Posture (460 Server + 100 Network), DB TDE/Masking Auditor & BCP38/DTLS 1.3/Geneve/SymIRB Suite
+
+### Highlights
+- **Enterprise Server Posture 450p & 460p Milestones (`v1850-server-posture-450p-milestone` + `v1860-server-posture-460p-milestone`):**
+  - Added Server Posture Pillars 441–460, advancing MMIT to **560 Combined Posture Domains & Pillars (460 Server + 100 Network)**.
+- **Enterprise Database Security, TDE, Dynamic Data Masking & DBA Privilege Auditor (`v1850-db-security-tde-masking-dba-audit`):**
+  - Added database TDE, masking, DBA privilege separation, and audit logging governance auditor with demo seeding.
+- **BCP38, DTLS 1.3, Geneve Overlay & EVPN Symmetric IRB Suite (`v1860-fw-bcp38-dtls13-geneve-symirb-suite`, `FWV80A`–`FWV80D`):**
+  - Added four enterprise network/firewall auditors covering BCP38/uRPF ingress filtering, DTLS 1.3 transport hardening, Geneve overlay segmentation, and EVPN Symmetric IRB route-leaking defense.
+
 ## 18.6.0-beta.1 (2026-12-25) — Kubernetes NSA/CISA Admission Auditor & SyncE / MPTCP / IGP Auth / BGP LLGR Suite
 
 ### Highlights
