@@ -954,6 +954,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ai-llm-mcp-agent-egress-firewall/audit` | `compliance:read` | Audit AI/LLM/MCP agent egress gateways for approved model FQDN allowlists, inline prompt DLP, SSRF RFC1918/IMDS blocks & MCP mTLS/OAuth2 |
 | `POST /api/v1/network/ai-llm-mcp-egress-gateway/audit` | `compliance:read` | Audit AI/LLM inference & MCP egress gateway micro-perimeter against NIST AI RMF & OWASP LLM Top 10 |
 | `POST /api/v1/network/ai-rdma-rocev2-fabric/audit` | `compliance:read` | Audit AI / HPC Data-Center RDMA (RoCEv2) & InfiniBand fabric security against NIST SC-7/SC-8/SC-5 |
+| `POST /api/v1/network/amt-rfc7450-mtrace2-multicast-leak-sec/audit` | `compliance:read` | Enterprise AMT (RFC 7450) Automatic Multicast Tunneling & Mtrace2 (RFC 8487) Topology-Leakage Guard |
 | `POST /api/v1/network/anycast-ddos-scrubbing-gre-pni-sec/audit` | `compliance:read` | Audit BGP Anycast DDoS scrubbing (Magic Transit/Prolexic/Radware) for always-on/sub-30s diversion, origin anti-bypass ACLs, redundant GRE/PNI return tunnels & quarterly drills |
 | `POST /api/v1/network/anycast-ddos-scrubbing-gre-return/audit` | `compliance:read` | Audit Anycast BGP DDoS scrubbing for auto-diversion, origin bypass ACLs, redundant GRE/IPsec return tunnels & RPKI ROAs |
 | `POST /api/v1/network/anycast-dns-bgp-ecmp-dr-sec/audit` | `compliance:read` | Global Anycast DNS / Edge BGP ECMP Health-Check Withdrawal & Blackhole DR Auditor |
@@ -1061,6 +1062,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/dhcp-ipam-security/audit` | `compliance:read` | Audit DHCP Snooping, IPAM, DAI, IP Source Guard & IPv6 RA-Guard (NIST SC-7 / RFC 6105) |
 | `POST /api/v1/network/dhcp-snooping-arp-ndp-spoof/audit` | `compliance:read` | Audit access VLANs for DHCP Snooping, Dynamic ARP Inspection, IP Source Guard & IPv6 SAVI |
 | `POST /api/v1/network/dhcpv6-pd-ndp-proxy-slaac-sec/audit` | `compliance:read` | Enterprise DHCPv6 Prefix-Delegation (RFC 8415) & ND-Proxy / SLAAC Rogue-Prefix Guard Auditor |
+| `POST /api/v1/network/dlep-rfc8175-radio-modem-tls-auth-sec/audit` | `compliance:read` | Enterprise DLEP (RFC 8175) Dynamic Link Exchange Protocol Radio/SATCOM TLS Peer-Auth & Metric-Spoof Guard |
 | `POST /api/v1/network/dmvpn-flexvpn-nhrp-ipsec-fw-sec/audit` | `compliance:read` | Enterprise DMVPN / FlexVPN NHRP Phase-3 Spoke-to-Spoke IPsec & Routing-Injection Firewall Auditor |
 | `POST /api/v1/network/dns-auth-dnssec-caa-takeover-sec/audit` | `compliance:read` | Audit authoritative public DNS zones for DNSSEC signing with auto-rollover, strict CAA records, zero dangling CNAME/NS subdomain takeovers & registrar-lock/AXFR TSIG controls |
 | `POST /api/v1/network/dns-cookies-rrl-amplification-sec/audit` | `compliance:read` | Enterprise Authoritative DNS Cookies (RFC 7873), RRL & Amplification-Defense Firewall Auditor |
@@ -1120,6 +1122,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/fw-syslog-tls-rfc5425-pipeline/audit` | `compliance:read` | Audit firewall logging pipelines for RFC 5425 Syslog-over-mTLS, persistent disk-spool buffers, <100ms NTP sync & <15m SIEM silence alerts |
 | `POST /api/v1/network/geneve-nsh-sfc-overlay-sec/audit` | `compliance:read` | Enterprise Geneve (RFC 8926) & Service Function Chaining (NSH RFC 8300) Data-Center Overlay Firewall Auditor |
 | `POST /api/v1/network/getvpn-gdoi-group-ipsec-sec/audit` | `compliance:read` | Enterprise GETVPN / GDOI (RFC 6407) Group-Key IPsec Multicast & Key-Server Failover Auditor |
+| `POST /api/v1/network/gmpls-lmp-rfc4204-optical-ctrl-ipsec-sec/audit` | `compliance:read` | Enterprise GMPLS LMP (RFC 4204) Optical Control-Channel IPsec Auth & Out-of-Band Plane Isolation Guard |
 | `POST /api/v1/network/gnmi-netconf-telemetry/audit` | `compliance:read` | Audit model-driven streaming telemetry (gNMI / gRPC) & NETCONF/RESTCONF security against RFC 6242/8040/8341 |
 | `POST /api/v1/network/govcloud-privatelink-interconnect/audit` | `compliance:read` | Audit GovCloud PrivateLink, Direct Connect & ExpressRoute interconnect security against FedRAMP High |
 | `POST /api/v1/network/graphql-grpc-schema-waf/audit` | `compliance:read` | Audit API gateways for positive OpenAPI/Protobuf schema WAF, GraphQL depth caps, BOLA rate limits & gRPC mTLS |
@@ -1247,6 +1250,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/mpls-l3vpn-vrf-rt-leak-isolation/audit` | `compliance:read` | Audit MPLS L3VPN/carrier VRF backbones for strict Route-Target leak guards, authenticated PE-CE peering, RFC 4381 label-spoof filters & IPsec/GETVPN overlay crypto |
 | `POST /api/v1/network/mpls-ldp-targeted-session-auth-sec/audit` | `compliance:read` | Enterprise MPLS LDP (RFC 5036) & Targeted-LDP TCP-AO/MD5 Auth, GTSM & Label-Space Boundary Guard |
 | `POST /api/v1/network/mpls-oam-lsp-ping-bfd-sec/audit` | `compliance:read` | Enterprise MPLS OAM LSP-Ping (RFC 8029) & MPLS-BFD (RFC 5884) Control-Plane Anti-Spoofing Auditor |
+| `POST /api/v1/network/mpls-tp-g8113-oam-gach-sec/audit` | `compliance:read` | Enterprise MPLS-TP (RFC 5960 / ITU-T G.8113.1) G-ACh OAM Channel, Linear Protection & Label-Spoof Guard |
 | `POST /api/v1/network/mpls-vrf-l3vpn-rt-isolation/audit` | `compliance:read` | Audit MPLS L3VPN & VRF-Lite backbones for strict Route-Target tenant isolation, firewall-inspected inter-VRF leaks & LDP/RSVP TCP-AO auth |
 | `POST /api/v1/network/mpls-vrf-l3vpn/audit` | `compliance:read` | Audit MPLS L3VPN, VRF-Lite Route-Leaking & PE-CE Isolation (NIST SC-7 / RFC 4364) |
 | `POST /api/v1/network/mptcp-quic-0rtt-replay-sec/audit` | `compliance:read` | Enterprise Multipath TCP (RFC 8684) & QUIC 0-RTT Replay-Attack Perimeter Firewall Auditor |

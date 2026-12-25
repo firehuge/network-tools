@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 20.0.0-beta.1 (2026-12-25) — Ed25519-Signed Landmark Milestone: 670 Combined Posture (570 Server + 100 Network), Cert Pack v17, Data Residency/Sovereign CMEK & Milestone 20.0 Mega Network Suite
+
+### Highlights
+- **Ed25519-Signed Landmark Milestone Prerelease (`mmit-v20.0.0-beta.1`):**
+  - Signed bundle covering **670 Combined Posture Domains & Pillars (570 Server + 100 Network)**, Enterprise Certification Pack v17 + Buyer GTM / Testing Matrix refresh, Data Residency / Sovereign Cloud / CMEK Governance, and `FWV89A`–`FWV92D` (`MODULES=718`, `SINGLE_OBJECTS=716`).
+- **Milestone 20.0 Mega Network Suite (`v2000-fw-milestone-200-mega-suite`, `FWV92A`–`FWV92D`):**
+  - Added four enterprise network/firewall auditors covering MPLS-TP (RFC 5960 / G.8113.1) G-ACh OAM & Linear Protection, AMT (RFC 7450) / Mtrace2 (RFC 8487) Multicast Topology-Leakage Guard, DLEP (RFC 8175) Radio/SATCOM TLS Peer-Auth Guard, and GMPLS LMP (RFC 4204) Optical Control-Channel IPsec Guard.
+
 ## 19.9.0-beta.1 (2026-12-25) — 670 Combined Posture (570 Server + 100 Network) & EFM/FCoE/IP-SLA/Flex-Algo Suite
 
 ### Highlights

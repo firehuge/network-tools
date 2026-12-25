@@ -70,6 +70,10 @@ from . import fw_ipv6_dualstack as FWV6
 from . import fw_mgmt_plane as FWMGMT
 from . import fw_k8s_netpol_mesh as FWK8S
 from . import fw_enterprise_posture_v2 as FWEP
+from . import fw_enterprise_mpls_tp_rfc5960_g8113_oam_gach_fw_auditor as FWV92A
+from . import fw_enterprise_amt_rfc7450_mtrace2_multicast_leak_fw_auditor as FWV92B
+from . import fw_enterprise_dlep_rfc8175_radio_modem_tls_auth_fw_auditor as FWV92C
+from . import fw_enterprise_gmpls_lmp_rfc4204_optical_ctrl_ipsec_fw_auditor as FWV92D
 from . import fw_enterprise_efm_8023ah_link_oam_loopback_spoof_fw_auditor as FWV91A
 from . import fw_enterprise_fcoe_fip_t11_fcf_snooping_san_fw_auditor as FWV91B
 from . import fw_enterprise_ipsla_active_probe_responder_auth_fw_auditor as FWV91C
@@ -2277,6 +2281,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/fcoe-fip-t11-fcf-snooping-san-sec/audit"): _I("auditFcoeFipT11FcfSnoopingSan", "Enterprise FCoE / FIP (T11 FC-BB-5) FCF Snooping, Rogue-Switch Fabric-Join & Storage-VLAN Isolation Guard", "compliance:read", "Firewall", FWV91B.COLS_FCOE_FIP_T11_FCF_SNOOPING_SAN_SEC),
     ("POST", "/api/v1/network/ipsla-active-probe-responder-auth-sec/audit"): _I("auditIpslaActiveProbeResponderAuth", "Enterprise IP-SLA / Active-Probe Responder (UDP 1967) Cryptographic Auth & Reflection/Amplification Guard", "compliance:read", "Firewall", FWV91C.COLS_IPSLA_ACTIVE_PROBE_RESPONDER_AUTH_SEC),
     ("POST", "/api/v1/network/sr-flex-algo-rfc9350-affinity-bypass-sec/audit"): _I("auditSrFlexAlgoRfc9350AffinityBypass", "Enterprise Segment Routing Flex-Algo (RFC 9350) FAD Election, Admin-Group Affinity & Security-Plane Bypass Guard", "compliance:read", "Firewall", FWV91D.COLS_SR_FLEX_ALGO_RFC9350_AFFINITY_BYPASS_SEC),
+    ("POST", "/api/v1/network/mpls-tp-g8113-oam-gach-sec/audit"): _I("auditMplsTpG8113OamGach", "Enterprise MPLS-TP (RFC 5960 / ITU-T G.8113.1) G-ACh OAM Channel, Linear Protection & Label-Spoof Guard", "compliance:read", "Firewall", FWV92A.COLS_MPLS_TP_G8113_OAM_GACH_SEC),
+    ("POST", "/api/v1/network/amt-rfc7450-mtrace2-multicast-leak-sec/audit"): _I("auditAmtRfc7450Mtrace2MulticastLeak", "Enterprise AMT (RFC 7450) Automatic Multicast Tunneling & Mtrace2 (RFC 8487) Topology-Leakage Guard", "compliance:read", "Firewall", FWV92B.COLS_AMT_RFC7450_MTRACE2_MULTICAST_LEAK_SEC),
+    ("POST", "/api/v1/network/dlep-rfc8175-radio-modem-tls-auth-sec/audit"): _I("auditDlepRfc8175RadioModemTlsAuth", "Enterprise DLEP (RFC 8175) Dynamic Link Exchange Protocol Radio/SATCOM TLS Peer-Auth & Metric-Spoof Guard", "compliance:read", "Firewall", FWV92C.COLS_DLEP_RFC8175_RADIO_MODEM_TLS_AUTH_SEC),
+    ("POST", "/api/v1/network/gmpls-lmp-rfc4204-optical-ctrl-ipsec-sec/audit"): _I("auditGmplsLmpRfc4204OpticalCtrlIpsec", "Enterprise GMPLS LMP (RFC 4204) Optical Control-Channel IPsec Auth & Out-of-Band Plane Isolation Guard", "compliance:read", "Firewall", FWV92D.COLS_GMPLS_LMP_RFC4204_OPTICAL_CTRL_IPSEC_SEC),
     ("GET", "/api/v1/network/intel/edl"): dict(id="exportNetworkIntelEdl", kind="doc", media_type="text/plain", summary="Export vendor-native Firewall External Dynamic List (EDL) or CLI blocklist", scope="compliance:read", tag="Firewall", desc="Exports cached IOC indicators as plain-text PAN-OS EDL, FortiGate External Threat Feed, pfBlockerNG list, MikroTik address-list, VyOS address-group, or Cisco IOS-XE object-group."),
     ("GET", "/api/v1/network/intel/cloud-edl"): dict(id="exportNetworkCloudEgressEdl", kind="doc", media_type="text/plain", summary="Export vendor-native Official Cloud Egress Allowlist EDL (AWS, GCP, Cloudflare, GitHub)", scope="compliance:read", tag="Firewall", desc="Exports cached official cloud provider IP ranges (?provider=aws|gcp|cloudflare|github&service=&ip_version=4&fmt=panos) as plain-text PAN-OS EDL, FortiGate External Threat Feed, pfBlockerNG list, MikroTik address-list, VyOS network-group, or Cisco IOS-XE object-group."),
     ("GET", "/api/v1/network/intel/ipinfo"): _I("lookupNetworkIpinfo", "Look up IP geolocation, ASN, and anycast status via IPinfo", "compliance:read", "Firewall", NINT.COLS_IPINFO, desc="Offline-first SQLite-cached IP geolocation, ASN, and anycast enrichment via IPinfo (uses IPINFO_API_TOKEN env var when set)."),
@@ -3874,6 +3882,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/fcoe-fip-t11-fcf-snooping-san-sec/audit"): {c[0]: True for c in FWV91B.COLS_FCOE_FIP_T11_FCF_SNOOPING_SAN_SEC},
     ("POST", "/api/v1/network/ipsla-active-probe-responder-auth-sec/audit"): {c[0]: True for c in FWV91C.COLS_IPSLA_ACTIVE_PROBE_RESPONDER_AUTH_SEC},
     ("POST", "/api/v1/network/sr-flex-algo-rfc9350-affinity-bypass-sec/audit"): {c[0]: True for c in FWV91D.COLS_SR_FLEX_ALGO_RFC9350_AFFINITY_BYPASS_SEC},
+    ("POST", "/api/v1/network/mpls-tp-g8113-oam-gach-sec/audit"): {c[0]: True for c in FWV92A.COLS_MPLS_TP_G8113_OAM_GACH_SEC},
+    ("POST", "/api/v1/network/amt-rfc7450-mtrace2-multicast-leak-sec/audit"): {c[0]: True for c in FWV92B.COLS_AMT_RFC7450_MTRACE2_MULTICAST_LEAK_SEC},
+    ("POST", "/api/v1/network/dlep-rfc8175-radio-modem-tls-auth-sec/audit"): {c[0]: True for c in FWV92C.COLS_DLEP_RFC8175_RADIO_MODEM_TLS_AUTH_SEC},
+    ("POST", "/api/v1/network/gmpls-lmp-rfc4204-optical-ctrl-ipsec-sec/audit"): {c[0]: True for c in FWV92D.COLS_GMPLS_LMP_RFC4204_OPTICAL_CTRL_IPSEC_SEC},
     ("GET", "/api/v1/network/intel/ipinfo"): {**{c[0]: True for c in NINT.COLS_IPINFO}},
     ("POST", "/api/v1/network/policy-diff"): {
         **{c[0]: True for c in PDIFF.COLS_POLICY_DIFF},
