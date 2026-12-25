@@ -147,6 +147,9 @@ from . import fw_egress_dlp_c2_beaconing_auditor as FWEGDL
 from . import fw_ddos_rate_limit_scrubbing_auditor as FWDDSR
 from . import fw_dns_security_dnssec_rpz_auditor as FWDNSR
 from . import fw_net_compliance_evidence_packager as FWEVPK
+from . import fw_k8s_cni_networkpolicy_auditor as FWK8NP
+from . import fw_enterprise_wifi_8021x_wips_auditor as FWEWIPS
+from . import fw_soc_netflow_siem_coverage_auditor as FWSOCT
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
 from . import fw_snmp_telemetry_security as FWSNMP
@@ -601,6 +604,9 @@ PUBLIC = {
     ("POST", "/api/v1/network/ddos-rate-limit-scrubbing/audit"): _I("auditDdosRateLimitScrubbing", "Audit perimeter DDoS SYN-cookie, UDP amplification rate-limiting, BGP FlowSpec & scrubbing capacity", "compliance:read", "Firewall", FWDDSR.COLS_DDOS_SCRUBBING, desc="Evaluates perimeter edges against NIST SC-5 and CISA DDoS guidance for SYN flood protection, UDP amplification controls, BGP FlowSpec/RTBH, and 3x scrubbing headroom."),
     ("POST", "/api/v1/network/dns-security-dnssec-rpz/audit"): _I("auditDnsSecurityDnssecRpz", "Audit enterprise DNS resolvers for open recursion, DNSSEC validation, RPZ sinkholes & TSIG AXFR", "compliance:read", "Firewall", FWDNSR.COLS_DNS_SECURITY, desc="Audits DNS resolvers against NIST SP 800-81r2 and CISA Protective DNS guidance."),
     ("POST", "/api/v1/network/compliance-evidence-packager/generate"): _I("generateNetworkEvidencePackage", "Generate SHA-256-fingerprinted FedRAMP/CMMC/PCI-DSS network auditor evidence bundle", "compliance:read", "Firewall", FWEVPK.COLS_EVIDENCE_PACKAGER, desc="Combines 100-domain posture index and CISA ZTMM 2.0 maturity into a deterministic SHA-256 evidence manifest for 3PAO/C3PAO/QSA assessors."),
+    ("POST", "/api/v1/network/k8s-cni-networkpolicy/audit"): _I("auditK8sCniNetworkPolicies", "Audit Kubernetes CNI NetworkPolicies, default-deny pod rules & IMDS blocking against NSA/CISA guidance", "compliance:read", "Firewall", FWK8NP.COLS_K8S_CNI_NETPOL, desc="Audits Kubernetes namespaces for CNI NetworkPolicy enforcement, default-deny ingress/egress, cloud metadata (IMDS) blocking, and kube-system isolation."),
+    ("POST", "/api/v1/network/enterprise-wifi-8021x-wips/audit"): _I("auditEnterpriseWifi8021xWips", "Audit enterprise wireless SSIDs for WPA3-Enterprise/802.1X EAP-TLS, 802.11w PMF, WIPS & guest isolation", "compliance:read", "Firewall", FWEWIPS.COLS_WIFI_8021X, desc="Audits corporate and guest/IoT SSID profiles against NIST SP 800-153 and PCI-DSS 4.0 wireless requirements."),
+    ("POST", "/api/v1/network/soc-netflow-siem-coverage/audit"): _I("auditSocNetworkTelemetryCoverage", "Audit firewall/network Syslog-TLS, NetFlow/IPFIX, NTP auth & OMB M-21-31 Event Logging tier", "compliance:read", "Firewall", FWSOCT.COLS_SOC_TELEMETRY, desc="Scores network device SOC telemetry readiness and classifies OMB M-21-31 Event Logging maturity (EL0-EL3)."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1343,6 +1349,9 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/ddos-rate-limit-scrubbing/audit"): {c[0]: True for c in FWDDSR.COLS_DDOS_SCRUBBING},
     ("POST", "/api/v1/network/dns-security-dnssec-rpz/audit"): {c[0]: True for c in FWDNSR.COLS_DNS_SECURITY},
     ("POST", "/api/v1/network/compliance-evidence-packager/generate"): {c[0]: True for c in FWEVPK.COLS_EVIDENCE_PACKAGER},
+    ("POST", "/api/v1/network/k8s-cni-networkpolicy/audit"): {c[0]: True for c in FWK8NP.COLS_K8S_CNI_NETPOL},
+    ("POST", "/api/v1/network/enterprise-wifi-8021x-wips/audit"): {c[0]: True for c in FWEWIPS.COLS_WIFI_8021X},
+    ("POST", "/api/v1/network/soc-netflow-siem-coverage/audit"): {c[0]: True for c in FWSOCT.COLS_SOC_TELEMETRY},
     ("POST", "/api/v1/network/split-tunnel-local-breakout/audit"): {c[0]: True for c in FWST.COLS_SPLIT_TUNNEL_BREAKOUT},
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): {c[0]: True for c in FWMAC.COLS_MACSEC_LINK_ENCRYPTION},
     ("POST", "/api/v1/network/api-gateway-mtls/audit"): {c[0]: True for c in FWAGW.COLS_API_GATEWAY_MTLS},

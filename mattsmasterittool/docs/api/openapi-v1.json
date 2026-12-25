@@ -57804,6 +57804,97 @@
         ]
       }
     },
+    "/api/v1/network/enterprise-wifi-8021x-wips/audit": {
+      "post": {
+        "description": "Audits corporate and guest/IoT SSID profiles against NIST SP 800-153 and PCI-DSS 4.0 wireless requirements.",
+        "operationId": "auditEnterpriseWifi8021xWips",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "missing_pmf_ssids": {
+                      "description": "SSIDs without 802.11w Protected Management Frames (PMF)",
+                      "type": "integer"
+                    },
+                    "ssids_evaluated": {
+                      "description": "Total wireless SSID profiles audited",
+                      "type": "integer"
+                    },
+                    "unisolated_guest_ssids": {
+                      "description": "Guest/IoT SSIDs lacking client isolation or VLAN segmentation",
+                      "type": "integer"
+                    },
+                    "weak_corp_auth_ssids": {
+                      "description": "Corporate SSIDs lacking 802.1X EAP-TLS / WPA3-Enterprise",
+                      "type": "integer"
+                    },
+                    "wireless_compliant": {
+                      "description": "True when score >= 85 and zero weak corporate auth criticals",
+                      "type": "boolean"
+                    },
+                    "wireless_score": {
+                      "description": "Enterprise wireless security score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise wireless SSIDs for WPA3-Enterprise/802.1X EAP-TLS, 802.11w PMF, WIPS & guest isolation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/evpn-vxlan-fabric/audit": {
       "post": {
         "description": "Audits Cisco NX-OS, Arista EOS, Juniper Junos, Cumulus/SONiC, and VMware NSX Geneve fabrics for authenticated BGP EVPN peering, strict VRF/L3VNI tenant isolation, MACsec/IPsec fabric encryption, VTEP ARP suppression & storm-control, Loopback VTEP/BFD failover, and CoPP/telemetry.",
@@ -62487,6 +62578,97 @@
         "summary": "Convert collected Junos logs to CEF, RFC 5424, JSON, or CSV",
         "tags": [
           "Inventory"
+        ]
+      }
+    },
+    "/api/v1/network/k8s-cni-networkpolicy/audit": {
+      "post": {
+        "description": "Audits Kubernetes namespaces for CNI NetworkPolicy enforcement, default-deny ingress/egress, cloud metadata (IMDS) blocking, and kube-system isolation.",
+        "operationId": "auditK8sCniNetworkPolicies",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "imds_exposed_namespaces": {
+                      "description": "Namespaces allowing pod access to cloud metadata (IMDS)",
+                      "type": "integer"
+                    },
+                    "k8s_netpol_score": {
+                      "description": "Kubernetes CNI east-west micro-segmentation score (0-100)",
+                      "type": "integer"
+                    },
+                    "missing_default_deny": {
+                      "description": "Namespaces lacking default-deny ingress/egress NetworkPolicy",
+                      "type": "integer"
+                    },
+                    "namespaces_evaluated": {
+                      "description": "Total Kubernetes namespaces audited",
+                      "type": "integer"
+                    },
+                    "nsa_cisa_compliant": {
+                      "description": "True when score >= 85 and zero IMDS/default-deny criticals",
+                      "type": "boolean"
+                    },
+                    "unenforced_cni_namespaces": {
+                      "description": "Namespaces without active CNI NetworkPolicy enforcement",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Kubernetes CNI NetworkPolicies, default-deny pod rules & IMDS blocking against NSA/CISA guidance",
+        "tags": [
+          "Firewall"
         ]
       }
     },
@@ -69610,6 +69792,97 @@
           }
         ],
         "summary": "Audit firewall SOAR automated quarantine, Dynamic Address Groups (DAG) & HTTPS EDL feeds against NIST IR-4",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/soc-netflow-siem-coverage/audit": {
+      "post": {
+        "description": "Scores network device SOC telemetry readiness and classifies OMB M-21-31 Event Logging maturity (EL0-EL3).",
+        "operationId": "auditSocNetworkTelemetryCoverage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "devices_evaluated": {
+                      "description": "Total network/firewall devices audited for SOC telemetry",
+                      "type": "integer"
+                    },
+                    "m2131_tier": {
+                      "description": "Estimated OMB M-21-31 Event Logging maturity tier (EL0/EL1/EL2/EL3)",
+                      "type": "string"
+                    },
+                    "missing_netflow_ipfix": {
+                      "description": "Devices without NetFlow/IPFIX flow export",
+                      "type": "integer"
+                    },
+                    "missing_syslog_tls": {
+                      "description": "Devices lacking encrypted Syslog-over-TLS SIEM forwarding",
+                      "type": "integer"
+                    },
+                    "retention_gaps": {
+                      "description": "Devices with < 365-day log retention",
+                      "type": "integer"
+                    },
+                    "telemetry_score": {
+                      "description": "SOC telemetry & OMB M-21-31 logging score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit firewall/network Syslog-TLS, NetFlow/IPFIX, NTP auth & OMB M-21-31 Event Logging tier",
         "tags": [
           "Firewall"
         ]
