@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 21.1.0-beta.1 (2026-12-25) — 760 Combined Posture (660 Server + 100 Network) & PCI DSS v4.0.1 CDE/ASV/Tokenization Audit
+
+### Highlights
+- **Enterprise Server Posture 650p + 660p Milestones (`v2080` + `v2090`):**
+  - Added Server Posture Pillars 641–660, advancing MMIT to **760 Combined Posture Domains & Pillars (660 Server + 100 Network)**.
+- **PCI DSS v4.0.1 CDE Enclave, Segmentation Pentest, ASV Quarterly Scan, Req. 6.4.3/11.6.1 Payment Script Integrity & PAN Tokenization Auditor (`v2020-pci-dss-v4-cde-asv-tokenization-audit`):**
+  - Added `GET /api/v1/contracts/pci-dss-v4-cde-asv-tokenization-audit` (`compliance:read`, JSON + Markdown) with demo-seeded enclaves.
+- **HIPAA Security Rule / HITECH ePHI Safeguards, BAA Currency & 60-Day Breach-Notify Auditor (`v2030-hipaa-hitech-ephi-baa-breach-audit`):**
+  - Added `k_hipaa_ephi_systems` + `GET /api/v1/contracts/hipaa-hitech-ephi-baa-breach-audit` (`compliance:read`, JSON + Markdown, `HIP-01`..`HIP-06` demo-seeded).
+- **IPsec ESN/Anti-Replay, CoPP/ICMPv4/v6, BGP RFD/MRAI & TCP PAWS/ECN Suite (`v2110-fw-esn-copp-rfd-paws-suite`, `FWV103A`–`FWV103D`):**
+  - Added four enterprise network/firewall auditors covering IPsec ESP Anti-Replay/ESN (RFC 4303/4304), CoPP & ICMPv4/v6 (RFC 4443), BGP Route-Flap Dampening/MRAI (RFC 2439/7196), and TCP PAWS/ECN (RFC 7323/3168).
+
 ## 21.0.0-beta.1 (2026-12-25) — Ed25519-Signed Landmark Milestone: 740 Combined Posture (640 Server + 100 Network), FedRAMP ConMon/POA&M/3PAO & DHCP/VRF/Fragment/BGP-Loop Suite
 
 ### Highlights

@@ -3060,6 +3060,26 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_pm_links", "Server Program Cross-Artifact Link Traceability Audit", "FinOps & Portfolio", "/api/v1/compliance/server-pm-links-audit", lambda: audit_server_pm_links()),
         ("server_pm_raid", "Server Program RAID Log Governance Audit", "Governance & Risk", "/api/v1/compliance/server-pm-raid-audit", lambda: audit_server_pm_raid()),
         ("server_poam_milestone_hist", "Server POA&M Milestone History Attribution Audit", "Governance & Risk", "/api/v1/compliance/server-poam-milestone-hist-audit", lambda: audit_server_poam_milestone_hist()),
+        ("server_poam_plans", "Server POA&M Plan Governance & ISSM Ownership Audit", "Governance & Risk", "/api/v1/compliance/server-poam-plans-audit", lambda: audit_server_poam_plans()),
+        ("server_pp_refs", "Server GovCon Past Performance Reference Integrity Audit", "FinOps & Portfolio", "/api/v1/compliance/server-pp-refs-audit", lambda: audit_server_pp_refs()),
+        ("server_price_bls_cpi_cache", "Server Pricing BLS CPI Escalation Cache Audit", "FinOps & Portfolio", "/api/v1/compliance/server-price-bls-cpi-cache-audit", lambda: audit_server_price_bls_cpi_cache()),
+        ("server_price_fed_holidays_cache", "Server Pricing Federal Holiday Calendar Cache Audit", "FinOps & Portfolio", "/api/v1/compliance/server-price-fed-holidays-cache-audit", lambda: audit_server_price_fed_holidays_cache()),
+        ("server_price_labor", "Server Pricing Labor BOE & Rate Integrity Audit", "FinOps & Portfolio", "/api/v1/compliance/server-price-labor-audit", lambda: audit_server_price_labor()),
+        ("server_price_lcats", "Server Pricing LCAT Rate Band Governance Audit", "FinOps & Portfolio", "/api/v1/compliance/server-price-lcats-audit", lambda: audit_server_price_lcats()),
+        ("server_price_models", "Server Pricing Model Approval & Signoff Audit", "FinOps & Portfolio", "/api/v1/compliance/server-price-models-audit", lambda: audit_server_price_models()),
+        ("server_price_odcs", "Server Pricing ODC Line & BOE Traceability Audit", "FinOps & Portfolio", "/api/v1/compliance/server-price-odcs-audit", lambda: audit_server_price_odcs()),
+        ("server_price_perdiem_cache", "Server Pricing GSA Per-Diem Cache Integrity Audit", "FinOps & Portfolio", "/api/v1/compliance/server-price-perdiem-cache-audit", lambda: audit_server_price_perdiem_cache()),
+        ("server_price_rates", "Server Pricing Indirect Rate Pool Governance Audit", "FinOps & Portfolio", "/api/v1/compliance/server-price-rates-audit", lambda: audit_server_price_rates()),
+        ("server_price_treasury_rates_cache", "Server Pricing Treasury Rates Cache Integrity Audit", "FinOps & Portfolio", "/api/v1/compliance/server-price-treasury-rates-cache-audit", lambda: audit_server_price_treasury_rates_cache()),
+        ("server_problem_actions", "Server Problem Management Action Tracking Audit", "Infrastructure & Operations", "/api/v1/compliance/server-problem-actions-audit", lambda: audit_server_problem_actions()),
+        ("server_problem_links", "Server Problem Cross-Artifact Linkage Audit", "Infrastructure & Operations", "/api/v1/compliance/server-problem-links-audit", lambda: audit_server_problem_links()),
+        ("server_problem_whys", "Server Problem 5-Whys Root Cause Analysis Audit", "Infrastructure & Operations", "/api/v1/compliance/server-problem-whys-audit", lambda: audit_server_problem_whys()),
+        ("server_problems", "Server Problem Management Lifecycle & RCA Audit", "Infrastructure & Operations", "/api/v1/compliance/server-problems-audit", lambda: audit_server_problems()),
+        ("server_profile_assignment", "Server Hardening Profile Assignment Governance Audit", "Governance & Risk", "/api/v1/compliance/server-profile-assignment-audit", lambda: audit_server_profile_assignment()),
+        ("server_profile_deviation", "Server Hardening Profile Deviation Exception Audit", "Governance & Risk", "/api/v1/compliance/server-profile-deviation-audit", lambda: audit_server_profile_deviation()),
+        ("server_profile_drift", "Server Hardening Profile Drift Finding Audit", "Governance & Risk", "/api/v1/compliance/server-profile-drift-audit", lambda: audit_server_profile_drift()),
+        ("server_profile_drift_run", "Server Hardening Profile Drift Scan Execution Audit", "Governance & Risk", "/api/v1/compliance/server-profile-drift-run-audit", lambda: audit_server_profile_drift_run()),
+        ("server_pw_blocklist_custom", "Server Custom Password Blocklist Hygiene Audit", "Identity & Access", "/api/v1/compliance/server-pw-blocklist-custom-audit", lambda: audit_server_pw_blocklist_custom()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -25994,4 +26014,711 @@ async def api_server_poam_milestone_hist_audit(request: Request, format: str = "
     data = audit_server_poam_milestone_hist()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server POA&M Milestone History Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_poam_plans() -> dict:
+    """Pillar 641: Audit poam_plans for missing system_name, ISSM contact, or ISSO username."""
+    rows = _q580("SELECT id, system_name, issm_name, issm_email, isso_username, created_by FROM poam_plans")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("system_name") or "").strip():
+            findings.append({"severity": "high", "code": "POAM_PLAN_NO_SYSTEM", "resource": f"poam_plan:{rid}",
+                             "detail": f"POA&M plan {rid} is missing system_name."})
+        if not (r.get("issm_name") or "").strip() or not (r.get("isso_username") or "").strip():
+            findings.append({"severity": "medium", "code": "POAM_PLAN_NO_ISSM_ISSO", "resource": f"poam_plan:{rid}",
+                             "detail": f"POA&M plan {rid} is missing issm_name or isso_username."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_poam_plans",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_plans": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-poam-plans-audit")
+async def api_server_poam_plans_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_poam_plans()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server POA&M Plan Governance & ISSM Ownership Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pp_refs() -> dict:
+    """Pillar 642: Audit pp_refs for negative contract value, missing POC, or invalid JSON rating."""
+    import json as _json
+    rows = _q580("SELECT id, title, value, poc_name, latest_rating FROM pp_refs")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if (r.get("value") or 0) < 0:
+            findings.append({"severity": "high", "code": "PP_REF_NEGATIVE_VALUE", "resource": f"pp_ref:{rid}",
+                             "detail": f"Past performance reference {rid} has negative value."})
+        if not (r.get("poc_name") or "").strip():
+            findings.append({"severity": "medium", "code": "PP_REF_NO_POC", "resource": f"pp_ref:{rid}",
+                             "detail": f"Past performance reference {rid} is missing poc_name."})
+        try:
+            _json.loads(r.get("latest_rating") or "{}")
+        except Exception:
+            findings.append({"severity": "high", "code": "PP_REF_INVALID_RATING_JSON", "resource": f"pp_ref:{rid}",
+                             "detail": f"Past performance reference {rid} has invalid latest_rating JSON."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_pp_refs",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_refs": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pp-refs-audit")
+async def api_server_pp_refs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pp_refs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server GovCon Past Performance Reference Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_price_bls_cpi_cache() -> dict:
+    """Pillar 643: Audit price_bls_cpi_cache for invalid observations_json, non-positive values, or missing fetched_ts."""
+    import json as _json
+    rows = _q580("SELECT series_id, latest_value, observations_json, fetched_ts FROM price_bls_cpi_cache")
+    findings = []
+    for r in rows:
+        sid = (r.get("series_id") or "").strip()
+        if (r.get("latest_value") or 0) <= 0:
+            findings.append({"severity": "medium", "code": "BLS_CPI_NONPOSITIVE_VALUE", "resource": f"bls_cpi:{sid}",
+                             "detail": f"BLS CPI cache series {sid} has non-positive latest_value."})
+        if not (r.get("fetched_ts") or "").strip():
+            findings.append({"severity": "medium", "code": "BLS_CPI_NO_FETCHED_TS", "resource": f"bls_cpi:{sid}",
+                             "detail": f"BLS CPI cache series {sid} is missing fetched_ts."})
+        try:
+            parsed = _json.loads(r.get("observations_json") or "[]")
+            if not isinstance(parsed, list):
+                raise ValueError("not list")
+        except Exception:
+            findings.append({"severity": "high", "code": "BLS_CPI_INVALID_JSON", "resource": f"bls_cpi:{sid}",
+                             "detail": f"BLS CPI cache series {sid} has invalid observations_json."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_price_bls_cpi_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_series": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-price-bls-cpi-cache-audit")
+async def api_server_price_bls_cpi_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_price_bls_cpi_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Pricing BLS CPI Escalation Cache Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_price_fed_holidays_cache() -> dict:
+    """Pillar 644: Audit price_fed_holidays_cache for invalid holiday JSON, negative counts, or missing fetched_ts."""
+    import json as _json
+    rows = _q580("SELECT year, federal_count, weekday_holidays, holidays_json, fetched_ts FROM price_fed_holidays_cache")
+    findings = []
+    for r in rows:
+        yr = r.get("year")
+        if (r.get("federal_count") or 0) <= 0 or (r.get("weekday_holidays") or 0) < 0:
+            findings.append({"severity": "medium", "code": "FED_HOLIDAY_INVALID_COUNT", "resource": f"fed_hol:{yr}",
+                             "detail": f"Federal holiday cache for {yr} has invalid holiday counts."})
+        if not (r.get("fetched_ts") or "").strip():
+            findings.append({"severity": "medium", "code": "FED_HOLIDAY_NO_FETCHED_TS", "resource": f"fed_hol:{yr}",
+                             "detail": f"Federal holiday cache for {yr} is missing fetched_ts."})
+        try:
+            parsed = _json.loads(r.get("holidays_json") or "[]")
+            if not isinstance(parsed, list):
+                raise ValueError("not list")
+        except Exception:
+            findings.append({"severity": "high", "code": "FED_HOLIDAY_INVALID_JSON", "resource": f"fed_hol:{yr}",
+                             "detail": f"Federal holiday cache for {yr} has invalid holidays_json."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_price_fed_holidays_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_years": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-price-fed-holidays-cache-audit")
+async def api_server_price_fed_holidays_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_price_fed_holidays_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Pricing Federal Holiday Calendar Cache Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_price_labor() -> dict:
+    """Pillar 645: Audit price_labor for negative hours/rates or missing BOE rationale."""
+    rows = _q580("SELECT id, model_id, clin, hours, direct_rate, loaded_rate, boe_text FROM price_labor")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        try:
+            hrs = float(r.get("hours") or 0)
+            dr = float(r.get("direct_rate") or 0)
+            lr = float(r.get("loaded_rate") or 0)
+            if hrs < 0 or dr < 0 or lr < 0:
+                findings.append({"severity": "high", "code": "PRICE_LABOR_NEGATIVE_VALUE", "resource": f"price_labor:{rid}",
+                                 "detail": f"Price labor line {rid} has negative hours or rate."})
+        except Exception:
+            findings.append({"severity": "high", "code": "PRICE_LABOR_NON_NUMERIC", "resource": f"price_labor:{rid}",
+                             "detail": f"Price labor line {rid} has non-numeric hours or rate."})
+        if not (r.get("boe_text") or "").strip():
+            findings.append({"severity": "medium", "code": "PRICE_LABOR_MISSING_BOE", "resource": f"price_labor:{rid}",
+                             "detail": f"Price labor line {rid} is missing Basis of Estimate (boe_text)."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_price_labor",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_lines": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-price-labor-audit")
+async def api_server_price_labor_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_price_labor()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Pricing Labor BOE & Rate Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_price_lcats() -> dict:
+    """Pillar 646: Audit price_lcats for inverted rate bands, negative min_years, or invalid benchmark JSON."""
+    import json as _json
+    rows = _q580("SELECT id, name, min_years, direct_rate_low, direct_rate_high, calc_benchmark FROM price_lcats")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if (r.get("min_years") or 0) < 0:
+            findings.append({"severity": "medium", "code": "PRICE_LCAT_NEGATIVE_YEARS", "resource": f"price_lcat:{rid}",
+                             "detail": f"Price LCAT {rid} has negative min_years."})
+        try:
+            lo = float(r.get("direct_rate_low") or 0)
+            hi = float(r.get("direct_rate_high") or 0)
+            if lo < 0 or hi < 0 or (hi > 0 and lo > hi):
+                findings.append({"severity": "high", "code": "PRICE_LCAT_INVALID_BAND", "resource": f"price_lcat:{rid}",
+                                 "detail": f"Price LCAT {rid} has invalid direct rate band ({lo}..{hi})."})
+        except Exception:
+            findings.append({"severity": "high", "code": "PRICE_LCAT_NON_NUMERIC_RATE", "resource": f"price_lcat:{rid}",
+                             "detail": f"Price LCAT {rid} has non-numeric rate band values."})
+        try:
+            _json.loads(r.get("calc_benchmark") or "{}")
+        except Exception:
+            findings.append({"severity": "medium", "code": "PRICE_LCAT_INVALID_BENCHMARK_JSON", "resource": f"price_lcat:{rid}",
+                             "detail": f"Price LCAT {rid} has invalid calc_benchmark JSON."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_price_lcats",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_lcats": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-price-lcats-audit")
+async def api_server_price_lcats_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_price_lcats()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Pricing LCAT Rate Band Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_price_models() -> dict:
+    """Pillar 647: Audit price_models for approved/submitted models lacking approved_by or invalid periods JSON."""
+    import json as _json
+    rows = _q580("SELECT id, name, status, periods, approved_by, approved_ts FROM price_models")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        if st in ("approved", "final", "submitted") and (not (r.get("approved_by") or "").strip() or not (r.get("approved_ts") or "").strip()):
+            findings.append({"severity": "high", "code": "PRICE_MODEL_UNATTRIBUTED_APPROVAL", "resource": f"price_model:{rid}",
+                             "detail": f"Price model {rid} is '{st}' without approved_by or approved_ts."})
+        try:
+            parsed = _json.loads(r.get("periods") or "[]")
+            if not isinstance(parsed, list):
+                raise ValueError("not list")
+        except Exception:
+            findings.append({"severity": "high", "code": "PRICE_MODEL_INVALID_PERIODS_JSON", "resource": f"price_model:{rid}",
+                             "detail": f"Price model {rid} has invalid periods JSON."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_price_models",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_models": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-price-models-audit")
+async def api_server_price_models_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_price_models()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Pricing Model Approval & Signoff Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_price_odcs() -> dict:
+    """Pillar 648: Audit price_odcs for negative/non-numeric amounts or missing BOE/description."""
+    rows = _q580("SELECT id, model_id, clin, description, amount, boe_text FROM price_odcs")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        try:
+            if float(r.get("amount") or 0) < 0:
+                findings.append({"severity": "high", "code": "PRICE_ODC_NEGATIVE_AMOUNT", "resource": f"price_odc:{rid}",
+                                 "detail": f"Price ODC line {rid} has negative amount."})
+        except Exception:
+            findings.append({"severity": "high", "code": "PRICE_ODC_NON_NUMERIC", "resource": f"price_odc:{rid}",
+                             "detail": f"Price ODC line {rid} has non-numeric amount."})
+        if not (r.get("description") or "").strip() or not (r.get("boe_text") or "").strip():
+            findings.append({"severity": "medium", "code": "PRICE_ODC_MISSING_BOE", "resource": f"price_odc:{rid}",
+                             "detail": f"Price ODC line {rid} is missing description or boe_text."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_price_odcs",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_odcs": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-price-odcs-audit")
+async def api_server_price_odcs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_price_odcs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Pricing ODC Line & BOE Traceability Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_price_perdiem_cache() -> dict:
+    """Pillar 649: Audit price_perdiem_cache for non-positive meals, invalid lodging_json, or missing fetched_ts."""
+    import json as _json
+    rows = _q580("SELECT zip_code, fiscal_year, meals, lodging_json, fetched_ts FROM price_perdiem_cache")
+    findings = []
+    for r in rows:
+        zc, fy = (r.get("zip_code") or "").strip(), r.get("fiscal_year")
+        if (r.get("meals") or 0) <= 0:
+            findings.append({"severity": "medium", "code": "PERDIEM_INVALID_MEALS", "resource": f"perdiem:{zc}:{fy}",
+                             "detail": f"Per-diem cache {zc} FY{fy} has non-positive meals rate."})
+        if not (r.get("fetched_ts") or "").strip():
+            findings.append({"severity": "medium", "code": "PERDIEM_NO_FETCHED_TS", "resource": f"perdiem:{zc}:{fy}",
+                             "detail": f"Per-diem cache {zc} FY{fy} is missing fetched_ts."})
+        try:
+            _json.loads(r.get("lodging_json") or "{}")
+        except Exception:
+            findings.append({"severity": "high", "code": "PERDIEM_INVALID_LODGING_JSON", "resource": f"perdiem:{zc}:{fy}",
+                             "detail": f"Per-diem cache {zc} FY{fy} has invalid lodging_json."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_price_perdiem_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_entries": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-price-perdiem-cache-audit")
+async def api_server_price_perdiem_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_price_perdiem_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Pricing GSA Per-Diem Cache Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_price_rates() -> dict:
+    """Pillar 650: Audit price_rates for negative indirect percentages, invalid overhead_pools_json, or missing approver."""
+    import json as _json
+    rows = _q580("SELECT id, name, fringe_pct, overhead_pct, ga_pct, fee_pct, overhead_pools_json, approved_by FROM price_rates")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        for col in ("fringe_pct", "overhead_pct", "ga_pct", "fee_pct"):
+            try:
+                if float(r.get(col) or 0) < 0:
+                    findings.append({"severity": "high", "code": "PRICE_RATE_NEGATIVE_PCT", "resource": f"price_rate:{rid}",
+                                     "detail": f"Price rate set {rid} has negative {col}."})
+                    break
+            except Exception:
+                findings.append({"severity": "high", "code": "PRICE_RATE_NON_NUMERIC", "resource": f"price_rate:{rid}",
+                                 "detail": f"Price rate set {rid} has non-numeric {col}."})
+                break
+        try:
+            _json.loads(r.get("overhead_pools_json") or "{}")
+        except Exception:
+            findings.append({"severity": "high", "code": "PRICE_RATE_INVALID_POOLS_JSON", "resource": f"price_rate:{rid}",
+                             "detail": f"Price rate set {rid} has invalid overhead_pools_json."})
+        if not (r.get("approved_by") or "").strip():
+            findings.append({"severity": "medium", "code": "PRICE_RATE_UNAPPROVED", "resource": f"price_rate:{rid}",
+                             "detail": f"Price rate set {rid} has no approved_by attribution."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_price_rates",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_rate_sets": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-price-rates-audit")
+async def api_server_price_rates_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_price_rates()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Pricing Indirect Rate Pool Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_price_treasury_rates_cache() -> dict:
+    """Pillar 651: Audit price_treasury_rates_cache for negative interest rates or missing fetched_ts."""
+    rows = _q580("SELECT record_date, security_desc, avg_interest_rate_amt, fetched_ts FROM price_treasury_rates_cache")
+    findings = []
+    for r in rows:
+        key = f"{r.get('record_date')}:{r.get('security_desc')}"
+        if (r.get("avg_interest_rate_amt") or 0) < 0:
+            findings.append({"severity": "high", "code": "TREASURY_RATE_NEGATIVE", "resource": f"treasury:{key}",
+                             "detail": f"Treasury rate cache entry {key} has negative avg_interest_rate_amt."})
+        if not (r.get("fetched_ts") or "").strip():
+            findings.append({"severity": "medium", "code": "TREASURY_RATE_NO_FETCHED_TS", "resource": f"treasury:{key}",
+                             "detail": f"Treasury rate cache entry {key} is missing fetched_ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_price_treasury_rates_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_rates": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-price-treasury-rates-cache-audit")
+async def api_server_price_treasury_rates_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_price_treasury_rates_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Pricing Treasury Rates Cache Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_problem_actions() -> dict:
+    """Pillar 652: Audit problem_actions for open actions missing owner/due date or blank titles."""
+    rows = _q580("SELECT id, problem_id, title, owner, due, done FROM problem_actions")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("title") or "").strip():
+            findings.append({"severity": "high", "code": "PROBLEM_ACTION_BLANK_TITLE", "resource": f"prob_action:{rid}",
+                             "detail": f"Problem action {rid} has a blank title."})
+        if not r.get("done") and (not (r.get("owner") or "").strip() or not (r.get("due") or "").strip()):
+            findings.append({"severity": "medium", "code": "PROBLEM_ACTION_UNOWNED_OPEN", "resource": f"prob_action:{rid}",
+                             "detail": f"Open problem action {rid} is missing owner or due date."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_problem_actions",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_actions": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-problem-actions-audit")
+async def api_server_problem_actions_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_problem_actions()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Problem Management Action Tracking Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_problem_links() -> dict:
+    """Pillar 653: Audit problem_links for invalid references or missing attribution."""
+    rows = _q580("SELECT id, problem_id, kind, ref_id, ts, who FROM problem_links")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("kind") or "").strip() or not r.get("ref_id") or int(r.get("ref_id")) <= 0:
+            findings.append({"severity": "high", "code": "PROBLEM_LINK_INVALID_REF", "resource": f"prob_link:{rid}",
+                             "detail": f"Problem link {rid} has blank kind or non-positive ref_id."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "PROBLEM_LINK_NO_ATTRIBUTION", "resource": f"prob_link:{rid}",
+                             "detail": f"Problem link {rid} is missing who or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_problem_links",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_links": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-problem-links-audit")
+async def api_server_problem_links_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_problem_links()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Problem Cross-Artifact Linkage Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_problem_whys() -> dict:
+    """Pillar 654: Audit problem_whys for blank why/answer text or missing actor attribution."""
+    rows = _q580("SELECT id, problem_id, why, answer, ts, who FROM problem_whys")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("why") or "").strip() or not (r.get("answer") or "").strip():
+            findings.append({"severity": "high", "code": "PROBLEM_WHY_INCOMPLETE", "resource": f"prob_why:{rid}",
+                             "detail": f"Problem 5-Whys entry {rid} is missing why or answer text."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "PROBLEM_WHY_NO_ATTRIBUTION", "resource": f"prob_why:{rid}",
+                             "detail": f"Problem 5-Whys entry {rid} is missing who or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_problem_whys",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_whys": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-problem-whys-audit")
+async def api_server_problem_whys_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_problem_whys()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Problem 5-Whys Root Cause Analysis Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_problems() -> dict:
+    """Pillar 655: Audit problems for resolved/closed records lacking root_cause or active records lacking owner."""
+    rows = _q580("SELECT id, title, status, owner, root_cause, resolved_ts FROM problems")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        if st in ("resolved", "closed") and not (r.get("root_cause") or "").strip():
+            findings.append({"severity": "high", "code": "PROBLEM_CLOSED_NO_RCA", "resource": f"problem:{rid}",
+                             "detail": f"Problem {rid} is '{st}' without a documented root_cause."})
+        if st not in ("resolved", "closed") and not (r.get("owner") or "").strip():
+            findings.append({"severity": "medium", "code": "PROBLEM_OPEN_UNOWNED", "resource": f"problem:{rid}",
+                             "detail": f"Open problem {rid} has no assigned owner."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_problems",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_problems": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-problems-audit")
+async def api_server_problems_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_problems()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Problem Management Lifecycle & RCA Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_profile_assignment() -> dict:
+    """Pillar 656: Audit profile_assignment for active assignments missing applied_by or applied_ts."""
+    rows = _q580("SELECT id, scope_kind, profile_id, profile_version, applied_by, applied_ts, active FROM profile_assignment")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if r.get("active") and (not (r.get("applied_by") or "").strip() or not (r.get("applied_ts") or "").strip()):
+            findings.append({"severity": "high", "code": "PROFILE_ASSIGN_UNATTRIBUTED", "resource": f"profile_assign:{rid}",
+                             "detail": f"Active profile assignment {rid} ({r.get('profile_id')}) is missing applied_by or applied_ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_profile_assignment",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_assignments": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-profile-assignment-audit")
+async def api_server_profile_assignment_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_profile_assignment()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Hardening Profile Assignment Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_profile_deviation() -> dict:
+    """Pillar 657: Audit profile_deviation for approved deviations missing decided_by/decided_ts or blank justification."""
+    rows = _q580("SELECT id, setting_key, justification, expires, state, decided_by, decided_ts FROM profile_deviation")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("justification") or "").strip() or not (r.get("expires") or "").strip():
+            findings.append({"severity": "high", "code": "PROFILE_DEV_MISSING_JUSTIFICATION_OR_EXPIRY", "resource": f"profile_dev:{rid}",
+                             "detail": f"Profile deviation {rid} ({r.get('setting_key')}) is missing justification or expiration date."})
+        if (r.get("state") or "").strip().lower() == "approved" and (not (r.get("decided_by") or "").strip() or not (r.get("decided_ts") or "").strip()):
+            findings.append({"severity": "high", "code": "PROFILE_DEV_UNSIGNED_APPROVAL", "resource": f"profile_dev:{rid}",
+                             "detail": f"Approved profile deviation {rid} is missing decided_by or decided_ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_profile_deviation",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_deviations": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-profile-deviation-audit")
+async def api_server_profile_deviation_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_profile_deviation()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Hardening Profile Deviation Exception Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_profile_drift() -> dict:
+    """Pillar 658: Audit profile_drift for active drift findings or missing setting_key."""
+    rows = _q580("SELECT id, run_id, setting_key, expected, actual, status FROM profile_drift")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        if st == "drift":
+            findings.append({"severity": "high", "code": "PROFILE_DRIFT_DETECTED", "resource": f"profile_drift:{rid}",
+                             "detail": f"Profile drift detected on {r.get('setting_key')} (expected={r.get('expected')}, actual={r.get('actual')})."})
+        if not (r.get("setting_key") or "").strip():
+            findings.append({"severity": "medium", "code": "PROFILE_DRIFT_NO_KEY", "resource": f"profile_drift:{rid}",
+                             "detail": f"Profile drift record {rid} has a blank setting_key."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_profile_drift",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_checks": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-profile-drift-audit")
+async def api_server_profile_drift_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_profile_drift()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Hardening Profile Drift Finding Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_profile_drift_run() -> dict:
+    """Pillar 659: Audit profile_drift_run for missing profile_id, actor, or timestamp."""
+    rows = _q580("SELECT id, scope_kind, ts, who, profile_id, summary FROM profile_drift_run")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("profile_id") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "high", "code": "PROFILE_DRIFT_RUN_INCOMPLETE", "resource": f"drift_run:{rid}",
+                             "detail": f"Profile drift run {rid} is missing profile_id or timestamp."})
+        if not (r.get("who") or "").strip():
+            findings.append({"severity": "medium", "code": "PROFILE_DRIFT_RUN_NO_ACTOR", "resource": f"drift_run:{rid}",
+                             "detail": f"Profile drift run {rid} has no triggering actor (who)."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_profile_drift_run",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_runs": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-profile-drift-run-audit")
+async def api_server_profile_drift_run_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_profile_drift_run()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Hardening Profile Drift Scan Execution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pw_blocklist_custom() -> dict:
+    """Pillar 660: Audit pw_blocklist_custom for blank entries or missing added_by/added_at metadata."""
+    rows = _q580("SELECT entry, added_at, added_by FROM pw_blocklist_custom")
+    findings = []
+    for r in rows:
+        ent = (r.get("entry") or "").strip()
+        if not ent:
+            findings.append({"severity": "high", "code": "PW_BLOCKLIST_BLANK_ENTRY", "resource": "pw_blocklist:blank",
+                             "detail": "Custom password blocklist contains a blank entry."})
+        if not (r.get("added_by") or "").strip() or not (r.get("added_at") or "").strip():
+            findings.append({"severity": "medium", "code": "PW_BLOCKLIST_NO_ATTRIBUTION", "resource": f"pw_blocklist:{ent or 'blank'}",
+                             "detail": f"Custom password blocklist entry '{ent}' is missing added_by or added_at."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_pw_blocklist_custom",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_entries": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pw-blocklist-custom-audit")
+async def api_server_pw_blocklist_custom_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pw_blocklist_custom()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Custom Password Blocklist Hygiene Audit", data), media_type="text/markdown")
     return JSONResponse(data)

@@ -645,6 +645,8 @@ def migrate():
         c.executescript(GENAI_LLM_DEPLOYMENTS_SCHEMA)
         c.executescript(DORA_ICT_RESILIENCE_SERVICES_SCHEMA)
         ensure_fedramp_conmon_poam_packages_table()
+        c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
+        ensure_hipaa_ephi_systems_table()
 
 
 # ---------------- access ----------------
@@ -42249,5 +42251,707 @@ def api_contracts_fedramp_conmon_poam_3pao_audit(request: Request):
             render_fedramp_conmon_poam_3pao_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-fedramp-conmon-poam-3pao-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v20.20 enterprise PCI DSS v4.0.1 CDE enclave, segmentation pentest, ASV quarterly scan, Req. 6.4.3 / 11.6.1 script integrity and PAN tokenization auditor ----------------
+PCI_V4_CDE_ENCLAVES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_pci_v4_cde_enclaves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    enclave_code TEXT NOT NULL,
+    enclave_name TEXT NOT NULL,
+    cde_scope_tier TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    merchant_level TEXT NOT NULL,
+    annual_tx_volume_m INTEGER NOT NULL DEFAULT 0,
+    pan_tokenization_enforced INTEGER NOT NULL DEFAULT 0,
+    cde_mfa_all_access_enforced INTEGER NOT NULL DEFAULT 0,
+    script_integrity_643_enforced INTEGER NOT NULL DEFAULT 0,
+    tamper_alert_1161_enforced INTEGER NOT NULL DEFAULT 0,
+    asv_quarterly_scan_passed INTEGER NOT NULL DEFAULT 0,
+    asv_open_fail_findings INTEGER NOT NULL DEFAULT 0,
+    segmentation_pentest_pct REAL NOT NULL DEFAULT 0.0,
+    last_segmentation_pentest_date TEXT,
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, enclave_code)
+);
+"""
+
+
+PCI_V4_CDE_SCOPE_TIERS = ("card_present_pos", "ecommerce_checkout", "token_vault_hsm", "payment_gateway_api", "call_center_moto")
+
+
+PCI_V4_CDE_MERCHANT_LEVELS = ("level_1_merchant", "level_2_merchant", "service_provider_l1", "service_provider_l2")
+
+
+PCI_V4_CDE_VERDICTS = ("fail", "warn", "pass")
+
+
+PCI_V4_CDE_SEG_FAIL_PCT = 90.0
+
+
+PCI_V4_CDE_SEG_PASS_PCT = 98.0
+
+
+PCI_V4_CDE_PENTEST_WARN_DAYS = 180
+
+
+PCI_V4_CDE_PENTEST_FAIL_DAYS = 365
+
+
+PCI_V4_CDE_CROSSWALK = [
+    "PCI-DSS-4.0.1-REQ-3.5",
+    "PCI-DSS-4.0.1-REQ-6.4.3",
+    "PCI-DSS-4.0.1-REQ-8.4.2",
+    "PCI-DSS-4.0.1-REQ-11.3.2-ASV",
+    "PCI-DSS-4.0.1-REQ-11.4.5-SEG",
+    "PCI-DSS-4.0.1-REQ-11.6.1",
+    "NIST-800-53R5-SC-7",
+    "FIPS-140-3",
+]
+
+
+def ensure_pci_v4_cde_enclaves_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pci_v4_cde_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _pci_v4_cde_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _pci_v4_cde_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def build_pci_dss_v4_cde_asv_tokenization_audit(cde_scope_tier: str = "", business_unit: str = "", merchant_level: str = "",
+                                                status: str = "", tokenized_only=None, asv_failing_only=None,
+                                                org_id=None) -> dict:
+    """Audit cardholder data environment enclaves for PCI DSS v4.0.1: PAN tokenization (Req. 3.5), MFA for all access into the CDE (Req. 8.4.2), payment page script integrity (Req. 6.4.3), payment page tamper detection (Req. 11.6.1), quarterly ASV external scans (Req. 11.3.2) and segmentation penetration testing (Req. 11.4.5)."""
+    ensure_pci_v4_cde_enclaves_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(cde_scope_tier or "").strip().lower()
+    if tier_filter not in PCI_V4_CDE_SCOPE_TIERS:
+        tier_filter = ""
+    unit_filter = str(business_unit or "").strip().lower()
+    level_filter = str(merchant_level or "").strip().lower()
+    if level_filter not in PCI_V4_CDE_MERCHANT_LEVELS:
+        level_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in PCI_V4_CDE_VERDICTS:
+        status_filter = ""
+    token_filter = _pci_v4_cde_only_filter(tokenized_only)
+    asv_filter = _pci_v4_cde_only_filter(asv_failing_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, enclave_code, enclave_name, cde_scope_tier, business_unit, merchant_level, annual_tx_volume_m, "
+        "pan_tokenization_enforced, cde_mfa_all_access_enforced, script_integrity_643_enforced, tamper_alert_1161_enforced, "
+        "asv_quarterly_scan_passed, asv_open_fail_findings, segmentation_pentest_pct, last_segmentation_pentest_date, "
+        "owner_team, notes "
+        "FROM k_pci_v4_cde_enclaves ORDER BY enclave_code, id"
+    )
+
+    enclaves: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("enclave_code") or "").strip()
+        name = str(r.get("enclave_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("cde_scope_tier") or "").strip().lower()
+        unit = str(r.get("business_unit") or "").strip()
+        level = str(r.get("merchant_level") or "").strip().lower()
+        volume = max(0, _ci_int(r.get("annual_tx_volume_m"), 0))
+        tokenized = 1 if _bcp_flag(r.get("pan_tokenization_enforced"), 0) else 0
+        mfa = 1 if _bcp_flag(r.get("cde_mfa_all_access_enforced"), 0) else 0
+        script_int = 1 if _bcp_flag(r.get("script_integrity_643_enforced"), 0) else 0
+        tamper = 1 if _bcp_flag(r.get("tamper_alert_1161_enforced"), 0) else 0
+        asv_pass = 1 if _bcp_flag(r.get("asv_quarterly_scan_passed"), 0) else 0
+        asv_open = max(0, _ci_int(r.get("asv_open_fail_findings"), 0))
+        seg_pct = _pci_v4_cde_float(r.get("segmentation_pentest_pct"), 0.0)
+
+        pentest_raw = str(r.get("last_segmentation_pentest_date") or "").strip()
+        pentest_d = _vt_date(pentest_raw)
+        pentest_age = (today - pentest_d).days if pentest_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if not tokenized:
+            fail_gaps.append("pan_tokenization_missing")
+            details["pan_tokenization_missing"] = f"{label}: PAN tokenization or truncation is not enforced (Req. 3.5)"
+        if not mfa:
+            fail_gaps.append("cde_mfa_842_missing")
+            details["cde_mfa_842_missing"] = f"{label}: MFA is not enforced for all access into the cardholder data environment (Req. 8.4.2)"
+        if not script_int:
+            fail_gaps.append("payment_script_integrity_643_missing")
+            details["payment_script_integrity_643_missing"] = f"{label}: payment page script inventory, authorization and integrity checks are not enforced (Req. 6.4.3)"
+        if not tamper:
+            fail_gaps.append("tamper_alert_1161_missing")
+            details["tamper_alert_1161_missing"] = f"{label}: payment page change and tamper detection alerting is not enforced (Req. 11.6.1)"
+        if not asv_pass:
+            fail_gaps.append("asv_quarterly_scan_failed")
+            details["asv_quarterly_scan_failed"] = f"{label}: the latest quarterly external vulnerability scan by an Approved Scanning Vendor did not pass (Req. 11.3.2)"
+        if asv_open > 0:
+            fail_gaps.append("asv_open_fail_findings_present")
+            details["asv_open_fail_findings_present"] = f"{label}: {asv_open} open ASV scan failing finding(s) remain unresolved"
+        if seg_pct < PCI_V4_CDE_SEG_FAIL_PCT:
+            fail_gaps.append("cde_segmentation_pentest_critical")
+            details["cde_segmentation_pentest_critical"] = f"{label}: segmentation penetration test pass rate {seg_pct}% is below 90%"
+        elif seg_pct < PCI_V4_CDE_SEG_PASS_PCT:
+            warn_gaps.append("cde_segmentation_pentest_partial")
+            details["cde_segmentation_pentest_partial"] = f"{label}: segmentation penetration test pass rate {seg_pct}% is below the 98% target"
+        if pentest_age is None:
+            fail_gaps.append("segmentation_pentest_overdue")
+            details["segmentation_pentest_overdue"] = f"{label}: no segmentation penetration test date is recorded"
+        elif pentest_age > PCI_V4_CDE_PENTEST_FAIL_DAYS:
+            fail_gaps.append("segmentation_pentest_overdue")
+            details["segmentation_pentest_overdue"] = f"{label}: last segmentation penetration test was {pentest_age} day(s) ago, more than 365 days"
+        elif pentest_age > PCI_V4_CDE_PENTEST_WARN_DAYS:
+            warn_gaps.append("segmentation_pentest_aging")
+            details["segmentation_pentest_aging"] = f"{label}: last segmentation penetration test was {pentest_age} day(s) ago, more than 180 days"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        enclaves.append({
+            "enclave_id": int(r["id"]), "org_id": r.get("org_id"),
+            "enclave_code": code, "enclave_name": name,
+            "cde_scope_tier": tier,
+            "business_unit": unit,
+            "merchant_level": level,
+            "annual_tx_volume_m": volume,
+            "pan_tokenization_enforced": tokenized,
+            "cde_mfa_all_access_enforced": mfa,
+            "script_integrity_643_enforced": script_int,
+            "tamper_alert_1161_enforced": tamper,
+            "asv_quarterly_scan_passed": asv_pass,
+            "asv_open_fail_findings": asv_open,
+            "segmentation_pentest_pct": seg_pct,
+            "last_segmentation_pentest_date": pentest_raw or None,
+            "pentest_age_days": pentest_age,
+            "asv_failing": bool(not asv_pass or asv_open > 0),
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if tier_filter:
+        enclaves = [x for x in enclaves if x["cde_scope_tier"] == tier_filter]
+    if unit_filter:
+        enclaves = [x for x in enclaves if x["business_unit"].lower() == unit_filter]
+    if level_filter:
+        enclaves = [x for x in enclaves if x["merchant_level"] == level_filter]
+    if status_filter:
+        enclaves = [x for x in enclaves if x["status"] == status_filter]
+    if token_filter:
+        enclaves = [x for x in enclaves if x["pan_tokenization_enforced"] == 1]
+    if asv_filter:
+        enclaves = [x for x in enclaves if x["asv_quarterly_scan_passed"] == 0 or x["asv_open_fail_findings"] > 0]
+
+    n = len(enclaves)
+    pass_n = sum(1 for x in enclaves if x["status"] == "pass")
+    warn_n = sum(1 for x in enclaves if x["status"] == "warn")
+    fail_n = sum(1 for x in enclaves if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_enclaves": n,
+        "total_annual_tx_volume_m": sum(x["annual_tx_volume_m"] for x in enclaves),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "tokenization_missing_count": sum(1 for x in enclaves if x["pan_tokenization_enforced"] != 1),
+        "mfa_missing_count": sum(1 for x in enclaves if x["cde_mfa_all_access_enforced"] != 1),
+        "script_integrity_missing_count": sum(1 for x in enclaves if x["script_integrity_643_enforced"] != 1),
+        "tamper_alert_missing_count": sum(1 for x in enclaves if x["tamper_alert_1161_enforced"] != 1),
+        "asv_failing_enclaves": sum(1 for x in enclaves if x["asv_quarterly_scan_passed"] == 0 or x["asv_open_fail_findings"] > 0),
+        "total_asv_open_fail_findings": sum(x["asv_open_fail_findings"] for x in enclaves),
+        "avg_segmentation_pentest_pct": round(sum(x["segmentation_pentest_pct"] for x in enclaves) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(PCI_V4_CDE_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "cde_scope_tier": tier_filter or None,
+            "business_unit": unit_filter or None,
+            "merchant_level": level_filter or None,
+            "status": status_filter or None,
+            "tokenized_only": True if token_filter else None,
+            "asv_failing_only": True if asv_filter else None,
+        },
+        "summary": summary,
+        "enclaves": enclaves,
+        "crosswalk": list(PCI_V4_CDE_CROSSWALK),
+        "crosswalk_ids": list(PCI_V4_CDE_CROSSWALK),
+        "compliance_crosswalk": list(PCI_V4_CDE_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when PAN tokenization is not enforced, MFA for all access into the CDE is not enforced, payment page script integrity (Req. 6.4.3) is not enforced, payment page tamper alerting (Req. 11.6.1) is not enforced, the quarterly ASV scan did not pass, ASV failing findings are open, the segmentation penetration test pass rate is below 90%, or the last segmentation penetration test date is missing or more than 365 days old",
+            "status is warn when not fail and the segmentation penetration test pass rate is at least 90% and below 98%, or the last segmentation penetration test is more than 180 and at most 365 days old; otherwise pass",
+            "warn gap flags are still recorded on an enclave whose status is fail",
+            "averages are the unweighted mean across the enclaves returned",
+            "overall_status is fail when any enclave fails, warn when none fail and any enclave warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_pci_dss_v4_cde_asv_tokenization_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _pci_v4_cde_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise PCI DSS v4.0.1 CDE, Segmentation Pentest, ASV Quarterly Scan, Payment Script Integrity & PAN Tokenization Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Enclaves audited: {s['total_enclaves']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Total annual transaction volume (millions): {s['total_annual_tx_volume_m']}",
+        f"- Enclaves missing PAN tokenization: {s['tokenization_missing_count']}",
+        f"- Enclaves missing MFA for all CDE access: {s['mfa_missing_count']}",
+        f"- Enclaves missing payment script integrity (Req. 6.4.3): {s['script_integrity_missing_count']}",
+        f"- Enclaves missing payment page tamper alerting (Req. 11.6.1): {s['tamper_alert_missing_count']}",
+        f"- Enclaves failing the ASV quarterly scan or with open ASV failing findings: {s['asv_failing_enclaves']}",
+        f"- Open ASV failing findings: {s['total_asv_open_fail_findings']}",
+        f"- Average segmentation penetration test pass rate: {s['avg_segmentation_pentest_pct']}%",
+        "",
+        "## Enclaves",
+        "",
+        "| Enclave | Name | CDE scope tier | Business unit | Merchant level | Annual tx (m) | Tokenized | MFA | Script 6.4.3 | Tamper 11.6.1 | ASV passed | ASV open fails | Segmentation % | Last segmentation pentest | Pentest age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["enclaves"]:
+        lines.append(
+            f"| {md(x['enclave_code'])} | {md(x['enclave_name'])} | {md(x['cde_scope_tier'])} | {md(x['business_unit'])} | "
+            f"{md(x['merchant_level'])} | {x['annual_tx_volume_m']} | {x['pan_tokenization_enforced']} | {x['cde_mfa_all_access_enforced']} | "
+            f"{x['script_integrity_643_enforced']} | {x['tamper_alert_1161_enforced']} | {x['asv_quarterly_scan_passed']} | "
+            f"{x['asv_open_fail_findings']} | {x['segmentation_pentest_pct']} | {dv(x['last_segmentation_pentest_date'])} | "
+            f"{dv(x['pentest_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["enclaves"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['enclave_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Enclaves meet the audited PAN tokenization, CDE MFA, payment script integrity, payment page tamper alerting, ASV quarterly scan and segmentation penetration test checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/pci-dss-v4-cde-asv-tokenization-audit")
+def api_contracts_pci_dss_v4_cde_asv_tokenization_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_pci_dss_v4_cde_asv_tokenization_audit(
+        cde_scope_tier=p.get("cde_scope_tier") or "", business_unit=p.get("business_unit") or "",
+        merchant_level=p.get("merchant_level") or "", status=p.get("status") or "",
+        tokenized_only=p.get("tokenized_only"),
+        asv_failing_only=p.get("asv_failing_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_pci_dss_v4_cde_asv_tokenization_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-pci-dss-v4-cde-asv-tokenization-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v20.30 enterprise HIPAA Security Rule / HITECH ePHI safeguards, BAA currency, FIPS encryption, 6-year immutable audit logs, minimum-necessary RBAC and 60-day breach-notification readiness auditor ----------------
+HIPAA_EPHI_SYSTEMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_hipaa_ephi_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    entity_role TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    regime TEXT NOT NULL,
+    ephi_patient_records_k INTEGER NOT NULL DEFAULT 0,
+    baa_executed_current INTEGER NOT NULL DEFAULT 0,
+    ephi_encryption_at_rest_fips INTEGER NOT NULL DEFAULT 0,
+    ephi_tls_in_transit_enforced INTEGER NOT NULL DEFAULT 0,
+    audit_logs_immutable_6yr INTEGER NOT NULL DEFAULT 0,
+    min_necessary_rbac_pct REAL NOT NULL DEFAULT 0.0,
+    breach_60d_notify_playbook_tested INTEGER NOT NULL DEFAULT 0,
+    open_ocr_risk_findings INTEGER NOT NULL DEFAULT 0,
+    last_sra_assessment_date TEXT,
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, system_code)
+);
+"""
+
+
+HIPAA_EPHI_ENTITY_ROLES = ("clinical_ehr", "health_plan_claims", "clearinghouse_edi", "business_associate_saas", "medical_imaging_pacs")
+
+
+HIPAA_EPHI_REGIMES = ("hipaa_security_rule", "hitech_omnibus", "hitrust_csf_r2", "fda_21cfr11_ephi")
+
+
+HIPAA_EPHI_VERDICTS = ("fail", "warn", "pass")
+
+
+HIPAA_EPHI_RBAC_FAIL_PCT = 85.0
+
+
+HIPAA_EPHI_RBAC_PASS_PCT = 95.0
+
+
+HIPAA_EPHI_SRA_WARN_DAYS = 330
+
+
+HIPAA_EPHI_SRA_FAIL_DAYS = 365
+
+
+HIPAA_EPHI_CROSSWALK = [
+    "HIPAA-164.308(a)(1)-SRA",
+    "HIPAA-164.308(b)-BAA",
+    "HIPAA-164.312(a)-ENCR",
+    "HIPAA-164.312(b)-AUDIT",
+    "HIPAA-164.312(e)-TLS",
+    "HITECH-164.404-BREACH60D",
+    "HITRUST-CSF-V11",
+    "NIST-SP-800-66R2",
+]
+
+
+def ensure_hipaa_ephi_systems_table() -> None:
+    """Create k_hipaa_ephi_systems if missing."""
+    try:
+        with conn() as c:
+            c.executescript(HIPAA_EPHI_SYSTEMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _hipaa_ephi_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _hipaa_ephi_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _hipaa_ephi_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def build_hipaa_hitech_ephi_baa_breach_audit(entity_role: str = "", business_unit: str = "", regime: str = "",
+                                            status: str = "", baa_current_only=None, ocr_findings_only=None,
+                                            org_id=None) -> dict:
+    """Audit clinical EHR, health plan claims, clearinghouse EDI, business associate SaaS and medical imaging PACS systems that hold electronic protected health information for business associate agreement currency, FIPS-validated encryption at rest, TLS in transit, 6-year immutable audit log retention, minimum-necessary role-based access, tested 60-day breach-notification playbooks, open risk findings and annual security risk assessment freshness."""
+    ensure_hipaa_ephi_systems_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    role_filter = str(entity_role or "").strip().lower()
+    if role_filter not in HIPAA_EPHI_ENTITY_ROLES:
+        role_filter = ""
+    unit_filter = str(business_unit or "").strip().lower()
+    regime_filter = str(regime or "").strip().lower()
+    if regime_filter not in HIPAA_EPHI_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in HIPAA_EPHI_VERDICTS:
+        status_filter = ""
+    baa_filter = _hipaa_ephi_only_filter(baa_current_only)
+    ocr_filter = _hipaa_ephi_only_filter(ocr_findings_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, system_code, system_name, entity_role, business_unit, regime, ephi_patient_records_k, "
+        "baa_executed_current, ephi_encryption_at_rest_fips, ephi_tls_in_transit_enforced, audit_logs_immutable_6yr, "
+        "min_necessary_rbac_pct, breach_60d_notify_playbook_tested, open_ocr_risk_findings, last_sra_assessment_date, "
+        "owner_team, notes FROM k_hipaa_ephi_systems ORDER BY system_code, id"
+    )
+
+    systems: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{code} {name}".strip()
+        role = str(r.get("entity_role") or "").strip().lower()
+        unit = str(r.get("business_unit") or "").strip()
+        sys_regime = str(r.get("regime") or "").strip().lower()
+        records = max(0, _ci_int(r.get("ephi_patient_records_k"), 0))
+        baa = 1 if _bcp_flag(r.get("baa_executed_current"), 0) else 0
+        enc = 1 if _bcp_flag(r.get("ephi_encryption_at_rest_fips"), 0) else 0
+        tls = 1 if _bcp_flag(r.get("ephi_tls_in_transit_enforced"), 0) else 0
+        audit6 = 1 if _bcp_flag(r.get("audit_logs_immutable_6yr"), 0) else 0
+        breach = 1 if _bcp_flag(r.get("breach_60d_notify_playbook_tested"), 0) else 0
+        ocr = max(0, _ci_int(r.get("open_ocr_risk_findings"), 0))
+        rbac = _hipaa_ephi_float(r.get("min_necessary_rbac_pct"), 0.0)
+
+        sra_raw = str(r.get("last_sra_assessment_date") or "").strip()
+        sra_d = _vt_date(sra_raw)
+        sra_age = (today - sra_d).days if sra_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if not baa:
+            fail_gaps.append("baa_missing_or_expired")
+            details["baa_missing_or_expired"] = f"{label}: no current executed business associate agreement is on file"
+        if not enc:
+            fail_gaps.append("ephi_fips_encryption_at_rest_missing")
+            details["ephi_fips_encryption_at_rest_missing"] = f"{label}: ePHI at rest is not protected with FIPS-validated encryption"
+        if not tls:
+            fail_gaps.append("ephi_tls_in_transit_missing")
+            details["ephi_tls_in_transit_missing"] = f"{label}: TLS is not enforced for ePHI in transit"
+        if not audit6:
+            fail_gaps.append("audit_logs_6yr_retention_missing")
+            details["audit_logs_6yr_retention_missing"] = f"{label}: immutable audit logs are not retained for 6 years"
+        if not breach:
+            fail_gaps.append("breach_60d_notify_playbook_untested")
+            details["breach_60d_notify_playbook_untested"] = f"{label}: the 60-day breach-notification playbook has not been tested"
+        if ocr > 0:
+            fail_gaps.append("open_ocr_risk_findings_present")
+            details["open_ocr_risk_findings_present"] = f"{label}: {ocr} open risk finding(s) remain from regulatory review"
+        if rbac < HIPAA_EPHI_RBAC_FAIL_PCT:
+            fail_gaps.append("min_necessary_rbac_critical")
+            details["min_necessary_rbac_critical"] = f"{label}: minimum-necessary role-based access {rbac}% is below 85%"
+        elif rbac < HIPAA_EPHI_RBAC_PASS_PCT:
+            warn_gaps.append("min_necessary_rbac_partial")
+            details["min_necessary_rbac_partial"] = f"{label}: minimum-necessary role-based access {rbac}% is below 95%"
+        if sra_age is None:
+            fail_gaps.append("annual_sra_overdue")
+            details["annual_sra_overdue"] = f"{label}: no annual security risk assessment date is recorded"
+        elif sra_age > HIPAA_EPHI_SRA_FAIL_DAYS:
+            fail_gaps.append("annual_sra_overdue")
+            details["annual_sra_overdue"] = f"{label}: last annual security risk assessment was {sra_age} day(s) ago, more than 365 days"
+        elif sra_age > HIPAA_EPHI_SRA_WARN_DAYS:
+            warn_gaps.append("annual_sra_expiring")
+            details["annual_sra_expiring"] = f"{label}: last annual security risk assessment was {sra_age} day(s) ago, more than 330 days"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        systems.append({
+            "system_id": int(r["id"]), "org_id": r.get("org_id"),
+            "system_code": code, "system_name": name,
+            "entity_role": role,
+            "business_unit": unit,
+            "regime": sys_regime,
+            "ephi_patient_records_k": records,
+            "baa_executed_current": baa,
+            "ephi_encryption_at_rest_fips": enc,
+            "ephi_tls_in_transit_enforced": tls,
+            "audit_logs_immutable_6yr": audit6,
+            "min_necessary_rbac_pct": rbac,
+            "breach_60d_notify_playbook_tested": breach,
+            "open_ocr_risk_findings": ocr,
+            "last_sra_assessment_date": sra_raw or None,
+            "sra_age_days": sra_age,
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if role_filter:
+        systems = [x for x in systems if x["entity_role"] == role_filter]
+    if unit_filter:
+        systems = [x for x in systems if x["business_unit"].lower() == unit_filter]
+    if regime_filter:
+        systems = [x for x in systems if x["regime"] == regime_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    if baa_filter:
+        systems = [x for x in systems if x["baa_executed_current"] == 1]
+    if ocr_filter:
+        systems = [x for x in systems if x["open_ocr_risk_findings"] > 0]
+
+    n = len(systems)
+    pass_n = sum(1 for x in systems if x["status"] == "pass")
+    warn_n = sum(1 for x in systems if x["status"] == "warn")
+    fail_n = sum(1 for x in systems if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_systems": n,
+        "total_ephi_patient_records_k": sum(x["ephi_patient_records_k"] for x in systems),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "baa_missing_count": sum(1 for x in systems if x["baa_executed_current"] != 1),
+        "encryption_at_rest_missing_count": sum(1 for x in systems if x["ephi_encryption_at_rest_fips"] != 1),
+        "tls_in_transit_missing_count": sum(1 for x in systems if x["ephi_tls_in_transit_enforced"] != 1),
+        "audit_6yr_missing_count": sum(1 for x in systems if x["audit_logs_immutable_6yr"] != 1),
+        "breach_playbook_untested_count": sum(1 for x in systems if x["breach_60d_notify_playbook_tested"] != 1),
+        "systems_with_ocr_findings": sum(1 for x in systems if x["open_ocr_risk_findings"] > 0),
+        "total_open_ocr_risk_findings": sum(x["open_ocr_risk_findings"] for x in systems),
+        "avg_min_necessary_rbac_pct": round(sum(x["min_necessary_rbac_pct"] for x in systems) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(HIPAA_EPHI_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "entity_role": role_filter or None,
+            "business_unit": unit_filter or None,
+            "regime": regime_filter or None,
+            "status": status_filter or None,
+            "baa_current_only": True if baa_filter else None,
+            "ocr_findings_only": True if ocr_filter else None,
+        },
+        "summary": summary,
+        "systems": systems,
+        "crosswalk": list(HIPAA_EPHI_CROSSWALK),
+        "crosswalk_ids": list(HIPAA_EPHI_CROSSWALK),
+        "compliance_crosswalk": list(HIPAA_EPHI_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when the business associate agreement is missing or expired, FIPS-validated encryption at rest is missing, TLS in transit is not enforced, 6-year immutable audit log retention is missing, the 60-day breach-notification playbook is untested, open risk findings remain, minimum-necessary role-based access is below 85%, or the annual security risk assessment date is missing or more than 365 days old",
+            "status is warn when not fail and minimum-necessary role-based access is at least 85% and below 95%, or the annual security risk assessment is more than 330 and at most 365 days old; otherwise pass",
+            "warn gap flags are still recorded on a system whose status is fail",
+            "averages are the unweighted mean across the systems returned",
+            "overall_status is fail when any system fails, warn when none fail and any system warns, otherwise pass",
+            "crosswalk identifiers only; no licensed regulation text is stored",
+        ],
+    }
+
+
+def render_hipaa_hitech_ephi_baa_breach_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _hipaa_ephi_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise HIPAA Security Rule / HITECH ePHI Safeguards, BAA Currency, FIPS Encryption, 6-Year Immutable Audit Logs, Minimum-Necessary RBAC & 60-Day Breach-Notification Readiness Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Systems audited: {s['total_systems']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Total ePHI patient records (thousands): {s['total_ephi_patient_records_k']}",
+        f"- Systems missing a current business associate agreement: {s['baa_missing_count']}",
+        f"- Systems missing FIPS-validated encryption at rest: {s['encryption_at_rest_missing_count']}",
+        f"- Systems missing TLS in transit: {s['tls_in_transit_missing_count']}",
+        f"- Systems missing 6-year immutable audit log retention: {s['audit_6yr_missing_count']}",
+        f"- Systems with an untested 60-day breach-notification playbook: {s['breach_playbook_untested_count']}",
+        f"- Systems with open risk findings: {s['systems_with_ocr_findings']}",
+        f"- Total open risk findings: {s['total_open_ocr_risk_findings']}",
+        f"- Average minimum-necessary role-based access: {s['avg_min_necessary_rbac_pct']}%",
+        "",
+        "## Systems",
+        "",
+        "| System | Name | Entity role | Business unit | Regime | Records (k) | BAA | FIPS at rest | TLS | 6-year audit | Min-necessary RBAC % | Breach playbook | Open findings | Last SRA | SRA age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["systems"]:
+        lines.append(
+            f"| {md(x['system_code'])} | {md(x['system_name'])} | {md(x['entity_role'])} | {md(x['business_unit'])} | "
+            f"{md(x['regime'])} | {x['ephi_patient_records_k']} | {x['baa_executed_current']} | {x['ephi_encryption_at_rest_fips']} | "
+            f"{x['ephi_tls_in_transit_enforced']} | {x['audit_logs_immutable_6yr']} | {x['min_necessary_rbac_pct']} | "
+            f"{x['breach_60d_notify_playbook_tested']} | {x['open_ocr_risk_findings']} | {dv(x['last_sra_assessment_date'])} | "
+            f"{dv(x['sra_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["systems"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['system_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Systems meet the audited business associate agreement, FIPS encryption at rest, TLS in transit, 6-year immutable audit log retention, minimum-necessary role-based access, 60-day breach-notification playbook, open risk finding and annual security risk assessment checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/hipaa-hitech-ephi-baa-breach-audit")
+def api_contracts_hipaa_hitech_ephi_baa_breach_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_hipaa_hitech_ephi_baa_breach_audit(
+        entity_role=p.get("entity_role") or "", business_unit=p.get("business_unit") or "",
+        regime=p.get("regime") or "", status=p.get("status") or "",
+        baa_current_only=p.get("baa_current_only"),
+        ocr_findings_only=p.get("ocr_findings_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_hipaa_hitech_ephi_baa_breach_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-hipaa-hitech-ephi-baa-breach-audit.md"'},
         )
     return JSONResponse(rep)

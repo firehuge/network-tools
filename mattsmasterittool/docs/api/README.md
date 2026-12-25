@@ -752,8 +752,28 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-pm-raid-audit` | `compliance:read` | Audit program RAID logs for open items lacking owners/mitigations or invalid scoring. |
 | `GET /api/v1/compliance/server-poam-milestone-hist-audit` | `compliance:read` | Audit POA&M milestone history entries for missing actor, timestamp, or narrative details. |
 | `GET /api/v1/compliance/server-poam-overdue-and-milestone-drift-audit` | `compliance:read` | Open POA&M overdue completion, chronic milestone changes & missing POC audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-poam-plans-audit` | `compliance:read` | Audit POA&M plans for missing system names, ISSM contacts, or ISSO usernames. |
 | `GET /api/v1/compliance/server-policy-diff-run-regressions-and-risk-audit` | `compliance:read` | Audit policy diff runs for new exposures, regressions, risk spikes, and failing verdicts |
+| `GET /api/v1/compliance/server-pp-refs-audit` | `compliance:read` | Audit GovCon past performance references for negative values, missing POCs, or malformed rating JSON. |
+| `GET /api/v1/compliance/server-price-bls-cpi-cache-audit` | `compliance:read` | Audit BLS CPI escalation cache entries for invalid JSON, non-positive values, or missing timestamps. |
+| `GET /api/v1/compliance/server-price-fed-holidays-cache-audit` | `compliance:read` | Audit federal holiday calendar cache entries for invalid JSON or holiday counts. |
+| `GET /api/v1/compliance/server-price-labor-audit` | `compliance:read` | Audit pricing labor lines for negative hours/rates or missing Basis of Estimate text. |
+| `GET /api/v1/compliance/server-price-lcats-audit` | `compliance:read` | Audit pricing LCATs for inverted rate bands, negative experience floors, or malformed benchmarks. |
+| `GET /api/v1/compliance/server-price-models-audit` | `compliance:read` | Audit pricing models for approved/submitted models lacking approver attribution or valid periods. |
+| `GET /api/v1/compliance/server-price-odcs-audit` | `compliance:read` | Audit pricing ODC lines for negative amounts or missing BOE/description rationale. |
+| `GET /api/v1/compliance/server-price-perdiem-cache-audit` | `compliance:read` | Audit GSA per-diem cache entries for invalid meal rates, lodging JSON, or missing timestamps. |
+| `GET /api/v1/compliance/server-price-rates-audit` | `compliance:read` | Audit pricing indirect rate pools for negative percentages, malformed pool JSON, or missing approvers. |
+| `GET /api/v1/compliance/server-price-treasury-rates-cache-audit` | `compliance:read` | Audit pricing Treasury rates cache for negative yields or missing fetch timestamps. |
+| `GET /api/v1/compliance/server-problem-actions-audit` | `compliance:read` | Audit problem management actions for blank titles or unowned open tasks. |
+| `GET /api/v1/compliance/server-problem-links-audit` | `compliance:read` | Audit problem cross-artifact links for invalid references or missing attribution. |
+| `GET /api/v1/compliance/server-problem-whys-audit` | `compliance:read` | Audit problem 5-Whys root cause entries for blank prompts/answers or missing attribution. |
+| `GET /api/v1/compliance/server-problems-audit` | `compliance:read` | Audit problem management records for closed items lacking RCA or open items lacking owners. |
+| `GET /api/v1/compliance/server-profile-assignment-audit` | `compliance:read` | Audit active hardening profile assignments for missing actor or timestamp attribution. |
+| `GET /api/v1/compliance/server-profile-deviation-audit` | `compliance:read` | Audit profile deviations for missing justifications, expirations, or approver signoff. |
+| `GET /api/v1/compliance/server-profile-drift-audit` | `compliance:read` | Audit hardening profile drift findings for active drift or missing setting keys. |
+| `GET /api/v1/compliance/server-profile-drift-run-audit` | `compliance:read` | Audit profile drift scan runs for missing profile identifiers, actors, or timestamps. |
 | `GET /api/v1/compliance/server-project-schedule-budget-health-audit` | `compliance:read` | IT project schedule slip, missing owner/sponsor & funded WBS coverage audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-pw-blocklist-custom-audit` | `compliance:read` | Audit custom password blocklist entries for blank rules or missing attribution. |
 | `GET /api/v1/compliance/server-readiness-bundle` | `compliance:read` | Unified 5-pillar CISO/ISSO server & infrastructure audit readiness bundle (Fleet, PKI/TLS, Containers 800-190, Zero Trust Identity, CP-9 Backups) |
 | `GET /api/v1/compliance/server-risk-waiver-event-audit-trail-audit` | `compliance:read` | Audit risk waiver lifecycle events for actor attribution and documented rationale |
 | `GET /api/v1/compliance/server-risk-waiver-expiry-and-compensating-audit` | `compliance:read` | Expired active risk waivers & missing compensating controls/approver audit (JSON or Markdown) |
@@ -868,6 +888,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/glba-nydfs500-finserv-audit` | `compliance:read` | GLBA Safeguards Rule & NYDFS 23 NYCRR Part 500 Financial Services Cybersecurity, Qualified Individual Board Report, 72-Hour Incident SLA & Annual CISO Certification auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/gsa-prc-mfc-pricing-audit` | `compliance:read` | Enterprise & GovCon GSA MAS Price Reductions Clause (GSAR 552.238-81 / PRC), Most-Favored-Customer (MFC), IFF (0.75%) & TDR Commercial Sales Practice pricing auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/hipaa-hitech-baa-phi-audit` | `compliance:read` | HIPAA / HITECH Business Associate Agreement, ePHI Safeguards, Security Risk Analysis & Breach Notification SLA auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/hipaa-hitech-ephi-baa-breach-audit` | `compliance:read` | Enterprise HIPAA Security Rule / HITECH ePHI Safeguards, BAA Currency, FIPS Encryption, 6-Year Immutable Audit Logs, Minimum-Necessary RBAC & 60-Day Breach-Notification Readiness auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/iam-jml-access-review-audit` | `compliance:read` | Workforce IAM Joiner-Mover-Leaver (JML), Orphaned-Account & Privileged Access Recertification auditor (SOX ITGC / NIST 800-53 AC-2 / ISO 27001 A.5.18 / SoD) (JSON or Markdown) |
 | `GET /api/v1/contracts/insider-threat-dlp-ueba-audit` | `compliance:read` | Insider Threat Program, Privileged UEBA, DLP Egress & Dual-Person Integrity auditor (NIST SP 800-53 PM-12 / NISPOM 32 CFR 117.12 / CISA Insider Threat Guide / ISO 27001 A.6) (JSON or Markdown) |
 | `GET /api/v1/contracts/insider-threat-vetting-audit` | `compliance:read` | Enterprise & GovCon insider threat program, Trusted Workforce 2.0 Continuous Vetting (SEAD 3/4) & privileged offboarding auditor (JSON or Markdown) |
@@ -894,6 +915,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/past-performance` | `compliance:read` | List Past Performance & CPARS reference citations |
 | `POST /api/v1/contracts/past-performance` | `compliance:write` | Create a Past Performance & CPARS citation |
 | `GET /api/v1/contracts/past-performance/match` | `compliance:read` | Match Past Performance citations against an RFP (FAR 15.305) |
+| `GET /api/v1/contracts/pci-dss-v4-cde-asv-tokenization-audit` | `compliance:read` | Enterprise PCI DSS v4.0.1 Cardholder Data Environment auditor: CDE segmentation penetration testing, quarterly ASV external scans, payment page script integrity (Req. 6.4.3) and tamper detection (Req. 11.6.1), MFA for all CDE access (Req. 8.4.2) and PAN tokenization (Req. 3.5) (JSON or Markdown) |
 | `GET /api/v1/contracts/pci-dss-v4-merchant-aoc-audit` | `compliance:read` | PCI DSS v4 Merchant & Service-Provider Cardholder Data Environment, AoC, ASV Scan & Segmentation auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/physical-facility-scif-pe-audit` | `compliance:read` | Physical Facility Security, SCIF / Classified-Area Access, Visitor-Escort & CCTV Retention auditor (NIST SP 800-53 PE-2/PE-3/PE-6 / ICD 705 / PCI-DSS Req 9 / ISO 27001 A.7) (JSON or Markdown) |
 | `GET /api/v1/contracts/pki-kms-hsm-pqc-agility-audit` | `compliance:read` | Enterprise PKI / KMS Key-Lifecycle, FIPS 140-3 HSM Backing, Automated Rotation & PQC Crypto-Agility Governance auditor (NIST SP 800-57 / FIPS 140-3 / OMB M-23-02 / CNSA 2.0 / PCI-DSS Req 3.6-3.7) (JSON or Markdown) |
@@ -1064,6 +1086,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/bgp-mvpn-rfc6514-pmsi-tenant-leak-sec/audit` | `compliance:read` | Enterprise Next-Gen BGP MVPN (RFC 6513/6514) PMSI Tunnel, Route-Type 1-7 & Multicast-VRF Leak Guard |
 | `POST /api/v1/network/bgp-orf-rfc5291-route-refresh-sec/audit` | `compliance:read` | Enterprise BGP Outbound Route Filtering (ORF, RFC 5291) & Enhanced Route-Refresh (RFC 7313) Churn-DoS Guard |
 | `POST /api/v1/network/bgp-peering-irr-rpki-flowspec-guard/audit` | `compliance:read` | Audit edge BGP peering for RPKI ROV invalid drops, automated IRR/max-prefix filters, GTSM/TCP-AO auth, Flowspec guardrails & BMP alerts |
+| `POST /api/v1/network/bgp-route-flap-dampening-rfc7196-sec/audit` | `compliance:read` | Audit BGP Route-Flap Dampening RFC 2439/7196 penalty thresholds & MRAI oscillation guard |
 | `POST /api/v1/network/bgp-route-leak-rpki-guard/audit` | `compliance:read` | Audit eBGP peer inventories for RPKI ROV, IRR prefix filters, max-prefix limits & MANRS compliance |
 | `POST /api/v1/network/bgp-routing/audit` | `compliance:read` | Audit multi-vendor BGP & routing security against RFC 7454, NIST SP 800-189 & MANRS |
 | `POST /api/v1/network/bgp-rpki-manrs/audit` | `compliance:read` | Audit BGP RPKI Route Origin Validation (ROV) & MANRS Peering Security (RFC 6811 / NIST SP 800-189) |
@@ -1125,6 +1148,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/network/compliance/evidence-bundle` | `compliance:read` | Generate unified CMMC L2 & FedRAMP network/firewall compliance evidence bundle with POA&M items |
 | `POST /api/v1/network/confidential-enclave-attested-tls-sec/audit` | `compliance:read` | Confidential Computing Enclave & RA-TLS Network Attestation Firewall Auditor |
 | `POST /api/v1/network/config-backup-dr/audit` | `compliance:read` | Audit network config backup, golden-baseline drift & ransomware recovery (NIST CP-9/CM-2) |
+| `POST /api/v1/network/copp-icmp-rate-limit-rfc4443-sec/audit` | `compliance:read` | Audit Control-Plane Policing (CoPP) & ICMPv4/ICMPv6 RFC 4443 error rate-limiting guard |
 | `POST /api/v1/network/cross-domain-data-diode/audit` | `compliance:read` | Audit Cross-Domain Solution (CDS), Unidirectional Data Diode & Air-Gap transfer configs against NSA RTB & NIST SC-7 |
 | `POST /api/v1/network/ct-log-sct-ocsp-caa-sec/audit` | `compliance:read` | Enterprise Certificate Transparency (RFC 9162) SCT, OCSP Must-Staple & CAA Rogue-CA Firewall Auditor |
 | `POST /api/v1/network/db-proxy-wire-tls-sql-firewall/audit` | `compliance:read` | Audit database network perimeters for mandatory wire TLS 1.3, proxy-only DBA access, SQL-firewall bulk-exfil blocks & short-lived IAM/cert auth |
@@ -1274,6 +1298,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ipip-rfc2003-6in4-tunnel-block-sec/audit` | `compliance:read` | Enterprise IP-in-IP (RFC 2003) & 6in4/SIT (RFC 4213) Unauthenticated Protocol-4/41 Tunnel Anti-Spoofing Guard |
 | `POST /api/v1/network/ips-ids-signature-tuning/audit` | `compliance:read` | Audit NGFW IPS/IDS inline block mode, <=24h signature currency, bypass exceptions & fail-open alerts |
 | `POST /api/v1/network/ips-threat-prev/audit` | `compliance:read` | Audit NGFW IDS/IPS, threat-prevention & C2 DNS sinkhole posture (NIST SI-3/SI-4 / PCI-DSS 4.0) |
+| `POST /api/v1/network/ipsec-esp-esn-rfc4303-sec/audit` | `compliance:read` | Audit IPsec ESP Anti-Replay Window RFC 4303 & 64-bit ESN RFC 4304 sequence-wrap hardening |
 | `POST /api/v1/network/ipsec-ikev2-crypto-pfs-dpd-audit/audit` | `compliance:read` | Audit site-to-site IPsec VPN fleets for IKEv2-only enforcement, AES-256-GCM + DH19/20/21 PFS, X.509 cert peer auth & scoped Phase-2 proxy-IDs |
 | `POST /api/v1/network/ipsec-pqc-ikev2-ppk-rfc8784-sec/audit` | `compliance:read` | Post-Quantum IPsec / IKEv2 PPK (RFC 8784 & ML-KEM-1024 RFC 9370) & SD-WAN Overlay Crypto Auditor |
 | `POST /api/v1/network/ipsec-vti-bgp-route-based-sec/audit` | `compliance:read` | Enterprise Multi-Vendor Route-Based IPsec VTI & BGP-over-VTI Anti-Replay Firewall Auditor |
@@ -1558,6 +1583,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/synthetic-probe-sla-visibility/audit` | `compliance:read` | Audit synthetic network probes for multi-region BGP/DNS coverage, <=90d token rotation, <=5m MTTD & SLA tracking |
 | `POST /api/v1/network/syslog-tls-rfc5425-ipfix-siem-sec/audit` | `compliance:read` | Network Logging & Flow-Telemetry Integrity (Syslog-over-TLS RFC 5425, IPFIX/NetFlow v9 & Tamper-Proof SIEM) Auditor |
 | `POST /api/v1/network/tcp-fast-open-rfc7413-cookie-sec/audit` | `compliance:read` | Enterprise TCP Fast-Open (TFO, RFC 7413) Cookie-Key Rotation, Replay & Middlebox-Fallback Perimeter Guard |
+| `POST /api/v1/network/tcp-paws-timestamps-rfc7323-sec/audit` | `compliance:read` | Audit TCP Timestamps RFC 7323 / PAWS window-scaling & ECN RFC 3168 covert-flag scrubbing |
 | `POST /api/v1/network/tcp-syn-cookie-rfc4987-sack-sec/audit` | `compliance:read` | Enterprise TCP SYN-Cookies (RFC 4987), SACK-Panic / Low-MSS Exhaustion & TCP-Reset Spoofing Perimeter Guard |
 | `POST /api/v1/network/telecom-sctp-diameter-gtp-sepp-fw-sec/audit` | `compliance:read` | Telecom & Private-5G Signaling Firewall (SCTP Multi-Homing, Diameter, GTP-U/C & HTTP/2 SEPP Roaming) Auditor |
 | `POST /api/v1/network/threat-intel-edl-security/audit` | `compliance:read` | Audit NGFW External Dynamic Lists (EDL) & Threat-Intel Feed Security (NIST SI-4 / CISA AIS) |
