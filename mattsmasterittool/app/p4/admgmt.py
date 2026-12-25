@@ -294,3 +294,195 @@ def ad_user_groups(did: int, u=Depends(user), dn: str = Form(...), groups: list[
 def ad_user_reset(did: int, u=Depends(user), dn: str = Form(...), new_password: str = Form(...), must_change: str = Form("on"), password: str = Form(""), code: str = Form("")):
     d = get_dir(u, did); _sec(u, d, password, code); reset_password(u, d, dn, new_password, must_change == "on")
     return go(f"/sysadmin/ad?did={did}", "Password reset (the user must change it at next logon)" if must_change == "on" else "Password reset")
+
+
+def audit_ad_directory_hygiene(
+    max_stepup_fails: int = 5,
+) -> dict:
+    """NIST SP 800-53 AC-2 / AC-6 / SC-8 / AU-12, CIS AD Benchmark & DISA AD STIG Active Directory LDAPS, Bind Least-Privilege & Step-Up Hygiene Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_stepup_fails = max(1, min(int(max_stepup_fails or 5), 1000))
+
+    try:
+        dirs = q("SELECT id, org_id, name, url, bind_dn, ous, ca_file FROM ad_dirs")
+    except Exception:
+        dirs = []
+
+    try:
+        r_sf = q("SELECT COUNT(*) AS c FROM ad_stepup_fail", one=True)
+        stepup_fails = int((r_sf or {}).get("c") or 0)
+    except Exception:
+        stepup_fails = 0
+
+    try:
+        failed_audits = q(
+            "SELECT id, actor, action, target, result FROM ad_audit WHERE LOWER(COALESCE(result, '')) LIKE '%fail%' OR LOWER(COALESCE(result, '')) LIKE '%err%' OR LOWER(COALESCE(result, '')) LIKE '%denied%' ORDER BY id DESC LIMIT 20"
+        )
+    except Exception:
+        failed_audits = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    priv_tokens = ("cn=administrator", "domain admins", "enterprise admins", "schema admins", "cn=admin,")
+
+    for d in dirs:
+        did = d.get("id")
+        name = str(d.get("name") or f"ad-{did}")
+        url = str(d.get("url") or "").strip()
+        url_l = url.lower()
+        bind_dn = str(d.get("bind_dn") or "").strip()
+        bind_l = bind_dn.lower()
+        ous = str(d.get("ous") or "").strip()
+        ca_file = str(d.get("ca_file") or "").strip()
+
+        if not url_l.startswith("ldaps://"):
+            _add(
+                "critical",
+                "NIST SC-8 / DISA AD STIG",
+                "AD_DIR_PLAINTEXT_LDAP",
+                f"ad_dir:{did}:{name}",
+                f"Active Directory connection '{name}' uses non-LDAPS URI '{url}'.",
+                "Switch directory URI to ldaps:// (port 636) with certificate validation enabled.",
+            )
+
+        if any(tok in bind_l for tok in priv_tokens):
+            _add(
+                "critical",
+                "NIST AC-6 / CIS AD",
+                "AD_DIR_PRIVILEGED_BIND_DN",
+                f"ad_dir:{did}:{name}",
+                f"Active Directory connection '{name}' binds with an over-privileged DN ('{bind_dn}').",
+                "Replace with a dedicated, OU-delegated least-privilege service account (never Domain Admin or Administrator).",
+            )
+
+        if not ous or "ou=" not in ous.lower():
+            _add(
+                "high",
+                "NIST AC-6(1) / AC-2",
+                "AD_DIR_UNSCOPED_OU",
+                f"ad_dir:{did}:{name}",
+                f"Active Directory connection '{name}' lacks an explicit OU= delegation boundary.",
+                "Restrict managed OUs to explicit non-privileged user/group organizational units.",
+            )
+
+        if url_l.startswith("ldaps://") and not ca_file:
+            _add(
+                "low",
+                "NIST SC-8(1) / SC-17",
+                "AD_DIR_NO_CA_PINNING",
+                f"ad_dir:{did}:{name}",
+                f"LDAPS directory '{name}' has no pinned enterprise CA bundle (ca_file).",
+                "Pin the internal AD CS root/issuing CA bundle for strict LDAPS certificate validation.",
+            )
+
+    if stepup_fails >= max_stepup_fails:
+        _add(
+            "medium",
+            "NIST IA-2 / AU-12",
+            "AD_STEPUP_AUTH_FAILURES",
+            "ad_stepup_fail",
+            f"{stepup_fails} failed Active Directory write step-up authentication attempts recorded (threshold {max_stepup_fails}).",
+            "Review actor identities in ad_stepup_fail for credential stuffing or unauthorized write attempts.",
+        )
+
+    if failed_audits:
+        _add(
+            "medium",
+            "NIST AU-6 / AC-2",
+            "AD_AUDIT_FAILED_WRITES",
+            "ad_audit",
+            f"{len(failed_audits)} failed/denied Active Directory write operations recorded in ad_audit.",
+            "Review failed AD write entries to verify delegation permissions and detect unauthorized change attempts.",
+        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 AC-2 / AC-6 / SC-8 / AU-12",
+            "CIS Active Directory Benchmark & DISA AD STIG",
+            "CISA Active Directory Hardening Guidance",
+        ],
+        "thresholds": {
+            "max_stepup_fails": max_stepup_fails,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "directories_audited": len(dirs),
+            "stepup_failures": stepup_fails,
+            "failed_write_audits": len(failed_audits),
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _ad_directory_hygiene_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Active Directory LDAPS, Bind Least-Privilege & Step-Up Hygiene Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Directories:** audited={s['directories_audited']}, stepup_failures={s['stepup_failures']}, failed_writes={s['failed_write_audits']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | AC-6 / SC-8 | CLEAN | ad_dirs | Zero Active Directory LDAPS, bind privilege, OU-scope, or step-up findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/ad-directory-hygiene-audit")
+def api_ad_directory_hygiene_audit(
+    request: Request,
+    max_stepup_fails: int = 5,
+    format: str = "json",
+):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_ad_directory_hygiene(max_stepup_fails=max_stepup_fails)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_ad_directory_hygiene_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

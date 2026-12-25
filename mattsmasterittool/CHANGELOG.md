@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 4.6.0-beta.1 (2026-12-25)
+- Added **GSLB & Anycast BGP/DNS Multi-Region Resilience Auditor** (`POST /api/v1/network/anycast-gslb-resilience/audit` & `.md`), **SDN Fabric Controller Security Auditor** (`POST /api/v1/network/sdn-fabric-controller/audit` & `.md`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **58 domains**.
+
 ## 4.5.0-beta.1 (2026-12-25)
 - **Ed25519-Signed Milestone `4.5.0-beta.1` (`mmit-v4.5.0-beta.1`):**
 - Upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **56 domains** (folding `multicast_pim_igmp`, `netdevops_gitops`, `mpls_vrf_l3vpn`, and `private_5g_gtp`).
