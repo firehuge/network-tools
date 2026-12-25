@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 16.7.0-beta.1 (2026-12-25) — 430 Combined Posture Domains & Pillars (330 Server + 100 Network)
+
+### Highlights
+- **Server Posture Milestone — 330 Pillars (`v1640-server-posture-330p-milestone`, Pillars 321–330):**
+  - Expanded Enterprise Server Posture to **330 Pillars** (**430 Combined Posture Domains & Pillars: 330 Server + 100 Network**), covering MCP pull-record integrity, auth-failure brute-force bursts, CISA BOD 26-02 EOS catalog freshness & overdue remediation plans, and catalog fulfillment access-grant/CA-profile/DNS/PQC-WinRM/server-cred binding hygiene.
+
 ## 16.6.0-beta.1 (2026-12-25) — L2 DHCP Snooping/DAI, NTS/PTPv2.1 Time-Sync, SNMPv3/gNMI Telemetry & Syslog-TLS/IPFIX SIEM Auditors
 
 ### Highlights

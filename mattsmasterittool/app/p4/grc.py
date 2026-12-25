@@ -2740,6 +2740,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_training_import_run_sha256_and_skips_audit", "Security Training Import Integrity & SHA-256 Verification", "Workforce Security / Awareness", "/api/v1/compliance/server-training-import-run-sha256-and-skips-audit", lambda: audit_server_training_import_run_sha256_and_skips_audit()),
         ("server_vendor_risk_review_evidence_and_score_audit", "Vendor Risk Review Decision, High-Risk Score & Evidence Binding", "Supply Chain / SCRM Reviews", "/api/v1/compliance/server-vendor-risk-review-evidence-and-score-audit", lambda: audit_server_vendor_risk_review_evidence_and_score_audit()),
         ("server_agency_checklist_sha256_and_mapping_audit", "Agency Compliance Checklist SHA-256 Integrity & Mapping", "Compliance / Agency Checklists", "/api/v1/compliance/server-agency-checklist-sha256-and-mapping-audit", lambda: audit_server_agency_checklist_sha256_and_mapping_audit()),
+        ("server_mcp_pull_record_integrity_and_url_audit", "MCP Pull Record Integrity, HTTPS URLs & Raw JSON", "AI & MCP Control Plane / Ingestion", "/api/v1/compliance/server-mcp-pull-record-integrity-and-url-audit", lambda: audit_server_mcp_pull_record_integrity_and_url_audit()),
+        ("server_auth_fail_bruteforce_burst_audit", "Authentication Failure Brute-Force Burst Telemetry", "Identity & Access / Brute-Force Defense", "/api/v1/compliance/server-auth-fail-bruteforce-burst-audit", lambda: audit_server_auth_fail_bruteforce_burst_audit()),
+        ("server_bod2602_eos_list_freshness_audit", "CISA BOD 26-02 End-of-Support Catalog Freshness", "Vulnerability & Lifecycle / CISA BOD 26-02", "/api/v1/compliance/server-bod2602-eos-list-freshness-audit", lambda: audit_server_bod2602_eos_list_freshness_audit()),
+        ("server_bod2602_remediation_plan_overdue_audit", "CISA BOD 26-02 Overdue Remediation Plans & Closure", "Vulnerability & Lifecycle / CISA BOD 26-02", "/api/v1/compliance/server-bod2602-remediation-plan-overdue-audit", lambda: audit_server_bod2602_remediation_plan_overdue_audit()),
+        ("server_catfulfill_access_grant_expiry_and_priv_audit", "Catalog Access Grant Expiry & Standing Privilege Hygiene", "Identity & Access / PAM Governance", "/api/v1/compliance/server-catfulfill-access-grant-expiry-and-priv-audit", lambda: audit_server_catfulfill_access_grant_expiry_and_priv_audit()),
+        ("server_catfulfill_ca_profile_tls_and_cred_audit", "Catalog CA Profile HTTPS Endpoint & Encrypted Credential", "PKI & Cryptography / CA Profiles", "/api/v1/compliance/server-catfulfill-ca-profile-tls-and-cred-audit", lambda: audit_server_catfulfill_ca_profile_tls_and_cred_audit()),
+        ("server_catfulfill_dns_internal_ttl_and_wildcard_audit", "Internal DNS Record Wildcard & TTL Hygiene", "Core Services / Internal DNS", "/api/v1/compliance/server-catfulfill-dns-internal-ttl-and-wildcard-audit", lambda: audit_server_catfulfill_dns_internal_ttl_and_wildcard_audit()),
+        ("server_catfulfill_dns_zone_verification_and_cred_audit", "DNS Zone Verification, Credentials & DC Read-Only Lock", "Core Services / DNS Zones", "/api/v1/compliance/server-catfulfill-dns-zone-verification-and-cred-audit", lambda: audit_server_catfulfill_dns_zone_verification_and_cred_audit()),
+        ("server_catfulfill_pqc_ca_winrm_tls_and_auth_audit", "PQC CA WinRM HTTPS, TLS Verification & Auth Binding", "PKI & Cryptography / Post-Quantum CA", "/api/v1/compliance/server-catfulfill-pqc-ca-winrm-tls-and-auth-audit", lambda: audit_server_catfulfill_pqc_ca_winrm_tls_and_auth_audit()),
+        ("server_catfulfill_server_cred_binding_hygiene_audit", "Server Credential Binding Validity & Timestamp Hygiene", "Identity & Access / Credential Vault", "/api/v1/compliance/server-catfulfill-server-cred-binding-hygiene-audit", lambda: audit_server_catfulfill_server_cred_binding_hygiene_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -3300,7 +3310,7 @@ def audit_dcim_physical_power(max_poll_age_hours: int = 24) -> dict:
             "unlinked_mounts": unlinked_mounts,
             "pdu_poll_errors": pdu_errors,
             "pdu_stale": pdu_stale,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "racks": rack_summaries,
@@ -3619,7 +3629,7 @@ def audit_monitoring_availability(
             "backup_jobs_rpo_breached": rpo_breached_jobs,
             "self_backup_failed": sb_failed,
             "self_backup_stale": sb_stale,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -3940,7 +3950,7 @@ def audit_privacy_training_ato(
             "ato_expiring_soon": ato_expiring_soon,
             "ato_missing_roles": ato_missing_roles,
             "ato_low_coverage": ato_low_coverage,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4200,7 +4210,7 @@ def audit_api_token_webhook(
             "webhooks_high_failure": hooks_high_fail,
             "inbound_webhooks_active": len(inbound),
             "inbound_webhooks_unsigned": inbound_unsigned,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4406,7 +4416,7 @@ def audit_vuln_scan_hostkey(
             "scan_runs_with_failures": runs_with_failures,
             "ssh_hostkeys_total": len(hostkeys),
             "ssh_hostkeys_weak": weak_hostkeys,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4580,7 +4590,7 @@ def audit_siem_syslog_forwarding(
             "last_forwarded_id": last_id,
             "max_audit_id": max_audit_id,
             "lag_rows": lag_rows,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -14375,3 +14385,421 @@ async def api_server_agency_checklist_sha256_and_mapping_audit(request: Request,
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Server Agency Checklist SHA-256 & Mapping Audit", data), media_type="text/markdown")
     return data
+
+
+def audit_server_mcp_pull_record_integrity_and_url_audit() -> dict:
+    """Pillar 321: Audit mcp_pull_records for insecure http:// URLs, missing external_id/title, or empty raw_json."""
+    from ..db import q as _q
+    rows = _q("SELECT id, external_id, title, url, raw_json FROM mcp_pull_records")
+    findings = []
+    score = 100
+    for row in rows:
+        rid = row["id"]
+        ext = (row["external_id"] or "").strip()
+        title = (row["title"] or "").strip()
+        url = (row["url"] or "").strip()
+        raw = (row["raw_json"] or "").strip()
+        if url.lower().startswith("http://"):
+            findings.append({"severity": "high", "code": "MCP_PULL_RECORD_INSECURE_HTTP_URL", "resource": f"mcp_pull_record:{rid}", "detail": f"MCP pull record {rid} uses cleartext HTTP URL {url}"})
+            score -= 15
+        if not ext or not title:
+            findings.append({"severity": "medium", "code": "MCP_PULL_RECORD_MISSING_IDENTITY", "resource": f"mcp_pull_record:{rid}", "detail": f"MCP pull record {rid} is missing external_id or title"})
+            score -= 10
+        if not raw or raw == "{}":
+            findings.append({"severity": "low", "code": "MCP_PULL_RECORD_EMPTY_RAW_JSON", "resource": f"mcp_pull_record:{rid}", "detail": f"MCP pull record {rid} has empty raw_json payload"})
+            score -= 5
+    score = max(0, score)
+    return {
+        "pillar": "server_mcp_pull_record_integrity_and_url_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"records_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 SI-7", "NIST SP 800-53 SC-8", "CIS v8 16.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-mcp-pull-record-integrity-and-url-audit")
+async def api_server_mcp_pull_record_integrity_and_url_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_mcp_pull_record_integrity_and_url_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server MCP Pull Record Integrity & URL Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_auth_fail_bruteforce_burst_audit() -> dict:
+    """Pillar 322: Audit auth_fail for recent brute-force / credential-stuffing failure bursts."""
+    from ..db import q as _q
+    now_ts = datetime.now(timezone.utc).timestamp()
+    rows = _q("SELECT scope, k, COUNT(*) AS cnt, MAX(ts) AS last_ts FROM auth_fail GROUP BY scope, k")
+    findings = []
+    score = 100
+    for row in rows:
+        scope = (row["scope"] or "").strip() or "unknown"
+        key = (row["k"] or "").strip() or "unknown"
+        cnt = int(row["cnt"] or 0)
+        last_ts = float(row["last_ts"] or 0.0)
+        recent = (now_ts - last_ts) <= 86400
+        if cnt >= 20 and recent:
+            findings.append({"severity": "critical", "code": "AUTH_FAIL_BRUTEFORCE_BURST", "resource": f"auth_fail:{scope}:{key}", "detail": f"{cnt} auth failures recorded for {scope}/{key} within 24h"})
+            score -= 25
+        elif cnt >= 5 and recent:
+            findings.append({"severity": "high", "code": "AUTH_FAIL_ELEVATED_BURST", "resource": f"auth_fail:{scope}:{key}", "detail": f"{cnt} auth failures recorded for {scope}/{key} within 24h"})
+            score -= 15
+    score = max(0, score)
+    return {
+        "pillar": "server_auth_fail_bruteforce_burst_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"buckets_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 AC-7", "CIS v8 6.2", "PCI-DSS 8.3.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-auth-fail-bruteforce-burst-audit")
+async def api_server_auth_fail_bruteforce_burst_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_auth_fail_bruteforce_burst_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Auth-Fail Brute-Force Burst Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bod2602_eos_list_freshness_audit() -> dict:
+    """Pillar 323: Audit bod2602_list (CISA BOD 26-02 End-of-Support catalog) for past EOS dates and missing provenance."""
+    from ..db import q as _q
+    today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    rows = _q("SELECT id, vendor, product, version, eos_date, src, imported_ts FROM bod2602_list")
+    findings = []
+    score = 100
+    for row in rows:
+        rid = row["id"]
+        label = f"{row['vendor'] or 'unknown'}:{row['product'] or 'unknown'}:{row['version'] or ''}"
+        eos = (row["eos_date"] or "").strip()
+        src = (row["src"] or "").strip()
+        if not eos:
+            findings.append({"severity": "high", "code": "BOD2602_MISSING_EOS_DATE", "resource": f"bod2602:{rid}", "detail": f"BOD 26-02 entry {label} is missing eos_date"})
+            score -= 15
+        elif eos[:10] <= today_iso:
+            findings.append({"severity": "high", "code": "BOD2602_PAST_EOS_DATE", "resource": f"bod2602:{rid}", "detail": f"BOD 26-02 entry {label} reached end-of-support on {eos}"})
+            score -= 15
+        if not src or not (row["imported_ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "BOD2602_MISSING_PROVENANCE", "resource": f"bod2602:{rid}", "detail": f"BOD 26-02 entry {label} lacks src or imported_ts provenance"})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_bod2602_eos_list_freshness_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"entries_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["CISA BOD 26-02", "NIST SP 800-53 SA-22", "CIS v8 2.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-bod2602-eos-list-freshness-audit")
+async def api_server_bod2602_eos_list_freshness_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bod2602_eos_list_freshness_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server CISA BOD 26-02 EOS List Freshness Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bod2602_remediation_plan_overdue_audit() -> dict:
+    """Pillar 324: Audit bod2602_plan for overdue/unscheduled EOS remediation plans and incomplete closure evidence."""
+    from ..db import q as _q
+    today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    rows = _q("SELECT asset_id, status, plan_date, done_date, reported_ts FROM bod2602_plan")
+    findings = []
+    score = 100
+    for row in rows:
+        aid = row["asset_id"]
+        st = (row["status"] or "").strip().lower()
+        pdate = (row["plan_date"] or "").strip()
+        ddate = (row["done_date"] or "").strip()
+        rep = (row["reported_ts"] or "").strip()
+        if st not in ("done", "completed", "closed", "remediated"):
+            if not pdate:
+                findings.append({"severity": "high", "code": "BOD2602_PLAN_MISSING_DATE", "resource": f"bod2602_plan:{aid}", "detail": f"Open BOD 26-02 plan for asset {aid} has no target plan_date"})
+                score -= 15
+            elif pdate[:10] < today_iso:
+                findings.append({"severity": "critical", "code": "BOD2602_PLAN_OVERDUE", "resource": f"bod2602_plan:{aid}", "detail": f"BOD 26-02 plan for asset {aid} is overdue (target {pdate}, status {st or 'open'})"})
+                score -= 25
+        else:
+            if not ddate or not rep:
+                findings.append({"severity": "medium", "code": "BOD2602_PLAN_INCOMPLETE_CLOSURE", "resource": f"bod2602_plan:{aid}", "detail": f"Closed BOD 26-02 plan for asset {aid} is missing done_date or reported_ts"})
+                score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_bod2602_remediation_plan_overdue_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"plans_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["CISA BOD 26-02", "NIST SP 800-53 PM-4", "NIST SP 800-53 SA-22"],
+    }
+
+
+@router.get("/api/v1/compliance/server-bod2602-remediation-plan-overdue-audit")
+async def api_server_bod2602_remediation_plan_overdue_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bod2602_remediation_plan_overdue_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server CISA BOD 26-02 Remediation Plan Overdue Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_catfulfill_access_grant_expiry_and_priv_audit() -> dict:
+    """Pillar 325: Audit catfulfill_access_grants for standing privileged grants without expiry or missing approver."""
+    from ..db import q as _q
+    today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    rows = _q("SELECT id, username, system, role, until, granted_by FROM catfulfill_access_grants")
+    findings = []
+    score = 100
+    priv_words = ("admin", "root", "owner", "superuser", "domain", "wheel", "sudo")
+    for row in rows:
+        gid = row["id"]
+        role = (row["role"] or "").strip()
+        until = (row["until"] or "").strip()
+        gby = (row["granted_by"] or "").strip()
+        is_priv = any(w in role.lower() for w in priv_words)
+        if is_priv and not until:
+            findings.append({"severity": "critical", "code": "CATFULFILL_PRIV_GRANT_NO_EXPIRY", "resource": f"access_grant:{gid}", "detail": f"Privileged grant {gid} ({row['username']} -> {row['system']}:{role}) has no expiration"})
+            score -= 25
+        elif until and until[:10] < today_iso:
+            findings.append({"severity": "high", "code": "CATFULFILL_GRANT_EXPIRED_STILL_ACTIVE", "resource": f"access_grant:{gid}", "detail": f"Access grant {gid} ({row['username']} -> {row['system']}) expired on {until}"})
+            score -= 15
+        if not gby:
+            findings.append({"severity": "medium", "code": "CATFULFILL_GRANT_MISSING_APPROVER", "resource": f"access_grant:{gid}", "detail": f"Access grant {gid} ({row['username']} -> {row['system']}) has no granted_by actor"})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_catfulfill_access_grant_expiry_and_priv_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"grants_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 AC-2", "NIST SP 800-53 AC-6", "CIS v8 5.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-catfulfill-access-grant-expiry-and-priv-audit")
+async def api_server_catfulfill_access_grant_expiry_and_priv_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_catfulfill_access_grant_expiry_and_priv_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Access Grant Expiry & Privilege Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_catfulfill_ca_profile_tls_and_cred_audit() -> dict:
+    """Pillar 326: Audit catfulfill_ca_profiles for cleartext http:// CA endpoints and missing encrypted credentials."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, kind, endpoint, cred_enc, enabled FROM catfulfill_ca_profiles")
+    findings = []
+    score = 100
+    for row in rows:
+        cid = row["id"]
+        if not row["enabled"]:
+            continue
+        ep = (row["endpoint"] or "").strip()
+        cred = (row["cred_enc"] or "").strip()
+        name = (row["name"] or f"ca-{cid}").strip()
+        if ep.lower().startswith("http://"):
+            findings.append({"severity": "critical", "code": "CA_PROFILE_CLEARTEXT_HTTP_ENDPOINT", "resource": f"ca_profile:{cid}", "detail": f"Enabled CA profile {name} uses cleartext HTTP endpoint {ep}"})
+            score -= 25
+        if not ep:
+            findings.append({"severity": "high", "code": "CA_PROFILE_MISSING_ENDPOINT", "resource": f"ca_profile:{cid}", "detail": f"Enabled CA profile {name} has no endpoint configured"})
+            score -= 15
+        if not cred:
+            findings.append({"severity": "high", "code": "CA_PROFILE_MISSING_CREDENTIAL", "resource": f"ca_profile:{cid}", "detail": f"Enabled CA profile {name} has no encrypted credential (cred_enc)"})
+            score -= 15
+    score = max(0, score)
+    return {
+        "pillar": "server_catfulfill_ca_profile_tls_and_cred_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"profiles_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 SC-12", "CIS v8 3.10"],
+    }
+
+
+@router.get("/api/v1/compliance/server-catfulfill-ca-profile-tls-and-cred-audit")
+async def api_server_catfulfill_ca_profile_tls_and_cred_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_catfulfill_ca_profile_tls_and_cred_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server CA Profile TLS & Credential Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_catfulfill_dns_internal_ttl_and_wildcard_audit() -> dict:
+    """Pillar 327: Audit catfulfill_dns_internal for wildcard records, excessive/missing TTL, or empty record values."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, rtype, value, ttl FROM catfulfill_dns_internal")
+    findings = []
+    score = 100
+    for row in rows:
+        did = row["id"]
+        name = (row["name"] or "").strip()
+        val = (row["value"] or "").strip()
+        ttl = row["ttl"]
+        if "*" in name:
+            findings.append({"severity": "high", "code": "DNS_INTERNAL_WILDCARD_RECORD", "resource": f"dns_internal:{did}", "detail": f"Internal DNS record {name} ({row['rtype']}) uses wildcard matching"})
+            score -= 15
+        if not val:
+            findings.append({"severity": "high", "code": "DNS_INTERNAL_EMPTY_VALUE", "resource": f"dns_internal:{did}", "detail": f"Internal DNS record {name} ({row['rtype']}) has an empty value"})
+            score -= 15
+        if ttl is None or int(ttl) <= 0 or int(ttl) > 86400:
+            findings.append({"severity": "medium", "code": "DNS_INTERNAL_ABNORMAL_TTL", "resource": f"dns_internal:{did}", "detail": f"Internal DNS record {name} has abnormal TTL ({ttl})"})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_catfulfill_dns_internal_ttl_and_wildcard_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"records_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 SC-20", "NIST SP 800-53 CM-6", "CIS v8 4.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-catfulfill-dns-internal-ttl-and-wildcard-audit")
+async def api_server_catfulfill_dns_internal_ttl_and_wildcard_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_catfulfill_dns_internal_ttl_and_wildcard_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Internal DNS TTL & Wildcard Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_catfulfill_dns_zone_verification_and_cred_audit() -> dict:
+    """Pillar 328: Audit catfulfill_dns_zones for unverified zones, missing credentials on writable external zones, and writable DC zones."""
+    from ..db import q as _q
+    rows = _q("SELECT id, provider, zone, verified, read_only, is_dc, cred_enc FROM catfulfill_dns_zones")
+    findings = []
+    score = 100
+    for row in rows:
+        zid = row["id"]
+        zone = (row["zone"] or f"zone-{zid}").strip()
+        if not row["verified"]:
+            findings.append({"severity": "high", "code": "DNS_ZONE_UNVERIFIED", "resource": f"dns_zone:{zid}", "detail": f"DNS zone {zone} ({row['provider']}) is not verified"})
+            score -= 15
+        if not row["read_only"] and not (row["cred_enc"] or "").strip() and (row["provider"] or "").lower() != "internal":
+            findings.append({"severity": "high", "code": "DNS_ZONE_WRITABLE_NO_CRED", "resource": f"dns_zone:{zid}", "detail": f"Writable external DNS zone {zone} ({row['provider']}) lacks encrypted credentials"})
+            score -= 15
+        if row["is_dc"] and not row["read_only"]:
+            findings.append({"severity": "medium", "code": "DNS_ZONE_DC_WRITABLE", "resource": f"dns_zone:{zid}", "detail": f"Domain Controller DNS zone {zone} is configured writable instead of read_only"})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_catfulfill_dns_zone_verification_and_cred_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"zones_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 SC-20", "NIST SP 800-53 AC-6", "CIS v8 4.8"],
+    }
+
+
+@router.get("/api/v1/compliance/server-catfulfill-dns-zone-verification-and-cred-audit")
+async def api_server_catfulfill_dns_zone_verification_and_cred_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_catfulfill_dns_zone_verification_and_cred_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server DNS Zone Verification & Credential Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_catfulfill_pqc_ca_winrm_tls_and_auth_audit() -> dict:
+    """Pillar 329: Audit catfulfill_pqc_ca for cleartext WinRM (use_https=0), unverified TLS (verify_tls=0), and missing auth."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, host, port, use_https, password_enc, credential_id, verify_tls, enabled FROM catfulfill_pqc_ca")
+    findings = []
+    score = 100
+    for row in rows:
+        pid = row["id"]
+        if not row["enabled"]:
+            continue
+        name = (row["name"] or row["host"] or f"pqc-ca-{pid}").strip()
+        if not row["use_https"]:
+            findings.append({"severity": "critical", "code": "PQC_CA_CLEARTEXT_WINRM", "resource": f"pqc_ca:{pid}", "detail": f"Enabled PQC CA {name} ({row['host']}:{row['port']}) has use_https=0 (cleartext WinRM)"})
+            score -= 25
+        if not row["verify_tls"]:
+            findings.append({"severity": "high", "code": "PQC_CA_TLS_VERIFY_DISABLED", "resource": f"pqc_ca:{pid}", "detail": f"Enabled PQC CA {name} ({row['host']}) has verify_tls=0"})
+            score -= 15
+        if not (row["password_enc"] or "").strip() and not row["credential_id"]:
+            findings.append({"severity": "high", "code": "PQC_CA_MISSING_AUTH", "resource": f"pqc_ca:{pid}", "detail": f"Enabled PQC CA {name} has neither password_enc nor credential_id bound"})
+            score -= 15
+    score = max(0, score)
+    return {
+        "pillar": "server_catfulfill_pqc_ca_winrm_tls_and_auth_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"pqc_cas_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 SC-12", "CNSA 2.0"],
+    }
+
+
+@router.get("/api/v1/compliance/server-catfulfill-pqc-ca-winrm-tls-and-auth-audit")
+async def api_server_catfulfill_pqc_ca_winrm_tls_and_auth_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_catfulfill_pqc_ca_winrm_tls_and_auth_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server PQC CA WinRM TLS & Auth Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_catfulfill_server_cred_binding_hygiene_audit() -> dict:
+    """Pillar 330: Audit catfulfill_server_creds for invalid cred_id, orphaned asset_id, or missing binding timestamp."""
+    from ..db import q as _q
+    rows = _q("SELECT asset_id, cred_id, ts FROM catfulfill_server_creds")
+    findings = []
+    score = 100
+    for row in rows:
+        aid = row["asset_id"]
+        cid = row["cred_id"]
+        ts = (row["ts"] or "").strip()
+        if cid is None or int(cid) <= 0:
+            findings.append({"severity": "high", "code": "SERVER_CRED_INVALID_CRED_ID", "resource": f"server_cred:asset:{aid}", "detail": f"Server credential binding for asset {aid} has invalid cred_id ({cid})"})
+            score -= 15
+        if aid is None or int(aid) <= 0:
+            findings.append({"severity": "high", "code": "SERVER_CRED_ORPHAN_ASSET", "resource": f"server_cred:cred:{cid}", "detail": f"Server credential binding for cred {cid} has invalid asset_id ({aid})"})
+            score -= 15
+        if not ts:
+            findings.append({"severity": "low", "code": "SERVER_CRED_MISSING_TIMESTAMP", "resource": f"server_cred:asset:{aid}", "detail": f"Server credential binding for asset {aid} has no binding timestamp"})
+            score -= 5
+    score = max(0, score)
+    return {
+        "pillar": "server_catfulfill_server_cred_binding_hygiene_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"bindings_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 IA-5", "NIST SP 800-53 CM-8", "CIS v8 5.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-catfulfill-server-cred-binding-hygiene-audit")
+async def api_server_catfulfill_server_cred_binding_hygiene_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_catfulfill_server_cred_binding_hygiene_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Credential Binding Hygiene Audit", data), media_type="text/markdown")
+    return data
+

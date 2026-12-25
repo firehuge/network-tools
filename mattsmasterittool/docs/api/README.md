@@ -373,6 +373,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-audit-hash-chain-and-auth-failures-audit` | `compliance:read` | Audit log integrity hash-chain, missing actor & failed-event src_ip audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-audit-pbc-overdue-and-window-readiness-audit` | `compliance:read` | Active audit window PBC overdue & evidence gaps audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-auth-event-anomaly-and-breakglass-audit` | `compliance:read` | Audit authentication event source IP attribution, break-glass, and failure bursts |
+| `GET /api/v1/compliance/server-auth-fail-bruteforce-burst-audit` | `compliance:read` | Audit auth failures for recent brute-force bursts |
 | `GET /api/v1/compliance/server-auth-lockout-and-stepup-failure-audit` | `compliance:read` | Authentication lockout storms & AD step-up failures audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-auto-evidence-unlinked-and-unhashed-audit` | `compliance:read` | Automated evidence event SHA-256 hashing & artifact linkage audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-aws-cloud-posture-critical-findings-audit` | `compliance:read` | AWS cloud posture critical & high failed checks audit (JSON or Markdown) |
@@ -382,8 +383,16 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-backup-restore-dr-test-audit` | `compliance:read` | DR backup restore schedule & integrity verification audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-backup-run-failure-and-detail-audit` | `compliance:read` | Server backup_runs failure & missing diagnostic detail audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-blast-radius-unpatched-kev-audit` | `compliance:read` | Cross-table CISA KEV blast-radius, unticketed exposure & expired-cert correlation audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-bod2602-eos-list-freshness-audit` | `compliance:read` | Audit CISA BOD 26-02 EOS catalog freshness and provenance |
+| `GET /api/v1/compliance/server-bod2602-remediation-plan-overdue-audit` | `compliance:read` | Audit CISA BOD 26-02 remediation plans for overdue targets and closure evidence |
 | `GET /api/v1/compliance/server-capacity-budget-forecast-drift-audit` | `compliance:read` | Server dual CPU+RAM pressure & unbudgeted contract renewal forecast drift audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-catalog-provisioning-audit` | `compliance:read` | Audit NIST CM-2 / AC-2 / IA-5 Self-Service Server Provisioning, CA/PQC TLS Security & Access Grant Expiry/SoD |
+| `GET /api/v1/compliance/server-catfulfill-access-grant-expiry-and-priv-audit` | `compliance:read` | Audit catalog access grants for standing privileged grants without expiry |
+| `GET /api/v1/compliance/server-catfulfill-ca-profile-tls-and-cred-audit` | `compliance:read` | Audit CA profiles for cleartext HTTP endpoints and missing encrypted credentials |
+| `GET /api/v1/compliance/server-catfulfill-dns-internal-ttl-and-wildcard-audit` | `compliance:read` | Audit internal DNS records for wildcards, empty values, and abnormal TTLs |
+| `GET /api/v1/compliance/server-catfulfill-dns-zone-verification-and-cred-audit` | `compliance:read` | Audit DNS zones for verification, credentials, and DC read-only lock |
+| `GET /api/v1/compliance/server-catfulfill-pqc-ca-winrm-tls-and-auth-audit` | `compliance:read` | Audit PQC CA WinRM profiles for HTTPS, TLS verification, and auth binding |
+| `GET /api/v1/compliance/server-catfulfill-server-cred-binding-hygiene-audit` | `compliance:read` | Audit server credential bindings for valid cred/asset IDs and timestamps |
 | `GET /api/v1/compliance/server-cert-renewal-milestone-sla-and-ownership-audit` | `compliance:read` | Audit certificate renewal milestone overdue SLA, ownership, and ticket linkage |
 | `GET /api/v1/compliance/server-cert-watch-audit` | `compliance:read` | Server TLS certificate watch, expiry window, weak crypto & self-signed auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/server-cfg-export-destination-tls-and-secret-hygiene-audit` | `compliance:read` | Audit config export destinations TLS verification, secret scrubbing, and test status |
@@ -425,6 +434,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-mcp-inbound-readonly-and-allowlist-audit` | `compliance:read` | Audit inbound MCP server configuration for read-only guardrails and explicit tool allowlists |
 | `GET /api/v1/compliance/server-mcp-inbound-token-expiry-and-scope-audit` | `compliance:read` | Audit inbound MCP tokens for expiry timestamps, unrevoked expiration, and least-privilege scopes |
 | `GET /api/v1/compliance/server-mcp-outbound-server-tls-and-auth-audit` | `compliance:read` | Audit outbound MCP servers for HTTPS transport, authentication enforcement, and sync health |
+| `GET /api/v1/compliance/server-mcp-pull-record-integrity-and-url-audit` | `compliance:read` | Audit MCP pull records for HTTPS URLs, identity, and raw JSON |
 | `GET /api/v1/compliance/server-mcp-pull-run-failure-and-error-audit` | `compliance:read` | Audit outbound MCP pull runs for failures and recorded error telemetry |
 | `GET /api/v1/compliance/server-pam-checkout-overdue-and-ticket-audit` | `compliance:read` | PAM overdue active checkout, missing ticket/reason & excessive secret reveals audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-patch-job-failure-and-change-link-audit` | `compliance:read` | Server patch_jobs failure exit_code & missing CAB change_id audit (JSON or Markdown) |
