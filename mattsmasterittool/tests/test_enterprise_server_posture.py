@@ -222,6 +222,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "circuit_contract_capacity_alignment",
         "entitlement_asset_license_trueup",
         "executive_200p_server_posture_readiness",
+        "server_backup_dr_rto_rpo_readiness",
+        "server_patch_window_maintenance_hygiene",
+        "server_capacity_budget_forecast_drift",
+        "server_identity_rbac_session_audit",
+        "server_fleet_lifecycle_decommission_hygiene",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

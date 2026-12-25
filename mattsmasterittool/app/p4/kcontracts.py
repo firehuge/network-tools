@@ -553,6 +553,7 @@ def migrate():
         c.executescript(GLBA_NYDFS_SCHEMA)
         c.executescript(NERC_CIP_SCHEMA)
         c.executescript(EU_AI_ACT_SCHEMA)
+        c.executescript(FDA_GXP_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -22581,5 +22582,373 @@ def api_contracts_eu_ai_act_highrisk_audit(request: Request):
             render_eu_ai_act_highrisk_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-eu-ai-act-highrisk-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+FDA_GXP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_fda_21cfr11_gxp_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    gxp_domain TEXT NOT NULL DEFAULT 'gmp',
+    gamp5_category TEXT NOT NULL DEFAULT 'cat_4_configured',
+    fda_nonrepudiation_letter_filed INTEGER NOT NULL DEFAULT 1,
+    validation_status TEXT NOT NULL DEFAULT 'validated',
+    last_csa_periodic_review_date TEXT,
+    audit_trail_tamper_evident INTEGER NOT NULL DEFAULT 1,
+    last_audit_trail_review_date TEXT,
+    esig_two_component_enforced INTEGER NOT NULL DEFAULT 1,
+    shared_accounts_count INTEGER NOT NULL DEFAULT 0,
+    alcoa_plus_verified INTEGER NOT NULL DEFAULT 1,
+    open_capa_count INTEGER NOT NULL DEFAULT 0,
+    overdue_capa_count INTEGER NOT NULL DEFAULT 0,
+    change_control_unapproved_count INTEGER NOT NULL DEFAULT 0,
+    record_retention_years INTEGER NOT NULL DEFAULT 7,
+    system_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+FDA_GXP_DOMAINS = ("gmp", "gcp", "glp", "gpvp", "qsr_820")
+
+
+FDA_GXP_CATEGORIES = ("cat_3_cots", "cat_4_configured", "cat_5_custom")
+
+
+FDA_GXP_VALIDATION_STATES = ("validated", "revalidation_due", "unvalidated", "quarantined")
+
+
+FDA_GXP_UNVALIDATED_STATES = ("unvalidated", "quarantined")
+
+
+FDA_GXP_STATUSES = ("pass", "warn", "fail")
+
+
+FDA_GXP_CROSSWALK_IDS = [
+    "FDA 21 CFR Part 11",
+    "EU GMP Annex 11",
+    "ISPE GAMP 5 (2nd Ed)",
+    "FDA CSA Guidance",
+    "21 CFR Part 820 / QMSR",
+]
+
+
+FDA_GXP_FAIL_PENALTY = 25
+
+
+FDA_GXP_WARN_PENALTY = 8
+
+
+FDA_GXP_PERIODIC_FAIL_DAYS = 730
+
+
+FDA_GXP_PERIODIC_WARN_DAYS = 365
+
+
+FDA_GXP_AUDIT_TRAIL_REVIEW_WARN_DAYS = 90
+
+
+FDA_GXP_RETENTION_WARN_YEARS = 5
+
+
+def ensure_fda_21cfr11_gxp_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(FDA_GXP_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fda_gxp_age(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return max(0, (today - d).days)
+
+
+def _fda_gxp_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_fda_21cfr11_gxp_eres_audit(gxp_domain: str = "", gamp5_category: str = "", status: str = "",
+                                     overdue_capa_only=None, unvalidated_only=None, contract_id: int = 0) -> dict:
+    """Audit life sciences GxP computerized systems against FDA 21 CFR Part 11 electronic records and electronic signatures, CSA validation and audit-trail integrity."""
+    ensure_fda_21cfr11_gxp_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    domain_filter = str(gxp_domain or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if domain_filter not in FDA_GXP_DOMAINS:
+        domain_filter = ""
+    cat_filter = str(gamp5_category or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if cat_filter not in FDA_GXP_CATEGORIES:
+        cat_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in FDA_GXP_STATUSES:
+        status_filter = ""
+    overdue_filter = _vt_bool_filter(overdue_capa_only) == 1
+    unvalidated_filter = _vt_bool_filter(unvalidated_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, system_code, system_name, gxp_domain, gamp5_category, "
+        "fda_nonrepudiation_letter_filed, validation_status, last_csa_periodic_review_date, "
+        "audit_trail_tamper_evident, last_audit_trail_review_date, esig_two_component_enforced, "
+        "shared_accounts_count, alcoa_plus_verified, open_capa_count, overdue_capa_count, "
+        "change_control_unapproved_count, record_retention_years, system_owner, notes, created_at, updated_at "
+        "FROM k_fda_21cfr11_gxp_systems ORDER BY system_code, id"
+    )
+
+    systems: list[dict] = []
+    for r in rows:
+        sid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        domain = str(r.get("gxp_domain") or "").strip().lower()
+        cat = str(r.get("gamp5_category") or "").strip().lower()
+        vstatus = str(r.get("validation_status") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, regime_id, detail):
+            found.append({"severity": severity, "code": fcode, "regime": regime_id, "detail": detail})
+
+        letter = 1 if _bcp_flag(r.get("fda_nonrepudiation_letter_filed"), 1) else 0
+        if letter == 0:
+            add("fail", "nonrepudiation_letter_missing", "21cfr11",
+                f"{label}: FDA electronic signature non-repudiation certification letter is not on file (21 CFR 11.100(c))")
+
+        unvalidated = vstatus in FDA_GXP_UNVALIDATED_STATES
+        if unvalidated:
+            add("fail", "system_not_validated", "21cfr11",
+                f"{label}: validation status is {vstatus}; the system is not validated for accuracy, reliability and consistent intended performance (21 CFR 11.10(a))")
+        elif vstatus == "revalidation_due":
+            add("warn", "revalidation_due", "csa",
+                f"{label}: validation status is revalidation_due; a CSA periodic or change-driven revalidation is pending")
+
+        periodic_raw = str(r.get("last_csa_periodic_review_date") or "").strip()
+        days_periodic = _fda_gxp_age(periodic_raw, today)
+        if days_periodic is None:
+            add("fail", "periodic_review_overdue", "csa",
+                f"{label}: CSA periodic validation review date is missing or invalid, more than 24 months without a periodic review")
+        elif days_periodic > FDA_GXP_PERIODIC_FAIL_DAYS:
+            add("fail", "periodic_review_overdue", "csa",
+                f"{label}: last CSA periodic validation review was {days_periodic} days ago, more than 730 days (24 months)")
+        elif days_periodic > FDA_GXP_PERIODIC_WARN_DAYS:
+            add("warn", "periodic_review_due_soon", "csa",
+                f"{label}: last CSA periodic validation review was {days_periodic} days ago, more than 365 days")
+
+        trail = 1 if _bcp_flag(r.get("audit_trail_tamper_evident"), 1) else 0
+        if trail == 0:
+            add("fail", "audit_trail_not_tamper_evident", "21cfr11",
+                f"{label}: no secure, computer-generated, time-stamped and tamper-evident audit trail (21 CFR 11.10(e))")
+
+        review_raw = str(r.get("last_audit_trail_review_date") or "").strip()
+        days_review = _fda_gxp_age(review_raw, today)
+        if days_review is None:
+            add("warn", "audit_trail_review_lag", "21cfr11",
+                f"{label}: routine QA audit-trail review date is missing or invalid (21 CFR 11.10(e))")
+        elif days_review > FDA_GXP_AUDIT_TRAIL_REVIEW_WARN_DAYS:
+            add("warn", "audit_trail_review_lag", "21cfr11",
+                f"{label}: last routine QA audit-trail review was {days_review} days ago, more than 90 days (21 CFR 11.10(e))")
+
+        esig = 1 if _bcp_flag(r.get("esig_two_component_enforced"), 1) else 0
+        if esig == 0:
+            add("fail", "esig_two_component_defect", "21cfr11",
+                f"{label}: electronic signatures do not enforce two distinct identification components and the required signature manifestation (21 CFR 11.200, 11.50)")
+
+        shared = max(0, _ci_int(r.get("shared_accounts_count"), 0))
+        if shared > 0:
+            add("fail", "shared_accounts_present", "21cfr11",
+                f"{label}: {shared} shared or generic account(s) in use; user IDs must be unique to one individual (21 CFR 11.10(g), 11.300)")
+
+        alcoa = 1 if _bcp_flag(r.get("alcoa_plus_verified"), 1) else 0
+        if alcoa == 0:
+            add("fail", "alcoa_plus_not_verified", "gxp_data_integrity",
+                f"{label}: ALCOA+ data integrity (attributable, legible, contemporaneous, original, accurate, complete, consistent, enduring, available) is not verified")
+
+        open_capa = max(0, _ci_int(r.get("open_capa_count"), 0))
+        overdue_capa = max(0, _ci_int(r.get("overdue_capa_count"), 0))
+        if overdue_capa > 0:
+            add("fail", "overdue_capa", "gxp_quality",
+                f"{label}: {overdue_capa} CAPA or deviation record(s) are overdue")
+        elif open_capa > 0:
+            add("warn", "open_capa", "gxp_quality",
+                f"{label}: {open_capa} CAPA or deviation record(s) are open and not yet overdue")
+
+        unapproved = max(0, _ci_int(r.get("change_control_unapproved_count"), 0))
+        if unapproved > 0:
+            add("fail", "unapproved_change_control", "gxp_quality",
+                f"{label}: {unapproved} GxP production change(s) were applied without approved change control")
+
+        retention = _ci_int(r.get("record_retention_years"), 0)
+        if retention < FDA_GXP_RETENTION_WARN_YEARS:
+            add("warn", "record_retention_short", "gxp_records",
+                f"{label}: electronic record retention is {retention} year(s), below the typical 5-year GxP minimum (predicate rule minimum is 2 years)")
+
+        fails = sum(1 for f in found if f["severity"] == "fail")
+        warns = sum(1 for f in found if f["severity"] == "warn")
+        score = max(0, 100 - FDA_GXP_FAIL_PENALTY * fails - FDA_GXP_WARN_PENALTY * warns)
+        computed = "fail" if fails else ("warn" if warns else "pass")
+
+        systems.append({
+            "system_id": sid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "system_code": code, "system_name": name,
+            "gxp_domain": domain, "gamp5_category": cat,
+            "fda_nonrepudiation_letter_filed": letter,
+            "validation_status": vstatus or None,
+            "unvalidated": bool(unvalidated),
+            "last_csa_periodic_review_date": periodic_raw or None,
+            "days_since_periodic_review": days_periodic,
+            "audit_trail_tamper_evident": trail,
+            "last_audit_trail_review_date": review_raw or None,
+            "days_since_audit_trail_review": days_review,
+            "esig_two_component_enforced": esig,
+            "shared_accounts_count": shared,
+            "alcoa_plus_verified": alcoa,
+            "open_capa_count": open_capa,
+            "overdue_capa_count": overdue_capa,
+            "change_control_unapproved_count": unapproved,
+            "record_retention_years": retention,
+            "system_owner": str(r.get("system_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "fail_findings": fails, "warn_findings": warns,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if cid_filter > 0:
+        systems = [x for x in systems if _ci_int(x.get("contract_id"), 0) == cid_filter]
+    if domain_filter:
+        systems = [x for x in systems if x["gxp_domain"] == domain_filter]
+    if cat_filter:
+        systems = [x for x in systems if x["gamp5_category"] == cat_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    if overdue_filter:
+        systems = [x for x in systems if x["overdue_capa_count"] > 0]
+    if unvalidated_filter:
+        systems = [x for x in systems if x["unvalidated"]]
+
+    n = len(systems)
+    breakdown = {k: sum(1 for x in systems if x["gxp_domain"] == k) for k in FDA_GXP_DOMAINS}
+    other = sum(1 for x in systems if x["gxp_domain"] not in FDA_GXP_DOMAINS)
+    if other:
+        breakdown["other"] = other
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "gxp_domain": domain_filter or None,
+            "gamp5_category": cat_filter or None,
+            "status": status_filter or None,
+            "overdue_capa_only": overdue_filter,
+            "unvalidated_only": unvalidated_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_systems": n,
+            "pass_count": sum(1 for x in systems if x["status"] == "pass"),
+            "warn_count": sum(1 for x in systems if x["status"] == "warn"),
+            "fail_count": sum(1 for x in systems if x["status"] == "fail"),
+            "avg_score": round(sum(x["score"] for x in systems) / n, 1) if n else 100.0,
+            "unvalidated_count": sum(1 for x in systems if x["unvalidated"]),
+            "audit_trail_gap_count": sum(1 for x in systems if x["audit_trail_tamper_evident"] == 0),
+            "shared_account_systems_count": sum(1 for x in systems if x["shared_accounts_count"] > 0),
+            "total_overdue_capas": sum(x["overdue_capa_count"] for x in systems),
+            "nonrepudiation_gap_count": sum(1 for x in systems if x["fda_nonrepudiation_letter_filed"] == 0),
+            "gxp_domain_breakdown": breakdown,
+        },
+        "systems": systems,
+        "crosswalk_ids": list(FDA_GXP_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100, subtracts 25 per fail finding and 8 per warn finding, floored at 0",
+            "status is fail when any fail finding exists, warn when only warn findings exist, else pass",
+            "a missing CSA periodic validation review or one older than 730 days fails; older than 365 days warns",
+            "a missing routine QA audit-trail review or one older than 90 days warns",
+            "open CAPA records warn only when no CAPA is overdue; overdue CAPA records fail",
+            "unvalidated_only includes systems whose validation status is unvalidated or quarantined",
+        ],
+    }
+
+
+def render_fda_21cfr11_gxp_eres_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _fda_gxp_md
+    lines = [
+        "# Executive FDA 21 CFR Part 11 & GxP Electronic Records / Electronic Signatures Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Systems in scope: {s['total_systems']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average score: {s['avg_score']} / 100",
+        f"- Unvalidated or quarantined systems: {s['unvalidated_count']}",
+        f"- Systems without a tamper-evident audit trail: {s['audit_trail_gap_count']}",
+        f"- Systems with shared or generic accounts: {s['shared_account_systems_count']}",
+        f"- Overdue CAPA records: {s['total_overdue_capas']}",
+        f"- Systems missing the FDA non-repudiation letter: {s['nonrepudiation_gap_count']}",
+        "- GxP domain breakdown: " + ", ".join(f"{k} {v}" for k, v in s["gxp_domain_breakdown"].items()),
+        "",
+        "## Systems",
+        "",
+        "| System | Name | GxP domain | GAMP 5 category | Validation | Score | Status | Days since periodic review | Days since audit-trail review |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["systems"]:
+        lines.append(
+            f"| {md(x['system_code'])} | {md(x['system_name'])} | {md(x['gxp_domain'])} | {md(x['gamp5_category'])} | "
+            f"{md(x['validation_status'] or '-')} | {x['score']} | {x['status']} | {dv(x['days_since_periodic_review'])} | "
+            f"{dv(x['days_since_audit_trail_review'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["systems"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['system_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/fda-21cfr11-gxp-eres-audit")
+def api_contracts_fda_21cfr11_gxp_eres_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_fda_21cfr11_gxp_eres_audit(
+        gxp_domain=p.get("gxp_domain") or "", gamp5_category=p.get("gamp5_category") or "",
+        status=p.get("status") or "", overdue_capa_only=p.get("overdue_capa_only"),
+        unvalidated_only=p.get("unvalidated_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_fda_21cfr11_gxp_eres_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-fda-21cfr11-gxp-eres-audit.md"'},
         )
     return JSONResponse(rep)

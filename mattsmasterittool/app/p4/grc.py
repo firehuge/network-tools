@@ -2620,6 +2620,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("circuit_contract_capacity_alignment", "Cross-Table Circuit Renewal, Contract & Host Saturation Telemetry", "ITIL Capacity & Supplier Management", "/api/v1/compliance/circuit-contract-capacity-alignment-audit", lambda: audit_circuit_contract_capacity_alignment()),
         ("entitlement_asset_license_trueup", "Cross-Table Hardware/Software Entitlement & Contract True-Up", "ISO/IEC 19770 SAM / FinOps Licensing", "/api/v1/compliance/entitlement-asset-license-trueup-audit", lambda: audit_entitlement_asset_license_trueup()),
         ("executive_200p_server_posture_readiness", "Executive 200-Pillar Server Readiness & Board Synthesis", "NIST CSF 2.0 GV.OC / FedRAMP ConMon", "/api/v1/compliance/executive-200p-server-posture-readiness-audit", lambda: audit_executive_200p_server_posture_readiness()),
+        ("server_backup_dr_rto_rpo_readiness", "Server Backup Snapshot, Storage Pressure & DR Readiness", "NIST CP-9 / CP-10 / ISO 22301", "/api/v1/compliance/server-backup-dr-rto-rpo-readiness-audit", lambda: audit_server_backup_dr_rto_rpo_readiness()),
+        ("server_patch_window_maintenance_hygiene", "Server Patch Window, Multi-CVE Backlog & Playbook Queue", "NIST SI-2 / CM-3 / CIS Control 7", "/api/v1/compliance/server-patch-window-maintenance-hygiene-audit", lambda: audit_server_patch_window_maintenance_hygiene()),
+        ("server_capacity_budget_forecast_drift", "Server Multi-Resource Capacity & FY Budget Forecast Drift", "ITIL Capacity & Financial Mgmt / FinOps", "/api/v1/compliance/server-capacity-budget-forecast-drift-audit", lambda: audit_server_capacity_budget_forecast_drift()),
+        ("server_identity_rbac_session_audit", "Server Identity Hygiene, Privileged Audit & Access SLA", "NIST AC-2 / AC-6 / AU-2", "/api/v1/compliance/server-identity-rbac-session-audit", lambda: audit_server_identity_rbac_session_audit()),
+        ("server_fleet_lifecycle_decommission_hygiene", "Zombie EOL Server Decommission Drift (IP/Cert/Entitlement)", "NIST CM-8 / SA-22 / CIS Control 1", "/api/v1/compliance/server-fleet-lifecycle-decommission-hygiene-audit", lambda: audit_server_fleet_lifecycle_decommission_hygiene()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -6452,4 +6457,360 @@ def api_executive_200p_server_posture_readiness_audit(request: Request, format: 
     data = audit_executive_200p_server_posture_readiness()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Executive 200-Pillar Server Posture Readiness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_backup_dr_rto_rpo_readiness() -> dict:
+    """Correlate server disk saturation risking snapshots, backup/DR alerts, and storage changes lacking backout."""
+    from ..db import q as _q
+    findings = []
+    metrics = _q("SELECT id, asset_id, disk FROM metrics WHERE COALESCE(disk, 0) >= 90.0")
+    alerts = _q("SELECT id, kind, severity, message, delivered FROM alerts")
+    changes = _q("SELECT id, title, backout FROM changes")
+
+    for m in metrics:
+        findings.append({
+            "severity": "high",
+            "code": "BACKUP_SNAPSHOT_DISK_PRESSURE",
+            "resource": f"asset:{m['asset_id']}:metric:{m['id']}",
+            "detail": f"Asset {m['asset_id']} disk usage is {float(m['disk']):.1f}% (>=90%), risking backup/snapshot failures.",
+        })
+
+    dr_alerts = 0
+    for al in alerts:
+        text = f"{al['kind'] or ''} {al['message'] or ''}".lower()
+        if any(k in text for k in ("backup", "snapshot", "restore", "dr", "replication")):
+            dr_alerts += 1
+            findings.append({
+                "severity": "high",
+                "code": "BACKUP_DR_ACTIVE_ALERT",
+                "resource": f"alert:{al['id']}",
+                "detail": f"Backup/DR alert detected ({al['kind']}): {al['message']}.",
+            })
+
+    no_backout_storage = 0
+    for c in changes:
+        title = (c["title"] or "").lower()
+        if any(k in title for k in ("backup", "storage", "san", "dr", "failover", "restore")) and not (c["backout"] or "").strip():
+            no_backout_storage += 1
+            findings.append({
+                "severity": "medium",
+                "code": "STORAGE_DR_CHANGE_NO_BACKOUT",
+                "resource": f"change:{c['id']}",
+                "detail": f"Storage/DR change '{c['title']}' has no documented backout plan.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_backup_dr_rto_rpo_readiness",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "high_disk_hosts": len(metrics),
+            "dr_alerts": dr_alerts,
+            "no_backout_storage": no_backout_storage,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_patch_window_maintenance_hygiene() -> dict:
+    """Correlate assets with >=2 open Critical/High CVEs against scheduled patch changes and queued Ansible jobs."""
+    from ..db import q as _q
+    findings = []
+    cve_counts = _q(
+        "SELECT ac.asset_id, COUNT(*) AS cnt FROM asset_cves ac "
+        "JOIN cves c ON ac.cve_id = c.cve_id "
+        "WHERE LOWER(COALESCE(ac.status, 'open')) IN ('open', 'active', 'new', '') "
+        "AND LOWER(COALESCE(c.severity, '')) IN ('critical', 'high') "
+        "GROUP BY ac.asset_id HAVING COUNT(*) >= 2"
+    )
+    patch_changes = _q("SELECT id, title, status FROM changes WHERE LOWER(COALESCE(title, '')) LIKE '%patch%' OR LOWER(COALESCE(title, '')) LIKE '%cve%' OR LOWER(COALESCE(title, '')) LIKE '%upgrade%'")
+    queued_jobs = _q("SELECT id, playbook, status FROM ansible_jobs WHERE LOWER(COALESCE(status, '')) IN ('queued', 'stalled', 'timeout')")
+
+    if cve_counts and not patch_changes:
+        for row in cve_counts:
+            findings.append({
+                "severity": "high",
+                "code": "MULTI_CVE_ASSET_NO_PATCH_WINDOW",
+                "resource": f"asset:{row['asset_id']}",
+                "detail": f"Asset {row['asset_id']} has {row['cnt']} open Critical/High CVEs with no scheduled patch change.",
+            })
+
+    for j in queued_jobs:
+        findings.append({
+            "severity": "medium",
+            "code": "ANSIBLE_PATCH_JOB_STALLED_IN_QUEUE",
+            "resource": f"ansible_job:{j['id']}",
+            "detail": f"Ansible playbook '{j['playbook']}' remains in status '{j['status']}'.",
+        })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_patch_window_maintenance_hygiene",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "multi_cve_assets": len(cve_counts),
+            "patch_changes_scheduled": len(patch_changes),
+            "queued_jobs": len(queued_jobs),
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_capacity_budget_forecast_drift() -> dict:
+    """Correlate dual CPU+RAM server pressure with upcoming contract renewals lacking FY budget coverage."""
+    from ..db import q as _q
+    from datetime import date, timedelta
+    findings = []
+    dual_pressure = _q("SELECT id, asset_id, cpu, mem FROM metrics WHERE COALESCE(cpu, 0) >= 80.0 AND COALESCE(mem, 0) >= 80.0")
+    contracts = _q("SELECT id, name, category, cost, renewal_date FROM contracts")
+    budgets = _q("SELECT fy, category, amount FROM budgets")
+
+    budget_cats = {(b["category"] or "").strip().lower() for b in budgets if float(b["amount"] or 0.0) > 0}
+    today = date.today()
+    horizon = today + timedelta(days=90)
+
+    for m in dual_pressure:
+        findings.append({
+            "severity": "high",
+            "code": "SERVER_DUAL_CPU_RAM_PRESSURE",
+            "resource": f"asset:{m['asset_id']}:metric:{m['id']}",
+            "detail": f"Asset {m['asset_id']} under dual resource pressure (CPU {float(m['cpu']):.0f}%, RAM {float(m['mem']):.0f}%).",
+        })
+
+    unbudgeted_renewals = 0
+    for c in contracts:
+        rd = (c["renewal_date"] or "").strip()[:10]
+        cat = (c["category"] or "").strip().lower()
+        if rd:
+            try:
+                if date.fromisoformat(rd) <= horizon and cat and cat not in budget_cats:
+                    unbudgeted_renewals += 1
+                    findings.append({
+                        "severity": "medium",
+                        "code": "RENEWAL_CATEGORY_MISSING_FY_BUDGET",
+                        "resource": f"contract:{c['id']}",
+                        "detail": f"Contract '{c['name']}' renewing {rd} in category '{c['category']}' has no positive FY budget line.",
+                    })
+            except ValueError:
+                pass
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_capacity_budget_forecast_drift",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "dual_pressure_hosts": len(dual_pressure),
+            "unbudgeted_renewals": unbudgeted_renewals,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_identity_rbac_session_audit() -> dict:
+    """Correlate privileged audit events lacking actor attribution and overdue access-request tickets."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    audit_rows = _q("SELECT id, who, action FROM audit")
+    tickets = _q("SELECT id, title, status, due FROM tickets")
+
+    priv_unattrib = 0
+    for a in audit_rows:
+        act = (a["action"] or "").lower()
+        if any(k in act for k in ("delete", "role", "grant", "secret", "password", "admin")) and not (a["who"] or "").strip():
+            priv_unattrib += 1
+            findings.append({
+                "severity": "high",
+                "code": "PRIVILEGED_AUDIT_EVENT_UNATTRIBUTED",
+                "resource": f"audit:{a['id']}",
+                "detail": f"Security-sensitive audit action '{a['action']}' has no recorded actor ('who').",
+            })
+
+    today = date.today()
+    overdue_access = 0
+    for tk in tickets:
+        st = (tk["status"] or "open").strip().lower()
+        title = (tk["title"] or "").lower()
+        if st not in ("closed", "resolved", "done") and any(k in title for k in ("access", "rbac", "sudo", "ssh", "mfa", "revoke")):
+            due = (tk["due"] or "").strip()[:10]
+            if due:
+                try:
+                    if date.fromisoformat(due) < today:
+                        overdue_access += 1
+                        findings.append({
+                            "severity": "high",
+                            "code": "ACCESS_CONTROL_TICKET_PAST_SLA",
+                            "resource": f"ticket:{tk['id']}",
+                            "detail": f"Access/RBAC ticket '{tk['title']}' is open past due date {due}.",
+                        })
+                except ValueError:
+                    pass
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_identity_rbac_session_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "priv_unattrib": priv_unattrib,
+            "overdue_access": overdue_access,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_fleet_lifecycle_decommission_hygiene() -> dict:
+    """Detect zombie/decommission-drift EOL servers still holding allocated IPs, active entitlements, or valid TLS certs."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    assets = _q("SELECT id, name, eol_date FROM assets")
+    ips = _q("SELECT asset_id, ip FROM ip_addrs WHERE asset_id IS NOT NULL AND LOWER(COALESCE(status, 'allocated')) IN ('allocated', 'active', 'in-use')")
+    ents = _q("SELECT asset_id, id, expires FROM entitlements WHERE asset_id IS NOT NULL")
+    certs = _q("SELECT id, host, not_after FROM certs")
+
+    today = date.today()
+    ip_by_asset = {}
+    for row in ips:
+        ip_by_asset.setdefault(row["asset_id"], []).append(row["ip"])
+    active_ent_assets = set()
+    for e in ents:
+        exp = (e["expires"] or "").strip()[:10]
+        if not exp:
+            active_ent_assets.add(e["asset_id"])
+        else:
+            try:
+                if date.fromisoformat(exp) >= today:
+                    active_ent_assets.add(e["asset_id"])
+            except ValueError:
+                pass
+    valid_cert_hosts = set()
+    for c in certs:
+        na = (c["not_after"] or "").strip()[:10]
+        if na:
+            try:
+                if date.fromisoformat(na) >= today:
+                    valid_cert_hosts.add((c["host"] or "").strip().lower())
+            except ValueError:
+                pass
+
+    zombie_ips = 0
+    zombie_ents = 0
+    zombie_certs = 0
+    for a in assets:
+        eol = (a["eol_date"] or "").strip()[:10]
+        if not eol:
+            continue
+        try:
+            if date.fromisoformat(eol) >= today:
+                continue
+        except ValueError:
+            continue
+        aid = a["id"]
+        aname = (a["name"] or f"asset-{aid}").strip()
+        if aid in ip_by_asset:
+            zombie_ips += 1
+            findings.append({
+                "severity": "high",
+                "code": "EOL_ZOMBIE_SERVER_HOLDS_ALLOCATED_IP",
+                "resource": f"asset:{aid}",
+                "detail": f"EOL asset '{aname}' ({eol}) still holds allocated IP(s): {', '.join(ip_by_asset[aid])}.",
+            })
+        if aid in active_ent_assets:
+            zombie_ents += 1
+            findings.append({
+                "severity": "medium",
+                "code": "EOL_ZOMBIE_SERVER_ACTIVE_ENTITLEMENT",
+                "resource": f"asset:{aid}",
+                "detail": f"EOL asset '{aname}' ({eol}) still carries an active paid support entitlement.",
+            })
+        if aname.lower() in valid_cert_hosts:
+            zombie_certs += 1
+            findings.append({
+                "severity": "medium",
+                "code": "EOL_ZOMBIE_SERVER_VALID_TLS_CERT",
+                "resource": f"asset:{aid}",
+                "detail": f"EOL asset '{aname}' ({eol}) still has an active unrevoked TLS certificate.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_fleet_lifecycle_decommission_hygiene",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "zombie_ips": zombie_ips,
+            "zombie_ents": zombie_ents,
+            "zombie_certs": zombie_certs,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-backup-dr-rto-rpo-readiness-audit")
+def api_server_backup_dr_rto_rpo_readiness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_backup_dr_rto_rpo_readiness()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Backup & DR Readiness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-patch-window-maintenance-hygiene-audit")
+def api_server_patch_window_maintenance_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_patch_window_maintenance_hygiene()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Patch Window & Playbook Queue Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-capacity-budget-forecast-drift-audit")
+def api_server_capacity_budget_forecast_drift_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_capacity_budget_forecast_drift()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Capacity & Budget Forecast Drift Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-identity-rbac-session-audit")
+def api_server_identity_rbac_session_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_identity_rbac_session_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Identity, RBAC & Privileged Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-fleet-lifecycle-decommission-hygiene-audit")
+def api_server_fleet_lifecycle_decommission_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fleet_lifecycle_decommission_hygiene()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Zombie EOL Server Decommission Hygiene Audit", data), media_type="text/markdown")
     return JSONResponse(data)

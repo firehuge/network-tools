@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 12.8.0-beta.1 (2026-12-25) — Triple-Bot Sweep (305 Combined Posture Domains & Pillars + FDA 21 CFR Part 11/GxP + ADC/IGP/Multicast/GitOps Suite)
+
+### Highlights
+- **205-Pillar Enterprise Server Posture Milestone — 305 Combined Posture Domains & Pillars (100 Network + 205 Server, `v1270-server-posture-205p-milestone`):**
+  - Added Server Pillars 201–205: Backup/DR Readiness, Patch Window Adherence, Capacity & Budget Drift, Privileged RBAC Hygiene, and Zombie EOL Decommission.
+- **FDA 21 CFR Part 11 & GxP Electronic Records/Signatures (ERES) Auditor (`v1260-fda-21cfr11-gxp-eres-audit`):**
+  - Added FDA 21 CFR Part 11 & GxP ERES, CSA/CSV Validation & Audit-Trail Integrity Auditor (`GET /api/v1/contracts/fda-21cfr11-gxp-eres-audit` + `?format=md`), backed by `k_fda_21cfr11_gxp_systems` and demo seed data.
+- **Enterprise Network & Firewall ADC / IGP / Multicast / GitOps Suite (`v1270-fw-adc-igp-multicast-gitops-suite`):**
+  - ADC / Load Balancer HTTP Request-Smuggling, SSL Offload & Backend-mTLS Auditor.
+  - IGP (OSPF / IS-IS) Routing Authentication, Passive-Interface & Adjacency Auditor.
+  - Multicast (PIM-SM / IGMPv3 / MLDv2) Snooping, RP Filtering & Flood Guard Auditor.
+  - Network GitOps / IaC (Terraform / Ansible / Batfish) Pre-Flight & Drift Auditor.
+
 ## 12.7.0-beta.1 (2026-12-25) — Triple-Bot Sweep (HISTORIC 300 Combined Posture Domains & Pillars + EU AI Act + NTP/MPLS/WireGuard/SAN Suite)
 
 ### Highlights

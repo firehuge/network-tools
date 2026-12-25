@@ -34865,6 +34865,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-backup-dr-rto-rpo-readiness-audit": {
+      "get": {
+        "operationId": "getServerBackupDrRtoRpoReadinessAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Server backup snapshot disk pressure, DR alert & storage change backout audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-blast-radius-unpatched-kev-audit": {
       "get": {
         "operationId": "getServerBlastRadiusUnpatchedKevAudit",
@@ -34937,6 +35014,83 @@
           }
         ],
         "summary": "Cross-table CISA KEV blast-radius, unticketed exposure & expired-cert correlation audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-capacity-budget-forecast-drift-audit": {
+      "get": {
+        "operationId": "getServerCapacityBudgetForecastDriftAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Server dual CPU+RAM pressure & unbudgeted contract renewal forecast drift audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -35245,6 +35399,237 @@
           }
         ],
         "summary": "Cross-table EOL asset compliance failure & unowned critical-finding exposure audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-fleet-lifecycle-decommission-hygiene-audit": {
+      "get": {
+        "operationId": "getServerFleetLifecycleDecommissionHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Zombie EOL server decommission drift (allocated IP, active entitlement, valid TLS cert) audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-identity-rbac-session-audit": {
+      "get": {
+        "operationId": "getServerIdentityRbacSessionAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Server privileged audit-trail attribution & overdue access-control ticket SLA audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-patch-window-maintenance-hygiene-audit": {
+      "get": {
+        "operationId": "getServerPatchWindowMaintenanceHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Server multi-CVE unscheduled patch backlog & stalled Ansible playbook queue audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -42827,6 +43212,74 @@
           }
         ],
         "summary": "ITAR / EAR export control (TCP), DFARS 252.204-7012 CUI/SPRS & DCSA FOCI compliance auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/fda-21cfr11-gxp-eres-audit": {
+      "get": {
+        "description": "Audits k_fda_21cfr11_gxp_systems of life sciences GxP computerized systems against FDA 21 CFR Part 11 electronic records and electronic signatures, EU GMP Annex 11, ISPE GAMP 5 (2nd Edition), the FDA Computer Software Assurance guidance and 21 CFR Part 820 / QMSR, including the 21 CFR 11.100(c) electronic signature non-repudiation certification letter, 21 CFR 11.10(a) validation, CSA periodic validation review, 21 CFR 11.10(e) secure time-stamped tamper-evident audit trails and routine QA audit-trail review, 21 CFR 11.200 two-component electronic signatures with 21 CFR 11.50 signature manifestation, 21 CFR 11.10(g) unique user IDs, ALCOA+ data integrity, CAPA and deviation timeliness, GxP change control and electronic record retention; flags a missing non-repudiation letter, an unvalidated or quarantined system, a missing or older than 730 days periodic review, an audit trail that is not tamper-evident, missing two-component electronic signatures, shared or generic accounts, unverified ALCOA+ data integrity, overdue CAPA records, unapproved GxP production changes, a system due for revalidation, a periodic review older than 365 days, a missing or older than 90 days audit-trail review, open CAPA records and record retention below 5 years; returns per-system compliance score and pass/warn/fail status, days since periodic review and audit-trail review, summary KPIs, GxP domain breakdown and crosswalk IDs (?gxp_domain=gmp|gcp|glp|gpvp|qsr_820&gamp5_category=cat_3_cots|cat_4_configured|cat_5_custom&status=pass|warn|fail&overdue_capa_only=1|true|0|false&unvalidated_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getFda21Cfr11GxpEresAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "FDA 21 CFR Part 11 & GxP Electronic Records / Electronic Signatures (ERES), Computer Software Assurance (CSA/CSV) Validation & Audit-Trail Integrity auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -65939,6 +66392,113 @@
         ]
       }
     },
+    "/api/v1/network/adc-lb-smuggling-ssl-mtls/audit": {
+      "post": {
+        "description": "Evaluates enterprise ADC/Load Balancer security posture against NIST SP 800-52 Rev 2, OWASP HTTP Request Smuggling and CISA KEV.",
+        "operationId": "auditAdcLbSmugglingSslMtls",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "adc_cluster": {
+                      "description": "Enterprise ADC / Load Balancer cluster or VIP tier name",
+                      "type": "string"
+                    },
+                    "adc_vendor": {
+                      "description": "ADC Platform (F5 BIG-IP TMOS, Citrix NetScaler, HAProxy Enterprise, AWS ALB)",
+                      "type": "string"
+                    },
+                    "adc_waf_vip_alerts_siem": {
+                      "description": "VIP TLS downgrade attempts, smuggling blocks and pool flaps stream to SIEM",
+                      "type": "boolean"
+                    },
+                    "backend_reencrypt_tls_mtls": {
+                      "description": "Backend pool traffic re-encrypted with TLS 1.2+/mTLS (no cleartext HTTP offload)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified ADC load balancer, HTTP smuggling & SSL-offload findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "http_smuggling_strict_parser": {
+                      "description": "Strict HTTP/1.1 & HTTP/2 parser normalization blocks CL.TE / TE.CL smuggling",
+                      "type": "boolean"
+                    },
+                    "mgmt_icontrol_nitro_oob_only": {
+                      "description": "ADC management UI & iControl/Nitro API restricted to OOB (zero internet exposure)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "vip_tls12_13_strong_ciphers": {
+                      "description": "All external VIPs disable SSLv3/TLS 1.0/1.1 and weak CBC/RC4/3DES ciphers",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit ADC load balancers for strict HTTP smuggling parser normalization, backend TLS/mTLS re-encryption, TLS 1.2+ VIPs & OOB iControl/Nitro management",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/adc-loadbalancer/audit": {
       "post": {
         "description": "Audits F5 BIG-IP LTM, Citrix NetScaler, HAProxy, NGINX Plus, and AWS ALB/NLB configs for TLS 1.2/1.3 cipher enforcement, HttpOnly/Secure/encrypted persistence cookies, active health monitors, end-to-end backend TLS re-encryption, XFF/HSTS hygiene, and slowloris connection limits.",
@@ -77777,6 +78337,113 @@
         ]
       }
     },
+    "/api/v1/network/igp-ospf-isis-auth-passive/audit": {
+      "post": {
+        "description": "Evaluates internal routing protocol security against RFC 7474, RFC 5310 and DISA L3 Router STIG.",
+        "operationId": "auditIgpOspfIsisAuthPassive",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bfd_fast_convergence_auth": {
+                      "description": "Sub-second BFD liveness detection enabled with cryptographic key-chain rotation",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified IGP (OSPF/IS-IS) routing authentication & passive-interface findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "hmac_sha256_auth_all_peers": {
+                      "description": "100% of IGP neighbor links enforce HMAC-SHA-256 / IPsec auth (zero cleartext/MD5)",
+                      "type": "boolean"
+                    },
+                    "igp_adjacency_flaps_siem": {
+                      "description": "IGP neighbor drops, auth failures and rogue Hello packets trigger SIEM alerts",
+                      "type": "boolean"
+                    },
+                    "igp_domain": {
+                      "description": "Enterprise OSPF area, IS-IS level or internal routing domain",
+                      "type": "string"
+                    },
+                    "passive_interface_default_on": {
+                      "description": "passive-interface default configured so user/server VLANs cannot form rogue peers",
+                      "type": "boolean"
+                    },
+                    "prefix_limit_lsa_dampening": {
+                      "description": "LSA/LSP throttling, max-prefix limits & route summarization prevent table exhaustion",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "routing_stack": {
+                      "description": "IGP Stack (OSPFv2 HMAC-SHA-256, OSPFv3 IPsec, IS-IS SHA-256)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IGP (OSPF/IS-IS) routing domains for HMAC-SHA-256 neighbor auth, passive-interface default, LSA/LSP prefix caps & authenticated BFD",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/igp-ospf-isis-security/audit": {
       "post": {
         "description": "Audits Cisco IOS-XE/NX-OS, Juniper Junos, Arista EOS, Palo Alto PAN-OS, FortiGate, and FRR/VyOS IGP configs for HMAC-SHA-256 neighbor authentication, passive-interface default, BFD/GTSM TTL security, stub/NSSA max-lsa limits, key-chain rotation, and SIEM adjacency logging.",
@@ -85633,6 +86300,113 @@
         ]
       }
     },
+    "/api/v1/network/multicast-pim-igmp-rp-guard/audit": {
+      "post": {
+        "description": "Evaluates enterprise multicast security and rogue-RP defenses against RFC 4609 and DISA Multicast Router STIG.",
+        "operationId": "auditMulticastPimIgmpRpGuard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified multicast PIM/IGMP snooping & RP security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "guest_edge_mcast_disabled": {
+                      "description": "Multicast routing and PIM Hellos disabled on untrusted/guest/edge interfaces",
+                      "type": "boolean"
+                    },
+                    "igmpv3_mldv2_snooping_enabled": {
+                      "description": "IGMPv3/MLDv2 snooping enabled on all access switches to prevent L2 floods",
+                      "type": "boolean"
+                    },
+                    "mcast_domain": {
+                      "description": "Enterprise multicast routing domain or campus VLAN group",
+                      "type": "string"
+                    },
+                    "mcast_stack": {
+                      "description": "Multicast Stack (PIM-SM SSM, IGMPv3 Snooping, MSDP Auth, Storm-Control)",
+                      "type": "string"
+                    },
+                    "pim_rp_bsr_boundary_acls": {
+                      "description": "PIM-SM RP/BSR boundary ACLs & MSDP MD5/TCP-AO auth block rogue RP injection",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rogue_rp_flood_alerts_siem": {
+                      "description": "Rogue PIM RP advertisements and multicast storm thresholds alert SIEM",
+                      "type": "boolean"
+                    },
+                    "ssm_group_scope_storm_control": {
+                      "description": "Source-Specific Multicast (SSM) group scoping & storm-control caps enforced",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise multicast fabrics for IGMPv3/MLDv2 snooping, PIM-SM RP/BSR boundary ACLs, SSM storm-control & disabled guest-VLAN multicast",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/multicast-pim-igmp/audit": {
       "post": {
         "description": "Audits Cisco IOS-XE/NX-OS, Juniper Junos, Arista EOS, Palo Alto PAN-OS, FortiGate, and FRR/VyOS multicast configs for PIM-SSM over ASM, RP/BSR candidate filtering and MSDP SA limits, IGMPv3/MLDv2 snooping and querier protection, edge multicast boundaries and TTL thresholds, RPF checks and rate limiting, cryptographic PIM register/neighbor authentication, and SIEM logging of multicast/RP changes.",
@@ -86854,6 +87628,113 @@
           }
         ],
         "summary": "Audit network DR, automated commit-confirmed rollback & golden-baseline attestation against NIST SP 800-34",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/net-gitops-iac-batfish-drift/audit": {
+      "post": {
+        "description": "Evaluates enterprise network automation and IaC change integrity against NIST SP 800-53 CM-3/CM-6 and SOC 2 CC8.1.",
+        "operationId": "auditNetGitopsIacBatfishDrift",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "batfish_preflight_ci_checks": {
+                      "description": "CI runs automated Batfish/OPA reachability & policy-safety validation pre-merge",
+                      "type": "boolean"
+                    },
+                    "ephemeral_vault_oidc_no_secrets": {
+                      "description": "Runners use ephemeral Vault/OIDC creds (zero static device passwords in Git)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified network GitOps, IaC pre-flight & config-drift findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "iac_stack": {
+                      "description": "Automation Stack (Terraform + PAN-OS, Ansible + NetBox, Batfish CI, Vault)",
+                      "type": "string"
+                    },
+                    "netops_pipeline": {
+                      "description": "Enterprise network IaC / GitOps repository or automation pipeline",
+                      "type": "string"
+                    },
+                    "pipeline_deploy_drift_siem": {
+                      "description": "Every IaC push, failed pre-flight gate and manual CLI drift event alerts SIEM",
+                      "type": "boolean"
+                    },
+                    "pr_review_and_cab_ticket_gate": {
+                      "description": "All firewall/router changes require peer-reviewed Git PR + CAB change ticket",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "zero_manual_cli_drift_detected": {
+                      "description": "Continuous drift reconciliation confirms zero unapproved manual CLI changes",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network GitOps/IaC pipelines for peer-reviewed PR + CAB ticket gates, Batfish/OPA pre-flight CI validation, zero CLI drift & ephemeral Vault/OIDC creds",
         "tags": [
           "Firewall"
         ]
