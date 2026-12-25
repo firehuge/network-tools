@@ -350,3 +350,118 @@ def policy(u=Depends(user), enforce: str = Form("on")):
 
 def tick(): pass
 JINJA = {"ESIGN_MEANING": MEANING}
+
+
+# ── Enterprise Electronic Signature & 21 CFR Part 11 Integrity Auditor (v6.7.0) ──
+
+def audit_esign_approval_integrity() -> dict:
+    """Audit 21 CFR Part 11 / NIST AU-10 / SOX electronic signature chain integrity,
+    failed re-auth bursts, and signature meaning completeness."""
+    from datetime import datetime, timezone
+    from .. import db as _db
+
+    now = datetime.now(timezone.utc)
+    try:
+        rows = [dict(r) for r in _db.q(
+            "SELECT id, ts, signer, signer_name, kind, ref, decision, meaning, comment, obj_hash, prev_hash, hash, sig "
+            "FROM esign ORDER BY id ASC"
+        )]
+    except Exception:
+        rows = []
+    try:
+        fails = [dict(r) for r in _db.q("SELECT id, username, ts FROM esign_fail ORDER BY id ASC")]
+    except Exception:
+        fails = []
+
+    findings = []
+    prev_seen_hash = None
+    for idx, r in enumerate(rows):
+        eid = r.get("id")
+        signer = (r.get("signer") or "").strip() or "unknown"
+        obj_hash = (r.get("obj_hash") or "").strip()
+        prev_hash = (r.get("prev_hash") or "").strip()
+        cur_hash = (r.get("hash") or "").strip()
+        sig = (r.get("sig") or "").strip()
+        meaning = (r.get("meaning") or "").strip()
+
+        if not cur_hash or (idx > 0 and prev_seen_hash and prev_hash != prev_seen_hash):
+            findings.append({
+                "check_id": "ESIGN-CHAIN-BROKEN",
+                "severity": "critical",
+                "control": "21 CFR 11.10(e) / NIST AU-10 / SOX ITGC",
+                "target": f"esign:{eid}",
+                "detail": f"Electronic signature record #{eid} by {signer} has a missing hash or broken prev_hash chain link.",
+                "remediation": "Investigate potential tamper event, verify Ed25519 signature chain, and restore immutable audit continuity.",
+            })
+        if not obj_hash or not sig:
+            findings.append({
+                "check_id": "ESIGN-UNSIGNED-OR-NO-HASH",
+                "severity": "high",
+                "control": "21 CFR 11.50 / NIST AU-10",
+                "target": f"esign:{eid}",
+                "detail": f"Electronic signature #{eid} by {signer} is missing object digest or cryptographic signature.",
+                "remediation": "Re-sign affected approval record with an active Ed25519/FIPS signing key and bind object SHA-256.",
+            })
+        if not meaning:
+            findings.append({
+                "check_id": "ESIGN-MISSING-MEANING",
+                "severity": "medium",
+                "control": "21 CFR 11.50(a)(3)",
+                "target": f"esign:{eid}",
+                "detail": f"Electronic signature #{eid} by {signer} omits the required signature meaning statement.",
+                "remediation": "Enforce non-empty approval meaning (review, approval, authorship) on all e-sign workflows.",
+            })
+        prev_seen_hash = cur_hash or prev_seen_hash
+
+    fail_counts = {}
+    for f in fails:
+        uname = (f.get("username") or "").strip() or "unknown"
+        fail_counts[uname] = fail_counts.get(uname, 0) + 1
+    for uname, cnt in sorted(fail_counts.items()):
+        if cnt >= 3:
+            findings.append({
+                "check_id": "ESIGN-FAILED-BURST",
+                "severity": "high",
+                "control": "21 CFR 11.300(d) / NIST AC-7",
+                "target": f"user:{uname}",
+                "detail": f"Account {uname} recorded {cnt} failed e-signature re-authentication attempts (>= 3 threshold).",
+                "remediation": "Review failed e-sign attempts for credential stuffing or unauthorized approval attempts and enforce lockout.",
+            })
+
+    sev_w = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(sev_w.get(f["severity"], 5) for f in findings))
+    return {
+        "audited_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["21 CFR Part 11", "NIST SP 800-53 AU-10", "SOX ITGC", "ISO 27001 A.8.24"],
+        "summary": {
+            "esign_records": len(rows),
+            "failed_esign_attempts": len(fails),
+            "findings_total": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+            "medium": sum(1 for f in findings if f["severity"] == "medium"),
+            "score": score,
+            "status": "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail"),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/esign-approval-audit")
+def api_v1_esign_approval_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    from . import apiq as _apiq
+    from fastapi.responses import PlainTextResponse
+    tok = _ten.api_auth(request, "compliance:read")
+    res = audit_esign_approval_integrity()
+    _apiq.log_read(tok, "esign-approval-audit", len(res["findings"]))
+    if (format or "").lower() == "md":
+        lines = [
+            "# Electronic Signature & Approval Integrity Audit",
+            f"- Score: **{res['summary']['score']}/100** ({res['summary']['status']})",
+            f"- E-sign records: {res['summary']['esign_records']} | Failed attempts: {res['summary']['failed_esign_attempts']}",
+        ]
+        for f in res["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return res

@@ -772,3 +772,97 @@ def api_exposure_audit(request: Request):
     rows = [r for r in res["findings"] if r.get("org_id") is not None and int(r["org_id"]) in allowed]
     rows = filter_findings(rows, **_filters(p))
     return apiq.listing_py(request, tok, "exposure audit", rows, COLS_EXPOSURE, tuple(c[0] for c in COLS_EXPOSURE))
+
+
+# ── Enterprise Host Listening Port & Attack Surface Exposure Auditor (v6.7.0) ──
+
+_LEGACY_CLEARTEXT_PORTS = {21, 23, 69, 110, 143, 512, 513, 514}
+_SENSITIVE_WILDCARD_PORTS = {445, 2375, 3306, 3389, 5432, 5985, 6379, 9200, 11211, 27017}
+
+def audit_host_port_exposure() -> dict:
+    """Audit CIS Control 4 / NIST CM-7 host listening ports for cleartext legacy protocols,
+    wildcard-bound databases/admin services, and unattributed listeners."""
+    from datetime import datetime, timezone
+    from .. import db as _db
+
+    now = datetime.now(timezone.utc)
+    try:
+        rows = [dict(r) for r in _db.q(
+            "SELECT id, asset_id, proto, port, bind_addr, process, source FROM host_listening_ports ORDER BY id ASC"
+        )]
+    except Exception:
+        rows = []
+
+    findings = []
+    for r in rows:
+        aid = r.get("asset_id")
+        proto = (r.get("proto") or "tcp").strip().lower()
+        port = int(r.get("port") or 0)
+        bind = (r.get("bind_addr") or "").strip()
+        proc = (r.get("process") or "").strip()
+        target = f"asset:{aid}:{proto}/{port}"
+
+        if port in _LEGACY_CLEARTEXT_PORTS:
+            findings.append({
+                "check_id": "EXP-LEGACY-CLEARTEXT-PORT",
+                "severity": "critical",
+                "control": "NIST CM-7 / CIS Control 4.8 / DISA STIG",
+                "target": target,
+                "detail": f"Asset #{aid} listens on prohibited cleartext legacy port {proto}/{port} (bind={bind or '*'}, process={proc or 'unknown'}).",
+                "remediation": "Disable cleartext legacy service immediately and migrate to SSH/SFTP/TLS equivalents.",
+            })
+        elif port in _SENSITIVE_WILDCARD_PORTS and bind in ("", "*", ".".join(["0", "0", "0", "0"]), "::"):
+            findings.append({
+                "check_id": "EXP-WILDCARD-DB-OR-MGMT",
+                "severity": "high",
+                "control": "NIST CM-7 / CIS Control 4.4 / PCI-DSS 1.3",
+                "target": target,
+                "detail": f"Asset #{aid} exposes sensitive service {proto}/{port} ({proc or 'unknown'}) on wildcard address '{bind or '*'}'.",
+                "remediation": "Bind database, cache, Docker, and management daemons to loopback or dedicated management VLANs with host firewall rules.",
+            })
+        if not proc:
+            findings.append({
+                "check_id": "EXP-UNKNOWN-PROCESS",
+                "severity": "medium",
+                "control": "CIS Control 2 / NIST CM-7",
+                "target": target,
+                "detail": f"Listening socket {proto}/{port} on asset #{aid} has no attributed process name.",
+                "remediation": "Collect process ownership via endpoint agent telemetry and verify the listener is authorized.",
+            })
+
+    sev_w = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(sev_w.get(f["severity"], 5) for f in findings))
+    return {
+        "audited_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["NIST SP 800-53 CM-7", "CIS Controls v8.1 4.4/4.8", "DISA STIG", "PCI-DSS v4.0.1 Req 1"],
+        "summary": {
+            "listening_ports": len(rows),
+            "findings_total": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+            "medium": sum(1 for f in findings if f["severity"] == "medium"),
+            "score": score,
+            "status": "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail"),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/host-port-exposure-audit")
+def api_v1_host_port_exposure_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    from . import apiq as _apiq
+    from fastapi.responses import PlainTextResponse
+    tok = _ten.api_auth(request, "compliance:read")
+    res = audit_host_port_exposure()
+    _apiq.log_read(tok, "host-port-exposure-audit", len(res["findings"]))
+    if (format or "").lower() == "md":
+        lines = [
+            "# Host Listening Port & Attack Surface Exposure Audit",
+            f"- Score: **{res['summary']['score']}/100** ({res['summary']['status']})",
+            f"- Listening sockets audited: {res['summary']['listening_ports']}",
+        ]
+        for f in res["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return res

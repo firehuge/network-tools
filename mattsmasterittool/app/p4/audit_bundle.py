@@ -987,3 +987,120 @@ def api_build_audit_bundle(
             "sha256sums": res["sha256sums"],
         }
     )
+
+
+# ── Enterprise Audit Bundle Freshness & Signing Integrity Auditor (v6.7.0) ──
+
+def audit_bundle_freshness() -> dict:
+    """Audit SOC 2 / FedRAMP / ISO 27001 audit evidence bundle cryptographic signing,
+    SHA-256 manifest completeness, and export cadence."""
+    from datetime import datetime, timezone
+    from .. import db as _db
+
+    now = datetime.now(timezone.utc)
+    try:
+        rows = [dict(r) for r in _db.q(
+            "SELECT id, org_id, bundle_id, filename, artifact_count, size_bytes, "
+            "bundle_sha256, manifest_sha256, signed, signer_fingerprint, actor, created_at "
+            "FROM audit_bundle_runs ORDER BY id DESC"
+        )]
+    except Exception:
+        rows = []
+
+    findings = []
+    latest_dt = None
+    for r in rows:
+        bid = (r.get("bundle_id") or str(r.get("id"))).strip()
+        b_sha = (r.get("bundle_sha256") or "").strip()
+        m_sha = (r.get("manifest_sha256") or "").strip()
+        signed = int(r.get("signed") or 0)
+        fp = (r.get("signer_fingerprint") or "").strip()
+        acnt = int(r.get("artifact_count") or 0)
+        sz = int(r.get("size_bytes") or 0)
+        cat = (r.get("created_at") or "").strip()
+
+        if cat:
+            try:
+                dt = datetime.fromisoformat(cat.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if latest_dt is None or dt > latest_dt:
+                    latest_dt = dt
+            except Exception:
+                pass
+
+        if not b_sha or not m_sha:
+            findings.append({
+                "check_id": "ABUNDLE-MISSING-DIGEST",
+                "severity": "critical",
+                "control": "SOC 2 CC7.2 / NIST AU-9 / ISO 27001 A.8.15",
+                "target": f"bundle:{bid}",
+                "detail": f"Audit bundle {bid} is missing bundle_sha256 or manifest_sha256 cryptographic digest.",
+                "remediation": "Re-export the evidence bundle with SHA256SUMS and manifest hashing enabled.",
+            })
+        if not signed or not fp:
+            findings.append({
+                "check_id": "ABUNDLE-UNSIGNED",
+                "severity": "high",
+                "control": "FedRAMP AU-10 / NIST SP 800-53 AU-9(3)",
+                "target": f"bundle:{bid}",
+                "detail": f"Audit bundle {bid} was exported unsigned or without a signer fingerprint.",
+                "remediation": "Configure Ed25519 signing keys and re-sign all external auditor evidence bundles.",
+            })
+        if acnt <= 0 or sz <= 0:
+            findings.append({
+                "check_id": "ABUNDLE-EMPTY-ARTIFACTS",
+                "severity": "medium",
+                "control": "SOC 2 CC4.1",
+                "target": f"bundle:{bid}",
+                "detail": f"Audit bundle {bid} contains zero artifacts or zero payload bytes.",
+                "remediation": "Verify selected evidence sections contain active compliance records before exporting.",
+            })
+
+    if latest_dt is not None and (now - latest_dt).days > 90:
+        findings.append({
+            "check_id": "ABUNDLE-STALE-EXPORT",
+            "severity": "medium",
+            "control": "FedRAMP ConMon / SOC 2 CC4.1",
+            "target": "audit_bundle_runs",
+            "detail": f"Most recent audit bundle export is {(now - latest_dt).days} days old (> 90-day quarterly cadence).",
+            "remediation": "Generate and archive a fresh signed quarterly compliance evidence bundle.",
+        })
+
+    sev_w = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(sev_w.get(f["severity"], 5) for f in findings))
+    return {
+        "audited_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["SOC 2 CC4.1/CC7.2", "FedRAMP AU-9/AU-10", "ISO 27001 A.8.15", "CMMC AU.L2-3.3.8"],
+        "summary": {
+            "bundles_total": len(rows),
+            "signed_bundles": sum(1 for r in rows if int(r.get("signed") or 0) == 1 and (r.get("signer_fingerprint") or "").strip()),
+            "findings_total": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+            "medium": sum(1 for f in findings if f["severity"] == "medium"),
+            "score": score,
+            "status": "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail"),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/audit-bundle-freshness-audit")
+def api_v1_audit_bundle_freshness_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    from . import apiq as _apiq
+    from fastapi.responses import PlainTextResponse
+    tok = _ten.api_auth(request, "compliance:read")
+    res = audit_bundle_freshness()
+    _apiq.log_read(tok, "audit-bundle-freshness-audit", len(res["findings"]))
+    if (format or "").lower() == "md":
+        lines = [
+            "# Audit Evidence Bundle Freshness & Signing Audit",
+            f"- Score: **{res['summary']['score']}/100** ({res['summary']['status']})",
+            f"- Bundles: {res['summary']['bundles_total']} | Signed: {res['summary']['signed_bundles']}",
+        ]
+        for f in res["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return res

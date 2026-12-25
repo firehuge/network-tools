@@ -900,3 +900,125 @@ def api_pbc_create(request: Request, wid: int, body: PbcCreateIn):
         return 201, _pbc_public(item), {"Location": f"/api/v1/compliance/audit-windows/{wid}/pbc"}
 
     return apiq.idempotent(request, tok, body.model_dump(), _run)
+
+
+# ── Enterprise Auditor Window & PBC Readiness Auditor (v6.7.0) ──
+
+def audit_pbc_readiness() -> dict:
+    """Audit SOC 2 / FedRAMP / CMMC external auditor assessment windows and PBC item
+    SLA compliance, evidence hashing, and least-privilege window closure."""
+    from datetime import datetime, timezone
+    from .. import db as _db
+
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    try:
+        windows = [dict(r) for r in _db.q(
+            "SELECT id, org_id, title, starts_at, ends_at, status, auditor_usernames FROM audit_window ORDER BY id ASC"
+        )]
+    except Exception:
+        windows = []
+    try:
+        items = [dict(r) for r in _db.q(
+            "SELECT id, window_id, ref_code, title, owner_username, due_date, status, evidence_sha256 "
+            "FROM audit_pbc_item ORDER BY id ASC"
+        )]
+    except Exception:
+        items = []
+
+    findings = []
+    for w in windows:
+        wid = w.get("id")
+        st = (w.get("status") or "").strip().lower()
+        ends = (w.get("ends_at") or "").strip()
+        if st in ("open", "active") and ends:
+            try:
+                end_dt = datetime.fromisoformat(ends.replace("Z", "+00:00"))
+                if end_dt.tzinfo is None:
+                    end_dt = end_dt.replace(tzinfo=timezone.utc)
+                if end_dt < now:
+                    findings.append({
+                        "check_id": "PBC-WINDOW-EXPIRED-OPEN",
+                        "severity": "high",
+                        "control": "NIST AC-2 / SOC 2 CC6.2",
+                        "target": f"audit_window:{wid}",
+                        "detail": f"Auditor window '{w.get('title')}' (#{wid}) expired on {ends} but remains {st}.",
+                        "remediation": "Close expired auditor assessment windows immediately to revoke temporary external auditor access.",
+                    })
+            except Exception:
+                pass
+
+    closed_statuses = {"accepted", "closed", "complete", "completed", "waived"}
+    delivered_statuses = {"submitted", "accepted", "delivered", "under_review"}
+    for it in items:
+        ref = (it.get("ref_code") or f"pbc-{it.get('id')}").strip()
+        st = (it.get("status") or "").strip().lower()
+        due = (it.get("due_date") or "").strip()[:10]
+        owner = (it.get("owner_username") or "").strip()
+        sha = (it.get("evidence_sha256") or "").strip()
+
+        if st not in closed_statuses and due and due < today:
+            findings.append({
+                "check_id": "PBC-ITEM-OVERDUE",
+                "severity": "high",
+                "control": "SOC 2 CC4.1 / FedRAMP CA-2",
+                "target": f"pbc:{ref}",
+                "detail": f"PBC request {ref} ('{it.get('title')}') is past due ({due}) in status '{st}'.",
+                "remediation": "Upload requested evidence artifact and notify the assigned control owner immediately.",
+            })
+        if st in delivered_statuses and not sha:
+            findings.append({
+                "check_id": "PBC-UNHASHED-EVIDENCE",
+                "severity": "medium",
+                "control": "NIST AU-9 / SOC 2 CC7.2",
+                "target": f"pbc:{ref}",
+                "detail": f"PBC item {ref} is marked '{st}' without a recorded SHA-256 evidence digest.",
+                "remediation": "Attach a vaulted artifact with computed SHA-256 digest to preserve audit chain of custody.",
+            })
+        if st not in closed_statuses and not owner:
+            findings.append({
+                "check_id": "PBC-UNASSIGNED-OWNER",
+                "severity": "medium",
+                "control": "NIST CA-2 / ISO 27001 A.5.2",
+                "target": f"pbc:{ref}",
+                "detail": f"Open PBC item {ref} has no assigned owner_username.",
+                "remediation": "Assign an accountable control owner to every open auditor PBC request.",
+            })
+
+    sev_w = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(sev_w.get(f["severity"], 5) for f in findings))
+    return {
+        "audited_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["SOC 2 CC4.1/CC6.2", "FedRAMP CA-2", "NIST SP 800-53 AC-2/AU-9", "CMMC CA.L2-3.12.1"],
+        "summary": {
+            "audit_windows": len(windows),
+            "pbc_items": len(items),
+            "findings_total": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+            "medium": sum(1 for f in findings if f["severity"] == "medium"),
+            "score": score,
+            "status": "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail"),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/audit-pbc-readiness-audit")
+def api_v1_audit_pbc_readiness_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    from . import apiq as _apiq
+    from fastapi.responses import PlainTextResponse
+    tok = _ten.api_auth(request, "compliance:read")
+    res = audit_pbc_readiness()
+    _apiq.log_read(tok, "audit-pbc-readiness-audit", len(res["findings"]))
+    if (format or "").lower() == "md":
+        lines = [
+            "# Auditor Window & PBC Readiness Audit",
+            f"- Score: **{res['summary']['score']}/100** ({res['summary']['status']})",
+            f"- Windows: {res['summary']['audit_windows']} | PBC items: {res['summary']['pbc_items']}",
+        ]
+        for f in res["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return res

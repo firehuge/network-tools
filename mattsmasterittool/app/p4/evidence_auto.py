@@ -1594,3 +1594,125 @@ def api_get_oscal_diff(request: Request, did: int):
         raise apiq.ApiError(404, "not_found", "OSCAL assessment diff not found")
     apiq.log_read(tok, f"oscal diff {did}", len(rec.get("rows") or []))
     return rec
+
+
+# ── Enterprise Evidence Vault Chain-of-Custody & Class-C Capture Auditor (v6.7.0) ──
+
+def audit_evidence_vault_custody() -> dict:
+    """Audit NIST AU-9 / SOC 2 evidence vault SHA-256 chain of custody, OCR extraction health,
+    control linkage completeness, and Class-C recurring attestation cadence."""
+    from datetime import datetime, timezone
+    from .. import db as _db
+
+    now = datetime.now(timezone.utc)
+    try:
+        artifacts = [dict(r) for r in _db.q(
+            "SELECT id, title, filename, sha256, ocr_status, framework_key, control_id "
+            "FROM evidence_vault_artifacts ORDER BY id ASC"
+        )]
+    except Exception:
+        artifacts = []
+    try:
+        links = [dict(r) for r in _db.q("SELECT artifact_id FROM evidence_vault_links")]
+        linked_ids = {int(r["artifact_id"]) for r in links if r.get("artifact_id") is not None}
+    except Exception:
+        linked_ids = set()
+    try:
+        captures = [dict(r) for r in _db.q(
+            "SELECT id, control_id, title, owner, next_due_ts FROM class_c_captures ORDER BY id ASC"
+        )]
+    except Exception:
+        captures = []
+
+    findings = []
+    for a in artifacts:
+        aid = a.get("id")
+        sha = (a.get("sha256") or "").strip()
+        ocr = (a.get("ocr_status") or "").strip().lower()
+        cid = (a.get("control_id") or "").strip()
+
+        if len(sha) != 64 or any(c not in "0123456789abcdefABCDEF" for c in sha):
+            findings.append({
+                "check_id": "EVAULT-MISSING-SHA256",
+                "severity": "critical",
+                "control": "NIST AU-9 / SOC 2 CC7.2",
+                "target": f"artifact:{aid}",
+                "detail": f"Evidence vault artifact #{aid} ('{a.get('title')}') has a missing or malformed SHA-256 digest.",
+                "remediation": "Re-hash artifact file from immutable storage and verify integrity before auditor submission.",
+            })
+        if ocr in ("error", "failed"):
+            findings.append({
+                "check_id": "EVAULT-OCR-FAILED",
+                "severity": "medium",
+                "control": "NIST CA-7 / SOC 2 CC4.1",
+                "target": f"artifact:{aid}",
+                "detail": f"Evidence artifact #{aid} ('{a.get('filename')}') failed OCR text extraction ({ocr}).",
+                "remediation": "Re-upload a legible PDF/image or attach structured machine-readable evidence.",
+            })
+        if not cid and aid not in linked_ids:
+            findings.append({
+                "check_id": "EVAULT-ORPHAN-ARTIFACT",
+                "severity": "medium",
+                "control": "NIST CA-2 / ISO 27001 A.5.36",
+                "target": f"artifact:{aid}",
+                "detail": f"Evidence artifact #{aid} ('{a.get('title')}') is unlinked to any compliance control.",
+                "remediation": "Map the artifact to its corresponding framework control in evidence_vault_links.",
+            })
+
+    for cap in captures:
+        cid = cap.get("id")
+        ndue = (cap.get("next_due_ts") or "").strip()
+        if ndue:
+            try:
+                dt = datetime.fromisoformat(ndue.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if dt < now:
+                    findings.append({
+                        "check_id": "EVAULT-CAPTURE-OVERDUE",
+                        "severity": "high",
+                        "control": "FedRAMP CA-7 / NIST SP 800-53 CA-7",
+                        "target": f"capture:{cid}",
+                        "detail": f"Recurring Class-C capture '{cap.get('title')}' ({cap.get('control_id')}) is overdue since {ndue}.",
+                        "remediation": "Complete the scheduled attestation capture and attach fresh supporting evidence.",
+                    })
+            except Exception:
+                pass
+
+    sev_w = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(sev_w.get(f["severity"], 5) for f in findings))
+    return {
+        "audited_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["NIST SP 800-53 AU-9/CA-7", "SOC 2 CC4.1/CC7.2", "FedRAMP ConMon", "ISO 27001 A.5.36"],
+        "summary": {
+            "vault_artifacts": len(artifacts),
+            "class_c_captures": len(captures),
+            "findings_total": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+            "medium": sum(1 for f in findings if f["severity"] == "medium"),
+            "score": score,
+            "status": "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail"),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/evidence-vault-custody-audit")
+def api_v1_evidence_vault_custody_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    from . import apiq as _apiq
+    from fastapi.responses import PlainTextResponse
+    tok = _ten.api_auth(request, "compliance:read")
+    res = audit_evidence_vault_custody()
+    _apiq.log_read(tok, "evidence-vault-custody-audit", len(res["findings"]))
+    if (format or "").lower() == "md":
+        lines = [
+            "# Evidence Vault Chain-of-Custody & Capture Audit",
+            f"- Score: **{res['summary']['score']}/100** ({res['summary']['status']})",
+            f"- Vault artifacts: {res['summary']['vault_artifacts']} | Class-C captures: {res['summary']['class_c_captures']}",
+        ]
+        for f in res["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return res

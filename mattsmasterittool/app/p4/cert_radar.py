@@ -1763,3 +1763,127 @@ async def api_security_cert_radar_ct_sync(request: Request):
     except RuntimeError as exc:
         raise ApiError(502, "upstream_error", str(exc))
     return JSONResponse(res)
+
+
+# ── Enterprise Certificate Transparency Radar & Renewal Milestone Auditor (v6.7.0) ──
+
+def audit_cert_ct_radar_hygiene() -> dict:
+    """Audit NIST SC-17 / CA/B Forum Certificate Transparency shadow certificates,
+    expired CT discoveries, and overdue certificate renewal milestones."""
+    from datetime import datetime, timezone
+    from .. import db as _db
+
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    try:
+        ct_rows = [dict(r) for r in _db.q(
+            "SELECT id, domain, cert_sha256, common_name, issuer, not_after, tracked_in_cmdb "
+            "FROM cert_ct_discoveries ORDER BY id ASC"
+        )]
+    except Exception:
+        ct_rows = []
+    try:
+        ms_rows = [dict(r) for r in _db.q(
+            "SELECT id, cert_key, cert_name, device_name, status, target_date, owner "
+            "FROM cert_renewal_milestones ORDER BY id ASC"
+        )]
+    except Exception:
+        ms_rows = []
+
+    findings = []
+    for c in ct_rows:
+        cid = c.get("id")
+        cn = (c.get("common_name") or c.get("domain") or f"ct-{cid}").strip()
+        tracked = int(c.get("tracked_in_cmdb") or 0)
+        na = (c.get("not_after") or "").strip()
+
+        if not tracked:
+            findings.append({
+                "check_id": "CRADAR-UNTRACKED-CT-CERT",
+                "severity": "high",
+                "control": "NIST SC-17 / CIS Control 3.10 / CA/B Forum",
+                "target": f"ct:{cn}",
+                "detail": f"Public Certificate Transparency log discovered '{cn}' (issuer={c.get('issuer') or 'unknown'}) not tracked in CMDB.",
+                "remediation": "Verify certificate authorization, onboard legitimate certs into ACR/CMDB, or revoke rogue issuance.",
+            })
+        if na:
+            try:
+                dt = datetime.fromisoformat(na.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if dt < now:
+                    findings.append({
+                        "check_id": "CRADAR-CT-CERT-EXPIRED",
+                        "severity": "high",
+                        "control": "NIST SC-17 / SC-8",
+                        "target": f"ct:{cn}",
+                        "detail": f"CT-discovered certificate '{cn}' expired on {na}.",
+                        "remediation": "Confirm replacement certificate is deployed and retire expired endpoint bindings.",
+                    })
+            except Exception:
+                pass
+
+    done_statuses = {"completed", "done", "closed", "renewed", "verified"}
+    for m in ms_rows:
+        mid = m.get("id")
+        cname = (m.get("cert_name") or m.get("cert_key") or f"milestone-{mid}").strip()
+        st = (m.get("status") or "").strip().lower()
+        tdate = (m.get("target_date") or "").strip()[:10]
+        owner = (m.get("owner") or "").strip()
+
+        if st not in done_statuses and tdate and tdate < today:
+            findings.append({
+                "check_id": "CRADAR-MILESTONE-OVERDUE",
+                "severity": "high",
+                "control": "NIST SC-17 / ITIL Change",
+                "target": f"milestone:{cname}",
+                "detail": f"Certificate renewal milestone '{cname}' on {m.get('device_name') or 'unassigned'} is overdue ({tdate}, status={st}).",
+                "remediation": "Execute automated renewal via ACR or complete manual cutover before certificate expiry.",
+            })
+        if st not in done_statuses and not owner:
+            findings.append({
+                "check_id": "CRADAR-MILESTONE-NO-OWNER",
+                "severity": "medium",
+                "control": "NIST SC-17 / ISO 27001 A.8.24",
+                "target": f"milestone:{cname}",
+                "detail": f"Open certificate renewal milestone '{cname}' has no assigned owner.",
+                "remediation": "Assign a responsible system owner for every scheduled certificate renewal.",
+            })
+
+    sev_w = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(sev_w.get(f["severity"], 5) for f in findings))
+    return {
+        "audited_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["NIST SP 800-53 SC-17/SC-8", "CA/B Forum 47-Day Readiness", "CIS Controls 3.10", "ISO 27001 A.8.24"],
+        "summary": {
+            "ct_discoveries": len(ct_rows),
+            "renewal_milestones": len(ms_rows),
+            "findings_total": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+            "medium": sum(1 for f in findings if f["severity"] == "medium"),
+            "score": score,
+            "status": "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail"),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/cert-ct-radar-audit")
+def api_v1_cert_ct_radar_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    from . import apiq as _apiq
+    from fastapi.responses import PlainTextResponse
+    tok = _ten.api_auth(request, "compliance:read")
+    res = audit_cert_ct_radar_hygiene()
+    _apiq.log_read(tok, "cert-ct-radar-audit", len(res["findings"]))
+    if (format or "").lower() == "md":
+        lines = [
+            "# Certificate Transparency Radar & Renewal Milestone Audit",
+            f"- Score: **{res['summary']['score']}/100** ({res['summary']['status']})",
+            f"- CT discoveries: {res['summary']['ct_discoveries']} | Renewal milestones: {res['summary']['renewal_milestones']}",
+        ]
+        for f in res["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return res
