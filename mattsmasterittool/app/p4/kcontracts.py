@@ -487,6 +487,7 @@ def migrate():
         c.executescript(SCHEMA)
         c.executescript(CYBER_INCIDENT_SLA_SCHEMA)
         c.executescript(DCAA_TIMEKEEPING_SCHEMA)
+        c.executescript(VENDOR_TPRM_SCHEMA)
         c.executescript(CLOSEOUT_CLAIMS_SCHEMA)
         c.executescript(SUPPLY_ORIGIN_889_SCHEMA)
         c.executescript(IP_DATA_RIGHTS_SCHEMA)
@@ -9924,5 +9925,415 @@ def api_contracts_dcaa_timekeeping_audit(request: Request):
             render_dcaa_timekeeping_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-dcaa-timekeeping-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+VENDOR_TPRM_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_vendor_tprm_assessments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    vendor_code TEXT NOT NULL,
+    vendor_name TEXT NOT NULL,
+    tier TEXT NOT NULL,
+    service_category TEXT NOT NULL,
+    annual_spend_usd REAL NOT NULL DEFAULT 0.0,
+    federal_workload INTEGER NOT NULL DEFAULT 0,
+    soc2_type2_end_date TEXT,
+    soc2_opinion TEXT NOT NULL DEFAULT 'UNQUALIFIED',
+    bridge_letter_signed INTEGER NOT NULL DEFAULT 1,
+    cuec_mapped INTEGER NOT NULL DEFAULT 1,
+    fedramp_or_iso_status TEXT NOT NULL DEFAULT 'ISO_27001',
+    cyber_insurance_limit_usd REAL NOT NULL DEFAULT 0.0,
+    subprocessor_count INTEGER NOT NULL DEFAULT 0,
+    single_source_spof INTEGER NOT NULL DEFAULT 0,
+    open_critical_findings INTEGER NOT NULL DEFAULT 0,
+    oldest_finding_age_days INTEGER NOT NULL DEFAULT 0,
+    dpa_baa_signed INTEGER NOT NULL DEFAULT 1,
+    notes TEXT,
+    created_at TEXT,
+    UNIQUE (org_id, vendor_code)
+);
+"""
+
+VENDOR_TPRM_TIERS = ("TIER_1_CRITICAL", "TIER_2_HIGH", "TIER_3_STANDARD")
+VENDOR_TPRM_SOC2_MAX_AGE_DAYS = 365
+VENDOR_TPRM_BRIDGE_AFTER_DAYS = 90
+VENDOR_TPRM_CRITICAL_FINDING_MAX_AGE_DAYS = 30
+VENDOR_TPRM_TIER1_MIN_INSURANCE_USD = 5000000.0
+VENDOR_TPRM_SUBPROCESSOR_CONCENTRATION = 15
+
+VENDOR_TPRM_REFERENCES = [
+    {"citation": "NIST SP 800-161r1", "title": "Cybersecurity Supply Chain Risk Management Practices for Systems and Organizations", "relevance": "Assess, respond to and monitor supplier risk across the system life cycle, including fourth-party and concentration risk"},
+    {"citation": "AICPA Trust Services Criteria", "title": "SOC 2 Type II Reporting on Controls at a Service Organization", "relevance": "Obtain a current SOC 2 Type II report with an unqualified opinion, a bridge letter for the gap period, and map Complementary User Entity Controls"},
+    {"citation": "FedRAMP Rev 5", "title": "Federal Risk and Authorization Management Program Authorization", "relevance": "Cloud services hosting federal workloads must hold a FedRAMP Moderate or High authorization"},
+    {"citation": "ISO/IEC 27036", "title": "Information Security for Supplier Relationships", "relevance": "Define supplier security requirements, agreements such as DPAs, and ongoing supplier assurance"},
+]
+
+VENDOR_TPRM_REMEDIATION = {
+    "soc2_type2_missing_or_expired": ("Obtain a current SOC 2 Type II report (period end within the last 365 days) from the Tier-1 or Tier-2 vendor", "AICPA Trust Services Criteria SOC 2 Type II"),
+    "soc2_qualified_or_adverse_opinion": ("Review the qualified or adverse SOC 2 opinion, obtain the vendor remediation plan and reassess residual risk", "AICPA Trust Services Criteria SOC 2 Type II"),
+    "soc2_bridge_letter_missing": ("Request a signed bridge letter spanning the period from the SOC 2 Type II report end date to today", "AICPA Trust Services Criteria SOC 2 Type II"),
+    "federal_workload_lacks_fedramp": ("Move the federal workload to a FedRAMP Moderate or High authorized service or require the vendor to obtain authorization", "FedRAMP Rev 5"),
+    "vendor_open_critical_findings_overdue": ("Require closure or a dated remediation plan for vendor critical findings open longer than 30 days", "NIST SP 800-161r1"),
+    "cyber_insurance_underinsured": ("Raise the Tier-1 vendor cyber insurance policy limit to at least the greater of $5,000,000 or twice annual spend", "ISO/IEC 27036"),
+    "dpa_baa_agreement_missing": ("Execute the Data Processing Agreement or Business Associate Agreement with the vendor", "ISO/IEC 27036"),
+    "cuec_controls_unmapped": ("Map and verify the Complementary User Entity Controls listed in the vendor SOC 2 report", "AICPA Trust Services Criteria SOC 2 Type II"),
+    "fourth_party_spof_concentration": ("Qualify a fallback vendor for the single-source service and review fourth-party sub-processor concentration", "NIST SP 800-161r1"),
+}
+VENDOR_TPRM_ORDER = list(VENDOR_TPRM_REMEDIATION)
+
+
+def ensure_vendor_tprm_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(VENDOR_TPRM_SCHEMA)
+    except Exception:
+        pass
+
+
+def _vt_date(v):
+    s = str(v or "").strip()
+    if len(s) < 10:
+        return None
+    try:
+        return dt.date.fromisoformat(s[:10])
+    except ValueError:
+        return None
+
+
+def _vt_bool_filter(v) -> int | None:
+    s = str(v if v is not None else "").strip().lower()
+    if s in ("1", "true", "yes"):
+        return 1
+    if s in ("0", "false", "no"):
+        return 0
+    return None
+
+
+def _vt_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Critical \u2014 Vendor Assurance Gap"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_vendor_tprm_soc2_audit(contract_id: int = 0, tier: str = "", federal_workload=None) -> dict:
+    """Audit vendor third-party risk: SOC 2 Type II currency and opinion, bridge letters, CUECs, FedRAMP authorization for federal workloads, cyber insurance limits, DPA/BAA execution, overdue critical findings and fourth-party concentration."""
+    ensure_vendor_tprm_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    cid_filter = max(0, _ci_int(contract_id, 0))
+    tier_filter = str(tier or "").strip().upper()
+    if tier_filter not in VENDOR_TPRM_TIERS:
+        tier_filter = ""
+    fed_filter = _vt_bool_filter(federal_workload)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, vendor_code, vendor_name, tier, service_category, annual_spend_usd, federal_workload, "
+        "soc2_type2_end_date, soc2_opinion, bridge_letter_signed, cuec_mapped, fedramp_or_iso_status, cyber_insurance_limit_usd, "
+        "subprocessor_count, single_source_spof, open_critical_findings, oldest_finding_age_days, dpa_baa_signed, notes "
+        "FROM k_vendor_tprm_assessments ORDER BY vendor_code, id"
+    )
+    contracts = _safe_rows("SELECT id, name, contract_no, status FROM fin_customer_contracts")
+    cmap = {int(r["id"]): r for r in contracts}
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if tier_filter:
+        rows = [r for r in rows if str(r.get("tier") or "").strip().upper() == tier_filter]
+    if fed_filter is not None:
+        rows = [r for r in rows if (1 if _ci_int(r.get("federal_workload"), 0) == 1 else 0) == fed_filter]
+
+    def cinfo(cid):
+        if not cid:
+            return {"contract_no": "", "contract_name": "Enterprise-wide (no contract)"}
+        c = cmap.get(cid) or {}
+        return {"contract_no": str(c.get("contract_no") or ""), "contract_name": str(c.get("name") or f"Contract #{cid}")}
+
+    findings: list[dict] = []
+    vendors: list[dict] = []
+    by_tier: dict[str, dict] = {}
+    by_contract: dict[int, dict] = {}
+    tier1_n = fed_n = soc2_ok_n = open_crit_total = 0
+    spend_total = at_risk_spend = 0.0
+
+    for r in rows:
+        vid = int(r["id"])
+        cid = _ci_int(r.get("contract_id"), 0)
+        vcode = str(r.get("vendor_code") or "").strip()
+        vname = str(r.get("vendor_name") or "").strip() or vcode or f"Vendor #{vid}"
+        vtier = str(r.get("tier") or "").strip().upper()
+        cat = str(r.get("service_category") or "").strip().upper()
+        spend = max(0.0, _safe_float(r.get("annual_spend_usd"), 0.0))
+        fed = _ci_int(r.get("federal_workload"), 0) == 1
+        end_raw = str(r.get("soc2_type2_end_date") or "").strip()
+        end = _vt_date(end_raw)
+        age = (today - end).days if end is not None else None
+        opinion = str(r.get("soc2_opinion") or "UNQUALIFIED").strip().upper()
+        bridge = _ci_int(r.get("bridge_letter_signed"), 1) == 1
+        cuec = _ci_int(r.get("cuec_mapped"), 1) == 1
+        auth = str(r.get("fedramp_or_iso_status") or "ISO_27001").strip().upper()
+        ins = max(0.0, _safe_float(r.get("cyber_insurance_limit_usd"), 0.0))
+        subs = max(0, _ci_int(r.get("subprocessor_count"), 0))
+        spof = _ci_int(r.get("single_source_spof"), 0) == 1
+        open_crit = max(0, _ci_int(r.get("open_critical_findings"), 0))
+        oldest = max(0, _ci_int(r.get("oldest_finding_age_days"), 0))
+        dpa = _ci_int(r.get("dpa_baa_signed"), 1) == 1
+        info = cinfo(cid)
+        label = f"{vcode} {vname}".strip()
+        elevated_tier = vtier in ("TIER_1_CRITICAL", "TIER_2_HIGH")
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "vendor_id": vid, "vendor_code": vcode, "vendor_name": vname,
+                "tier": vtier, "service_category": cat, "contract_id": cid or None, "detail": detail,
+                "clause": VENDOR_TPRM_REMEDIATION[fcode][1], "annual_spend_usd": round(spend, 2),
+            }
+            f.update(info)
+            findings.append(f)
+            row_findings.append(f)
+
+        soc2_stale = opinion == "MISSING" or end is None or age > VENDOR_TPRM_SOC2_MAX_AGE_DAYS
+        if elevated_tier and soc2_stale:
+            if opinion == "MISSING":
+                why = "no SOC 2 Type II report on file"
+            elif end is None:
+                why = "SOC 2 Type II period end date is missing or invalid"
+            else:
+                why = f"SOC 2 Type II period ended {age} days ago (older than 365 days)"
+            add("CRITICAL", "soc2_type2_missing_or_expired", f"{label}: {why}")
+        if opinion in ("QUALIFIED", "ADVERSE"):
+            add("CRITICAL", "soc2_qualified_or_adverse_opinion", f"{label}: SOC 2 Type II opinion is {opinion}")
+        bridge_gap = end is not None and VENDOR_TPRM_BRIDGE_AFTER_DAYS < age <= VENDOR_TPRM_SOC2_MAX_AGE_DAYS and not bridge
+        if bridge_gap:
+            add("HIGH", "soc2_bridge_letter_missing",
+                f"{label}: SOC 2 Type II period ended {age} days ago and no signed bridge letter spans the gap period")
+        if fed and auth not in ("FEDRAMP_HIGH", "FEDRAMP_MODERATE"):
+            add("CRITICAL", "federal_workload_lacks_fedramp",
+                f"{label}: hosts a federal workload with authorization status {auth or 'NONE'} (FedRAMP Moderate or High required)")
+        if open_crit > 0 and oldest > VENDOR_TPRM_CRITICAL_FINDING_MAX_AGE_DAYS:
+            add("CRITICAL", "vendor_open_critical_findings_overdue",
+                f"{label}: {open_crit} open critical finding(s), oldest open {oldest} days (limit 30 days)")
+        required_ins = max(VENDOR_TPRM_TIER1_MIN_INSURANCE_USD, spend * 2.0)
+        if vtier == "TIER_1_CRITICAL" and ins < required_ins:
+            add("HIGH", "cyber_insurance_underinsured",
+                f"{label}: cyber insurance policy limit {ins:,.2f} USD is below the required {required_ins:,.2f} USD")
+        if not dpa:
+            add("HIGH", "dpa_baa_agreement_missing", f"{label}: Data Processing Agreement / Business Associate Agreement not signed")
+        if elevated_tier and not cuec:
+            add("MEDIUM", "cuec_controls_unmapped", f"{label}: Complementary User Entity Controls from the SOC 2 report are not mapped and verified")
+        if vtier == "TIER_1_CRITICAL" and (spof or subs >= VENDOR_TPRM_SUBPROCESSOR_CONCENTRATION):
+            bits = []
+            if spof:
+                bits.append("single-source service with no fallback vendor")
+            if subs >= VENDOR_TPRM_SUBPROCESSOR_CONCENTRATION:
+                bits.append(f"{subs} fourth-party sub-processors")
+            add("MEDIUM", "fourth_party_spof_concentration", f"{label}: " + "; ".join(bits))
+
+        soc2_compliant = opinion == "UNQUALIFIED" and end is not None and age <= VENDOR_TPRM_SOC2_MAX_AGE_DAYS and not bridge_gap
+        if soc2_compliant:
+            soc2_ok_n += 1
+        if vtier == "TIER_1_CRITICAL":
+            tier1_n += 1
+        if fed:
+            fed_n += 1
+        spend_total += spend
+        if row_findings:
+            at_risk_spend += spend
+        open_crit_total += open_crit
+
+        bt = by_tier.setdefault(vtier or "UNKNOWN", {
+            "tier": vtier or "UNKNOWN", "vendors": 0, "federal_workload_vendors": 0, "at_risk_vendors": 0,
+            "annual_spend_usd": 0.0, "at_risk_spend_usd": 0.0, "critical": 0, "high": 0, "medium": 0, "low": 0,
+        })
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None, **info, "vendors": 0, "federal_workload_vendors": 0, "at_risk_vendors": 0,
+            "annual_spend_usd": 0.0, "at_risk_spend_usd": 0.0, "critical": 0, "high": 0, "medium": 0, "low": 0,
+        })
+        for grp in (bt, bc):
+            grp["vendors"] += 1
+            grp["federal_workload_vendors"] += 1 if fed else 0
+            grp["at_risk_vendors"] += 1 if row_findings else 0
+            grp["annual_spend_usd"] += spend
+            grp["at_risk_spend_usd"] += spend if row_findings else 0.0
+            for f in row_findings:
+                k = f["severity"].lower()
+                if k in grp:
+                    grp[k] += 1
+
+        vendors.append({
+            "vendor_id": vid, "org_id": _ci_int(r.get("org_id"), 0), "contract_id": cid or None, **info,
+            "vendor_code": vcode, "vendor_name": vname, "tier": vtier, "service_category": cat,
+            "annual_spend_usd": round(spend, 2), "federal_workload": 1 if fed else 0,
+            "soc2_type2_end_date": end_raw or None, "soc2_type2_age_days": age, "soc2_opinion": opinion,
+            "bridge_letter_signed": 1 if bridge else 0, "cuec_mapped": 1 if cuec else 0,
+            "fedramp_or_iso_status": auth, "cyber_insurance_limit_usd": round(ins, 2),
+            "subprocessor_count": subs, "single_source_spof": 1 if spof else 0,
+            "open_critical_findings": open_crit, "oldest_finding_age_days": oldest,
+            "dpa_baa_signed": 1 if dpa else 0, "notes": str(r.get("notes") or ""),
+            "soc2_compliant": soc2_compliant, "at_risk": bool(row_findings),
+            "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["vendor_code"], f["vendor_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low = sum(1 for f in findings if f["severity"] == "LOW")
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med - 1.0 * low)), 1)
+    grade = _letter_grade(score)
+    total = len(rows)
+    pct = round(100.0 * soc2_ok_n / total, 1) if total else 100.0
+
+    remediation = []
+    for fcode in VENDOR_TPRM_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = VENDOR_TPRM_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "vendors": sorted({h["vendor_code"] or h["vendor_name"] for h in hits}),
+                "annual_spend_usd": round(sum(h["annual_spend_usd"] for h in hits), 2),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    def finish(groups, key):
+        out = []
+        for g in sorted(groups.values(), key=key):
+            g["annual_spend_usd"] = round(g["annual_spend_usd"], 2)
+            g["at_risk_spend_usd"] = round(g["at_risk_spend_usd"], 2)
+            g["score"] = round(max(0.0, min(100.0, 100.0 - 20.0 * g["critical"] - 10.0 * g["high"] - 4.0 * g["medium"] - 1.0 * g["low"])), 1)
+            g["grade"] = _letter_grade(g["score"])
+            out.append(g)
+        return out
+
+    tier_rank = {t: i for i, t in enumerate(VENDOR_TPRM_TIERS)}
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "contract_id_filter": cid_filter or None,
+        "tier_filter": tier_filter or None,
+        "federal_workload_filter": fed_filter,
+        "summary": {
+            "total_vendors": total,
+            "tier1_critical_count": tier1_n,
+            "federal_workload_count": fed_n,
+            "total_annual_spend_usd": round(spend_total, 2),
+            "at_risk_spend_usd": round(at_risk_spend, 2),
+            "soc2_compliant_pct": pct,
+            "open_critical_vendor_findings": open_crit_total,
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+            "low_findings": low,
+            "score": score,
+            "grade": grade,
+            "risk_level": _vt_risk_level(crit, high, med),
+        },
+        "by_tier": finish(by_tier, lambda g: (tier_rank.get(g["tier"], 9), g["tier"])),
+        "by_contract": finish(by_contract, lambda g: (g["contract_id"] is None, g["contract_no"] or "", g["contract_name"])),
+        "vendors": vendors,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": VENDOR_TPRM_REFERENCES,
+    }
+
+
+def _vt_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def render_vendor_tprm_soc2_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Vendor TPRM, SOC 2 Type II & Fourth-Party Risk Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        f"**Grade {s['grade']} ({s['score']}/100) \u2014 Risk level: {s['risk_level']}**",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Total vendors | {s['total_vendors']} |",
+        f"| Tier-1 critical vendors | {s['tier1_critical_count']} |",
+        f"| Federal workload vendors | {s['federal_workload_count']} |",
+        f"| Total annual spend (USD) | {s['total_annual_spend_usd']:,.2f} |",
+        f"| At-risk spend (USD) | {s['at_risk_spend_usd']:,.2f} |",
+        f"| SOC 2 compliant vendors (%) | {s['soc2_compliant_pct']} |",
+        f"| Open critical vendor findings | {s['open_critical_vendor_findings']} |",
+        f"| Critical / High / Medium / Low findings | {s['critical_findings']} / {s['high_findings']} / {s['medium_findings']} / {s['low_findings']} |",
+        f"| Score | {s['score']} ({s['grade']}) |",
+        f"| Risk level | {s['risk_level']} |",
+        "",
+        "## By Tier",
+        "",
+        "| Tier | Vendors | At risk | Annual spend (USD) | At-risk spend (USD) | Critical | High | Medium | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for g in rep["by_tier"]:
+        lines.append(f"| {g['tier']} | {g['vendors']} | {g['at_risk_vendors']} | {g['annual_spend_usd']:,.2f} | {g['at_risk_spend_usd']:,.2f} | {g['critical']} | {g['high']} | {g['medium']} | {g['score']} | {g['grade']} |")
+    if not rep["by_tier"]:
+        lines.append("| \u2014 | 0 | 0 | 0.00 | 0.00 | 0 | 0 | 0 | 100.0 | A |")
+    lines.extend(["", "## By Contract", "",
+                  "| Contract | Vendors | At risk | Annual spend (USD) | At-risk spend (USD) | Score | Grade |",
+                  "| --- | --- | --- | --- | --- | --- | --- |"])
+    for g in rep["by_contract"]:
+        lines.append(f"| {_vt_md(g['contract_no'] or g['contract_name'])} | {g['vendors']} | {g['at_risk_vendors']} | {g['annual_spend_usd']:,.2f} | {g['at_risk_spend_usd']:,.2f} | {g['score']} | {g['grade']} |")
+    if not rep["by_contract"]:
+        lines.append("| \u2014 | 0 | 0 | 0.00 | 0.00 | 100.0 | A |")
+    lines.extend(["", "## Vendors", "",
+                  "| Vendor | Name | Tier | Category | Contract | Annual spend (USD) | Federal | SOC 2 end | Opinion | Authorization | Findings |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"])
+    for v in rep["vendors"]:
+        lines.append(
+            f"| {_vt_md(v['vendor_code'])} | {_vt_md(v['vendor_name'])} | {v['tier']} | {v['service_category']} | {_vt_md(v['contract_no'] or v['contract_name'])} | "
+            f"{v['annual_spend_usd']:,.2f} | {'Yes' if v['federal_workload'] else 'No'} | {_vt_md(v['soc2_type2_end_date'] or 'None')} | {v['soc2_opinion']} | "
+            f"{v['fedramp_or_iso_status']} | {_vt_md(', '.join(v['finding_codes']) or 'None')} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.extend(["| Severity | Code | Vendor | Contract | Detail | Reference |", "| --- | --- | --- | --- | --- | --- |"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_vt_md(f['vendor_code'])} | {_vt_md(f['contract_no'] or f['contract_name'])} | {_vt_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Vendor assessments meet the audited SOC 2 Type II, bridge letter, CUEC, FedRAMP, cyber insurance, DPA/BAA and fourth-party checks.")
+    lines.extend(["", "## Remediation Checklist", ""])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References", ""])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/vendor-tprm-soc2-audit")
+def api_contracts_vendor_tprm_soc2_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_vendor_tprm_soc2_audit(contract_id=cid, tier=p.get("tier") or "", federal_workload=p.get("federal_workload"))
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_vendor_tprm_soc2_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-vendor-tprm-soc2-audit.md"'},
         )
     return JSONResponse(rep)
