@@ -528,6 +528,7 @@ def migrate():
         c.executescript(LABOR_CLEARANCE_SCHEMA)
         c.executescript(SB_PLAN_SCHEMA)
         c.executescript(GFP_SCHEMA)
+        c.executescript(ESG_SUSTAINABILITY_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -12439,3 +12440,439 @@ def api_contracts_ma_novation_legal_hold_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-ma-novation-legal-hold-audit.md"'},
         )
     return JSONResponse(rep)
+
+
+ESG_SUSTAINABILITY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_esg_sustainability_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL DEFAULT 1,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL UNIQUE,
+    program_name TEXT NOT NULL,
+    business_unit TEXT,
+    contract_ref TEXT,
+    reporting_regime TEXT NOT NULL DEFAULT 'ENTERPRISE_VOLUNTARY',
+    reporting_year INTEGER NOT NULL DEFAULT 0,
+    scope1_tco2e REAL NOT NULL DEFAULT 0.0,
+    scope2_tco2e REAL NOT NULL DEFAULT 0.0,
+    scope3_tco2e REAL NOT NULL DEFAULT 0.0,
+    scope3_tracked INTEGER NOT NULL DEFAULT 0,
+    emission_target_tco2e REAL NOT NULL DEFAULT 0.0,
+    renewable_energy_pct REAL NOT NULL DEFAULT 0.0,
+    datacenter_pue REAL NOT NULL DEFAULT 0.0,
+    epeat_compliant_pct REAL NOT NULL DEFAULT 0.0,
+    far23_clause_applicable INTEGER NOT NULL DEFAULT 0,
+    third_party_assured INTEGER NOT NULL DEFAULT 0,
+    assurance_due_date TEXT,
+    supplier_disclosure_pct REAL NOT NULL DEFAULT 0.0,
+    ewaste_certified_disposal INTEGER NOT NULL DEFAULT 0,
+    sustainability_owner TEXT,
+    notes TEXT,
+    updated_ts TEXT
+);
+"""
+
+
+ESG_REGIMES = ("EO_14057_FEDERAL", "CSRD_ESRS_E1", "ISSB_IFRS_S2", "SEC_CLIMATE", "ENTERPRISE_VOLUNTARY")
+
+
+ESG_SCOPE3_REGIMES = ("CSRD_ESRS_E1", "ISSB_IFRS_S2", "EO_14057_FEDERAL")
+
+
+ESG_REGULATED_REGIMES = ("EO_14057_FEDERAL", "CSRD_ESRS_E1", "ISSB_IFRS_S2", "SEC_CLIMATE")
+
+
+ESG_RISK_GRADES = ("PASS", "WARN", "FAIL")
+
+
+ESG_EPEAT_MIN_PCT = 95.0
+
+
+ESG_REFERENCES = [
+    {"citation": "FAR Part 23", "title": "Federal Acquisition Regulation Part 23 \u2014 Environment, Sustainable Products and Services", "relevance": "Acquisition of sustainable products and services, including EPEAT-registered electronic products, and environmentally preferable purchasing"},
+    {"citation": "EPEAT (IEEE 1680 family)", "title": "Electronic Product Environmental Assessment Tool registry", "relevance": "Federal electronics procurement target of at least 95% EPEAT-registered products and certified end-of-life electronics recycling"},
+    {"citation": "Executive Order 14057", "title": "Catalyzing Clean Energy Industries and Jobs Through Federal Sustainability", "relevance": "Federal net-zero emissions, carbon-free electricity, Scope 1/2/3 accounting and efficient data centers"},
+    {"citation": "EO 14057 Implementing Instructions / Federal Data Center Optimization", "title": "Federal data-center efficiency targets", "relevance": "Data-center Power Usage Effectiveness (PUE) target of 1.4 or lower"},
+    {"citation": "GHG Protocol Corporate Standard", "title": "Greenhouse Gas Protocol: A Corporate Accounting and Reporting Standard", "relevance": "Scope 1 direct emissions, Scope 2 purchased-energy emissions and Scope 3 value-chain emissions inventory"},
+    {"citation": "CSRD / ESRS E1", "title": "Corporate Sustainability Reporting Directive, European Sustainability Reporting Standard E1 Climate Change", "relevance": "Climate disclosures for Scope 1, 2 and 3 emissions, transition plans, targets and third-party assurance"},
+    {"citation": "ISSB IFRS S2", "title": "Climate-related Disclosures", "relevance": "Disclosure of absolute gross Scope 1, Scope 2 and Scope 3 greenhouse gas emissions and climate targets"},
+    {"citation": "SEC Climate-Related Disclosures", "title": "SEC rules on climate-related disclosures for investors", "relevance": "Disclosure of material Scope 1 and Scope 2 emissions and assurance for accelerated filers"},
+]
+
+
+ESG_REMEDIATION = {
+    "far23_epeat_below_95": ("Replace non-EPEAT electronics purchases with EPEAT-registered products until at least 95% of procured electronics are EPEAT compliant", "FAR Part 23"),
+    "far23_ewaste_uncertified": ("Route end-of-life electronics through a certified e-waste recycler (for example R2 or e-Stewards) and retain the certificates of disposal", "FAR Part 23"),
+    "emissions_exceed_target_over_20pct": ("Launch an emissions reduction plan for the program and re-baseline operations so total Scope 1/2/3 emissions return within 20% of the target", "GHG Protocol Corporate Standard"),
+    "scope3_not_tracked": ("Build a Scope 3 value-chain inventory (purchased goods, business travel, upstream and downstream transport) and record it in the annual GHG inventory", "CSRD / ESRS E1"),
+    "assurance_missing_or_overdue": ("Engage an independent assurance provider and complete third-party assurance of the sustainability disclosure before the due date", "CSRD / ESRS E1"),
+    "datacenter_pue_above_1_5": ("Improve cooling, airflow containment and server utilization to bring data-center PUE to 1.5 or lower, targeting 1.4 or lower", "EO 14057 Implementing Instructions / Federal Data Center Optimization"),
+    "emissions_exceed_target": ("Identify the largest emission sources and apply efficiency, renewable procurement or offsets so total emissions return within the target", "GHG Protocol Corporate Standard"),
+    "renewable_energy_below_50pct": ("Increase renewable electricity procurement (PPAs, green tariffs or renewable energy certificates) to at least 50% of consumption", "Executive Order 14057"),
+    "supplier_disclosure_below_60pct": ("Require key suppliers to disclose their greenhouse gas emissions and raise supplier disclosure to at least 60%", "ISSB IFRS S2"),
+    "datacenter_pue_above_1_35": ("Tune cooling set-points and consolidate underused racks to bring data-center PUE to 1.35 or lower", "EO 14057 Implementing Instructions / Federal Data Center Optimization"),
+}
+
+
+ESG_ORDER = list(ESG_REMEDIATION)
+
+
+ESG_WEIGHTS = {"CRITICAL": 25.0, "HIGH": 12.0, "MEDIUM": 5.0, "LOW": 2.0}
+
+
+def ensure_esg_sustainability_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ESG_SUSTAINABILITY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _esg_flag(v, default: int = 0) -> bool:
+    if v is None or v == "":
+        return bool(default)
+    return _ci_int(v, default) == 1
+
+
+def _esg_grade(score: float, crit: int, high: int, med: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if high > 0 or med > 0 or score < 85.0:
+        return "WARN"
+    return "PASS"
+
+
+def _esg_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Critical \u2014 Sustainability or Green-Procurement Gap"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_esg_sustainability_audit(reporting_regime: str = "", status: str = "", far23_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and federal sustainability programs for GHG carbon accounting (Scope 1/2/3), CSRD ESRS E1 / ISSB IFRS S2 disclosure and assurance, EO 14057 federal sustainability and data-center PUE, and FAR Part 23 EPEAT green-IT procurement."""
+    ensure_esg_sustainability_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    regime_filter = str(reporting_regime or "").strip().upper().replace("-", "_").replace(" ", "_")
+    if regime_filter not in ESG_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().upper()
+    if status_filter not in ESG_RISK_GRADES:
+        status_filter = ""
+    far23_filter = _vt_bool_filter(far23_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, program_code, program_name, business_unit, contract_ref, reporting_regime, reporting_year, "
+        "scope1_tco2e, scope2_tco2e, scope3_tco2e, scope3_tracked, emission_target_tco2e, renewable_energy_pct, datacenter_pue, "
+        "epeat_compliant_pct, far23_clause_applicable, third_party_assured, assurance_due_date, supplier_disclosure_pct, "
+        "ewaste_certified_disposal, sustainability_owner, notes, updated_ts "
+        "FROM k_esg_sustainability_records ORDER BY program_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if regime_filter:
+        rows = [r for r in rows if str(r.get("reporting_regime") or "").strip().upper() == regime_filter]
+    if far23_filter:
+        rows = [r for r in rows if _esg_flag(r.get("far23_clause_applicable"), 0)]
+
+    findings: list[dict] = []
+    programs: list[dict] = []
+
+    for r in rows:
+        pid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip() or code or f"Program #{pid}"
+        bu = str(r.get("business_unit") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        regime = str(r.get("reporting_regime") or "").strip().upper()
+        year = _ci_int(r.get("reporting_year"), 0)
+        s1 = max(0.0, _safe_float(r.get("scope1_tco2e"), 0.0))
+        s2 = max(0.0, _safe_float(r.get("scope2_tco2e"), 0.0))
+        s3 = max(0.0, _safe_float(r.get("scope3_tco2e"), 0.0))
+        total = s1 + s2 + s3
+        s3_tracked = _esg_flag(r.get("scope3_tracked"), 0)
+        target = max(0.0, _safe_float(r.get("emission_target_tco2e"), 0.0))
+        renewable = _safe_float(r.get("renewable_energy_pct"), 0.0)
+        pue = max(0.0, _safe_float(r.get("datacenter_pue"), 0.0))
+        epeat = _safe_float(r.get("epeat_compliant_pct"), 0.0)
+        far23 = _esg_flag(r.get("far23_clause_applicable"), 0)
+        assured = _esg_flag(r.get("third_party_assured"), 0)
+        due_raw = str(r.get("assurance_due_date") or "").strip()
+        due = _vt_date(due_raw)
+        overdue = due is not None and due < today
+        supplier = _safe_float(r.get("supplier_disclosure_pct"), 0.0)
+        ewaste_ok = _esg_flag(r.get("ewaste_certified_disposal"), 0)
+        regulated = regime in ESG_REGULATED_REGIMES
+        has_target = target > 0.0
+        over_20 = has_target and total > target * 1.2
+        over_target = has_target and total > target and not over_20
+        variance_pct = round((total - target) / target * 100.0, 1) if has_target else None
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "program_id": pid, "program_code": code, "program_name": name,
+                "business_unit": bu, "contract_ref": cref, "contract_id": cid or None, "reporting_regime": regime,
+                "detail": detail, "clause": ESG_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if far23 and epeat < ESG_EPEAT_MIN_PCT:
+            add("CRITICAL", "far23_epeat_below_95",
+                f"{label}: FAR Part 23 applies and only {epeat:g}% of procured electronics are EPEAT compliant (minimum 95%)")
+        if far23 and not ewaste_ok:
+            add("CRITICAL", "far23_ewaste_uncertified",
+                f"{label}: FAR Part 23 applies and end-of-life electronics are not disposed of through a certified e-waste recycler")
+        if over_20:
+            add("CRITICAL", "emissions_exceed_target_over_20pct",
+                f"{label}: total Scope 1/2/3 emissions {total:g} tCO2e exceed the target {target:g} tCO2e by {variance_pct:g}% (more than 20%)")
+
+        if not s3_tracked and regime in ESG_SCOPE3_REGIMES:
+            add("HIGH", "scope3_not_tracked", f"{label}: Scope 3 value-chain emissions are not tracked under {regime}")
+        if regulated and (not assured or overdue):
+            why = []
+            if not assured:
+                why.append("disclosure is not third-party assured")
+            if overdue:
+                why.append(f"assurance was due {due.isoformat()} (before {today.isoformat()})")
+            add("HIGH", "assurance_missing_or_overdue", f"{label}: {regime} \u2014 " + "; ".join(why))
+        if pue > 1.5:
+            add("HIGH", "datacenter_pue_above_1_5", f"{label}: data-center PUE {pue:g} exceeds 1.5")
+        if over_target:
+            add("HIGH", "emissions_exceed_target",
+                f"{label}: total Scope 1/2/3 emissions {total:g} tCO2e exceed the target {target:g} tCO2e by {variance_pct:g}% (within 20%)")
+
+        if renewable < 50.0:
+            add("MEDIUM", "renewable_energy_below_50pct", f"{label}: renewable energy share {renewable:g}% is below 50%")
+        if supplier < 60.0:
+            add("MEDIUM", "supplier_disclosure_below_60pct", f"{label}: supplier emissions disclosure {supplier:g}% is below 60%")
+        if 1.35 < pue <= 1.5:
+            add("MEDIUM", "datacenter_pue_above_1_35", f"{label}: data-center PUE {pue:g} is above 1.35 (and at most 1.5)")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        prog_score = round(max(0.0, 100.0 - sum(ESG_WEIGHTS.get(f["severity"], 0.0) for f in row_findings)), 1)
+        prog_grade = _esg_grade(prog_score, crit, high, med)
+
+        programs.append({
+            "program_id": pid, "org_id": _ci_int(r.get("org_id"), 0), "contract_id": cid or None,
+            "program_code": code, "program_name": name, "business_unit": bu, "contract_ref": cref,
+            "reporting_regime": regime, "reporting_year": year,
+            "scope1_tco2e": round(s1, 2), "scope2_tco2e": round(s2, 2), "scope3_tco2e": round(s3, 2),
+            "total_tco2e": round(total, 2), "scope3_tracked": 1 if s3_tracked else 0,
+            "emission_target_tco2e": round(target, 2), "emissions_variance_pct": variance_pct,
+            "emissions_exceed_target": bool(has_target and total > target), "emissions_exceed_target_over_20pct": over_20,
+            "renewable_energy_pct": round(renewable, 2), "datacenter_pue": round(pue, 3),
+            "pue_breach": pue > 1.5,
+            "epeat_compliant_pct": round(epeat, 2), "far23_clause_applicable": 1 if far23 else 0,
+            "far23_epeat_gap": bool(far23 and epeat < ESG_EPEAT_MIN_PCT),
+            "third_party_assured": 1 if assured else 0, "assurance_due_date": due_raw or None, "assurance_overdue": overdue,
+            "assurance_gap": bool(regulated and (not assured or overdue)),
+            "supplier_disclosure_pct": round(supplier, 2), "ewaste_certified_disposal": 1 if ewaste_ok else 0,
+            "sustainability_owner": str(r.get("sustainability_owner") or "").strip(), "notes": str(r.get("notes") or ""),
+            "updated_ts": str(r.get("updated_ts") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": prog_score, "risk_grade": prog_grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if status_filter:
+        programs = [x for x in programs if x["risk_grade"] == status_filter]
+    keep = {x["program_id"] for x in programs}
+    findings = [f for f in findings if f["program_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["program_code"], f["program_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low = sum(1 for f in findings if f["severity"] == "LOW")
+    overall = round(sum(x["compliance_score"] for x in programs) / len(programs), 1) if programs else 100.0
+    grade = _esg_grade(overall, crit, high, med)
+    grades = {g: sum(1 for x in programs if x["risk_grade"] == g) for g in ESG_RISK_GRADES}
+    avg_renew = round(sum(x["renewable_energy_pct"] for x in programs) / len(programs), 1) if programs else 0.0
+
+    remediation = []
+    for fcode in ESG_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = ESG_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "programs": sorted({h["program_code"] or h["program_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    by_regime: dict[str, dict] = {}
+    for x in programs:
+        val = x["reporting_regime"] or "UNKNOWN"
+        g = by_regime.setdefault(val, {"reporting_regime": val, "programs": 0, "programs_with_findings": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "_score_sum": 0.0, "total_tco2e": 0.0})
+        g["programs"] += 1
+        g["programs_with_findings"] += 1 if x["has_findings"] else 0
+        g["critical"] += x["critical_findings"]
+        g["high"] += x["high_findings"]
+        g["medium"] += x["medium_findings"]
+        g["_score_sum"] += x["compliance_score"]
+        g["total_tco2e"] += x["total_tco2e"]
+    regime_rows = []
+    for val in list(ESG_REGIMES) + sorted(k for k in by_regime if k not in ESG_REGIMES):
+        g = by_regime.get(val)
+        if not g:
+            continue
+        sc = round(g.pop("_score_sum") / g["programs"], 1)
+        g["total_tco2e"] = round(g["total_tco2e"], 2)
+        g["score"] = sc
+        g["risk_grade"] = _esg_grade(sc, g["critical"], g["high"], g["medium"])
+        regime_rows.append(g)
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "contract_id_filter": cid_filter or None,
+        "reporting_regime_filter": regime_filter or None,
+        "status_filter": status_filter or None,
+        "far23_only_filter": far23_filter,
+        "summary": {
+            "total_programs": len(programs),
+            "far23_programs": sum(1 for x in programs if x["far23_clause_applicable"] == 1),
+            "total_scope1_tco2e": round(sum(x["scope1_tco2e"] for x in programs), 2),
+            "total_scope2_tco2e": round(sum(x["scope2_tco2e"] for x in programs), 2),
+            "total_scope3_tco2e": round(sum(x["scope3_tco2e"] for x in programs), 2),
+            "total_tco2e": round(sum(x["total_tco2e"] for x in programs), 2),
+            "far23_epeat_gaps": sum(1 for x in programs if x["far23_epeat_gap"]),
+            "pue_breaches": sum(1 for x in programs if x["pue_breach"]),
+            "missing_scope3_tracking": sum(1 for x in programs if x["scope3_tracked"] == 0),
+            "unassured_or_overdue_disclosures": sum(1 for x in programs if x["assurance_gap"]),
+            "uncertified_ewaste_flags": sum(1 for x in programs if x["ewaste_certified_disposal"] == 0),
+            "average_renewable_energy_pct": avg_renew,
+            "programs_passing": grades["PASS"],
+            "programs_warning": grades["WARN"],
+            "programs_failing": grades["FAIL"],
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+            "low_findings": low,
+            "overall_sustainability_score": overall,
+            "score": overall,
+            "risk_grade": grade,
+            "risk_level": _esg_risk_level(crit, high, med),
+        },
+        "by_reporting_regime": regime_rows,
+        "programs": programs,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": ESG_REFERENCES,
+    }
+
+
+def _esg_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def render_esg_sustainability_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Sustainability, GHG Carbon Accounting (Scope 1/2/3), CSRD/ISSB & FAR Part 23 EPEAT Green-IT Procurement Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        f"**Risk grade {s['risk_grade']} ({s['overall_sustainability_score']}/100) \u2014 Risk level: {s['risk_level']}**",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Total programs | {s['total_programs']} |",
+        f"| FAR Part 23 programs | {s['far23_programs']} |",
+        f"| Scope 1 emissions (tCO2e) | {s['total_scope1_tco2e']:g} |",
+        f"| Scope 2 emissions (tCO2e) | {s['total_scope2_tco2e']:g} |",
+        f"| Scope 3 emissions (tCO2e) | {s['total_scope3_tco2e']:g} |",
+        f"| Total emissions (tCO2e) | {s['total_tco2e']:g} |",
+        f"| FAR 23 EPEAT gaps | {s['far23_epeat_gaps']} |",
+        f"| Data-center PUE breaches (> 1.5) | {s['pue_breaches']} |",
+        f"| Missing Scope 3 tracking | {s['missing_scope3_tracking']} |",
+        f"| Unassured or overdue disclosures | {s['unassured_or_overdue_disclosures']} |",
+        f"| Uncertified e-waste flags | {s['uncertified_ewaste_flags']} |",
+        f"| Average renewable energy % | {s['average_renewable_energy_pct']} |",
+        f"| Programs PASS / WARN / FAIL | {s['programs_passing']} / {s['programs_warning']} / {s['programs_failing']} |",
+        f"| Critical / High / Medium findings | {s['critical_findings']} / {s['high_findings']} / {s['medium_findings']} |",
+        f"| Overall sustainability score | {s['overall_sustainability_score']} ({s['risk_grade']}) |",
+        "",
+        "## By Reporting Regime",
+        "",
+        "| Regime | Programs | With Findings | Total tCO2e | Critical | High | Medium | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for g in rep["by_reporting_regime"]:
+        lines.append(f"| {g['reporting_regime']} | {g['programs']} | {g['programs_with_findings']} | {g['total_tco2e']:g} | {g['critical']} | {g['high']} | {g['medium']} | {g['score']} | {g['risk_grade']} |")
+    if not rep["by_reporting_regime"]:
+        lines.append("| \u2014 | 0 | 0 | 0 | 0 | 0 | 0 | 100.0 | PASS |")
+    lines.extend([
+        "",
+        "## Sustainability Programs",
+        "",
+        "| Program | Name | Business Unit | Regime | Year | Scope 1 | Scope 2 | Scope 3 | Total | Target | Scope 3 Tracked | Renewable % | PUE | EPEAT % | FAR 23 | Assured | Assurance Due | Supplier % | Certified E-Waste | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ])
+    for x in rep["programs"]:
+        lines.append(
+            f"| {_esg_md(x['program_code'])} | {_esg_md(x['program_name'])} | {_esg_md(x['business_unit'])} | {x['reporting_regime']} | {x['reporting_year']} | "
+            f"{x['scope1_tco2e']:g} | {x['scope2_tco2e']:g} | {x['scope3_tco2e']:g} | {x['total_tco2e']:g} | {x['emission_target_tco2e']:g} | {x['scope3_tracked']} | "
+            f"{x['renewable_energy_pct']:g} | {x['datacenter_pue']:g} | {x['epeat_compliant_pct']:g} | {x['far23_clause_applicable']} | {x['third_party_assured']} | "
+            f"{x['assurance_due_date'] or chr(8212)} | {x['supplier_disclosure_pct']:g} | {x['ewaste_certified_disposal']} | {x['compliance_score']} | {x['risk_grade']} |"
+        )
+    if not rep["programs"]:
+        lines.append("| \u2014 | No sustainability programs recorded | | | | | | | | | | | | | | | | | | 100.0 | PASS |")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.extend(["| Severity | Code | Program | Regime | Detail | Reference |", "| --- | --- | --- | --- | --- | --- |"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_esg_md(f['program_code'])} | {f['reporting_regime']} | {_esg_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Sustainability programs meet the audited GHG inventory, target, assurance, supplier disclosure, renewable energy, PUE, EPEAT and e-waste checks.")
+    lines.extend(["", "## Remediation Checklist", ""])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References", ""])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/esg-sustainability-audit")
+def api_contracts_esg_sustainability_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_esg_sustainability_audit(
+        reporting_regime=p.get("reporting_regime") or "", status=p.get("status") or "",
+        far23_only=p.get("far23_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_esg_sustainability_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-esg-sustainability-audit.md"'},
+        )
+    return JSONResponse(rep)
+

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 6.0.0-beta.1 (2026-12-25)
+- **Ed25519-Signed Milestone `6.0.0-beta.1`:** Added **Enterprise & Federal Sustainability, GHG Scope 1/2/3, CSRD/ISSB & FAR Part 23 EPEAT Green-IT Procurement Auditor** (`GET /api/v1/contracts/esg-sustainability-audit` JSON & `?format=md`, `k_esg_sustainability_records`), joining **72-Domain Network Posture**, **46-Pillar Server Posture**, **Enterprise Certification Pack v5**, and **M&A / FAR 42.1204 Novation & FRCP 37(e) Legal Hold Auditor**.
+
 ## 5.9.0-beta.1 (2026-12-25)
 - Added **CGNAT / NAT64 Carrier-Grade Translation Security Auditor** (`fw_cgnat_nat64_carrier_security.py`), **VPN Split-Tunnel & Local Internet Breakout Security Auditor** (`fw_split_tunnel_local_breakout.py`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **72 domains**.
 

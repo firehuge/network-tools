@@ -29723,6 +29723,74 @@
         ]
       }
     },
+    "/api/v1/contracts/esg-sustainability-audit": {
+      "get": {
+        "description": "Audits k_esg_sustainability_records against FAR Part 23 sustainable products and the EPEAT 95% threshold, EO 14057 federal sustainability and data-center PUE, the GHG Protocol Scope 1/2/3 inventory and CSRD ESRS E1 / ISSB IFRS S2 disclosure and assurance; flags FAR 23 programs below 95% EPEAT, FAR 23 programs without certified e-waste disposal, total emissions more than 20% above target, untracked Scope 3 under CSRD/ISSB/EO 14057, missing or overdue third-party assurance under regulated regimes, data-center PUE above 1.5, total emissions above target (up to 20%), renewable energy below 50%, supplier disclosure below 60% and data-center PUE above 1.35 (up to 1.5); returns per-program compliance score and PASS/WARN/FAIL risk grade, summary KPIs, overall sustainability score and prioritized remediation (?reporting_regime=EO_14057_FEDERAL|CSRD_ESRS_E1|ISSB_IFRS_S2|SEC_CLIMATE|ENTERPRISE_VOLUNTARY&status=PASS|WARN|FAIL&far23_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getEsgSustainabilityAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & federal sustainability, GHG carbon accounting (Scope 1/2/3), CSRD/ISSB & FAR Part 23 EPEAT green-IT procurement auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/ethics-mandatory-disclosure-audit": {
       "get": {
         "description": "Audits k_ethics_compliance_controls by business unit for an outdated code of business ethics, unverified ethics hotline, annual ethics and False Claims Act training below 85% or below the target, credible evidence open without OIG disclosure, unrefunded significant overpayments, active SAM.gov exclusions, incomplete SAM screening, and missing anti-kickback or Byrd Anti-Lobbying certifications; returns ethics compliance score, grade, debarment risk level, portfolio training and SAM screening percentages, active exclusions and unrefunded overpayments (?business_unit=&training_min_pct=95&format=md).",
