@@ -20338,6 +20338,110 @@
         ]
       }
     },
+    "/api/v1/compliance/password-policy-hygiene-audit": {
+      "get": {
+        "operationId": "auditPasswordPolicyHygiene",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "min_length_target",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_break_glass",
+            "required": false,
+            "schema": {
+              "default": 2,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_pw_age_days",
+            "required": false,
+            "schema": {
+              "default": 365,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Password Length, Breached-Password Blocklist, Break-Glass Exemptions & Credential Age Hygiene (NIST 800-63B-4, IA-5(1), CIS)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/pia-register": {
       "get": {
         "description": "Returns organization-scoped Privacy Impact Assessments (PIAs) and PII/PHI/CUI/FTI/PCI data inventory records with annual review expiry buckets (overdue, due_30d, due_90d, current), automatic encryption gap detection, POA&M links, Evidence Vault artifact links, and a summary rollup. Filter with org_id, status, review_bucket, data_class, risk_level, encryption_gap, and q.",
@@ -49902,6 +50006,101 @@
         ]
       }
     },
+    "/api/v1/network/bgp-rpki-manrs/audit": {
+      "post": {
+        "description": "Audits Cisco IOS-XE/XR, Juniper Junos, Arista EOS, and FRRouting eBGP edges for RPKI ROV invalid-prefix rejection, IRR prefix-lists & maximum-prefix route-leak caps, GTSM TTL-Security & TCP-AO auth, bogon/private-ASN stripping, BFD, and SIEM logging.",
+        "operationId": "auditBgpRpkiManrs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control RPKI ROV, GTSM & route-leak check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "manrs_ready": {
+                      "description": "Whether BGP edge meets MANRS & NIST SP 800-189 RPKI ROV baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized BGP RPKI & MANRS hardening actions",
+                      "type": "array"
+                    },
+                    "rpki_manrs_grade": {
+                      "description": "BGP RPKI / MANRS security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "rpki_manrs_score": {
+                      "description": "RFC 6811 / NIST SP 800-189 / MANRS BGP security score (0-100)",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified BGP edge router platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit BGP RPKI Route Origin Validation (ROV) & MANRS Peering Security (RFC 6811 / NIST SP 800-189)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/cdn-edge-bot-shield/audit": {
       "post": {
         "description": "Audits Cloudflare, Akamai, CloudFront, Fastly, and Azure Front Door for origin mTLS/SiteShield lockdown, Full (strict) TLS 1.2+/1.3, bot management & L7 rate limiting, managed OWASP WAF blocking, HSTS/cache-bypass, and Logpush SIEM streaming.",
@@ -56513,6 +56712,101 @@
           }
         ],
         "summary": "Audit OT/ICS/SCADA Purdue-Model & IEC 62443-3-3 firewall segmentation against NIST SP 800-82r3",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/packet-broker-tap/audit": {
+      "post": {
+        "description": "Audits Gigamon GigaVUE, Arista DANZ, Keysight Vision, and Cisco SPAN/ERSPAN visibility fabrics for passive TAP mirroring, deduplication & tool-farm load balancing, unidirectional rx-only tool ports, OOB TLS decryption & PII masking, OOB TACACS+/RBAC, and SIEM drop alerting.",
+        "operationId": "auditPacketBrokerTap",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control NPB, TAP, masking & tool-port check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized visibility fabric hardening actions",
+                      "type": "array"
+                    },
+                    "tic3_visibility_ready": {
+                      "description": "Whether NPB/TAP/SPAN visibility meets NIST SI-4 & TIC 3.0 baseline",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified NPB / TAP / SPAN platform",
+                      "type": "string"
+                    },
+                    "visibility_grade": {
+                      "description": "Visibility fabric security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "visibility_score": {
+                      "description": "NIST SI-4 / CISA TIC 3.0 visibility fabric security score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Network Packet Broker (NPB), Passive TAP/SPAN & Visibility Fabric (NIST SI-4 / TIC 3.0)",
         "tags": [
           "Firewall"
         ]

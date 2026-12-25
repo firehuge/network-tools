@@ -454,3 +454,215 @@ def break_glass(request: Request, u=Depends(user), username: str = Form(...), on
     ex("UPDATE users SET break_glass=? WHERE id=?", (1 if on == "1" else 0, t["id"]))
     audit(u, f"password policy: break-glass {'set' if on == '1' else 'cleared'} for {t['username']}")
     return _go(f"Break-glass {'set' if on == '1' else 'cleared'} for {t['username']}")
+
+
+def audit_password_policy_hygiene(
+    min_length_target: int = 12,
+    max_break_glass: int = 2,
+    max_pw_age_days: int = 365,
+) -> dict:
+    """NIST SP 800-63B-4, NIST SP 800-53 IA-5(1)/AC-2 & CIS Benchmark Password Policy, Blocklist & Break-Glass Account Hygiene Auditor."""
+    now_dt = dt.datetime.now(dt.timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    min_length_target = max(8, min(int(min_length_target or 12), 64))
+    max_break_glass = max(1, min(int(max_break_glass or 2), 20))
+    max_pw_age_days = max(30, min(int(max_pw_age_days or 365), 1825))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    def _parse_iso(ts: str):
+        if not ts:
+            return None
+        s = str(ts).strip().replace("Z", "+00:00")
+        for fmt in (None, "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+            try:
+                d = dt.datetime.fromisoformat(s) if fmt is None else dt.datetime.strptime(s[:19], fmt)
+                return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+            except Exception:
+                continue
+        return None
+
+    settings_rows = _safe_rows("SELECT k, v FROM settings WHERE k LIKE 'pw_%'")
+    cfg = {str(r["k"]): str(r["v"]) for r in settings_rows if r.get("k")}
+
+    # Inspect users safely even if optional columns aren't migrated yet
+    try:
+        with conn() as c:
+            ucols = {r[1] for r in c.execute("PRAGMA table_info(users)")}
+    except Exception:
+        ucols = set()
+    sel_pw_ts = "COALESCE(pw_changed_ts, '') AS pw_changed_ts" if "pw_changed_ts" in ucols else "'' AS pw_changed_ts"
+    sel_bg = "COALESCE(break_glass, 0) AS break_glass" if "break_glass" in ucols else "0 AS break_glass"
+    sel_must = "COALESCE(must_change_pw, 0) AS must_change_pw" if "must_change_pw" in ucols else "0 AS must_change_pw"
+    users = _safe_rows(f"SELECT id, username, {sel_pw_ts}, {sel_bg}, {sel_must} FROM users ORDER BY id")
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Password Length & Blocklist Policy Checks (NIST 800-63B-4 / IA-5(1))
+    eff_len = int(cfg.get("pw_min_length") or 12)
+    if eff_len < min_length_target:
+        sev = "critical" if eff_len < 8 else "high"
+        _add(
+            sev,
+            "NIST 800-63B-4 / IA-5(1)",
+            "PW_MIN_LENGTH_WEAK",
+            "settings:pw_min_length",
+            f"Minimum password length is configured to {eff_len} characters (target >= {min_length_target}).",
+            f"Raise pw_min_length to at least {min_length_target} characters (15+ for password-only accounts).",
+        )
+
+    bl_raw = str(cfg.get("pw_blocklist", "1")).strip().lower()
+    if bl_raw in ("0", "false", "no", "off"):
+        _add(
+            "high",
+            "NIST 800-63B Sec Sec-5.1.1-2",
+            "PW_BLOCKLIST_DISABLED",
+            "settings:pw_blocklist",
+            "Breached/common password blocklist enforcement is disabled (pw_blocklist=0).",
+            "Re-enable pw_blocklist to reject compromised and dictionary passwords at creation and rotation.",
+        )
+
+    # 2. Break-Glass Account Sprawl (NIST AC-2 / AC-6)
+    bg_users = [u for u in users if int(u.get("break_glass") or 0) == 1]
+    if len(bg_users) > max_break_glass:
+        _add(
+            "high",
+            "NIST AC-2 / AC-6",
+            "PW_EXCESSIVE_BREAK_GLASS_ACCOUNTS",
+            f"break_glass:{len(bg_users)}",
+            f"{len(bg_users)} accounts are marked break_glass (exempt from MFA/password policy; max {max_break_glass}).",
+            "Restrict break_glass exemptions to documented emergency recovery accounts vaulted offline.",
+        )
+
+    # 3. Pending Password Rotations & Stale Passwords (IA-5(1) / CIS)
+    pending_rotations = 0
+    stale_passwords = 0
+    for u in users:
+        uname = str(u.get("username") or f"uid-{u['id']}")
+        if int(u.get("must_change_pw") or 0) == 1:
+            pending_rotations += 1
+            _add(
+                "medium",
+                "NIST IA-5(1)",
+                "PW_USER_ROTATION_PENDING",
+                f"user:{uname}",
+                f"User '{uname}' has a pending mandatory password rotation (must_change_pw=1).",
+                "Ensure the user completes password rotation or suspend unused account.",
+            )
+        dt_ch = _parse_iso(u.get("pw_changed_ts") or "")
+        if dt_ch and (now_dt - dt_ch).days > max_pw_age_days:
+            stale_passwords += 1
+            _add(
+                "medium",
+                "NIST IA-5(1) / CIS",
+                "PW_USER_PASSWORD_STALE",
+                f"user:{uname}",
+                f"User '{uname}' password was last changed {(now_dt - dt_ch).days}d ago (threshold {max_pw_age_days}d).",
+                "Trigger credential rotation or migrate user to phishing-resistant SSO/FIDO2 passkey.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-63B-4 (Memorized Secret Verifiers)",
+            "NIST SP 800-53 IA-5(1) / AC-2 / AC-6",
+            "CIS Controls v8 (Account & Credential Hygiene)",
+        ],
+        "thresholds": {
+            "min_length_target": min_length_target,
+            "max_break_glass": max_break_glass,
+            "max_pw_age_days": max_pw_age_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "effective_min_length": eff_len,
+            "blocklist_enabled": bl_raw not in ("0", "false", "no", "off"),
+            "users_total": len(users),
+            "break_glass_accounts": len(bg_users),
+            "pending_rotations": pending_rotations,
+            "stale_passwords": stale_passwords,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _password_policy_hygiene_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Password Policy, Blocklist & Break-Glass Account Hygiene Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Policy Controls:** min_length={s['effective_min_length']}, blocklist_enabled={s['blocklist_enabled']}",
+        f"- **Account Hygiene:** {s['users_total']} users ({s['break_glass_accounts']} break_glass, {s['pending_rotations']} pending rotation, {s['stale_passwords']} stale passwords)",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | IA-5(1) / 800-63B | CLEAN | pwpolicy | Zero password policy, blocklist, break-glass, or credential hygiene findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/password-policy-hygiene-audit")
+def api_password_policy_hygiene_audit(
+    request: Request,
+    min_length_target: int = 12,
+    max_break_glass: int = 2,
+    max_pw_age_days: int = 365,
+    format: str = "json",
+):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import user, require
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_password_policy_hygiene(
+        min_length_target=min_length_target,
+        max_break_glass=max_break_glass,
+        max_pw_age_days=max_pw_age_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_password_policy_hygiene_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

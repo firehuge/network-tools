@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 3.5.0-beta.1 (2026-12-25)
+- **Ed25519-signed Milestone Release (`mmit-v3.5.0-beta.1`)**.
+- Added BGP RPKI Route Origin Validation (ROV) & MANRS Peering Security Auditor (`POST /api/v1/network/bgp-rpki-manrs/audit` & `.md`, RFC 6811 / NIST SP 800-189) and upgraded Unified Enterprise Network & Firewall Security Posture Index to **45 domains**.
+- Folded any concurrent Admin FinOps FOCUS / Server posture updates.
+
 ## 3.4.0-beta.1 (2026-12-25)
 - Upgraded Enterprise Certification Pack v3 (`GET /api/v1/exec/enterprise-certification-pack`) from 67 to **89 live endpoints** + `milestone_suite_metrics` and refreshed `GOVCON-CAPTURE-TO-DELIVERY.md`, `EXECUTIVE-OVERVIEW.md`, `COMPETITIVE-BATTLECARD.md`, and `TESTING-MATRIX.md`.
 - Added Incident Response Runbook Readiness Auditor (`GET /api/v1/compliance/ir-runbook-readiness-audit`, NIST IR-3/IR-4/IR-6/IR-8, DFARS 72h, SOC 2 CC7.4) and upgraded Unified Enterprise Server Posture Index to **28 pillars**.
