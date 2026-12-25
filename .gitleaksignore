@@ -34,7 +34,3 @@ d8c33b23ba4155bebc0f4a6d91b061444e966f31:mattsmasterittool/tests/test_b16_integr
 # 2026-12-25: 2 verified gitleaks false positives: synthetic "CN=EnterpriseCA" cert issuer in test_crypto_posture_audit.py and fake EC key redaction test fixture ("IFakeSecretKeyMaterial...") in test_vendor_diag.py
 c12fa46cfc7687d5797815f932e7bf50c8b7a678:mattsmasterittool/tests/test_crypto_posture_audit.py:generic-api-key:119
 0f512645d9796f5e63cfdfc6d82ba453f5149860:mattsmasterittool/tests/test_vendor_diag.py:private-key:42
-
-# Verified false positives in synthetic unit-test fixtures (no real secrets):
-c12fa46cfc7687d5797815f932e7bf50c8b7a678:mattsmasterittool/tests/test_crypto_posture_audit.py:generic-api-key:119
-0f512645d9796f5e63cfdfc6d82ba453f5149860:mattsmasterittool/tests/test_vendor_diag.py:private-key:42
