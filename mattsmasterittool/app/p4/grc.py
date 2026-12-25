@@ -2388,12 +2388,12 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 40-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 42-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
     from . import sbom as _sbom
-    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep, admgmt as _ad, sso as _sso, eol_radar as _eol
+    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep, admgmt as _ad, sso as _sso, eol_radar as _eol, aiprov as _aiprov, pii_guard as _pii
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2439,6 +2439,8 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("ad_directory_hygiene", "Active Directory LDAPS & Bind Least-Privilege", "AC-6 / SC-8 / CIS AD", "/api/v1/compliance/ad-directory-hygiene-audit", lambda: _ad.audit_ad_directory_hygiene()),
         ("sso_federation_security", "SSO / OIDC / SAML 2.0 & SCIM Federation Security", "IA-2 / IA-8 / SC-8", "/api/v1/compliance/sso-federation-security-audit", lambda: _sso.audit_sso_federation_security()),
         ("eol_lifecycle_risk", "End-of-Life & Unsupported System Lifecycle Risk", "SA-22 / CM-8 / SI-2", "/api/v1/compliance/eol-lifecycle-risk-audit", lambda: _eol.audit_eol_lifecycle_risk()),
+        ("ai_egress_governance", "AI Egress, Model Provenance & Guardrail Governance", "AI RMF / ISO 42001 / OMB M-24-10", "/api/v1/compliance/ai-egress-governance-audit", lambda: _aiprov.audit_ai_egress_governance()),
+        ("pii_dlp_guardrail", "PII Detection, Redaction & DLP Guardrail Hygiene", "PT-2 / SI-10 / GDPR Art. 32", "/api/v1/compliance/pii-dlp-guardrail-audit", lambda: _pii.audit_pii_dlp_guardrail()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2519,7 +2521,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 40-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 42-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",
@@ -4327,4 +4329,40 @@ def api_siem_syslog_forwarding_audit(
     report = audit_siem_syslog_forwarding(max_lag_rows=max_lag_rows)
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_siem_syslog_forwarding_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
+
+
+@router.get("/api/v1/compliance/ai-egress-governance-audit")
+def api_ai_egress_governance_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import aiprov as _aiprov, apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = _aiprov.audit_ai_egress_governance()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_aiprov._ai_egress_governance_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
+
+
+@router.get("/api/v1/compliance/pii-dlp-guardrail-audit")
+def api_pii_dlp_guardrail_audit(request: Request, max_guard_hits: int = 10, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import pii_guard as _pii, apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = _pii.audit_pii_dlp_guardrail(max_guard_hits=max_guard_hits)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_pii._pii_dlp_guardrail_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)

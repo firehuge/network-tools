@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 5.3.0-beta.1 (2026-12-25)
+- Added **AI Egress Governance Auditor** (`GET /api/v1/compliance/ai-egress-governance-audit`, NIST AI RMF 1.0 / ISO 42001 / OMB M-24-10), **PII / DLP Guardrail Auditor** (`GET /api/v1/compliance/pii-dlp-guardrail-audit`, NIST PT-2/SI-10/SI-12 / GDPR Art. 32), and upgraded **Unified Enterprise Server & Infrastructure Posture Index** to **42 pillars**.
+
 ## 5.2.0-beta.1 (2026-12-25)
 - Added **Cross-Domain Solution (CDS), Unidirectional Data Diode & Air-Gap Security Auditor** (`POST /api/v1/network/cross-domain-data-diode/audit` & `.md`), **Encrypted DNS (DoH/DoT/DoQ) & TLS ECH Egress Control Auditor** (`POST /api/v1/network/encrypted-dns-doh-ech/audit` & `.md`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **64 domains**.
 

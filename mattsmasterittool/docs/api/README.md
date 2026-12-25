@@ -139,6 +139,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/access-review-policy-audit` | `compliance:read` | Audit user access review campaigns, terminated-user retention, security policy renewals & acknowledgements, and CAPA closure (NIST AC-2(3)/CA-5/PL-1, SOC 2) |
 | `GET /api/v1/compliance/ad-directory-hygiene-audit` | `compliance:read` | Audit Active Directory LDAPS Transport, Bind Least-Privilege, OU Delegation Boundaries & Step-Up Auth Telemetry (NIST AC-6/SC-8, CIS AD) |
 | `GET /api/v1/compliance/agent-update-integrity-audit` | `compliance:read` | Audit Endpoint Agent SHA-256 Self-Update Readiness, Legacy Scripts & Fleet Version Skew (NIST SI-7/CM-2/SR-11, CISA BOD 22-01) |
+| `GET /api/v1/compliance/ai-egress-governance-audit` | `compliance:read` | Audit AI Provider Egress Policy, TLS Enforcement, Run Quotas, Provenance Retention & Evaluation Guardrails (NIST AI RMF 1.0 / ISO 42001) |
 | `GET /api/v1/compliance/api-token-webhook-audit` | `compliance:read` | Audit API Token Lifecycle/Scopes & Outbound/Inbound Webhook TLS/HMAC Signing Governance (NIST IA-5/SC-8/SC-23, SOC 2, OWASP API Top 10) |
 | `GET /api/v1/compliance/audit-bundle` | `compliance:read` | List generated assessor audit bundle runs |
 | `POST /api/v1/compliance/audit-bundle` | `compliance:read` | Build a verifiable offline assessor audit bundle ZIP |
@@ -195,6 +196,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/password-policy-hygiene-audit` | `compliance:read` | Audit Password Length, Breached-Password Blocklist, Break-Glass Exemptions & Credential Age Hygiene (NIST 800-63B-4, IA-5(1), CIS) |
 | `GET /api/v1/compliance/pia-register` | `compliance:read` | List Privacy Impact Assessments, regulated data inventory, and NIST PT-2/RA-8 summary |
 | `POST /api/v1/compliance/pia-register` | `compliance:write` | Create a Privacy Impact Assessment and regulated data inventory record |
+| `GET /api/v1/compliance/pii-dlp-guardrail-audit` | `compliance:read` | Audit PII/PCI Data-Loss Prevention Guardrail Telemetry & Unredacted Sensitive Data Exposure in Tickets/Notes (NIST PT-2/SI-12, GDPR Art. 32) |
 | `GET /api/v1/compliance/pki-tls-audit` | `compliance:read` | Audit PKI and TLS certificate lifecycle compliance (NIST SP 800-52r2, CA/B Forum 47-day, PQC readiness) |
 | `GET /api/v1/compliance/privacy-training-ato-audit` | `compliance:read` | Audit Privacy Impact Assessments (PIA), Security Awareness Training & ATO System Readiness (NIST AT-2/PT-2/CA-6, E-Gov Act, GDPR Art 35, SOC 2) |
 | `GET /api/v1/compliance/risk-waivers` | `compliance:read` | List policy exceptions, risk waivers, and NIST PM-9/CA-5 summary |
