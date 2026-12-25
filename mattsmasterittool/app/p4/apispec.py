@@ -96,6 +96,8 @@ from . import fw_cross_domain_data_diode_security as FWCDS
 from . import fw_encrypted_dns_doh_ech_control as FWDOH
 from . import fw_network_hsm_kms_transport_security as FWHSM
 from . import fw_ai_rdma_rocev2_fabric_security as FWRDMA
+from . import fw_quic_http3_transport_security as FWQUIC
+from . import fw_bms_pacs_poe_isolation as FWBMS
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
 from . import fw_snmp_telemetry_security as FWSNMP
@@ -498,6 +500,9 @@ PUBLIC = {
     ("POST", "/api/v1/network/encrypted-dns-doh-ech/audit"): _I("auditEncryptedDnsDohEch", "Audit Encrypted DNS (DoH/DoT/DoQ) & TLS Encrypted Client Hello (ECH) egress visibility controls against NSA/CISA & NIST SC-7", "compliance:read", "Firewall", FWDOH.COLS_ENCRYPTED_DNS_DOH_ECH, desc="Audits PAN-OS, FortiGate, Cisco FTD, and Infoblox NIOS policies for blocking unauthorized public DoH/DoT/DoQ resolvers, enforcing enterprise Protective DNS, ECH egress visibility, browser canary-domain NXDOMAIN, and DNS tunneling alerts."),
     ("POST", "/api/v1/network/hsm-kms-transport/audit"): _I("auditNetworkHsmKmsTransport", "Audit Network-Attached HSM & KMS transport configs against FIPS 140-3 L3 & NIST SP 800-57", "compliance:read", "Firewall", FWHSM.COLS_HSM_KMS_TRANSPORT, desc="Audits Thales Luna, Entrust nShield, Utimaco, and CloudHSM/KMIP network configs for NTLS/KMIP mTLS 1.2+/1.3, crypto VRF isolation, FIPS Level 3 zeroization, HA sync, and signed SIEM audit logs."),
     ("POST", "/api/v1/network/ai-rdma-rocev2-fabric/audit"): _I("auditAiRdmaRocev2Fabric", "Audit AI / HPC Data-Center RDMA (RoCEv2) & InfiniBand fabric security against NIST SC-7/SC-8/SC-5", "compliance:read", "Firewall", FWRDMA.COLS_AI_RDMA_FABRIC, desc="Audits NVIDIA Spectrum-X/BlueField, Arista AI Spine, and Cisco Nexus RoCEv2/InfiniBand fabrics for PFC watchdog/ECN, per-tenant VRF/P_Key isolation, PSP/IPsec/MACsec encryption, DPU zero-trust mode, and gNMI SIEM telemetry."),
+    ("POST", "/api/v1/network/quic-http3-transport/audit"): _I("auditQuicHttp3Transport", "Audit HTTP/3 & QUIC (UDP/443) NGFW inspection & downgrade policies against NSA/CISA & NIST SC-7", "compliance:read", "Firewall", FWQUIC.COLS_QUIC_HTTP3_TRANSPORT, desc="Audits PAN-OS, FortiGate, Cisco FTD, and SASE edge configs for native QUIC decryption or TCP/443 fallback, amplification retry, TLS 1.3 ALPN, 0-RTT replay protection, and DLP/URL profile parity."),
+    ("POST", "/api/v1/network/bms-pacs-poe-isolation/audit"): _I("auditBmsPacsPoeIsolation", "Audit Smart-Building BMS, PACS/CCTV & PoE campus network isolation against NIST PE-3 & SC-7", "compliance:read", "Firewall", FWBMS.COLS_BMS_PACS_POE, desc="Audits Cisco Catalyst/ISE, Aruba CX/ClearPass, Juniper EX/Mist, and FortiSwitch facility configs for dedicated BMS/PACS/CCTV VLAN/VRF isolation, BACnet/SC TLS, PoE 802.1X/MACsec, CCTV egress-deny, and physical tamper SIEM alerts."),
+    ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 66-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 66 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 64-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 64 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): _I("auditMacsecLinkEncryption", "Audit IEEE 802.1AE MACsec L2 Link Encryption & MKA (NIST SC-8 / NSA CSfC)", "compliance:read", "Firewall", FWMAC.COLS_MACSEC_LINK_ENCRYPTION, desc="Audits Cisco IOS-XE/NX-OS, Arista EOS, and Juniper Junos for GCM-AES-256/XPN-256 MACsec cipher enforcement, strict MKA must-secure policy, replay protection, CAK key-chain/EAP-TLS rotation, full-frame confidentiality offset 0, and SIEM logging."),
@@ -1145,6 +1150,8 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/encrypted-dns-doh-ech/audit"): {c[0]: True for c in FWDOH.COLS_ENCRYPTED_DNS_DOH_ECH},
     ("POST", "/api/v1/network/hsm-kms-transport/audit"): {c[0]: True for c in FWHSM.COLS_HSM_KMS_TRANSPORT},
     ("POST", "/api/v1/network/ai-rdma-rocev2-fabric/audit"): {c[0]: True for c in FWRDMA.COLS_AI_RDMA_FABRIC},
+    ("POST", "/api/v1/network/quic-http3-transport/audit"): {c[0]: True for c in FWQUIC.COLS_QUIC_HTTP3_TRANSPORT},
+    ("POST", "/api/v1/network/bms-pacs-poe-isolation/audit"): {c[0]: True for c in FWBMS.COLS_BMS_PACS_POE},
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): {c[0]: True for c in FWMAC.COLS_MACSEC_LINK_ENCRYPTION},
     ("POST", "/api/v1/network/api-gateway-mtls/audit"): {c[0]: True for c in FWAGW.COLS_API_GATEWAY_MTLS},
     ("POST", "/api/v1/network/snmp-telemetry-security/audit"): {c[0]: True for c in FWSNMP.COLS_SNMP_TELEMETRY_SECURITY},

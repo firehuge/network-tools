@@ -51871,6 +51871,101 @@
         ]
       }
     },
+    "/api/v1/network/bms-pacs-poe-isolation/audit": {
+      "post": {
+        "description": "Audits Cisco Catalyst/ISE, Aruba CX/ClearPass, Juniper EX/Mist, and FortiSwitch facility configs for dedicated BMS/PACS/CCTV VLAN/VRF isolation, BACnet/SC TLS, PoE 802.1X/MACsec, CCTV egress-deny, and physical tamper SIEM alerts.",
+        "operationId": "auditBmsPacsPoeIsolation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bms_poe_grade": {
+                      "description": "BMS/PACS/PoE network isolation letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "bms_poe_score": {
+                      "description": "NIST PE-3/SC-7 & CISA smart-building BMS/PACS/PoE isolation score (0-100)",
+                      "type": "integer"
+                    },
+                    "checks": {
+                      "description": "Per-control VLAN/VRF isolation, BACnet/SC, PoE 802.1X, CCTV egress & SIEM checks",
+                      "type": "array"
+                    },
+                    "facility_net_ready": {
+                      "description": "Whether facility BMS/PACS/CCTV/PoE network meets NIST PE-3 & SC-7 baseline",
+                      "type": "boolean"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized smart-building & PoE network hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified campus/facility switching & NAC platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Smart-Building BMS, PACS/CCTV & PoE campus network isolation against NIST PE-3 & SC-7",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/cdn-edge-bot-shield/audit": {
       "post": {
         "description": "Audits Cloudflare, Akamai, CloudFront, Fastly, and Azure Front Door for origin mTLS/SiteShield lockdown, Full (strict) TLS 1.2+/1.3, bot management & L7 rate limiting, managed OWASP WAF blocking, HSTS/cache-bypass, and Logpush SIEM streaming.",
@@ -60515,6 +60610,101 @@
           }
         ],
         "summary": "Audit Private 5G / LTE APN, MEC & GTP/PFCP Firewall Security (NIST SP 1800-33 / CISA 5G)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/quic-http3-transport/audit": {
+      "post": {
+        "description": "Audits PAN-OS, FortiGate, Cisco FTD, and SASE edge configs for native QUIC decryption or TCP/443 fallback, amplification retry, TLS 1.3 ALPN, 0-RTT replay protection, and DLP/URL profile parity.",
+        "operationId": "auditQuicHttp3Transport",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control QUIC decrypt/downgrade, DDoS retry, TLS 1.3, 0-RTT & DLP check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "quic_security_grade": {
+                      "description": "QUIC/HTTP3 transport security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "quic_security_score": {
+                      "description": "NSA/CISA & NIST SC-7 QUIC/HTTP3 inspection security score (0-100)",
+                      "type": "integer"
+                    },
+                    "quic_visibility_ready": {
+                      "description": "Whether QUIC/HTTP3 policy eliminates encrypted UDP/443 blind spots",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized QUIC & HTTP/3 inspection hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified NGFW / edge transport platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit HTTP/3 & QUIC (UDP/443) NGFW inspection & downgrade policies against NSA/CISA & NIST SC-7",
         "tags": [
           "Firewall"
         ]
