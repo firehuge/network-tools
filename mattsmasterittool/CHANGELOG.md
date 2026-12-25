@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 16.1.0-beta.1 (2026-12-25) — 420 Combined Posture Domains & Pillars (320 Server + 100 Network), M&A Cyber Due-Diligence & LISP / RSVP-TE / DWDM / SMPTE ST 2110 Auditors
+
+### Highlights
+- **320-Pillar Enterprise Server Posture Milestone (`v1600-server-posture-320p-milestone`, Pillars 311–320):**
+  - Expanded Enterprise Server Posture to **320 pillars**, bringing MMIT to **420 Combined Posture Domains & Pillars (320 Server + 100 Network)**.
+- **M&A / Divestiture IT & Cyber Due-Diligence Data-Room Readiness Auditor (`v1600-ma-it-cyber-due-diligence-audit`):**
+  - Added `GET /api/v1/contracts/ma-it-cyber-due-diligence-audit` and `k_ma_cyber_diligence_targets` (6 M&A deals `MAD-01`..`MAD-06` seeded in demo).
+- **4 Enterprise Network & Vertical-Security Auditors (`v1610-fw-lisp-rsvp-dwdm-smpte-suite`, `FWV63A`–`FWV63D`):**
+  - **LISP / Cisco SD-Access (RFC 9300)** Map-Server control-plane authentication auditor.
+  - **RSVP-TE / MPLS-TE (RFC 2747) & RFC 4090 FRR** tunnel authentication & fast-reroute resilience auditor.
+  - **DWDM / 400G-ZR+ Coherent Optical L1 Crypto & OTDR Fiber-Tap Detection** auditor.
+  - **Broadcast Media SMPTE ST 2110 Video-over-IP** PTP & multicast firewall auditor.
+
 ## 16.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 410 Combined Posture Domains & Pillars (310 Server + 100 Network) + Digital Twin / NetOps Vault / MEF 3.0 / Low-Latency Trading Auditors
 
 ### Highlights

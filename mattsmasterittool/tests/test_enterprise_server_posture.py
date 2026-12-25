@@ -332,6 +332,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_mcp_pull_run_failure_and_error_audit",
         "server_seg_matrix_policy_rationale_and_ports_audit",
         "server_seg_matrix_audit_verdict_and_evidence_audit",
+        "server_agent_script_sha256_and_timeout_audit",
+        "server_mcp_audit_log_errors_and_denials_audit",
+        "server_policy_diff_run_regressions_and_risk_audit",
+        "server_pia_review_event_actor_and_trail_audit",
+        "server_risk_waiver_event_audit_trail_audit",
+        "server_ssp_narrative_revision_governance_audit",
+        "server_ssp_system_profile_boundary_and_isso_audit",
+        "server_training_import_run_sha256_and_skips_audit",
+        "server_vendor_risk_review_evidence_and_score_audit",
+        "server_agency_checklist_sha256_and_mapping_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

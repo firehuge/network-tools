@@ -574,6 +574,7 @@ def migrate():
         c.executescript(ESG_CSRD_IT_CARBON_SCHEMA)
         _ensure_sam_license_defense_columns(c)
         c.executescript(AI_RMF_ISO42001_SCHEMA)
+        c.executescript(MA_CYBER_DILIGENCE_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -31687,5 +31688,306 @@ def api_contracts_sam_license_audit_defense_audit(request: Request):
             render_sam_license_audit_defense_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-sam-license-audit-defense-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ---------------- v16.00 M&A / divestiture IT & cyber due-diligence data-room readiness ----------------
+
+MA_CYBER_DILIGENCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ma_cyber_diligence_targets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    deal_code TEXT NOT NULL,
+    target_entity_name TEXT NOT NULL,
+    deal_type TEXT NOT NULL DEFAULT 'acquisition',
+    deal_value_usd REAL NOT NULL DEFAULT 0.0,
+    tsa_exit_deadline TEXT,
+    ad_forest_trust_isolated INTEGER NOT NULL DEFAULT 0,
+    day1_soc_telemetry_ready INTEGER NOT NULL DEFAULT 0,
+    oss_copyleft_cleanroom_passed INTEGER NOT NULL DEFAULT 0,
+    undisclosed_breach_indicators INTEGER NOT NULL DEFAULT 0,
+    far_novation_cui_cleared INTEGER NOT NULL DEFAULT 0,
+    data_room_evidence_pct INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, deal_code)
+);
+"""
+
+
+MA_DILIGENCE_DEAL_TYPES = ("acquisition", "carve_out_divestiture", "joint_venture", "pe_rollup")
+
+
+MA_DILIGENCE_STATUSES = ("pass", "warn", "fail")
+
+
+MA_DILIGENCE_CROSSWALK_IDS = [
+    "FAR-42.1204-Novation",
+    "NIST-CSF-2.0-GV.SC",
+    "M&A-TSA-IT-Separation",
+    "SPDX-OSS-IP-Cleanroom",
+    "CISA-Day1-SOC-Integration",
+]
+
+
+MA_DILIGENCE_TSA_DUE_DAYS = 45
+MA_DILIGENCE_VDR_MIN_PCT = 90
+
+
+def ensure_ma_cyber_diligence_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(MA_CYBER_DILIGENCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ma_diligence_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_ma_it_cyber_due_diligence_audit(deal_type: str = "", status: str = "", ad_forest_trust_isolated=None,
+                                          day1_soc_telemetry_ready=None, has_breach_indicators=None, q: str = "") -> dict:
+    """Audit M&A, carve-out divestiture, joint venture and PE rollup deals for IT and cyber due-diligence data-room readiness: TSA IT exit deadline, Active Directory / IdP forest trust separation, Day-1 EDR / SIEM SOC telemetry integration, OSS copyleft and IP cleanroom scan, unresolved compromise indicators, FAR 42.1204 novation and CUI / export-control boundary, and virtual data-room cyber evidence completion."""
+    ensure_ma_cyber_diligence_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    type_filter = str(deal_type or "").strip().lower()
+    if type_filter not in MA_DILIGENCE_DEAL_TYPES:
+        type_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in MA_DILIGENCE_STATUSES:
+        status_filter = ""
+    ad_filter = _vt_bool_filter(ad_forest_trust_isolated)
+    soc_filter = _vt_bool_filter(day1_soc_telemetry_ready)
+    breach_filter = _vt_bool_filter(has_breach_indicators)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, deal_code, target_entity_name, deal_type, deal_value_usd, tsa_exit_deadline, "
+        "ad_forest_trust_isolated, day1_soc_telemetry_ready, oss_copyleft_cleanroom_passed, "
+        "undisclosed_breach_indicators, far_novation_cui_cleared, data_room_evidence_pct, owner_name, notes, created_at "
+        "FROM k_ma_cyber_diligence_targets ORDER BY deal_code, id"
+    )
+
+    deals: list[dict] = []
+    for r in rows:
+        code = str(r.get("deal_code") or "").strip()
+        name = str(r.get("target_entity_name") or "").strip()
+        dtype = str(r.get("deal_type") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        value = round(_esg_csrd_num(r.get("deal_value_usd")), 2)
+        ad_iso = 1 if _bcp_flag(r.get("ad_forest_trust_isolated"), 0) else 0
+        soc_ready = 1 if _bcp_flag(r.get("day1_soc_telemetry_ready"), 0) else 0
+        oss_ok = 1 if _bcp_flag(r.get("oss_copyleft_cleanroom_passed"), 0) else 0
+        novation_ok = 1 if _bcp_flag(r.get("far_novation_cui_cleared"), 0) else 0
+        breach_n = max(0, _ci_int(r.get("undisclosed_breach_indicators"), 0))
+        vdr_pct = max(0, min(100, _ci_int(r.get("data_room_evidence_pct"), 0)))
+
+        if breach_n > 0:
+            add("critical", "ma_undisclosed_breach_indicators", "NIST-CSF-2.0-GV.SC", 35,
+                f"{label}: active or unresolved compromise IOCs found during cyber due diligence ({breach_n} indicator(s))")
+        if ad_iso == 0:
+            add("critical", "ma_ad_forest_trust_unisolated", "M&A-TSA-IT-Separation", 30,
+                f"{label}: Active Directory / IdP trust boundary unisolated prior to Day-1 integration")
+
+        tsa_raw = str(r.get("tsa_exit_deadline") or "").strip()
+        tsa_d = _vt_date(tsa_raw)
+        days_tsa = (tsa_d - today).days if tsa_d is not None else None
+        tsa_overdue = days_tsa is None or days_tsa < 0
+        tsa_due_45d = days_tsa is not None and 0 <= days_tsa <= MA_DILIGENCE_TSA_DUE_DAYS
+        if days_tsa is None:
+            add("critical", "ma_tsa_exit_deadline_missed_or_missing", "M&A-TSA-IT-Separation", 25,
+                f"{label}: TSA IT exit deadline missed - penalty fee & entanglement exposure (deadline missing)")
+        elif days_tsa < 0:
+            add("critical", "ma_tsa_exit_deadline_missed_or_missing", "M&A-TSA-IT-Separation", 25,
+                f"{label}: TSA IT exit deadline missed - penalty fee & entanglement exposure (expired {-days_tsa} day(s) ago)")
+        elif tsa_due_45d:
+            add("medium", "ma_tsa_exit_deadline_due_within_45d", "M&A-TSA-IT-Separation", 10,
+                f"{label}: TSA IT exit deadline due within 45 days ({days_tsa} day(s) remaining)")
+
+        if soc_ready == 0:
+            add("high", "ma_day1_soc_telemetry_not_ready", "CISA-Day1-SOC-Integration", 20,
+                f"{label}: Day-1 EDR/SIEM SOC telemetry integration not ready")
+        if oss_ok == 0:
+            add("high", "ma_oss_copyleft_cleanroom_unmitigated", "SPDX-OSS-IP-Cleanroom", 20,
+                f"{label}: OSS copyleft / IP cleanroom scan unmitigated")
+        if novation_ok == 0:
+            add("high", "ma_far_novation_cui_pending", "FAR-42.1204-Novation", 15,
+                f"{label}: FAR 42.1204 novation or CUI/export boundary sign-off pending")
+        if vdr_pct < MA_DILIGENCE_VDR_MIN_PCT:
+            add("medium", "ma_data_room_evidence_below_90_pct", "NIST-CSF-2.0-GV.SC", 10,
+                f"{label}: virtual data-room cyber evidence completion below 90% ({vdr_pct}%)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        deals.append({
+            "deal_id": int(r["id"]), "org_id": r.get("org_id"),
+            "deal_code": code, "target_entity_name": name,
+            "deal_type": dtype,
+            "deal_value_usd": value,
+            "tsa_exit_deadline": tsa_raw or None,
+            "days_until_tsa_exit": days_tsa,
+            "tsa_exit_overdue": bool(tsa_overdue),
+            "tsa_exit_due_within_45d": bool(tsa_due_45d),
+            "ad_forest_trust_isolated": ad_iso,
+            "day1_soc_telemetry_ready": soc_ready,
+            "oss_copyleft_cleanroom_passed": oss_ok,
+            "undisclosed_breach_indicators": breach_n,
+            "has_breach_indicators": bool(breach_n > 0),
+            "far_novation_cui_cleared": novation_ok,
+            "data_room_evidence_pct": vdr_pct,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if type_filter:
+        deals = [x for x in deals if x["deal_type"] == type_filter]
+    if status_filter:
+        deals = [x for x in deals if x["status"] == status_filter]
+    if ad_filter is not None:
+        deals = [x for x in deals if x["ad_forest_trust_isolated"] == ad_filter]
+    if soc_filter is not None:
+        deals = [x for x in deals if x["day1_soc_telemetry_ready"] == soc_filter]
+    if breach_filter is not None:
+        deals = [x for x in deals if int(x["has_breach_indicators"]) == breach_filter]
+    if q_filter:
+        deals = [x for x in deals if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("deal_code", "target_entity_name", "deal_type", "owner_name"))]
+
+    n = len(deals)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "deal_type": type_filter or None,
+            "status": status_filter or None,
+            "ad_forest_trust_isolated": None if ad_filter is None else bool(ad_filter),
+            "day1_soc_telemetry_ready": None if soc_filter is None else bool(soc_filter),
+            "has_breach_indicators": None if breach_filter is None else bool(breach_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_deals": n,
+            "pass_count": sum(1 for x in deals if x["status"] == "pass"),
+            "warn_count": sum(1 for x in deals if x["status"] == "warn"),
+            "fail_count": sum(1 for x in deals if x["status"] == "fail"),
+            "total_deal_value_usd": round(sum(x["deal_value_usd"] for x in deals), 2),
+            "breach_indicator_deals_count": sum(1 for x in deals if x["has_breach_indicators"]),
+            "total_breach_indicators": sum(x["undisclosed_breach_indicators"] for x in deals),
+            "ad_trust_gap_count": sum(1 for x in deals if x["ad_forest_trust_isolated"] == 0),
+            "tsa_overdue_count": sum(1 for x in deals if x["tsa_exit_overdue"]),
+            "tsa_due_45d_count": sum(1 for x in deals if x["tsa_exit_due_within_45d"]),
+            "day1_soc_gap_count": sum(1 for x in deals if x["day1_soc_telemetry_ready"] == 0),
+            "oss_cleanroom_gap_count": sum(1 for x in deals if x["oss_copyleft_cleanroom_passed"] == 0),
+            "novation_gap_count": sum(1 for x in deals if x["far_novation_cui_cleared"] == 0),
+            "vdr_incomplete_count": sum(1 for x in deals if x["data_room_evidence_pct"] < MA_DILIGENCE_VDR_MIN_PCT),
+            "avg_diligence_score": round(sum(x["score"] for x in deals) / n, 1) if n else 100.0,
+        },
+        "deals": deals,
+        "crosswalk_ids": list(MA_DILIGENCE_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_until_tsa_exit is the number of days until the Transition Services Agreement IT / network exit deadline (negative when past), or null when the deadline is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "unresolved compromise indicators, an unisolated Active Directory / IdP forest trust boundary and a missed or missing TSA IT exit deadline are critical",
+            "Day-1 EDR / SIEM SOC telemetry not ready, an unmitigated OSS copyleft / IP cleanroom scan and pending FAR 42.1204 novation or CUI / export boundary sign-off are high",
+            "a TSA IT exit deadline due within 45 days and virtual data-room cyber evidence completion below 90% are medium",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_ma_it_cyber_due_diligence_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ma_diligence_md
+    lines = [
+        "# M&A / Divestiture IT & Cyber Due-Diligence Data-Room Readiness Audit (TSA Exit, AD Trust Separation, OSS/IP Cleanroom, FAR 42.1204 Novation & Day-1 SOC Integration)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Deals audited: {s['total_deals']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average diligence score: {s['avg_diligence_score']} / 100",
+        f"- Total deal value: ${s['total_deal_value_usd']:,.2f}",
+        f"- Deals with unresolved compromise indicators: {s['breach_indicator_deals_count']} ({s['total_breach_indicators']} indicator(s) total)",
+        f"- Deals with unisolated Active Directory / IdP forest trust: {s['ad_trust_gap_count']}",
+        f"- Deals with missed or missing TSA IT exit deadline: {s['tsa_overdue_count']}",
+        f"- Deals with TSA IT exit deadline due within 45 days: {s['tsa_due_45d_count']}",
+        f"- Deals without Day-1 EDR / SIEM SOC telemetry readiness: {s['day1_soc_gap_count']}",
+        f"- Deals without a passed OSS copyleft / IP cleanroom scan: {s['oss_cleanroom_gap_count']}",
+        f"- Deals with pending FAR 42.1204 novation or CUI / export boundary sign-off: {s['novation_gap_count']}",
+        f"- Deals with virtual data-room cyber evidence below 90%: {s['vdr_incomplete_count']}",
+        "",
+        "## Deals",
+        "",
+        "| Deal | Target Entity | Type | Value USD | Score | Status | TSA Exit | Days to TSA Exit | AD Trust Isolated | Day-1 SOC Ready | OSS Cleanroom | Breach Indicators | FAR Novation / CUI | VDR Evidence % |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["deals"]:
+        lines.append(
+            f"| {md(x['deal_code'])} | {md(x['target_entity_name'])} | {md(x['deal_type'])} | {x['deal_value_usd']:,.2f} | "
+            f"{x['score']} | {x['status']} | {dv(x['tsa_exit_deadline'])} | {dv(x['days_until_tsa_exit'])} | "
+            f"{x['ad_forest_trust_isolated']} | {x['day1_soc_telemetry_ready']} | {x['oss_copyleft_cleanroom_passed']} | "
+            f"{x['undisclosed_breach_indicators']} | {x['far_novation_cui_cleared']} | {x['data_room_evidence_pct']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["deals"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['deal_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ma-it-cyber-due-diligence-audit")
+def api_contracts_ma_it_cyber_due_diligence_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ma_it_cyber_due_diligence_audit(
+        deal_type=p.get("deal_type") or "", status=p.get("status") or "",
+        ad_forest_trust_isolated=p.get("ad_forest_trust_isolated"),
+        day1_soc_telemetry_ready=p.get("day1_soc_telemetry_ready"),
+        has_breach_indicators=p.get("has_breach_indicators"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ma_it_cyber_due_diligence_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ma-it-cyber-due-diligence-audit.md"'},
         )
     return JSONResponse(rep)

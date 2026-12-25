@@ -2730,6 +2730,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_mcp_pull_run_failure_and_error_audit", "Outbound MCP Pull Run Failure & Error Telemetry", "AI & MCP Control Plane / Telemetry", "/api/v1/compliance/server-mcp-pull-run-failure-and-error-audit", lambda: audit_server_mcp_pull_run_failure_and_error_audit()),
         ("server_seg_matrix_policy_rationale_and_ports_audit", "Segmentation Matrix Policy Rationale & Wildcard Ports", "Zero Trust / Microsegmentation", "/api/v1/compliance/server-seg-matrix-policy-rationale-and-ports-audit", lambda: audit_server_seg_matrix_policy_rationale_and_ports_audit()),
         ("server_seg_matrix_audit_verdict_and_evidence_audit", "Segmentation Matrix Audit Verdict, Violations & Evidence", "Zero Trust / Microsegmentation", "/api/v1/compliance/server-seg-matrix-audit-verdict-and-evidence-audit", lambda: audit_server_seg_matrix_audit_verdict_and_evidence_audit()),
+        ("server_agent_script_sha256_and_timeout_audit", "Agent Script Integrity, SHA-256 Pinning & Timeout Guardrails", "Endpoint Automation / Script Integrity", "/api/v1/compliance/server-agent-script-sha256-and-timeout-audit", lambda: audit_server_agent_script_sha256_and_timeout_audit()),
+        ("server_mcp_audit_log_errors_and_denials_audit", "MCP Audit Log Error & Denied Tool Execution Telemetry", "AI & MCP Control Plane / Audit Trail", "/api/v1/compliance/server-mcp-audit-log-errors-and-denials-audit", lambda: audit_server_mcp_audit_log_errors_and_denials_audit()),
+        ("server_policy_diff_run_regressions_and_risk_audit", "Policy Diff Runs Regression & New-Exposure Guardrail", "Policy Governance / Change Risk", "/api/v1/compliance/server-policy-diff-run-regressions-and-risk-audit", lambda: audit_server_policy_diff_run_regressions_and_risk_audit()),
+        ("server_pia_review_event_actor_and_trail_audit", "Privacy Impact Assessment (PIA) Review Event Accountability", "Privacy / PIA Governance", "/api/v1/compliance/server-pia-review-event-actor-and-trail-audit", lambda: audit_server_pia_review_event_actor_and_trail_audit()),
+        ("server_risk_waiver_event_audit_trail_audit", "Risk Waiver Lifecycle Event Audit Trail & Approval Hygiene", "GRC / Risk Exceptions", "/api/v1/compliance/server-risk-waiver-event-audit-trail-audit", lambda: audit_server_risk_waiver_event_audit_trail_audit()),
+        ("server_ssp_narrative_revision_governance_audit", "SSP Control Narrative Revision Governance & Role Attribution", "FedRAMP & RMF / SSP Narratives", "/api/v1/compliance/server-ssp-narrative-revision-governance-audit", lambda: audit_server_ssp_narrative_revision_governance_audit()),
+        ("server_ssp_system_profile_boundary_and_isso_audit", "SSP System Profile Impact Level, Boundary & ISSO Attribution", "FedRAMP & RMF / Authorization Boundary", "/api/v1/compliance/server-ssp-system-profile-boundary-and-isso-audit", lambda: audit_server_ssp_system_profile_boundary_and_isso_audit()),
+        ("server_training_import_run_sha256_and_skips_audit", "Security Training Import Integrity & SHA-256 Verification", "Workforce Security / Awareness", "/api/v1/compliance/server-training-import-run-sha256-and-skips-audit", lambda: audit_server_training_import_run_sha256_and_skips_audit()),
+        ("server_vendor_risk_review_evidence_and_score_audit", "Vendor Risk Review Decision, High-Risk Score & Evidence Binding", "Supply Chain / SCRM Reviews", "/api/v1/compliance/server-vendor-risk-review-evidence-and-score-audit", lambda: audit_server_vendor_risk_review_evidence_and_score_audit()),
+        ("server_agency_checklist_sha256_and_mapping_audit", "Agency Compliance Checklist SHA-256 Integrity & Mapping", "Compliance / Agency Checklists", "/api/v1/compliance/server-agency-checklist-sha256-and-mapping-audit", lambda: audit_server_agency_checklist_sha256_and_mapping_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -13960,4 +13970,408 @@ async def api_server_seg_matrix_audit_verdict_and_evidence_audit(request: Reques
     data = audit_server_seg_matrix_audit_verdict_and_evidence_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Server Segmentation Matrix Audit Verdict & Evidence Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_agent_script_sha256_and_timeout_audit() -> dict:
+    """Pillar 311: Audit agent_scripts for SHA-256 pinning, timeout bounds, and high-risk descriptions."""
+    from ..db import q as _q
+    rows = _q("SELECT id, slug, name, risk_tier, description, sha256, timeout_sec FROM agent_scripts ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        sid = r["id"]
+        name = str(r["name"] or r["slug"] or f"script-{sid}")
+        sha = str(r["sha256"] or "").strip()
+        timeout = int(r["timeout_sec"] or 0)
+        tier = str(r["risk_tier"] or "low").strip().lower()
+        desc = str(r["description"] or "").strip()
+        if len(sha) < 32:
+            findings.append({"severity": "high", "code": "AGENT_SCRIPT_SHA256_MISSING", "resource": f"agent_script:{sid}:{name}", "detail": f"Agent script '{name}' has missing or truncated sha256 digest."})
+            score -= 15
+        if timeout <= 0 or timeout > 600:
+            findings.append({"severity": "medium", "code": "AGENT_SCRIPT_TIMEOUT_OUT_OF_BOUNDS", "resource": f"agent_script:{sid}:{name}", "detail": f"Agent script '{name}' timeout_sec={timeout} is outside safe 1..600s bounds."})
+            score -= 10
+        if tier in ("high", "critical") and not desc:
+            findings.append({"severity": "medium", "code": "AGENT_SCRIPT_HIGH_RISK_UNDOCUMENTED", "resource": f"agent_script:{sid}:{name}", "detail": f"High/critical risk agent script '{name}' lacks operational description."})
+            score -= 8
+    score = max(0, score)
+    return {
+        "pillar": "server_agent_script_sha256_and_timeout_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"scripts_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-agent-script-sha256-and-timeout-audit")
+async def api_server_agent_script_sha256_and_timeout_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_agent_script_sha256_and_timeout_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Agent Script SHA-256 & Timeout Guardrails Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_mcp_audit_log_errors_and_denials_audit() -> dict:
+    """Pillar 312: Audit mcp_audit_log for denied/failed tool executions and unattributed actors."""
+    from ..db import q as _q
+    rows = _q("SELECT id, direction, actor, tool_name, status, detail FROM mcp_audit_log ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        lid = r["id"]
+        actor = str(r["actor"] or "").strip()
+        tool = str(r["tool_name"] or "unknown")
+        st = str(r["status"] or "ok").strip().lower()
+        if not actor:
+            findings.append({"severity": "medium", "code": "MCP_AUDIT_ACTOR_MISSING", "resource": f"mcp_audit_log:{lid}:{tool}", "detail": f"MCP audit event {lid} for tool '{tool}' lacks actor attribution."})
+            score -= 8
+        if any(k in st for k in ("err", "fail", "deny", "denied", "forbid", "unauth")):
+            findings.append({"severity": "high", "code": "MCP_AUDIT_EXECUTION_DENIED_OR_ERROR", "resource": f"mcp_audit_log:{lid}:{tool}", "detail": f"MCP audit event {lid} (actor='{actor or 'unknown'}', tool='{tool}') recorded status='{st}'."})
+            score -= 15
+    score = max(0, score)
+    return {
+        "pillar": "server_mcp_audit_log_errors_and_denials_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"events_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-mcp-audit-log-errors-and-denials-audit")
+async def api_server_mcp_audit_log_errors_and_denials_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_mcp_audit_log_errors_and_denials_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server MCP Audit Log Errors & Denials Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_policy_diff_run_regressions_and_risk_audit() -> dict:
+    """Pillar 313: Audit policy_diff_runs for new exposures, regressions, risk spikes, and failing verdicts."""
+    from ..db import q as _q
+    rows = _q("SELECT id, run_id, device_name, verdict, new_exposures_count, new_regressions_count, risk_delta FROM policy_diff_runs ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        did = r["id"]
+        dev = str(r["device_name"] or r["run_id"] or f"diff-{did}")
+        verdict = str(r["verdict"] or "pass").strip().lower()
+        exposures = int(r["new_exposures_count"] or 0)
+        regressions = int(r["new_regressions_count"] or 0)
+        delta = float(r["risk_delta"] or 0)
+        if exposures > 0:
+            findings.append({"severity": "high", "code": "POLICY_DIFF_NEW_EXPOSURES", "resource": f"policy_diff_run:{did}:{dev}", "detail": f"Policy diff run {did} on '{dev}' introduced {exposures} new exposure(s)."})
+            score -= 15
+        if regressions > 0:
+            findings.append({"severity": "high", "code": "POLICY_DIFF_REGRESSIONS", "resource": f"policy_diff_run:{did}:{dev}", "detail": f"Policy diff run {did} on '{dev}' introduced {regressions} regression(s)."})
+            score -= 15
+        if delta > 0 or verdict in ("fail", "block", "reject"):
+            findings.append({"severity": "medium", "code": "POLICY_DIFF_RISK_INCREASED", "resource": f"policy_diff_run:{did}:{dev}", "detail": f"Policy diff run {did} on '{dev}' verdict='{verdict}' risk_delta={delta}."})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_policy_diff_run_regressions_and_risk_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"diff_runs_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-policy-diff-run-regressions-and-risk-audit")
+async def api_server_policy_diff_run_regressions_and_risk_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_policy_diff_run_regressions_and_risk_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Policy Diff Runs Regression & Risk Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_pia_review_event_actor_and_trail_audit() -> dict:
+    """Pillar 314: Audit pia_review_events for actor accountability and rationale on adverse decisions."""
+    from ..db import q as _q
+    rows = _q("SELECT id, pia_id, event_type, actor, details FROM pia_review_events ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        eid = r["id"]
+        pid = r["pia_id"]
+        etype = str(r["event_type"] or "").strip().lower()
+        actor = str(r["actor"] or "").strip()
+        details = str(r["details"] or "").strip()
+        if not actor:
+            findings.append({"severity": "high", "code": "PIA_EVENT_ACTOR_MISSING", "resource": f"pia_review_event:{eid}:pia={pid}", "detail": f"PIA review event {eid} (PIA {pid}) lacks actor attribution."})
+            score -= 15
+        if not etype:
+            findings.append({"severity": "medium", "code": "PIA_EVENT_TYPE_MISSING", "resource": f"pia_review_event:{eid}:pia={pid}", "detail": f"PIA review event {eid} (PIA {pid}) has empty event_type."})
+            score -= 8
+        if any(k in etype for k in ("reject", "escalat", "revoke", "fail")) and not details:
+            findings.append({"severity": "medium", "code": "PIA_ADVERSE_EVENT_UNDOCUMENTED", "resource": f"pia_review_event:{eid}:pia={pid}", "detail": f"Adverse PIA event {eid} ('{etype}') is missing justification details."})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_pia_review_event_actor_and_trail_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"events_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pia-review-event-actor-and-trail-audit")
+async def api_server_pia_review_event_actor_and_trail_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pia_review_event_actor_and_trail_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server PIA Review Event Accountability Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_risk_waiver_event_audit_trail_audit() -> dict:
+    """Pillar 315: Audit risk_waiver_events for actor attribution and documented details on revocation/expiry."""
+    from ..db import q as _q
+    rows = _q("SELECT id, waiver_id, event_type, actor, details FROM risk_waiver_events ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        eid = r["id"]
+        wid = r["waiver_id"]
+        etype = str(r["event_type"] or "").strip().lower()
+        actor = str(r["actor"] or "").strip()
+        details = str(r["details"] or "").strip()
+        if not actor:
+            findings.append({"severity": "high", "code": "RISK_WAIVER_EVENT_ACTOR_MISSING", "resource": f"risk_waiver_event:{eid}:waiver={wid}", "detail": f"Risk waiver event {eid} (waiver {wid}) lacks actor attribution."})
+            score -= 15
+        if any(k in etype for k in ("expir", "revok", "reject", "extend")) and not details:
+            findings.append({"severity": "medium", "code": "RISK_WAIVER_EVENT_DETAILS_MISSING", "resource": f"risk_waiver_event:{eid}:waiver={wid}", "detail": f"Risk waiver event {eid} ('{etype}') is missing rationale details."})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_risk_waiver_event_audit_trail_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"events_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-risk-waiver-event-audit-trail-audit")
+async def api_server_risk_waiver_event_audit_trail_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_risk_waiver_event_audit_trail_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Risk Waiver Lifecycle Event Audit Trail", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_ssp_narrative_revision_governance_audit() -> dict:
+    """Pillar 316: Audit ssp_narrative_revisions for responsible_roles, change_summary, and narrative completeness."""
+    from ..db import q as _q
+    rows = _q("SELECT id, control_id, version, responsible_roles, narrative_text, edited_by, change_summary FROM ssp_narrative_revisions ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        rid = r["id"]
+        cid = str(r["control_id"] or f"rev-{rid}")
+        roles = str(r["responsible_roles"] or "").strip()
+        text = str(r["narrative_text"] or "").strip()
+        summary = str(r["change_summary"] or "").strip()
+        if not text:
+            findings.append({"severity": "high", "code": "SSP_NARRATIVE_TEXT_EMPTY", "resource": f"ssp_narrative_revision:{rid}:{cid}", "detail": f"SSP narrative revision {rid} for control '{cid}' has empty narrative_text."})
+            score -= 15
+        if not roles:
+            findings.append({"severity": "medium", "code": "SSP_NARRATIVE_ROLES_MISSING", "resource": f"ssp_narrative_revision:{rid}:{cid}", "detail": f"SSP narrative revision {rid} for control '{cid}' lacks responsible_roles."})
+            score -= 10
+        if not summary:
+            findings.append({"severity": "low", "code": "SSP_NARRATIVE_CHANGE_SUMMARY_MISSING", "resource": f"ssp_narrative_revision:{rid}:{cid}", "detail": f"SSP narrative revision {rid} for control '{cid}' lacks change_summary."})
+            score -= 5
+    score = max(0, score)
+    return {
+        "pillar": "server_ssp_narrative_revision_governance_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"revisions_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-ssp-narrative-revision-governance-audit")
+async def api_server_ssp_narrative_revision_governance_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ssp_narrative_revision_governance_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server SSP Narrative Revision Governance Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_ssp_system_profile_boundary_and_isso_audit() -> dict:
+    """Pillar 317: Audit ssp_system_profiles for impact_level, authorization_boundary, system_owner, and isso_owner."""
+    from ..db import q as _q
+    rows = _q("SELECT id, system_name, impact_level, authorization_boundary, system_owner, isso_owner FROM ssp_system_profiles ORDER BY id DESC LIMIT 200")
+    findings = []
+    score = 100
+    for r in rows:
+        sid = r["id"]
+        name = str(r["system_name"] or f"system-{sid}")
+        impact = str(r["impact_level"] or "").strip()
+        boundary = str(r["authorization_boundary"] or "").strip()
+        owner = str(r["system_owner"] or "").strip()
+        isso = str(r["isso_owner"] or "").strip()
+        if not impact:
+            findings.append({"severity": "high", "code": "SSP_IMPACT_LEVEL_MISSING", "resource": f"ssp_system_profile:{sid}:{name}", "detail": f"SSP system profile '{name}' lacks FIPS 199 impact_level."})
+            score -= 15
+        if not boundary:
+            findings.append({"severity": "high", "code": "SSP_AUTH_BOUNDARY_MISSING", "resource": f"ssp_system_profile:{sid}:{name}", "detail": f"SSP system profile '{name}' lacks documented authorization_boundary."})
+            score -= 15
+        if not owner or not isso:
+            findings.append({"severity": "medium", "code": "SSP_OWNER_OR_ISSO_MISSING", "resource": f"ssp_system_profile:{sid}:{name}", "detail": f"SSP system profile '{name}' is missing system_owner or isso_owner."})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_ssp_system_profile_boundary_and_isso_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"profiles_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-ssp-system-profile-boundary-and-isso-audit")
+async def api_server_ssp_system_profile_boundary_and_isso_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ssp_system_profile_boundary_and_isso_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server SSP System Profile Boundary & ISSO Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_training_import_run_sha256_and_skips_audit() -> dict:
+    """Pillar 318: Audit training_import_runs for SHA-256 verification, actor attribution, and skipped rows."""
+    from ..db import q as _q
+    rows = _q("SELECT id, filename, rows_imported, rows_skipped, sha256, actor FROM training_import_runs ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        tid = r["id"]
+        fn = str(r["filename"] or f"import-{tid}")
+        sha = str(r["sha256"] or "").strip()
+        actor = str(r["actor"] or "").strip()
+        skipped = int(r["rows_skipped"] or 0)
+        if len(sha) < 32:
+            findings.append({"severity": "high", "code": "TRAINING_IMPORT_SHA256_MISSING", "resource": f"training_import_run:{tid}:{fn}", "detail": f"Training import run {tid} ('{fn}') lacks SHA-256 file integrity hash."})
+            score -= 15
+        if not actor:
+            findings.append({"severity": "medium", "code": "TRAINING_IMPORT_ACTOR_MISSING", "resource": f"training_import_run:{tid}:{fn}", "detail": f"Training import run {tid} ('{fn}') lacks actor attribution."})
+            score -= 8
+        if skipped > 0:
+            findings.append({"severity": "medium", "code": "TRAINING_IMPORT_ROWS_SKIPPED", "resource": f"training_import_run:{tid}:{fn}", "detail": f"Training import run {tid} ('{fn}') skipped {skipped} row(s)."})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_training_import_run_sha256_and_skips_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"imports_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-training-import-run-sha256-and-skips-audit")
+async def api_server_training_import_run_sha256_and_skips_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_training_import_run_sha256_and_skips_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Training Import Run SHA-256 & Skips Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_vendor_risk_review_evidence_and_score_audit() -> dict:
+    """Pillar 319: Audit vendor_risk_reviews for high risk scores, adverse decisions, and evidence SHA-256 binding."""
+    from ..db import q as _q
+    rows = _q("SELECT id, vendor_id, reviewer, decision, risk_score, evidence_artifact_id, evidence_sha256 FROM vendor_risk_reviews ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        rid = r["id"]
+        vid = r["vendor_id"]
+        dec = str(r["decision"] or "").strip().lower()
+        rscore = float(r["risk_score"] or 0)
+        art_id = r["evidence_artifact_id"]
+        sha = str(r["evidence_sha256"] or "").strip()
+        if rscore >= 70 or any(k in dec for k in ("reject", "escalat", "fail", "high")):
+            findings.append({"severity": "high", "code": "VENDOR_REVIEW_HIGH_RISK", "resource": f"vendor_risk_review:{rid}:vendor={vid}", "detail": f"Vendor risk review {rid} (vendor {vid}) scored risk_score={rscore} decision='{dec}'."})
+            score -= 15
+        if not sha or not art_id:
+            findings.append({"severity": "medium", "code": "VENDOR_REVIEW_EVIDENCE_MISSING", "resource": f"vendor_risk_review:{rid}:vendor={vid}", "detail": f"Vendor risk review {rid} (vendor {vid}) lacks evidence_artifact_id or evidence_sha256."})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_vendor_risk_review_evidence_and_score_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"reviews_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-vendor-risk-review-evidence-and-score-audit")
+async def api_server_vendor_risk_review_evidence_and_score_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vendor_risk_review_evidence_and_score_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Vendor Risk Review Evidence & Score Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_agency_checklist_sha256_and_mapping_audit() -> dict:
+    """Pillar 320: Audit agency_checklists for SHA-256 integrity, non-zero item counts, and importer attribution."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, agency_label, sha256, imported_by, item_count FROM agency_checklists ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        cid = r["id"]
+        name = str(r["name"] or f"checklist-{cid}")
+        sha = str(r["sha256"] or "").strip()
+        imp = str(r["imported_by"] or "").strip()
+        cnt = int(r["item_count"] or 0)
+        if len(sha) < 32:
+            findings.append({"severity": "high", "code": "AGENCY_CHECKLIST_SHA256_MISSING", "resource": f"agency_checklist:{cid}:{name}", "detail": f"Agency checklist '{name}' lacks SHA-256 integrity digest."})
+            score -= 15
+        if cnt <= 0:
+            findings.append({"severity": "medium", "code": "AGENCY_CHECKLIST_EMPTY", "resource": f"agency_checklist:{cid}:{name}", "detail": f"Agency checklist '{name}' has item_count={cnt}."})
+            score -= 10
+        if not imp:
+            findings.append({"severity": "low", "code": "AGENCY_CHECKLIST_IMPORTER_MISSING", "resource": f"agency_checklist:{cid}:{name}", "detail": f"Agency checklist '{name}' lacks imported_by attribution."})
+            score -= 5
+    score = max(0, score)
+    return {
+        "pillar": "server_agency_checklist_sha256_and_mapping_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"checklists_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-agency-checklist-sha256-and-mapping-audit")
+async def api_server_agency_checklist_sha256_and_mapping_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_agency_checklist_sha256_and_mapping_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Agency Checklist SHA-256 & Mapping Audit", data), media_type="text/markdown")
     return data
