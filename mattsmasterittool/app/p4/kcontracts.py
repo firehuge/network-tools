@@ -542,6 +542,7 @@ def migrate():
         c.executescript(SECTION508_VPAT_SCHEMA)
         c.executescript(GSA_PRC_SCHEMA)
         c.executescript(NARA_FOIA_SCHEMA)
+        c.executescript(CLOUD_EXIT_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -17906,5 +17907,407 @@ def api_contracts_nara_foia_records_governance_audit(request: Request):
             render_nara_foia_records_governance_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nara-foia-records-governance-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+CLOUD_EXIT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cloud_exit_portability_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_code TEXT UNIQUE NOT NULL,
+    workload_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    provider_category TEXT NOT NULL,
+    contract_id INTEGER,
+    exit_plan_documented INTEGER NOT NULL DEFAULT 1,
+    last_exit_drill_date TEXT,
+    data_export_open_format INTEGER NOT NULL DEFAULT 1,
+    iac_portable_pct REAL NOT NULL DEFAULT 100.0,
+    proprietary_lockin_pct REAL NOT NULL DEFAULT 0.0,
+    stored_data_tb REAL NOT NULL DEFAULT 0.0,
+    estimated_egress_cost_usd REAL NOT NULL DEFAULT 0.0,
+    contractual_transition_days INTEGER NOT NULL DEFAULT 180,
+    estimated_migration_days INTEGER NOT NULL DEFAULT 90,
+    egress_waiver_clause_present INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+CLOUD_EXIT_CATEGORIES = ("hyperscaler_iaas", "managed_paas_db", "critical_saas_erp", "identity_idp", "security_siem", "ai_ml_platform")
+
+
+CLOUD_EXIT_STATUSES = ("active", "remediating", "at_risk", "certified")
+
+
+CLOUD_EXIT_DRILL_STALE_DAYS = 365
+
+
+CLOUD_EXIT_DRILL_RENEWAL_DAYS = 270
+
+
+CLOUD_EXIT_HIGH_LOCKIN_PCT = 60.0
+
+
+CLOUD_EXIT_MODERATE_LOCKIN_PCT = 40.0
+
+
+CLOUD_EXIT_IAC_MIN_PCT = 70.0
+
+
+CLOUD_EXIT_EGRESS_SHOCK_USD = 250000.0
+
+
+CLOUD_EXIT_SHORT_TRANSITION_DAYS = 90
+
+
+CLOUD_EXIT_REF_DORA = "EU Digital Operational Resilience Act (DORA) Articles 28 & 30 ICT Exit Strategies"
+
+
+CLOUD_EXIT_REF_DATA_ACT = "EU Data Act Chapter VI Cloud Switching & Egress Fee Elimination"
+
+
+CLOUD_EXIT_REF_CLOUD_SMART = "US Federal Cloud Smart Strategy & OMB M-19-21 Portability Guidance"
+
+
+CLOUD_EXIT_REF_TPRM = "Federal Reserve / OCC / FDIC Interagency Third-Party Risk Management (TPRM) Exit Planning"
+
+
+CLOUD_EXIT_REFERENCES = [
+    {"citation": CLOUD_EXIT_REF_DORA, "title": "DORA ICT third-party risk and exit strategies", "relevance": "Financial entities must maintain documented, tested exit strategies for ICT services supporting critical or important functions, including stressed and non-stressed scenarios and adequate transition periods"},
+    {"citation": CLOUD_EXIT_REF_DATA_ACT, "title": "EU Data Act cloud switching and interoperability", "relevance": "Cloud providers must remove switching obstacles, support export in open and interoperable formats and progressively eliminate switching charges including data egress fees"},
+    {"citation": CLOUD_EXIT_REF_CLOUD_SMART, "title": "Federal Cloud Smart Strategy and OMB cloud computing guidance", "relevance": "Federal agencies plan for portability and interoperability up front so workloads and data can move between providers without vendor lock-in"},
+    {"citation": CLOUD_EXIT_REF_TPRM, "title": "Interagency guidance on third-party relationships: risk management", "relevance": "Banking organizations plan for termination and exit of third-party relationships, including data return or destruction, transition assistance and contingency options"},
+]
+
+
+CLOUD_EXIT_REMEDIATION = {
+    "exit_plan_not_documented": ("Document and obtain approval for a formal stressed and non-stressed ICT exit strategy including data export, re-platforming, roles and a tested timeline", CLOUD_EXIT_REF_DORA),
+    "proprietary_export_format": ("Require export of all stored data and configuration in open, non-proprietary formats such as Parquet, JSON, SQL dumps or Terraform", CLOUD_EXIT_REF_DATA_ACT),
+    "transition_window_deficit": ("Renegotiate the contractual post-termination transition-assistance period so it exceeds the realistic migration duration, or reduce migration duration through pre-built portability", CLOUD_EXIT_REF_DORA),
+    "exit_drill_missing_or_stale": ("Schedule and execute an exit portability drill and record the drill date; repeat at least annually", CLOUD_EXIT_REF_TPRM),
+    "high_proprietary_lockin": ("Reduce dependency on single-vendor proprietary APIs and services by introducing abstraction layers and portable managed equivalents", CLOUD_EXIT_REF_CLOUD_SMART),
+    "low_iac_portability": ("Raise infrastructure-as-code and container workload portability to at least 70% using provider-neutral modules and standard container images", CLOUD_EXIT_REF_CLOUD_SMART),
+    "unhedged_egress_cost_shock": ("Negotiate a contractual egress-fee waiver for switching and exit, and budget the one-time egress and re-architecture cost until the waiver is in place", CLOUD_EXIT_REF_DATA_ACT),
+    "moderate_proprietary_lockin": ("Prioritize an abstraction layer for proprietary services while lock-in is moderate, before it reaches the 60% high threshold", CLOUD_EXIT_REF_CLOUD_SMART),
+    "exit_drill_renewal_approaching": ("Book the annual exit portability drill before the 365-day window closes", CLOUD_EXIT_REF_TPRM),
+    "short_contractual_transition_window": ("Extend the contractual transition-assistance window to at least 90 days for mission-critical and DORA-scoped ICT services", CLOUD_EXIT_REF_DORA),
+}
+
+
+CLOUD_EXIT_ORDER = list(CLOUD_EXIT_REMEDIATION)
+
+
+def ensure_cloud_exit_portability_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CLOUD_EXIT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cloud_exit_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _cloud_exit_float(v, default: float) -> float:
+    try:
+        x = float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+    if x != x or x in (float("inf"), float("-inf")):
+        return default
+    return x
+
+
+def _cloud_exit_pct(v, default: float = 0.0) -> float:
+    return round(min(100.0, max(0.0, _cloud_exit_float(v, default))), 2)
+
+
+def _cloud_exit_nonneg(v, default: float = 0.0) -> float:
+    return round(max(0.0, _cloud_exit_float(v, default)), 2)
+
+
+def _cloud_exit_days(v, default: int) -> int:
+    return max(0, _ci_int(v, default))
+
+
+def _cloud_exit_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_cloud_exit_portability_audit(provider_category: str = "", status: str = "", lockin_high_only=None, untested_exit_only=None, contract_id: int = 0) -> dict:
+    """Audit cloud exit strategies, ICT portability, vendor lock-in and egress cost-shock exposure per exit plan."""
+    ensure_cloud_exit_portability_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    cat_filter = str(provider_category or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if cat_filter not in CLOUD_EXIT_CATEGORIES:
+        cat_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if status_filter not in CLOUD_EXIT_STATUSES:
+        status_filter = ""
+    lockin_filter = _vt_bool_filter(lockin_high_only) == 1
+    untested_filter = _vt_bool_filter(untested_exit_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, plan_code, workload_name, business_unit, provider_category, contract_id, exit_plan_documented, "
+        "last_exit_drill_date, data_export_open_format, iac_portable_pct, proprietary_lockin_pct, stored_data_tb, "
+        "estimated_egress_cost_usd, contractual_transition_days, estimated_migration_days, egress_waiver_clause_present, "
+        "status, notes, created_at, updated_at FROM k_cloud_exit_portability_plans ORDER BY plan_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if cat_filter:
+        rows = [r for r in rows if str(r.get("provider_category") or "").strip().lower() == cat_filter]
+    if status_filter:
+        rows = [r for r in rows if str(r.get("status") or "").strip().lower() == status_filter]
+
+    findings: list[dict] = []
+    plans: list[dict] = []
+
+    for r in rows:
+        pid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("plan_code") or "").strip()
+        name = str(r.get("workload_name") or "").strip()
+        cat = str(r.get("provider_category") or "").strip().lower()
+        st = str(r.get("status") or "").strip().lower()
+        documented = _bcp_flag(r.get("exit_plan_documented"), 1)
+        open_fmt = _bcp_flag(r.get("data_export_open_format"), 1)
+        waiver = _bcp_flag(r.get("egress_waiver_clause_present"), 0)
+        iac = _cloud_exit_pct(r.get("iac_portable_pct"), 100.0)
+        lockin = _cloud_exit_pct(r.get("proprietary_lockin_pct"), 0.0)
+        tb = _cloud_exit_nonneg(r.get("stored_data_tb"), 0.0)
+        egress = _cloud_exit_nonneg(r.get("estimated_egress_cost_usd"), 0.0)
+        trans_days = _cloud_exit_days(r.get("contractual_transition_days"), 180)
+        mig_days = _cloud_exit_days(r.get("estimated_migration_days"), 90)
+        drill_raw = str(r.get("last_exit_drill_date") or "").strip()
+        drill_date = _vt_date(drill_raw)
+        days_since_drill = max(0, (today - drill_date).days) if drill_date is not None else None
+        deficit = max(0, mig_days - trans_days)
+        stale_drill = days_since_drill is None or days_since_drill > CLOUD_EXIT_DRILL_STALE_DAYS
+        high_lockin = lockin >= CLOUD_EXIT_HIGH_LOCKIN_PCT
+        unhedged = (not waiver) and egress > 0
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "plan_id": pid, "plan_code": code, "workload_name": name,
+                "provider_category": cat, "status": st, "contract_id": cid or None, "detail": detail,
+                "clause": CLOUD_EXIT_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if not documented:
+            add("CRITICAL", "exit_plan_not_documented", f"{label}: no documented stressed / non-stressed cloud exit strategy; EU DORA Art. 28 / OCC TPRM violation")
+        if not open_fmt:
+            add("CRITICAL", "proprietary_export_format", f"{label}: vendor lacks an open, non-proprietary data export format; severe data-hostage lock-in")
+        if deficit > 0:
+            add("CRITICAL", "transition_window_deficit", f"{label}: estimated migration duration {mig_days} days exceeds the contractual post-termination transition-assistance window of {trans_days} days by {deficit} days")
+
+        if stale_drill:
+            age = f"{days_since_drill} days old" if days_since_drill is not None else "missing or invalid"
+            add("HIGH", "exit_drill_missing_or_stale", f"{label}: exit portability drill is {age}; missing or stale beyond 365 days")
+        if high_lockin:
+            add("HIGH", "high_proprietary_lockin", f"{label}: single-vendor proprietary API lock-in of {lockin}% is at or above 60%")
+        if iac < CLOUD_EXIT_IAC_MIN_PCT:
+            add("HIGH", "low_iac_portability", f"{label}: infrastructure-as-code / workload portability of {iac}% is below the 70% threshold")
+        if egress >= CLOUD_EXIT_EGRESS_SHOCK_USD and not waiver:
+            add("HIGH", "unhedged_egress_cost_shock", f"{label}: unhedged cloud egress cost-shock of {egress} USD is at or above 250,000 USD with no contractual egress-fee waiver")
+
+        if CLOUD_EXIT_MODERATE_LOCKIN_PCT <= lockin < CLOUD_EXIT_HIGH_LOCKIN_PCT:
+            add("MEDIUM", "moderate_proprietary_lockin", f"{label}: moderate proprietary lock-in of {lockin}% (40% to 59%); prioritize an abstraction layer")
+        if days_since_drill is not None and CLOUD_EXIT_DRILL_RENEWAL_DAYS < days_since_drill <= CLOUD_EXIT_DRILL_STALE_DAYS:
+            add("MEDIUM", "exit_drill_renewal_approaching", f"{label}: last exit portability drill was {days_since_drill} days ago, approaching the 365-day annual renewal window")
+        if trans_days < CLOUD_EXIT_SHORT_TRANSITION_DAYS:
+            add("MEDIUM", "short_contractual_transition_window", f"{label}: short contractual transition-assistance window of {trans_days} days, below 90 days")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _cloud_exit_grade(score, crit, high)
+
+        plans.append({
+            "plan_id": pid, "contract_id": cid or None, "plan_code": code, "workload_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(), "provider_category": cat, "status": st,
+            "exit_plan_documented": 1 if documented else 0,
+            "last_exit_drill_date": drill_raw or None, "days_since_exit_drill": days_since_drill, "exit_drill_stale": bool(stale_drill),
+            "data_export_open_format": 1 if open_fmt else 0,
+            "iac_portable_pct": iac, "proprietary_lockin_pct": lockin, "high_lockin": bool(high_lockin),
+            "stored_data_tb": tb, "estimated_egress_cost_usd": egress,
+            "egress_waiver_clause_present": 1 if waiver else 0, "unhedged_egress": bool(unhedged),
+            "contractual_transition_days": trans_days, "estimated_migration_days": mig_days,
+            "transition_window_deficit_days": deficit,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "exit_readiness_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if lockin_filter:
+        plans = [x for x in plans if x["high_lockin"]]
+    if untested_filter:
+        plans = [x for x in plans if x["exit_drill_stale"]]
+    keep = {x["plan_id"] for x in plans}
+    findings = [f for f in findings if f["plan_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["plan_code"], f["plan_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    n = len(plans)
+    average = round(sum(x["exit_readiness_score"] for x in plans) / n, 1) if n else 100.0
+    overall = _cloud_exit_grade(average, crit, high)
+
+    remediation = []
+    for fcode in CLOUD_EXIT_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = CLOUD_EXIT_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "plans": sorted({h["plan_code"] or h["workload_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "provider_category": cat_filter or None,
+            "status": status_filter or None,
+            "lockin_high_only": lockin_filter,
+            "untested_exit_only": untested_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_plans": n,
+            "pass_count": sum(1 for x in plans if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in plans if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in plans if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "missing_exit_plan_count": sum(1 for x in plans if not x["exit_plan_documented"]),
+            "proprietary_export_count": sum(1 for x in plans if not x["data_export_open_format"]),
+            "transition_deficit_count": sum(1 for x in plans if x["transition_window_deficit_days"] > 0),
+            "stale_drill_count": sum(1 for x in plans if x["exit_drill_stale"]),
+            "high_lockin_count": sum(1 for x in plans if x["high_lockin"]),
+            "avg_proprietary_lockin_pct": round(sum(x["proprietary_lockin_pct"] for x in plans) / n, 2) if n else 0.0,
+            "avg_iac_portable_pct": round(sum(x["iac_portable_pct"] for x in plans) / n, 2) if n else 0.0,
+            "total_stored_data_tb": round(sum(x["stored_data_tb"] for x in plans), 2),
+            "total_estimated_egress_cost_usd": round(sum(x["estimated_egress_cost_usd"] for x in plans), 2),
+            "unhedged_egress_exposure_usd": round(sum(x["estimated_egress_cost_usd"] for x in plans if not x["egress_waiver_clause_present"]), 2),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "plans": plans,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "iac_portable_pct and proprietary_lockin_pct are clamped to the range 0 to 100; negative stored TB, egress cost, transition days and migration days are treated as 0",
+            "days_since_exit_drill = local date.today() - last_exit_drill_date, or null when the date is missing or invalid; future drill dates are clamped to 0",
+            "transition_window_deficit_days = max(0, estimated_migration_days - contractual_transition_days)",
+            "lockin_high_only keeps plans with proprietary_lockin_pct at or above 60; untested_exit_only keeps plans whose exit drill is missing or older than 365 days",
+            "unhedged_egress_exposure_usd sums estimated_egress_cost_usd across plans without a contractual egress-fee waiver clause",
+            "exit_readiness_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered plans",
+        ],
+        "standards_references": [dict(x) for x in CLOUD_EXIT_REFERENCES],
+    }
+
+
+def render_cloud_exit_portability_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Cloud Exit-Strategy, DORA Article 28/30 ICT Portability, Vendor Lock-In & Egress Cost-Shock Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average exit readiness score {s['average_score']})",
+        f"- Exit plans audited: {s['total_plans']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- Missing exit plans: {s['missing_exit_plan_count']}; proprietary export formats: {s['proprietary_export_count']}; transition window deficits: {s['transition_deficit_count']}",
+        f"- Missing or stale exit drills: {s['stale_drill_count']}; high proprietary lock-in plans: {s['high_lockin_count']}",
+        f"- Average proprietary lock-in: {s['avg_proprietary_lockin_pct']}%; average IaC portability: {s['avg_iac_portable_pct']}%",
+        f"- Total stored data: {s['total_stored_data_tb']} TB; total estimated egress cost: {s['total_estimated_egress_cost_usd']} USD; unhedged egress exposure: {s['unhedged_egress_exposure_usd']} USD",
+        "",
+        "## Plans",
+        "",
+    ]
+    if rep["plans"]:
+        lines.append("| Plan | Workload | Business Unit | Category | Status | Exit Plan | Last Drill | Days Since Drill | Open Export | IaC Portable % | Lock-In % | Stored TB | Egress Cost (USD) | Egress Waiver | Transition Days | Migration Days | Deficit Days | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["plans"]:
+            days = x["days_since_exit_drill"] if x["days_since_exit_drill"] is not None else "n/a"
+            lines.append(
+                f"| {_cloud_exit_md(x['plan_code'])} | {_cloud_exit_md(x['workload_name'])} | {_cloud_exit_md(x['business_unit'])} | {x['provider_category']} | {x['status']} | "
+                f"{'yes' if x['exit_plan_documented'] else 'no'} | {x['last_exit_drill_date'] or 'n/a'} | {days} | "
+                f"{'yes' if x['data_export_open_format'] else 'no'} | {x['iac_portable_pct']} | {x['proprietary_lockin_pct']} | {x['stored_data_tb']} | "
+                f"{x['estimated_egress_cost_usd']} | {'yes' if x['egress_waiver_clause_present'] else 'no'} | {x['contractual_transition_days']} | "
+                f"{x['estimated_migration_days']} | {x['transition_window_deficit_days']} | {x['exit_readiness_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No exit plans matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Plan | Category | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_cloud_exit_md(f['plan_code'])} | {f['provider_category']} | {_cloud_exit_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Exit plans meet the audited exit strategy, open export format, transition window, drill freshness, lock-in, IaC portability and egress waiver checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cloud-exit-portability-audit")
+def api_contracts_cloud_exit_portability_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cloud_exit_portability_audit(
+        provider_category=p.get("provider_category") or "", status=p.get("status") or "",
+        lockin_high_only=p.get("lockin_high_only"), untested_exit_only=p.get("untested_exit_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cloud_exit_portability_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cloud-exit-portability-audit.md"'},
         )
     return JSONResponse(rep)

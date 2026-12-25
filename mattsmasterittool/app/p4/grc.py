@@ -2414,7 +2414,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import snmptraps as _snmp
     from . import chgctl as _chgctl
     from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl
-    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2, profiles as _profiles, problems as _problems, oncall as _oncall, repsched as _repsched, webauthn as _webauthn, sessions as _sessions, useradmin as _useradmin, oidc as _oidc, jirapd as _jirapd, netcfg as _netcfg, netbox as _netbox, licenses as _licenses, itil_iso20k as _itil_iso20k, pathtrace as _pathtrace, netpatch as _netpatch
+    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2, profiles as _profiles, problems as _problems, oncall as _oncall, repsched as _repsched, webauthn as _webauthn, sessions as _sessions, useradmin as _useradmin, oidc as _oidc, jirapd as _jirapd, netcfg as _netcfg, netbox as _netbox, licenses as _licenses, itil_iso20k as _itil_iso20k, pathtrace as _pathtrace, netpatch as _netpatch, apiwrite as _apiwrite, assetprop as _assetprop, cmppack as _cmppack, ipamx as _ipamx, qol as _qol
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2535,6 +2535,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("iso20k_service_readiness", "ISO/IEC 20000-1 & ITIL v4 Service Management Readiness", "ISO/IEC 20000-1 / ITIL v4", "/api/v1/compliance/iso20k-service-readiness-audit", lambda: _itil_iso20k.audit_iso20k_service_readiness()),
         ("path_trace_spof_resilience", "Critical Service Path-Trace SPOF & HA Resilience", "NIST SP 800-53 CP-8 / ISO 22301", "/api/v1/compliance/path-trace-spof-resilience-audit", lambda: _pathtrace.audit_path_trace_spof_resilience()),
         ("infra_patch_plan_hygiene", "Infrastructure Patch Baseline & Rollout Plan Hygiene", "NIST SP 800-53 SI-2 / CISA KEV", "/api/v1/compliance/infra-patch-plan-hygiene-audit", lambda: _netpatch.audit_infra_patch_plan_hygiene()),
+        ("api_write_toggle_hygiene", "API Write-Gate Exposure & Least-Privilege Toggle Hygiene", "NIST SP 800-53 AC-6 / OWASP API4", "/api/v1/compliance/api-write-toggle-hygiene-audit", lambda: _apiwrite.audit_api_write_toggle_hygiene()),
+        ("asset_property_custody", "Asset Property Custody & Hardware Accountability Hygiene", "FAR 52.245-1 / NIST SP 800-53 CM-8", "/api/v1/compliance/asset-property-custody-audit", lambda: _assetprop.audit_asset_property_custody()),
+        ("poam_dr_plan_currency", "POA&M Remediation & Disaster Recovery Plan Currency", "FedRAMP / NIST SP 800-53 CA-5 & CP-2", "/api/v1/compliance/poam-dr-plan-currency-audit", lambda: _cmppack.audit_poam_dr_plan_currency()),
+        ("ipam_dhcp_dns_hygiene", "Enterprise IPAM DHCP Scope & DNS Audit Hygiene", "NIST SP 800-53 SC-20 / CIS v8 1.4", "/api/v1/compliance/ipam-dhcp-dns-hygiene-audit", lambda: _ipamx.audit_ipam_dhcp_dns_hygiene()),
+        ("background_job_reliability", "Background Worker Job Reliability & Failure Hygiene", "SRE / NIST SP 800-53 SI-17", "/api/v1/compliance/background-job-reliability-audit", lambda: _qol.audit_background_job_reliability()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}

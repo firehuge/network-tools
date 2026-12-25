@@ -804,3 +804,68 @@ async def api_write_toggles_save(org_id: int, request: Request, u=Depends(user))
     if diffs:
         audit(u, f"write API toggles org={oid}: {', '.join(diffs)}")
     return go("/apitokens", "Write API settings saved")
+
+
+# ── Pillar 116: API Write-Gate Exposure & Least-Privilege Toggle Hygiene ──────
+
+def audit_api_write_toggle_hygiene(*, top_n: int = 25) -> dict:
+    """Audit api_write_toggles for enabled high-risk wildcard/admin write scopes and unattributed toggle modifications."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        toggles = [dict(r) for r in q("SELECT org_id, scope, enabled, updated_by, updated_ts FROM api_write_toggles WHERE enabled=1 LIMIT 500")]
+    except Exception:
+        toggles = []
+    high_risk = [t for t in toggles if any(k in (t.get("scope") or "").lower() for k in ("*", "admin", "delete", "secret", "root"))]
+    unattributed = [t for t in toggles if not (t.get("updated_by") or "").strip()]
+    findings = []
+    for t in high_risk[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "high_risk_api_write_toggle_enabled",
+            "org_id": t.get("org_id"),
+            "detail": f"Org #{t.get('org_id')} has high-risk API write scope '{t.get('scope')}' enabled.",
+        })
+    for t in unattributed[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "unattributed_api_write_toggle",
+            "org_id": t.get("org_id"),
+            "detail": f"Org #{t.get('org_id')} enabled API write scope '{t.get('scope')}' without recorded updated_by actor.",
+        })
+    score = 100
+    score -= min(50, len(high_risk) * 20)
+    score -= min(35, len(unattributed) * 15)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.api_write_toggle_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "enabled_write_toggles": len(toggles),
+            "high_risk_write_toggles": len(high_risk),
+            "unattributed_write_toggles": len(unattributed),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/api-write-toggle-hygiene-audit")
+def api_api_write_toggle_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_api_write_toggle_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# API Write-Gate Exposure & Least-Privilege Toggle Hygiene ({data['grade']} / {data['score']})",
+            f"- Enabled Toggles: {sm['enabled_write_toggles']} | High-Risk: {sm['high_risk_write_toggles']} | Unattributed: {sm['unattributed_write_toggles']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

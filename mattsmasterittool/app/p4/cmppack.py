@@ -880,3 +880,90 @@ def search(u, like, K, add):
         add("Policy", r["name"], f"{r['kind']} v{r['version']}", "/compliance/policies")
 
 JINJA = {"cmp_portal_deliverables": portal_deliverables}
+
+
+# ── Pillar 118: POA&M Remediation & Disaster Recovery Plan Currency Auditor ───
+
+def audit_poam_dr_plan_currency(*, top_n: int = 25) -> dict:
+    """Audit cmp_poam and cmp_dr_plans for overdue open POA&M items, unowned POA&Ms, and overdue DR plan reviews."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    today = now.date().isoformat()
+    try:
+        poams = [dict(r) for r in q("SELECT id, poam_key, title, severity, owner, scheduled_completion, status FROM cmp_poam WHERE lower(COALESCE(status,'')) NOT IN ('closed','completed','mitigated') LIMIT 500")]
+    except Exception:
+        poams = []
+    try:
+        dr_plans = [dict(r) for r in q("SELECT id, name, rto_min, rpo_min, owner, review_days, last_reviewed FROM cmp_dr_plans LIMIT 500")]
+    except Exception:
+        dr_plans = []
+    overdue_poam = [x for x in poams if (x.get("scheduled_completion") or "").strip() and (x.get("scheduled_completion") or "")[:10] < today]
+    unowned_poam = [x for x in poams if not (x.get("owner") or "").strip()]
+    overdue_dr = []
+    for dr in dr_plans:
+        rd = int(dr.get("review_days") or 365)
+        cutoff = (now - timedelta(days=rd)).date().isoformat()
+        if not (dr.get("last_reviewed") or "").strip() or (dr.get("last_reviewed") or "")[:10] < cutoff:
+            overdue_dr.append(dr)
+    findings = []
+    for x in overdue_poam[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "overdue_open_poam",
+            "poam_id": x.get("id"),
+            "detail": f"Open POA&M '{x.get('poam_key') or x.get('title')}' missed scheduled completion ({x.get('scheduled_completion')}).",
+        })
+    for x in unowned_poam[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "unowned_open_poam",
+            "poam_id": x.get("id"),
+            "detail": f"Open POA&M '{x.get('poam_key') or x.get('title')}' has no assigned owner.",
+        })
+    for dr in overdue_dr[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "dr_plan_review_overdue",
+            "dr_plan_id": dr.get("id"),
+            "detail": f"DR plan '{dr.get('name')}' last reviewed '{dr.get('last_reviewed') or 'never'}' exceeds {dr.get('review_days') or 365}d cadence.",
+        })
+    score = 100
+    score -= min(40, len(overdue_poam) * 15)
+    score -= min(35, len(overdue_dr) * 15)
+    score -= min(25, len(unowned_poam) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.poam_dr_plan_currency.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "open_poams": len(poams),
+            "overdue_poams": len(overdue_poam),
+            "unowned_poams": len(unowned_poam),
+            "total_dr_plans": len(dr_plans),
+            "overdue_dr_plans": len(overdue_dr),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/poam-dr-plan-currency-audit")
+def api_poam_dr_plan_currency_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_poam_dr_plan_currency(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# POA&M Remediation & Disaster Recovery Plan Currency ({data['grade']} / {data['score']})",
+            f"- Open POA&Ms: {sm['open_poams']} (overdue {sm['overdue_poams']}, unowned {sm['unowned_poams']}) | DR Plans: {sm['total_dr_plans']} (overdue review {sm['overdue_dr_plans']})",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

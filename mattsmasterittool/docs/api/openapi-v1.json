@@ -11489,6 +11489,178 @@
         ]
       }
     },
+    "/api/v1/compliance/api-write-toggle-hygiene-audit": {
+      "get": {
+        "operationId": "getApiWriteToggleHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "API write-gate exposure & least-privilege toggle hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/asset-property-custody-audit": {
+      "get": {
+        "operationId": "getAssetPropertyCustodyAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Asset property custody & hardware accountability hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/audit-bundle": {
       "get": {
         "description": "Returns organization-scoped assessor audit bundle generation history (bundle_id, filename, sections, artifact_count, size_bytes, SHA-256 digests, Ed25519 signature status, actor, source) plus a summary rollup. Supports optional org_id query parameter.",
@@ -13941,6 +14113,92 @@
           }
         ],
         "summary": "AWS cloud security posture & account compliance auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/background-job-reliability-audit": {
+      "get": {
+        "operationId": "getBackgroundJobReliabilityAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Background worker job reliability & failure hygiene auditor (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -22503,6 +22761,92 @@
         ]
       }
     },
+    "/api/v1/compliance/ipam-dhcp-dns-hygiene-audit": {
+      "get": {
+        "operationId": "getIpamDhcpDnsHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise IPAM DHCP scope & DNS audit hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/ir-runbook-readiness-audit": {
       "get": {
         "operationId": "auditIrRunbookReadiness",
@@ -26505,6 +26849,92 @@
           }
         ],
         "summary": "Audit PKI and TLS certificate lifecycle compliance (NIST SP 800-52r2, CA/B Forum 47-day, PQC readiness)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/poam-dr-plan-currency-audit": {
+      "get": {
+        "operationId": "getPoamDrPlanCurrencyAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "POA&M remediation & disaster recovery plan currency auditor (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -34970,6 +35400,74 @@
           }
         ],
         "summary": "FAR 4.804 contract closeout, fee-holdback receivables, release of claims & DCMA quick-closeout auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/cloud-exit-portability-audit": {
+      "get": {
+        "description": "Audits k_cloud_exit_portability_plans against EU Digital Operational Resilience Act (DORA) Articles 28 & 30 ICT exit strategies, EU Data Act Chapter VI cloud switching and egress fee elimination, US Federal Cloud Smart Strategy and OMB M-19-21 portability guidance, and Federal Reserve / OCC / FDIC interagency third-party risk management (TPRM) exit planning; flags a missing documented stressed and non-stressed cloud exit strategy, a vendor lacking an open non-proprietary data export format, an estimated migration duration exceeding the contractual post-termination transition-assistance window, a missing or stale (>365 days) exit portability drill, single-vendor proprietary API lock-in at or above 60%, infrastructure-as-code / workload portability below 70%, an unhedged cloud egress cost-shock at or above 250,000 USD with no contractual egress-fee waiver, moderate proprietary lock-in of 40% to 59%, an annual exit drill approaching the 365-day renewal window and a contractual transition-assistance window below 90 days; returns per-plan days since exit drill, transition window deficit, exit readiness score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?provider_category=hyperscaler_iaas|managed_paas_db|critical_saas_erp|identity_idp|security_siem|ai_ml_platform&status=active|remediating|at_risk|certified&lockin_high_only=1|true|0|false&untested_exit_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getCloudExitPortabilityAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & Federal Cloud Exit-Strategy, DORA Article 28/30 ICT Portability, Vendor Lock-In & Egress Cost-Shock auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -63678,6 +64176,113 @@
         ]
       }
     },
+    "/api/v1/network/dr-gslb-anycast-bgp-failover/audit": {
+      "post": {
+        "description": "Evaluates network DR GSLB and BGP failover resilience against ISO 22301, NIST CP-10 and FFIEC BCM.",
+        "operationId": "auditDrGslbAnycastBgpFailover",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dr_bgp_rpki_ready": {
+                      "description": "DR site BGP prefixes RPKI-signed and verified with transit ISPs",
+                      "type": "boolean"
+                    },
+                    "dr_site_pair": {
+                      "description": "Primary-to-DR network site pair name",
+                      "type": "string"
+                    },
+                    "failover_plane": {
+                      "description": "Plane (F5 GTM/DNS, Route53/Cloudflare GSLB, Anycast BGP)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified DR GSLB/BGP failover findings",
+                      "type": "string"
+                    },
+                    "fw_policy_parity_synced": {
+                      "description": "Primary and DR firewall/NAT policies automatically synced",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Resilience grade (A-F)",
+                      "type": "string"
+                    },
+                    "gslb_sub60s_health_probes": {
+                      "description": "Multi-region GSLB health probes with <=60s TTL failover active",
+                      "type": "boolean"
+                    },
+                    "quarterly_failover_tested": {
+                      "description": "Live or automated network failover drill verified within 90 days",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "zero_single_dc_nat_spof": {
+                      "description": "Zero hard-coded single-DC public NAT/egress IP SPOFs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit DR site pairs for sub-60s GSLB health probes, RPKI BGP readiness, firewall policy sync & 90-day failover drills",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ebpf-cilium-runtime/audit": {
       "post": {
         "description": "Audits Cilium, Hubble, Tetragon, and Calico eBPF configs for HostFirewall default-deny, workload-identity L7 toFQDNs egress, transparent WireGuard encryption, Tetragon TracingPolicy enforcement, Hubble mTLS, and unprivileged BPF disablement.",
@@ -78143,6 +78748,113 @@
         ]
       }
     },
+    "/api/v1/network/san-iscsi-nvmeof-storage-fabric/audit": {
+      "post": {
+        "description": "Evaluates enterprise storage fabric isolation against NIST SC-7, CISA Ransomware Guidance and SNIA.",
+        "operationId": "auditSanIscsiNvmeofStorageFabric",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "array_mgmt_oob_pam_only": {
+                      "description": "Storage array admin UI/SSH restricted to OOB/PAM bastion",
+                      "type": "boolean"
+                    },
+                    "dedicated_nonroutable_vlan": {
+                      "description": "Isolated on dedicated non-routable storage VLAN/VRF",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified storage fabric isolation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "protocol": {
+                      "description": "Protocol (iSCSI, NVMe-oF TCP, NFSv4.1, Fibre Channel)",
+                      "type": "string"
+                    },
+                    "replication_vrf_isolated": {
+                      "description": "Immutable snapshot/DR replication traffic uses dedicated VRF",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "storage_fabric": {
+                      "description": "Storage fabric or array network zone name",
+                      "type": "string"
+                    },
+                    "wire_auth_encryption": {
+                      "description": "In-flight auth & encryption (NVMe-oF TLS, krb5p, mutual CHAP)",
+                      "type": "boolean"
+                    },
+                    "zero_user_subnet_access": {
+                      "description": "Zero routing from corporate user or Wi-Fi subnets to storage",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SAN/iSCSI/NVMe-oF/NFSv4 storage fabrics for non-routable VLANs, wire encryption, zero user access & OOB mgmt",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/san-storage-network/audit": {
       "post": {
         "description": "Audits Cisco MDS, Brocade FOS, iSCSI, and NVMe-oF storage fabrics for dedicated VSAN/VLAN isolation, Fibre Channel default-zone deny / iSCSI mutual-CHAP, FC-SP/TLS 1.3/IPsec transit encryption, switch mgmt hardening, isolated replication, and SIEM logging.",
@@ -81149,6 +81861,113 @@
         ]
       }
     },
+    "/api/v1/network/tls-ja4-ech-encrypted-inspection/audit": {
+      "post": {
+        "description": "Evaluates encrypted traffic analytics and TLS inspection against NIST SP 800-52r2 and CISA Guidance.",
+        "operationId": "auditTlsJa4EchEncryptedInspection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ech_policy_governed": {
+                      "description": "Encrypted Client Hello (ECH) policy explicitly governed per zone",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified encrypted-traffic visibility findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "inspection_platform": {
+                      "description": "Platform (PAN-OS, FortiOS, Zeek/Suricata, ExtraHop)",
+                      "type": "string"
+                    },
+                    "ja4_fingerprinting_active": {
+                      "description": "JA4/JA4S TLS client/server fingerprinting active in NDR/NGFW",
+                      "type": "boolean"
+                    },
+                    "quic_inspected_or_fallback": {
+                      "description": "QUIC/HTTP3 inspected or cleanly downgraded to inspectable TLS",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sensor_zone": {
+                      "description": "Perimeter firewall or NDR sensor zone name",
+                      "type": "string"
+                    },
+                    "unauth_doh_dot_blocked": {
+                      "description": "Unauthorized external DoH/DoT resolvers blocked at egress",
+                      "type": "boolean"
+                    },
+                    "untrusted_outbound_certs_blocked": {
+                      "description": "Expired, self-signed and untrusted outbound TLS certs blocked",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit perimeter NGFW/NDR for JA4+ fingerprinting, DoH/DoT blocking, QUIC policy, ECH governance & bad-cert drops",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/tls-revocation-ocsp-crl/audit": {
       "post": {
         "description": "Audits PAN-OS, FortiOS, F5 BIG-IP, Cisco PKI, and HAProxy/Envoy TLS profiles for active OCSP/CRL checks, fail-closed expired/unknown blocking, RFC 6961 OCSP stapling, CA pinning/CT validation, and SIEM logging.",
@@ -82663,6 +83482,113 @@
           }
         ],
         "summary": "Audit WAN MPLS, dark-fiber & DCI circuits for MACsec/IPsec GCM-256, <=24h rekey & carrier diversity",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/webhook-egress-ssrf-signing/audit": {
+      "post": {
+        "description": "Evaluates outbound webhook egress security against OWASP API Security 2023 and NIST SC-7.",
+        "operationId": "auditWebhookEgressSsrfSigning",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "anomaly_rate_siem_alerts": {
+                      "description": "Webhook burst/failure anomalies alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "dns_rebinding_ssrf_blocked": {
+                      "description": "Egress proxy blocks private/link-local IPs post-DNS resolution",
+                      "type": "boolean"
+                    },
+                    "egress_tier": {
+                      "description": "Tier (Prod SaaS Callbacks, Payment Hooks, Dev)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified outbound webhook egress findings",
+                      "type": "string"
+                    },
+                    "fqdn_allowlist_enforced": {
+                      "description": "Strict per-tenant destination FQDN allowlist enforced",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "hmac_or_mtls_signed": {
+                      "description": "Outbound payloads signed with HMAC-SHA256 or mTLS",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "strict_tls_cert_verified": {
+                      "description": "TLS 1.2+/1.3 certificate chain verification strictly enforced",
+                      "type": "boolean"
+                    },
+                    "webhook_gateway": {
+                      "description": "Outbound webhook proxy or dispatcher name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit outbound webhook dispatchers for post-DNS SSRF blocking, HMAC/mTLS signing, FQDN allowlists & strict TLS",
         "tags": [
           "Firewall"
         ]

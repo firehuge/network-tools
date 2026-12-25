@@ -139,3 +139,81 @@ def csv_out(u=Depends(user)):
                     r.get("disposition") or "", r.get("disposition_date") or "", r.get("last_inventory") or "", r.get("inventoried_by") or "", "; ".join(r["gaps"])])
     audit(u, "property register CSV")
     return StreamingResponse(iter([b.getvalue()]), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=property-register.csv"})
+
+
+# ── Pillar 117: Asset Property Custody & Hardware Accountability Hygiene ──────
+
+def audit_asset_property_custody(*, top_n: int = 25) -> dict:
+    """Audit asset_property for missing property tags, unassigned custodians, and overdue physical inventory (>365d)."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    cutoff = (now - timedelta(days=365)).date().isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT asset_id, property_tag, custodian, location, disposition, last_inventory FROM asset_property LIMIT 500")]
+    except Exception:
+        rows = []
+    active = [r for r in rows if (r.get("disposition") or "").lower() not in ("disposed", "retired", "surplused")]
+    no_tag = [r for r in active if not (r.get("property_tag") or "").strip()]
+    no_custodian = [r for r in active if not (r.get("custodian") or "").strip()]
+    stale_inv = [r for r in active if not (r.get("last_inventory") or "").strip() or (r.get("last_inventory") or "")[:10] < cutoff]
+    findings = []
+    for r in no_tag[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "asset_missing_property_tag",
+            "asset_id": r.get("asset_id"),
+            "detail": f"Active property record for asset #{r.get('asset_id')} has no property_tag assigned.",
+        })
+    for r in no_custodian[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "asset_missing_custodian",
+            "asset_id": r.get("asset_id"),
+            "detail": f"Active property record for asset #{r.get('asset_id')} has no assigned custodian.",
+        })
+    for r in stale_inv[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "asset_overdue_physical_inventory",
+            "asset_id": r.get("asset_id"),
+            "detail": f"Asset #{r.get('asset_id')} physical inventory date ('{r.get('last_inventory') or 'never'}') exceeds 365 days.",
+        })
+    score = 100
+    score -= min(40, len(no_custodian) * 15)
+    score -= min(30, len(no_tag) * 10)
+    score -= min(30, len(stale_inv) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.asset_property_custody.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "active_property_records": len(active),
+            "missing_property_tag": len(no_tag),
+            "missing_custodian": len(no_custodian),
+            "overdue_inventory": len(stale_inv),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/asset-property-custody-audit")
+def api_asset_property_custody_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_asset_property_custody(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Asset Property Custody & Hardware Accountability Hygiene ({data['grade']} / {data['score']})",
+            f"- Active Records: {sm['active_property_records']} | Missing Tag: {sm['missing_property_tag']} | Missing Custodian: {sm['missing_custodian']} | Overdue Inventory: {sm['overdue_inventory']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

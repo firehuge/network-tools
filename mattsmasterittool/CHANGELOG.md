@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 9.7.0-beta.1 (2026-12-25)
+- **DORA / Cloud Smart Third-Party Cloud Exit-Strategy & Portability Auditor (`v940-cloud-exit-portability-audit`):** Added cloud exit-strategy, data portability, and egress cost-shock auditor with live SQLite table and seeded demo data.
+- **120-Pillar Enterprise Server Posture Milestone (`v950-server-posture-120p-milestone`):** Expanded `GET /api/v1/compliance/enterprise-server-posture` to 120 pillars (**220 Combined Posture Domains & Pillars: 100 Network + 120 Server**) with 5 new standalone `/api/v1/compliance/*` auditors.
+
 ## 9.6.0-beta.1 (2026-12-25)
 - **PKI Auto-Enrollment, Cloud Transit Gateway Inspection, Private 5G/CBRS APN & GraphQL/gRPC Schema WAF Suite (`v950-fw-pki-tgw-5g-gql-suite`):** Added 4 enterprise network/API security auditors (`fw_pki_scep_est_acme_enrollment_perimeter_auditor`, `fw_cloud_transit_gateway_peering_inspection_auditor`, `fw_industrial_5g_private_lte_apn_perimeter_auditor`, `fw_api_graphql_grpc_schema_waf_enforcement_auditor`).
 

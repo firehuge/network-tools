@@ -416,3 +416,70 @@ def hub_for(u, path):
     return _nav.hub_tabs(u, path)
 
 JINJA = {"ui_workspace": workspace, "ui_pins": pins, "ui_hub": hub_for, "ui_preview_roles": PREVIEW_ROLES, "drift_for_diff": drift_for_diff, "drift_changes": linkable_changes}
+
+
+# ── Pillar 120: Background Worker Job Reliability & Failure Hygiene ───────────
+
+def audit_background_job_reliability(*, top_n: int = 25) -> dict:
+    """Audit activity_jobs for failed/errored jobs and stuck running jobs without a finished timestamp."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    stuck_cutoff = (now - timedelta(hours=6)).isoformat()
+    try:
+        jobs = [dict(r) for r in q("SELECT id, kind, title, status, started, finished, detail FROM activity_jobs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        jobs = []
+    failed = [j for j in jobs if (j.get("status") or "").lower() in ("failed", "error", "timeout")]
+    stuck = [j for j in jobs if (j.get("status") or "").lower() in ("running", "in_progress") and not (j.get("finished") or "").strip() and (j.get("started") or "") < stuck_cutoff]
+    findings = []
+    for j in failed[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "background_job_failed",
+            "job_id": j.get("id"),
+            "detail": f"Background job #{j.get('id')} ({j.get('kind')}: '{j.get('title')}') ended with status '{j.get('status')}'.",
+        })
+    for j in stuck[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "background_job_stuck_running",
+            "job_id": j.get("id"),
+            "detail": f"Background job #{j.get('id')} ({j.get('kind')}: '{j.get('title')}') has been running since {j.get('started')} (>6h).",
+        })
+    score = 100
+    score -= min(50, len(failed) * 15)
+    score -= min(40, len(stuck) * 15)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.background_job_reliability.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_jobs": len(jobs),
+            "failed_jobs": len(failed),
+            "stuck_running_jobs": len(stuck),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/background-job-reliability-audit")
+def api_background_job_reliability_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_background_job_reliability(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Background Worker Job Reliability & Failure Hygiene ({data['grade']} / {data['score']})",
+            f"- Jobs: {sm['total_jobs']} | Failed: {sm['failed_jobs']} | Stuck (>6h): {sm['stuck_running_jobs']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

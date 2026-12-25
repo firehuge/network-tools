@@ -189,3 +189,71 @@ def res_export(u=Depends(user), fmt: str = "isc"):
     require(u, *VIEW); fn = {"kea": "kea-reservations.json", "windows": "mmit-dhcp-reservations.ps1"}.get(fmt, "dhcpd-hosts.conf")
     return PlainTextResponse(reservations(fmt), headers={"Content-Disposition": f"attachment; filename={fn}"})
 JINJA = {}
+
+
+# ── Pillar 119: Enterprise IPAM DHCP Scope & DNS Audit Hygiene ────────────────
+
+def audit_ipam_dhcp_dns_hygiene(*, top_n: int = 25) -> dict:
+    """Audit ipam_dhcp_scopes and ipam_dns_audit for scopes missing authoritative server and DNS A/PTR mismatches or failures."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        scopes = [dict(r) for r in q("SELECT id, subnet_id, start_ip, end_ip, server, name FROM ipam_dhcp_scopes LIMIT 500")]
+    except Exception:
+        scopes = []
+    try:
+        dns_bad = [dict(r) for r in q("SELECT ip_id, fqdn, a_result, ptr_result, status FROM ipam_dns_audit WHERE lower(COALESCE(status,'')) NOT IN ('ok','pass','matched','') LIMIT 500")]
+    except Exception:
+        dns_bad = []
+    no_server = [sc for sc in scopes if not (sc.get("server") or "").strip()]
+    findings = []
+    for sc in no_server[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "dhcp_scope_missing_server",
+            "scope_id": sc.get("id"),
+            "detail": f"DHCP scope '{sc.get('name') or sc.get('id')}' ({sc.get('start_ip')}-{sc.get('end_ip')}) has no authoritative server recorded.",
+        })
+    for d in dns_bad[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "ipam_dns_record_mismatch",
+            "ip_id": d.get("ip_id"),
+            "detail": f"DNS audit for '{d.get('fqdn')}' (ip_id={d.get('ip_id')}) returned status '{d.get('status')}' (A={d.get('a_result')}, PTR={d.get('ptr_result')}).",
+        })
+    score = 100
+    score -= min(40, len(no_server) * 15)
+    score -= min(50, len(dns_bad) * 15)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.ipam_dhcp_dns_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_dhcp_scopes": len(scopes),
+            "scopes_missing_server": len(no_server),
+            "dns_audit_failures": len(dns_bad),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/ipam-dhcp-dns-hygiene-audit")
+def api_ipam_dhcp_dns_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_ipam_dhcp_dns_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Enterprise IPAM DHCP Scope & DNS Audit Hygiene ({data['grade']} / {data['score']})",
+            f"- DHCP Scopes: {sm['total_dhcp_scopes']} (missing server {sm['scopes_missing_server']}) | DNS Audit Failures: {sm['dns_audit_failures']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)
