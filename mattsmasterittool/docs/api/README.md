@@ -1173,6 +1173,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/bgp-flowspec-rtbh-ddos-edge-sec/audit` | `compliance:read` | Audit BGP border routers for RFC 8955 FlowSpec & RFC 7999 RTBH filtering, origin-validation + TCAM caps, ingress uRPF/BCP38 anti-spoofing & automated <15s telemetry mitigation |
 | `POST /api/v1/network/bgp-flowspec-rtbh-ddos/audit` | `compliance:read` | Audit BGP FlowSpec, RFC 7999 RTBH & volumetric DDoS scrubbing edges against RFC 8955 & CISA DDoS guidance |
 | `POST /api/v1/network/bgp-gr-rfc4724-rfc8538-stale-sec/audit` | `compliance:read` | Enterprise BGP Graceful-Restart (RFC 4724 / RFC 8538) Stale-Path Retention & Notification-Abuse Guard |
+| `POST /api/v1/network/bgp-gshut-rfc8326-drain-sec/audit` | `compliance:read` | Audit BGP Graceful-Shutdown (GSHUT, RFC 8326) community 65535:0 & maintenance drain guard |
 | `POST /api/v1/network/bgp-large-communities-rfc8092-sec/audit` | `compliance:read` | Audit BGP Large Communities RFC 8092 & inbound community-stripping policy-signaling guard |
 | `POST /api/v1/network/bgp-llgr-send-hold-dos-sec/audit` | `compliance:read` | Enterprise BGP Long-Lived Graceful Restart (RFC 9494 LLGR) & Send-Hold-Timer DoS Resilience Auditor |
 | `POST /api/v1/network/bgp-ls-rfc9552-topology-export-sec/audit` | `compliance:read` | Enterprise BGP-LS (RFC 9552) Link-State Topology-Export Authentication & Internal-Graph Leakage Guard |
@@ -1423,6 +1424,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ipv6-only-464xlat-dns64-pref64-sec/audit` | `compliance:read` | Enterprise IPv6-Only 464XLAT (RFC 6877), DNS64 (RFC 6147) & PREF64 (RFC 8781) Firewall Auditor |
 | `POST /api/v1/network/ipv6-ra-guard-ndp-hardening/audit` | `compliance:read` | Audit L2/L3 switches for IPv6 RA-Guard, DHCPv6-Guard, NDP cache rate limits & RH0 extension-header drops |
 | `POST /api/v1/network/ipv6-raguard-dhcpv6-ndp-exhaustion-sec/audit` | `compliance:read` | IPv6 First-Hop Security (RA-Guard, DHCPv6-Guard, NDP Inspection, SAVI & /64 Neighbor-Cache Exhaustion) Auditor |
+| `POST /api/v1/network/ipv6-rh0-rfc5095-ext-hdr-rfc9098-sec/audit` | `compliance:read` | Audit IPv6 Routing-Header Type-0 (RH0, RFC 5095) & Extension-Header Chain Depth (RFC 9098) guard |
 | `POST /api/v1/network/ipv6-savi-fcfs-source-validation-sec/audit` | `compliance:read` | Enterprise IPv6 SAVI (RFC 7039 / RFC 6620 FCFS-SAVI) First-Hop Source-Address Validation & ND Binding-Table Guard |
 | `POST /api/v1/network/ipv6-teredo-6to4-isatap-block-sec/audit` | `compliance:read` | Enterprise Legacy IPv6 Transition Tunnel Block (Teredo / 6to4 RFC 3056 / ISATAP Bypass-Prevention) Auditor |
 | `POST /api/v1/network/ipv6-transition-tunnel/audit` | `compliance:read` | Audit IPv6 transition tunneling (6to4/Teredo/ISATAP) & extension-header filtering against RFC 6169/9098 |
@@ -1684,6 +1686,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/sr-flex-algo-rfc9350-affinity-bypass-sec/audit` | `compliance:read` | Enterprise Segment Routing Flex-Algo (RFC 9350) FAD Election, Admin-Group Affinity & Security-Plane Bypass Guard |
 | `POST /api/v1/network/srv6-srmpls-sid-boundary-hmac-sec/audit` | `compliance:read` | Audit Segment Routing (SRv6 / SR-MPLS) domain-boundary SID ingress ACLs, SRH HMAC TLV verification, PCEP-TLS controller encryption & TI-LFA failover |
 | `POST /api/v1/network/ssh-cert-ca-bastion-perimeter/audit` | `compliance:read` | Audit SSH bastion domains for ephemeral SSH CA certs, disabled port-forwarding, FIDO2 MFA & SIEM TTY recording |
+| `POST /api/v1/network/ssh-terrapin-cve202348795-strict-kex-sec/audit` | `compliance:read` | Audit SSH Terrapin (CVE-2023-48795) Strict-KEX & post-quantum management-plane guard |
 | `POST /api/v1/network/ssl-tls-decryption-privacy/audit` | `compliance:read` | Audit NGFW SSL/TLS decryption coverage, HIPAA/PCI privacy bypass, QUIC blocking & CA key strength |
 | `POST /api/v1/network/ssl-vpn-edge/audit` | `compliance:read` | Audit SSL-VPN & Remote-Access Edge Appliance Hardening (CISA ED 24-01 / NIST SP 800-113) |
 | `POST /api/v1/network/sslvpn-gateway-fido2-zeroday-hardening/audit` | `compliance:read` | Audit SSL-VPN/remote-access gateways for FIDO2/WebAuthn + device-cert auth, disabled legacy web-bookmark portals, CISA KEV 24h SLA & SIEM alerts |
@@ -1700,6 +1703,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/tcp-fast-open-rfc7413-cookie-sec/audit` | `compliance:read` | Enterprise TCP Fast-Open (TFO, RFC 7413) Cookie-Key Rotation, Replay & Middlebox-Fallback Perimeter Guard |
 | `POST /api/v1/network/tcp-mss-clamping-rfc6691-sec/audit` | `compliance:read` | Audit TCP MSS clamping RFC 6691 & overlay tunnel (IPsec/GRE/VXLAN) Path-MTU blackhole guard |
 | `POST /api/v1/network/tcp-paws-timestamps-rfc7323-sec/audit` | `compliance:read` | Audit TCP Timestamps RFC 7323 / PAWS window-scaling & ECN RFC 3168 covert-flag scrubbing |
+| `POST /api/v1/network/tcp-rfc5961-blind-reset-ack-sec/audit` | `compliance:read` | Audit TCP Blind In-Window Reset/SYN Injection (RFC 5961) & Challenge-ACK (CVE-2016-5696) guard |
 | `POST /api/v1/network/tcp-syn-cookie-rfc4987-sack-sec/audit` | `compliance:read` | Enterprise TCP SYN-Cookies (RFC 4987), SACK-Panic / Low-MSS Exhaustion & TCP-Reset Spoofing Perimeter Guard |
 | `POST /api/v1/network/telecom-sctp-diameter-gtp-sepp-fw-sec/audit` | `compliance:read` | Telecom & Private-5G Signaling Firewall (SCTP Multi-Homing, Diameter, GTP-U/C & HTTP/2 SEPP Roaming) Auditor |
 | `POST /api/v1/network/threat-intel-edl-security/audit` | `compliance:read` | Audit NGFW External Dynamic Lists (EDL) & Threat-Intel Feed Security (NIST SI-4 / CISA AIS) |

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 22.0.0-beta.1 (2026-12-25) — Ed25519-Signed Landmark Milestone: 100% Server Schema Coverage (847 Combined Posture), Cert Pack v19, SOX/GDPR/OT-ICS & FWV110A–D
+
+### Highlights
+- **Enterprise Firewall Landmark 22.0 Mega-Suite `FWV110A`–`FWV110D` (`v2200-fw-milestone-220-mega-suite`):**
+  - Added SSH Terrapin (CVE-2023-48795) Strict-KEX & Post-Quantum Management Plane Guard (`FWV110A`), BGP Graceful-Shutdown (GSHUT, RFC 8326) Community `65535:0` & Drain-Mode Guard (`FWV110B`), IPv6 Routing-Header Type-0 (RH0, RFC 5095) & Extension-Header Depth (RFC 9098) Perimeter Drop Guard (`FWV110C`), and TCP Blind In-Window Reset/SYN Injection (RFC 5961) & Challenge-ACK (CVE-2016-5696) Guard (`FWV110D`).
+- **Cumulative `21.6.0`–`22.0.0-beta.1` Landmark Highlights:**
+  - **100% Server Schema Coverage (`747 Server + 100 Network = 847 Combined Posture`)**, Enterprise Certification Pack v19 + 4 Buyer GTM / Testing Matrix doc refreshes, SOX 404 ITGC / PCAOB AS 2201, GDPR / CCPA-CPRA Privacy DSAR/ROPA/DPIA/SCC, NIST SP 800-82r3 / IEC 62443 / NERC CIP OT/ICS Purdue-level auditors, and Firewall Suites `FWV106A`–`FWV110D`.
+
 ## 21.9.0-beta.1 (2026-12-25) — NIST SP 800-82r3 / IEC 62443 / NERC CIP OT/ICS Purdue Audit & FWV109A–D
 
 ### Highlights
