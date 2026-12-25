@@ -530,6 +530,7 @@ def migrate():
         c.executescript(GFP_SCHEMA)
         c.executescript(ESG_SUSTAINABILITY_SCHEMA)
         c.executescript(SAM_LICENSE_ENTITLEMENT_SCHEMA)
+        c.executescript(CYBER_INSURANCE_POLICY_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -13315,6 +13316,367 @@ def api_contracts_sam_license_trueup_audit(request: Request):
             render_sam_license_trueup_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-sam-license-trueup-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+CYBER_INSURANCE_POLICY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cyber_insurance_policies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    policy_code TEXT UNIQUE NOT NULL,
+    carrier_name TEXT NOT NULL,
+    policy_tier TEXT NOT NULL,
+    contract_id INTEGER,
+    annual_premium_usd REAL NOT NULL DEFAULT 0.0,
+    aggregate_limit_usd REAL NOT NULL DEFAULT 0.0,
+    ransomware_sublimit_usd REAL NOT NULL DEFAULT 0.0,
+    retention_deductible_usd REAL NOT NULL DEFAULT 0.0,
+    contractual_liability_cap_usd REAL NOT NULL DEFAULT 0.0,
+    mfa_warranty_met INTEGER NOT NULL DEFAULT 1,
+    edr_warranty_met INTEGER NOT NULL DEFAULT 1,
+    immutable_backup_warranty_met INTEGER NOT NULL DEFAULT 1,
+    war_exclusion_carveout_verified INTEGER NOT NULL DEFAULT 1,
+    far_52_228_5_coi_on_file INTEGER NOT NULL DEFAULT 1,
+    breach_notice_sla_hours INTEGER NOT NULL DEFAULT 72,
+    renewal_date TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+CYBER_INS_TIERS = ("primary_cyber", "excess_cyber", "tech_eo", "defense_special_risk", "incident_retainer", "saas_indemnity_pool")
+
+
+CYBER_INS_STATUSES = ("active", "expiring", "lapsed", "under_review")
+
+
+CYBER_INS_GRADES = ("PASS", "WARN", "FAIL")
+
+
+CYBER_INS_GAP_CRITICAL_USD = 2000000.0
+
+
+CYBER_INS_RANSOM_MIN_PCT = 25.0
+
+
+CYBER_INS_REFERENCES = [
+    {"citation": "FAR 52.228-5 Insurance \u2014 Work on a Government Installation", "title": "Insurance - Work on a Government Installation", "relevance": "Contractor insurance requirements and certificates of insurance on file before work begins on a Government installation"},
+    {"citation": "DFARS 252.204-7012 Cyber Incident Reporting", "title": "Safeguarding Defense Information and Cyber Incident Reporting", "relevance": "Safeguarding obligations and rapid reporting of cyber incidents affecting defense information on contractor systems"},
+    {"citation": "CIRCIA 72-Hour Cyber Incident Notification", "title": "Cyber Incident Reporting for Critical Infrastructure Act of 2022", "relevance": "Notification of substantial cyber incidents within 72 hours and ransomware payments within 24 hours"},
+    {"citation": "NIST CSF 2.0 GV.RM-05 Risk Transfer", "title": "The NIST Cybersecurity Framework (CSF) 2.0 - Govern, Risk Management Strategy", "relevance": "Lines of communication for risk transfer, including cyber insurance, are established and agreed across the organization"},
+]
+
+
+CYBER_INS_REMEDIATION = {
+    "policy_lapsed_or_expired": ("Bind replacement or renewed cyber insurance immediately and confirm continuity of the insured period with the broker", "NIST CSF 2.0 GV.RM-05 Risk Transfer"),
+    "underwriting_warranty_drift": ("Restore the MFA, EDR and immutable backup controls attested in the underwriting warranty and document evidence for the carrier before the next claim", "NIST CSF 2.0 GV.RM-05 Risk Transfer"),
+    "uninsured_gap_critical": ("Raise the aggregate limit or negotiate a lower contractual liability cap so the uninsured gap falls below $2,000,000", "NIST CSF 2.0 GV.RM-05 Risk Transfer"),
+    "uninsured_gap": ("Close the gap between the contractual liability cap and the aggregate policy limit through an excess layer or a cap renegotiation", "NIST CSF 2.0 GV.RM-05 Risk Transfer"),
+    "war_exclusion_carveout_unverified": ("Obtain and verify the war and cyber-operation exclusion carve-out endorsement from the carrier", "NIST CSF 2.0 GV.RM-05 Risk Transfer"),
+    "far_coi_missing": ("Obtain the certificate of insurance required by FAR 52.228-5 and place it on file with the Contracting Officer", "FAR 52.228-5 Insurance \u2014 Work on a Government Installation"),
+    "renewal_within_45d": ("Start the renewal submission now, refresh the security control attestations and bind before the renewal date", "NIST CSF 2.0 GV.RM-05 Risk Transfer"),
+    "ransomware_sublimit_low": ("Negotiate a ransomware sublimit of at least 25% of the aggregate limit or add a dedicated extortion layer", "DFARS 252.204-7012 Cyber Incident Reporting"),
+    "breach_notice_sla_over_72h": ("Amend the breach notice window to 72 hours or less to align with CIRCIA and DFARS incident reporting timelines", "CIRCIA 72-Hour Cyber Incident Notification"),
+    "renewal_within_90d": ("Schedule the renewal review and gather updated underwriting questionnaire evidence", "NIST CSF 2.0 GV.RM-05 Risk Transfer"),
+}
+
+
+CYBER_INS_ORDER = list(CYBER_INS_REMEDIATION)
+
+
+def ensure_cyber_insurance_policy_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CYBER_INSURANCE_POLICY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ci_ins_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ci_ins_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _ci_ins_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_cyber_insurance_liability_audit(policy_tier: str = "", status: str = "", warranty_drift_only=None, uninsured_gap_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and GovCon cyber insurance policies, contractual liability caps and underwriting warranty attestations."""
+    ensure_cyber_insurance_policy_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    tier_filter = str(policy_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in CYBER_INS_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if status_filter not in CYBER_INS_STATUSES:
+        status_filter = ""
+    drift_filter = _vt_bool_filter(warranty_drift_only) == 1
+    gap_filter = _vt_bool_filter(uninsured_gap_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, policy_code, carrier_name, policy_tier, contract_id, annual_premium_usd, aggregate_limit_usd, "
+        "ransomware_sublimit_usd, retention_deductible_usd, contractual_liability_cap_usd, mfa_warranty_met, "
+        "edr_warranty_met, immutable_backup_warranty_met, war_exclusion_carveout_verified, far_52_228_5_coi_on_file, "
+        "breach_notice_sla_hours, renewal_date, status, notes, created_at, updated_at "
+        "FROM k_cyber_insurance_policies ORDER BY policy_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if tier_filter:
+        rows = [r for r in rows if str(r.get("policy_tier") or "").strip().lower() == tier_filter]
+    if status_filter:
+        rows = [r for r in rows if str(r.get("status") or "").strip().lower() == status_filter]
+
+    findings: list[dict] = []
+    policies: list[dict] = []
+
+    for r in rows:
+        pid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("policy_code") or "").strip()
+        carrier = str(r.get("carrier_name") or "").strip()
+        tier = str(r.get("policy_tier") or "").strip().lower()
+        st = str(r.get("status") or "").strip().lower()
+        premium = max(0.0, _ci_ins_float(r.get("annual_premium_usd"), 0.0))
+        agg = max(0.0, _ci_ins_float(r.get("aggregate_limit_usd"), 0.0))
+        ransom = max(0.0, _ci_ins_float(r.get("ransomware_sublimit_usd"), 0.0))
+        retention = max(0.0, _ci_ins_float(r.get("retention_deductible_usd"), 0.0))
+        cap = max(0.0, _ci_ins_float(r.get("contractual_liability_cap_usd"), 0.0))
+        mfa_ok = _bcp_flag(r.get("mfa_warranty_met"), 1)
+        edr_ok = _bcp_flag(r.get("edr_warranty_met"), 1)
+        backup_ok = _bcp_flag(r.get("immutable_backup_warranty_met"), 1)
+        war_ok = _bcp_flag(r.get("war_exclusion_carveout_verified"), 1)
+        coi_ok = _bcp_flag(r.get("far_52_228_5_coi_on_file"), 1)
+        notice_h = _ci_int(r.get("breach_notice_sla_hours"), 72)
+        renewal_raw = str(r.get("renewal_date") or "").strip()
+        renewal = _vt_date(renewal_raw)
+        label = f"{code} {carrier}".strip()
+        row_findings: list[dict] = []
+
+        gap = round(max(0.0, cap - agg), 2)
+        ransom_ratio = round((ransom / agg) * 100.0, 2) if agg > 0 else 0.0
+        days_to_renewal = (renewal - today).days if renewal is not None else None
+        drift = (0 if mfa_ok else 1) + (0 if edr_ok else 1) + (0 if backup_ok else 1)
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "policy_id": pid, "policy_code": code, "carrier_name": carrier,
+                "policy_tier": tier, "status": st, "contract_id": cid or None, "detail": detail,
+                "clause": CYBER_INS_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if st == "lapsed" or (days_to_renewal is not None and days_to_renewal < 0):
+            if st == "lapsed":
+                add("CRITICAL", "policy_lapsed_or_expired", f"{label}: policy status is lapsed")
+            else:
+                add("CRITICAL", "policy_lapsed_or_expired", f"{label}: renewal date {renewal.isoformat()} passed {abs(days_to_renewal)} day(s) ago")
+        if drift > 0:
+            missing = [n for n, ok in (("MFA", mfa_ok), ("EDR", edr_ok), ("immutable backup", backup_ok)) if not ok]
+            add("CRITICAL", "underwriting_warranty_drift", f"{label}: {drift} underwriting warranty attestation(s) not met ({', '.join(missing)})")
+        if gap >= CYBER_INS_GAP_CRITICAL_USD:
+            add("CRITICAL", "uninsured_gap_critical", f"{label}: contractual liability cap ${cap:,.2f} exceeds aggregate limit ${agg:,.2f} by ${gap:,.2f}")
+
+        if 0 < gap < CYBER_INS_GAP_CRITICAL_USD:
+            add("HIGH", "uninsured_gap", f"{label}: contractual liability cap ${cap:,.2f} exceeds aggregate limit ${agg:,.2f} by ${gap:,.2f}")
+        if not war_ok:
+            add("HIGH", "war_exclusion_carveout_unverified", f"{label}: war exclusion carve-out endorsement is not verified")
+        if not coi_ok:
+            add("HIGH", "far_coi_missing", f"{label}: FAR 52.228-5 certificate of insurance is not on file")
+        if days_to_renewal is not None and 0 <= days_to_renewal <= 45:
+            add("HIGH", "renewal_within_45d", f"{label}: renewal date {renewal.isoformat()} is within 45 days ({days_to_renewal} day(s))")
+
+        if agg > 0 and ransom_ratio < CYBER_INS_RANSOM_MIN_PCT:
+            add("MEDIUM", "ransomware_sublimit_low", f"{label}: ransomware sublimit ${ransom:,.2f} is {ransom_ratio}% of the aggregate limit, below 25%")
+        if notice_h > 72:
+            add("MEDIUM", "breach_notice_sla_over_72h", f"{label}: breach notice window of {notice_h} hours exceeds 72 hours")
+        if days_to_renewal is not None and 46 <= days_to_renewal <= 90:
+            add("MEDIUM", "renewal_within_90d", f"{label}: renewal date {renewal.isoformat()} is within 46-90 days ({days_to_renewal} day(s))")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _ci_ins_grade(score, crit, high)
+
+        policies.append({
+            "policy_id": pid, "contract_id": cid or None, "policy_code": code, "carrier_name": carrier,
+            "policy_tier": tier, "status": st,
+            "annual_premium_usd": round(premium, 2), "aggregate_limit_usd": round(agg, 2),
+            "ransomware_sublimit_usd": round(ransom, 2), "retention_deductible_usd": round(retention, 2),
+            "contractual_liability_cap_usd": round(cap, 2),
+            "uninsured_gap_usd": gap, "ransomware_ratio_pct": ransom_ratio,
+            "mfa_warranty_met": 1 if mfa_ok else 0, "edr_warranty_met": 1 if edr_ok else 0,
+            "immutable_backup_warranty_met": 1 if backup_ok else 0, "warranty_drift_count": drift,
+            "war_exclusion_carveout_verified": 1 if war_ok else 0, "far_52_228_5_coi_on_file": 1 if coi_ok else 0,
+            "breach_notice_sla_hours": notice_h,
+            "renewal_date": renewal_raw or None, "days_to_renewal": days_to_renewal,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if drift_filter:
+        policies = [x for x in policies if x["warranty_drift_count"] > 0]
+    if gap_filter:
+        policies = [x for x in policies if x["uninsured_gap_usd"] > 0]
+    keep = {x["policy_id"] for x in policies}
+    findings = [f for f in findings if f["policy_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["policy_code"], f["policy_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    average = round(sum(x["compliance_score"] for x in policies) / len(policies), 1) if policies else 100.0
+    overall = _ci_ins_grade(average, crit, high)
+
+    remediation = []
+    for fcode in CYBER_INS_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = CYBER_INS_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "policies": sorted({h["policy_code"] or h["carrier_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "contract_id_filter": cid_filter or None,
+        "policy_tier_filter": tier_filter or None,
+        "status_filter": status_filter or None,
+        "warranty_drift_only_filter": drift_filter,
+        "uninsured_gap_only_filter": gap_filter,
+        "summary": {
+            "total_policies": len(policies),
+            "pass_count": sum(1 for x in policies if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in policies if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in policies if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "total_annual_premium_usd": round(sum(x["annual_premium_usd"] for x in policies), 2),
+            "total_aggregate_limit_usd": round(sum(x["aggregate_limit_usd"] for x in policies), 2),
+            "total_contractual_cap_usd": round(sum(x["contractual_liability_cap_usd"] for x in policies), 2),
+            "total_uninsured_gap_usd": round(sum(x["uninsured_gap_usd"] for x in policies), 2),
+            "warranty_drift_policies": sum(1 for x in policies if x["warranty_drift_count"] > 0),
+            "expiring_within_45d": sum(1 for x in policies if x["days_to_renewal"] is not None and 0 <= x["days_to_renewal"] <= 45),
+            "missing_far_coi_count": sum(1 for x in policies if not x["far_52_228_5_coi_on_file"]),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": sum(1 for f in findings if f["severity"] == "MEDIUM"),
+        },
+        "policies": policies,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "standards_references": [dict(x) for x in CYBER_INS_REFERENCES],
+        "calculation_notes": [
+            "uninsured_gap_usd = max(0, contractual_liability_cap_usd - aggregate_limit_usd)",
+            "ransomware_ratio_pct = ransomware_sublimit_usd / aggregate_limit_usd * 100 when aggregate_limit_usd > 0, else 0",
+            "warranty_drift_count = unmet MFA, EDR and immutable backup underwriting warranty attestations",
+            "score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+        ],
+    }
+
+
+def render_cyber_insurance_liability_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Cyber Insurance, Contractual Liability Cap & Underwriting Warranty Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Policies audited: {s['total_policies']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Total annual premium: {_money(s['total_annual_premium_usd'])}",
+        f"- Total aggregate limit: {_money(s['total_aggregate_limit_usd'])}",
+        f"- Total contractual liability cap: {_money(s['total_contractual_cap_usd'])}",
+        f"- Total uninsured gap: {_money(s['total_uninsured_gap_usd'])}",
+        f"- Policies with underwriting warranty drift: {s['warranty_drift_policies']}",
+        f"- Policies renewing within 45 days: {s['expiring_within_45d']}",
+        f"- Policies missing the FAR 52.228-5 certificate of insurance: {s['missing_far_coi_count']}",
+        "",
+        "## Policies",
+        "",
+    ]
+    if rep["policies"]:
+        lines.append("| Policy | Carrier | Tier | Status | Aggregate Limit | Liability Cap | Uninsured Gap | Ransomware % | Warranty Drift | Days to Renewal | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["policies"]:
+            d = x["days_to_renewal"] if x["days_to_renewal"] is not None else "n/a"
+            lines.append(
+                f"| {_ci_ins_md(x['policy_code'])} | {_ci_ins_md(x['carrier_name'])} | {x['policy_tier']} | {x['status']} | "
+                f"{_money(x['aggregate_limit_usd'])} | {_money(x['contractual_liability_cap_usd'])} | {_money(x['uninsured_gap_usd'])} | "
+                f"{x['ransomware_ratio_pct']} | {x['warranty_drift_count']} | {d} | {x['compliance_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No policies matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Policy | Tier | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_ci_ins_md(f['policy_code'])} | {f['policy_tier']} | {_ci_ins_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Policies meet the audited limit, warranty, exclusion, certificate, notice and renewal checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cyber-insurance-liability-audit")
+def api_contracts_cyber_insurance_liability_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cyber_insurance_liability_audit(
+        policy_tier=p.get("policy_tier") or "", status=p.get("status") or "",
+        warranty_drift_only=p.get("warranty_drift_only"), uninsured_gap_only=p.get("uninsured_gap_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cyber_insurance_liability_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cyber-insurance-liability-audit.md"'},
         )
     return JSONResponse(rep)
 

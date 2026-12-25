@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 6.3.0-beta.1 (2026-12-25)
+- **Enterprise & GovCon Cyber Insurance, Contractual Liability Cap & Indemnification Auditor:** Folded `v600-cyber-insurance-liability-audit` (JSON & `?format=md` audit endpoint, schema migration, and demo seed records).
+
 ## 6.2.0-beta.1 (2026-12-25)
 - **80-Domain Network Posture Milestone + 52-Pillar Server Posture Index (132 Combined Posture Domains & Pillars):** Folded `v610-fw-posture-80d-milestone` (80-Domain Network Posture Index) and `v610-server-posture-52p-conmon-stig` (52-Pillar Server Posture Index with ConMon & STIG auditors).
 

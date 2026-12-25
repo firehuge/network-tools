@@ -30035,6 +30035,74 @@
         ]
       }
     },
+    "/api/v1/contracts/cyber-insurance-liability-audit": {
+      "get": {
+        "description": "Audits k_cyber_insurance_policies against FAR 52.228-5 insurance certificates, DFARS 252.204-7012 cyber incident reporting, CIRCIA 72-hour cyber incident notification and NIST CSF 2.0 GV.RM-05 risk transfer; flags lapsed policies or renewal dates already passed, unmet MFA, EDR or immutable backup underwriting warranty attestations, uninsured gaps of $2,000,000 or more between the contractual liability cap and the aggregate limit, smaller uninsured gaps, unverified war exclusion carve-outs, missing FAR 52.228-5 certificates of insurance, renewals within 45 days, ransomware sublimits below 25% of the aggregate limit, breach notice windows longer than 72 hours and renewals within 46-90 days; returns per-policy uninsured gap, ransomware ratio, days to renewal, warranty drift count, compliance score and PASS/WARN/FAIL risk grade, summary KPIs, overall grade and prioritized remediation (?policy_tier=primary_cyber|excess_cyber|tech_eo|defense_special_risk|incident_retainer|saas_indemnity_pool&status=active|expiring|lapsed|under_review&warranty_drift_only=1|true|0|false&uninsured_gap_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getCyberInsuranceLiabilityAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon cyber insurance, contractual liability cap & underwriting warranty auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/data-rights-ip-audit": {
       "get": {
         "description": "Audits k_ip_data_rights assets for missing DFARS 252.227-7017 pre-award assertions, unverified restrictive marking legends, missing private-expense development evidence, copyleft open-source license conflicts, open DFARS 252.227-7037 government rights challenges, and expired or soon-expiring SBIR data rights protection; returns IP protection score, grade, IP forfeiture risk level, portfolio value, IP value at risk, marking compliant and pre-award 7017 percentages (?contract_id=&sbir_warn_days=180&format=md).",
