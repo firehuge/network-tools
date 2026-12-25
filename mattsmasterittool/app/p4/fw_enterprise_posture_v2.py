@@ -1,6 +1,6 @@
-"""Unified 19-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 25-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
-Aggregates all 19 MMIT multi-vendor network and firewall security auditors into a single
+Aggregates all 25 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
 a domain subset, or per-domain exports via `configs_by_domain`):
 1. Zero-Trust Micro-Segmentation (NIST SP 800-207)
@@ -52,6 +52,12 @@ from . import (
     fw_vpn_fips,
     fw_waf_api_shield,
     fw_wifi_wpa3,
+    fw_aaa_radius_tacacs,
+    fw_adc_loadbalancer,
+    fw_k8s_netpol_mesh,
+    fw_microseg_east_west,
+    fw_netflow_ndr,
+    fw_swg_egress_proxy,
     fw_ztna_remote_access,
 )
 from .apiq import ApiError
@@ -104,6 +110,12 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("wifi_wpa3", "Enterprise Wi-Fi & WPA3 (NIST 800-153)", lambda t, v: fw_wifi_wpa3.audit_wifi_wpa3(t, vendor=v), "wifi_score", "nist_wifi_ready"),
     ("ipv6_dualstack", "IPv6 & Dual-Stack (OMB M-21-07)", lambda t, v: fw_ipv6_dualstack.audit_ipv6_dualstack(t, vendor=v), "ipv6_score", "omb_m2107_ready"),
     ("mgmt_plane", "Management-Plane, SNMPv3 & OOB (DISA STIG)", lambda t, v: fw_mgmt_plane.audit_mgmt_plane(t, vendor=v), "mgmt_score", "stig_mgmt_ready"),
+    ("k8s_netpol_mesh", "Kubernetes NetworkPolicy & Service-Mesh mTLS (NSA/CISA)", lambda t, v: fw_k8s_netpol_mesh.audit_k8s_netpol_mesh(t), "k8s_net_score", "nsa_k8s_ready"),
+    ("adc_loadbalancer", "Load Balancer, ADC & Reverse-Proxy (NIST 800-52r2)", lambda t, v: fw_adc_loadbalancer.audit_adc_loadbalancer(t, vendor=v), "adc_score", "adc_hardened_ready"),
+    ("netflow_ndr", "NetFlow/IPFIX, SPAN/TAP & NDR Readiness (OMB M-21-31)", lambda t, v: fw_netflow_ndr.audit_netflow_ndr(t, vendor=v), "telemetry_score", "ndr_visibility_ready"),
+    ("swg_egress_proxy", "Secure Web Gateway & Egress Proxy (CISA TIC 3.0)", lambda t, v: fw_swg_egress_proxy.audit_swg_egress_proxy(t, vendor=v), "swg_score", "tic3_egress_ready"),
+    ("microseg_east_west", "East-West Microsegmentation (NIST 800-207 / ZTMM)", lambda t, v: fw_microseg_east_west.audit_microseg_east_west(t, vendor=v), "microseg_score", "zero_trust_ew_ready"),
+    ("aaa_radius_tacacs", "Network AAA, TACACS+, RadSec & 802.1X (DISA STIG)", lambda t, v: fw_aaa_radius_tacacs.audit_aaa_radius_tacacs(t, vendor=v), "aaa_score", "stig_aaa_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -116,7 +128,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 19 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 25 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 
@@ -184,7 +196,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 19-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 25-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -236,7 +248,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 19-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 25-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",

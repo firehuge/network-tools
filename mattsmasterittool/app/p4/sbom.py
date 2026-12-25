@@ -3671,3 +3671,243 @@ def api_pam_waiver_poam_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_pam_waiver_poam_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_endpoint_agent_hygiene(
+    cert_warn_days: int = 30,
+    max_risky_listeners: int = 0,
+) -> dict:
+    """NIST SP 800-53 CM-6/CM-7/SC-8/SC-12/SI-4 & CIS v8 Endpoint Agent Hygiene, Listeners, Local Certs & Remote Script Governance Auditor."""
+    import ipaddress
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    cert_warn_days = max(1, min(int(cert_warn_days or 30), 365))
+    max_risky_listeners = max(0, min(int(max_risky_listeners or 0), 100))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    def _is_wildcard_bind(addr: str) -> bool:
+        s = str(addr or "").strip().strip("[]")
+        if s in ("*", ""):
+            return True
+        try:
+            return ipaddress.ip_address(s).is_unspecified
+        except ValueError:
+            return False
+
+    RISKY_PORTS = {21, 23, 69, 111, 135, 139, 445, 512, 513, 514, 1433, 2375, 3306, 3389, 5432, 5900, 6379, 9200, 11211, 27017}
+
+    hygiene = _safe_rows(
+        "SELECT id, asset_id, kind, principal, detail, severity FROM agent_hygiene ORDER BY id"
+    )
+    listeners = _safe_rows(
+        "SELECT id, asset_id, proto, bind_addr, port, process_name, state FROM agent_listeners ORDER BY id"
+    )
+    certs = _safe_rows(
+        "SELECT id, asset_id, path, subject, issuer, not_after, days_left FROM agent_local_certs ORDER BY id"
+    )
+    jobs = _safe_rows(
+        "SELECT id, asset_id, script_slug, script_name, risk_tier, ticket_ref, status FROM agent_script_jobs ORDER BY id"
+    )
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Endpoint Hygiene Findings (CM-6 / AC-6 / CIS v8)
+    hygiene_high = 0
+    for h in hygiene:
+        sev = str(h.get("severity") or "info").strip().lower()
+        if sev in ("critical", "high"):
+            hygiene_high += 1
+            _add(
+                "critical" if sev == "critical" else "high",
+                "CM-6 / AC-6",
+                "AGENT_HYGIENE_HIGH_RISK",
+                f"asset-{h['asset_id']}:{h.get('kind')}",
+                f"Endpoint hygiene finding ({sev}) on asset #{h['asset_id']}: {h.get('kind')} principal='{h.get('principal')}' ({h.get('detail')}).",
+                "Remediate unauthorized local privilege, SSH key, or host hygiene drift on the endpoint.",
+            )
+
+    # 2. Listening Port Exposure (CM-7 / SC-7 / CIS 4.8)
+    risky_wildcard_listeners = 0
+    for li in listeners:
+        st = str(li.get("state") or "LISTEN").strip().upper()
+        port = int(li.get("port") or 0)
+        if st != "LISTEN" or port <= 0:
+            continue
+        if port in RISKY_PORTS and _is_wildcard_bind(li.get("bind_addr")):
+            risky_wildcard_listeners += 1
+            if risky_wildcard_listeners > max_risky_listeners:
+                _add(
+                    "critical" if port in (23, 2375, 6379, 27017, 11211) else "high",
+                    "CM-7 / SC-7",
+                    "AGENT_RISKY_WILDCARD_LISTENER",
+                    f"asset-{li['asset_id']}:{li.get('proto')}/{port}",
+                    f"Asset #{li['asset_id']} exposes {li.get('proto')}/{port} ({li.get('process_name') or 'unknown'}) on wildcard bind address.",
+                    "Bind service to loopback or management VLAN and restrict via host firewall.",
+                )
+
+    # 3. Local Endpoint Certificate Lifecycle (SC-8 / SC-12 / PCI-DSS 4.2)
+    certs_expired = 0
+    certs_expiring = 0
+    for ct in certs:
+        dl = ct.get("days_left")
+        if dl is None:
+            continue
+        dl_int = int(dl)
+        if dl_int < 0:
+            certs_expired += 1
+            _add(
+                "critical",
+                "SC-12 / SC-8",
+                "AGENT_LOCAL_CERT_EXPIRED",
+                f"asset-{ct['asset_id']}:{ct.get('path')}",
+                f"Local certificate '{ct.get('path')}' (subject '{ct.get('subject')}') on asset #{ct['asset_id']} expired {abs(dl_int)} day(s) ago.",
+                "Renew and redeploy certificate immediately via ACME/ACR or internal PKI.",
+            )
+        elif dl_int <= cert_warn_days:
+            certs_expiring += 1
+            _add(
+                "high",
+                "SC-12",
+                "AGENT_LOCAL_CERT_EXPIRING",
+                f"asset-{ct['asset_id']}:{ct.get('path')}",
+                f"Local certificate '{ct.get('path')}' on asset #{ct['asset_id']} expires in {dl_int} day(s) (threshold {cert_warn_days}d).",
+                "Schedule automated renewal before expiry.",
+            )
+
+    # 4. Remote Script Execution Governance (CM-3 / AU-6 / AC-6)
+    untracked_high_risk_scripts = 0
+    failed_scripts = 0
+    for jb in jobs:
+        tier = str(jb.get("risk_tier") or "read_only").strip().lower()
+        st = str(jb.get("status") or "").strip().lower()
+        tref = str(jb.get("ticket_ref") or "").strip()
+        if tier in ("remediation", "destructive", "high", "privileged") and not tref:
+            untracked_high_risk_scripts += 1
+            _add(
+                "high",
+                "CM-3 / AC-6",
+                "AGENT_SCRIPT_MISSING_TICKET",
+                f"asset-{jb['asset_id']}:{jb.get('script_slug')}",
+                f"High-risk remote script '{jb.get('script_name')}' (tier={tier}) ran on asset #{jb['asset_id']} with no change ticket_ref.",
+                "Require a change/incident ticket reference before approving privileged remote script jobs.",
+            )
+        if st in ("failed", "error", "timeout"):
+            failed_scripts += 1
+            _add(
+                "medium",
+                "SI-4 / AU-6",
+                "AGENT_SCRIPT_JOB_FAILED",
+                f"asset-{jb['asset_id']}:{jb.get('script_slug')}",
+                f"Remote script job '{jb.get('script_name')}' on asset #{jb['asset_id']} ended in status '{st}'.",
+                "Inspect script output logs and verify host state consistency.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 CM-3 / CM-6 / CM-7 / SC-8 / SC-12 / SI-4",
+            "CIS Controls v8 (4.8 / 5 / 12)",
+            "PCI-DSS 4.0 Req 2.2 & 4.2",
+        ],
+        "thresholds": {
+            "cert_warn_days": cert_warn_days,
+            "max_risky_listeners": max_risky_listeners,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "hygiene_total": len(hygiene),
+            "hygiene_high_risk": hygiene_high,
+            "listeners_total": len(listeners),
+            "risky_wildcard_listeners": risky_wildcard_listeners,
+            "local_certs_total": len(certs),
+            "local_certs_expired": certs_expired,
+            "local_certs_expiring": certs_expiring,
+            "script_jobs_total": len(jobs),
+            "scripts_missing_ticket": untracked_high_risk_scripts,
+            "scripts_failed": failed_scripts,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _endpoint_agent_hygiene_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Endpoint Agent Hygiene, Listeners, Local Certificates & Script Governance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Hygiene:** {s['hygiene_total']} records ({s['hygiene_high_risk']} high/critical)",
+        f"- **Listeners:** {s['listeners_total']} total ({s['risky_wildcard_listeners']} risky wildcard listeners)",
+        f"- **Local Certs:** {s['local_certs_total']} total ({s['local_certs_expired']} expired, {s['local_certs_expiring']} expiring soon)",
+        f"- **Remote Scripts:** {s['script_jobs_total']} jobs ({s['scripts_missing_ticket']} privileged without ticket, {s['scripts_failed']} failed)",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | CM-7/SC-12 | CLEAN | endpoints | Zero endpoint agent hygiene, listener, certificate, or script governance findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/endpoint-agent-hygiene-audit")
+def api_endpoint_agent_hygiene_audit(
+    request: Request,
+    cert_warn_days: int = 30,
+    max_risky_listeners: int = 0,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_endpoint_agent_hygiene(
+        cert_warn_days=cert_warn_days,
+        max_risky_listeners=max_risky_listeners,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_endpoint_agent_hygiene_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

@@ -450,9 +450,42 @@ CREATE TABLE IF NOT EXISTS k_contract_closeout_pkg (
 """
 
 
+CYBER_INCIDENT_SLA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cyber_incident_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    incident_code TEXT NOT NULL,
+    title TEXT NOT NULL,
+    regime TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'OPEN',
+    cui_involved INTEGER NOT NULL DEFAULT 0,
+    ransomware_payment_made INTEGER NOT NULL DEFAULT 0,
+    material_determination TEXT NOT NULL DEFAULT 'PENDING',
+    detected_at TEXT NOT NULL,
+    dibnet_reported_at TEXT,
+    dibnet_medium_assurance_cert_valid INTEGER NOT NULL DEFAULT 1,
+    forensic_media_preserved_days INTEGER NOT NULL DEFAULT 0,
+    dc3_malware_submitted INTEGER NOT NULL DEFAULT 0,
+    malware_isolated INTEGER NOT NULL DEFAULT 0,
+    cisa_reported_at TEXT,
+    sec_8k_filed_at TEXT,
+    materiality_decided_at TEXT,
+    subcontractor_flowdown_notified INTEGER NOT NULL DEFAULT 1,
+    affected_records_count INTEGER NOT NULL DEFAULT 0,
+    estimated_exposure_usd REAL NOT NULL DEFAULT 0,
+    notes TEXT,
+    created_at TEXT,
+    UNIQUE (org_id, incident_code)
+);
+"""
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(CYBER_INCIDENT_SLA_SCHEMA)
         c.executescript(CLOSEOUT_CLAIMS_SCHEMA)
         c.executescript(SUPPLY_ORIGIN_889_SCHEMA)
         c.executescript(IP_DATA_RIGHTS_SCHEMA)
@@ -9034,6 +9067,471 @@ def api_contracts_closeout_claims_audit(request: Request):
             render_closeout_claims_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-closeout-claims-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+CYBER_INCIDENT_REGIMES = ("DFARS_7012", "CIRCIA", "SEC_8K", "PII_PHI")
+
+
+CYBER_INCIDENT_STATUSES = ("OPEN", "CONTAINED", "CLOSED")
+
+
+DFARS_DIBNET_SLA_HOURS = 72.0
+
+
+DFARS_FORENSIC_MEDIA_MIN_DAYS = 90
+
+
+CIRCIA_RANSOMWARE_SLA_HOURS = 24.0
+
+
+CIRCIA_INCIDENT_SLA_HOURS = 72.0
+
+
+SEC_8K_SLA_BUSINESS_DAYS = 4
+
+
+SEC_8K_MATERIALITY_STALL_HOURS = 96.0
+
+
+CYBER_INCIDENT_REMEDIATION = {
+    "dfars_7012_72h_dibnet_sla_breached": ("Report the cyber incident to DoD through DIBNet immediately and document the late-report rationale with the contracting officer", "DFARS 252.204-7012(c)"),
+    "circia_24h_ransomware_payment_sla_breached": ("Report the ransomware payment to CISA immediately (24-hour CIRCIA ransomware payment window)", "CIRCIA 6 U.S.C. 681b"),
+    "sec_8k_item_105_4bd_sla_breached": ("File SEC Form 8-K Item 1.05 immediately with incident nature, scope, timing and material impact, and consult disclosure counsel", "SEC Form 8-K Item 1.05"),
+    "dibnet_medium_assurance_cert_invalid": ("Obtain or renew a DoD-approved Medium Assurance Certificate for the DIBNet reporting point of contact", "DFARS 252.204-7012(d)"),
+    "dfars_90d_forensic_media_preservation_gap": ("Preserve affected images and packet capture for at least 90 days from submission of the cyber incident report", "DFARS 252.204-7012(e)"),
+    "dc3_malware_submission_missing": ("Submit isolated malicious software to the DoD Cyber Crime Center (DC3) per the contracting officer instructions", "DFARS 252.204-7012(d)"),
+    "circia_72h_cisa_incident_sla_breached": ("Submit the CIRCIA substantial cyber incident report to CISA immediately (72-hour window)", "CIRCIA 6 U.S.C. 681b"),
+    "sec_8k_materiality_determination_stalled": ("Complete and document the materiality determination without unreasonable delay", "SEC Form 8-K Item 1.05"),
+    "subcontractor_flowdown_notification_missing": ("Notify affected subcontractors and confirm DFARS 252.204-7012 flowdown obligations are in place", "DFARS 252.204-7012(m)"),
+}
+
+
+_CYBER_INCIDENT_ORDER = list(CYBER_INCIDENT_REMEDIATION)
+
+
+_CYBER_INCIDENT_SLA_CODES = {
+    "dfars_7012_72h_dibnet_sla_breached", "circia_24h_ransomware_payment_sla_breached",
+    "circia_72h_cisa_incident_sla_breached", "sec_8k_item_105_4bd_sla_breached",
+}
+
+
+CYBER_INCIDENT_REFERENCES = [
+    {"citation": "DFARS 252.204-7012", "title": "Safeguarding of Unclassified Controlled Technical Information / Cyber Incident Reporting", "relevance": "Report cyber incidents affecting CUI to DoD via DIBNet within 72 hours, hold a valid Medium Assurance Certificate, preserve forensic media for 90 days, submit malware to DC3, and flow the clause down to subcontractors"},
+    {"citation": "CIRCIA 6 U.S.C. 681b", "title": "Cyber Incident Reporting for Critical Infrastructure Act of 2022", "relevance": "Report substantial cyber incidents to CISA within 72 hours and ransomware payments within 24 hours"},
+    {"citation": "SEC Release 33-11216 Form 8-K Item 1.05", "title": "Cybersecurity Risk Management, Strategy, Governance, and Incident Disclosure", "relevance": "Disclose a material cybersecurity incident on Form 8-K within four business days of determining it is material"},
+    {"citation": "NIST SP 800-61r3", "title": "Incident Response Recommendations and Considerations for Cybersecurity Risk Management", "relevance": "Prepare, detect, respond and restore practices that support timely incident reporting and evidence preservation"},
+]
+
+
+def ensure_cyber_incident_sla_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CYBER_INCIDENT_SLA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ci_int(v, default: int = 0) -> int:
+    try:
+        return int(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ci_parse_ts(v) -> dt.datetime | None:
+    """Parse YYYY-MM-DD, YYYY-MM-DDTHH:MM[:SS] or space-separated timestamps into a naive local datetime."""
+    s = str(v or "").strip()
+    if not s:
+        return None
+    s = s.replace(" ", "T", 1) if " " in s and "T" not in s else s
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        if len(s) == 10:
+            d0 = dt.date.fromisoformat(s)
+            return dt.datetime(d0.year, d0.month, d0.day)
+        x = dt.datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if x.tzinfo is not None:
+        x = x.astimezone().replace(tzinfo=None)
+    return x
+
+
+def _ci_hours(start: dt.datetime | None, end: dt.datetime | None) -> float | None:
+    if start is None or end is None:
+        return None
+    return (end - start).total_seconds() / 3600.0
+
+
+def _business_days_between(start_dt, end_dt) -> int:
+    """Count Monday-Friday days strictly after the start date up to and including the end date."""
+    if start_dt is None or end_dt is None:
+        return 0
+    start = start_dt.date() if isinstance(start_dt, dt.datetime) else start_dt
+    end = end_dt.date() if isinstance(end_dt, dt.datetime) else end_dt
+    if end <= start:
+        return 0
+    n = 0
+    d0 = start + dt.timedelta(days=1)
+    while d0 <= end:
+        if d0.weekday() < 5:
+            n += 1
+        d0 += dt.timedelta(days=1)
+    return n
+
+
+def _ci_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Critical \u2014 Reporting SLA Breach"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_cyber_incident_sla_audit(contract_id: int = 0, regime: str = "", status: str = "") -> dict:
+    """Audit cyber incident reporting SLAs: DFARS 252.204-7012 72-hour DIBNet, CIRCIA 72-hour incident and 24-hour ransomware payment, SEC Form 8-K Item 1.05 four-business-day materiality disclosure, and breach notification flowdown."""
+    ensure_cyber_incident_sla_table()
+    now_dt = dt.datetime.now()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    cid_filter = max(0, _ci_int(contract_id, 0))
+    regime_filter = str(regime or "").strip().upper()
+    if regime_filter not in CYBER_INCIDENT_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().upper()
+    if status_filter not in CYBER_INCIDENT_STATUSES:
+        status_filter = ""
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, incident_code, title, regime, severity, status, cui_involved, ransomware_payment_made, "
+        "material_determination, detected_at, dibnet_reported_at, dibnet_medium_assurance_cert_valid, forensic_media_preserved_days, "
+        "dc3_malware_submitted, malware_isolated, cisa_reported_at, sec_8k_filed_at, materiality_decided_at, "
+        "subcontractor_flowdown_notified, affected_records_count, estimated_exposure_usd, notes "
+        "FROM k_cyber_incident_reports ORDER BY detected_at, incident_code, id"
+    )
+    contracts = _safe_rows("SELECT id, name, contract_no, status FROM fin_customer_contracts")
+    cmap = {int(r["id"]): r for r in contracts}
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if regime_filter:
+        rows = [r for r in rows if str(r.get("regime") or "").strip().upper() == regime_filter]
+    if status_filter:
+        rows = [r for r in rows if str(r.get("status") or "OPEN").strip().upper() == status_filter]
+
+    def cinfo(cid):
+        if not cid:
+            return {"contract_no": "", "contract_name": "Enterprise (no contract)"}
+        c = cmap.get(cid) or {}
+        return {"contract_no": str(c.get("contract_no") or ""), "contract_name": str(c.get("name") or f"Contract #{cid}")}
+
+    findings: list[dict] = []
+    incidents: list[dict] = []
+    by_regime: dict[str, dict] = {}
+    by_contract: dict[int, dict] = {}
+    open_n = cui_n = 0
+    exposure_total = 0.0
+
+    for r in rows:
+        iid = int(r["id"])
+        cid = _ci_int(r.get("contract_id"), 0)
+        code_s = str(r.get("incident_code") or "").strip()
+        title = str(r.get("title") or "").strip() or code_s or f"Incident #{iid}"
+        reg = str(r.get("regime") or "").strip().upper()
+        sev = str(r.get("severity") or "").strip().upper()
+        st = str(r.get("status") or "OPEN").strip().upper()
+        cui = _ci_int(r.get("cui_involved"), 0) == 1
+        ransom = _ci_int(r.get("ransomware_payment_made"), 0) == 1
+        mat = str(r.get("material_determination") or "PENDING").strip().upper()
+        det = _ci_parse_ts(r.get("detected_at"))
+        dib = _ci_parse_ts(r.get("dibnet_reported_at"))
+        cert_ok = _ci_int(r.get("dibnet_medium_assurance_cert_valid"), 1) == 1
+        media_days = _ci_int(r.get("forensic_media_preserved_days"), 0)
+        dc3 = _ci_int(r.get("dc3_malware_submitted"), 0) == 1
+        malware = _ci_int(r.get("malware_isolated"), 0) == 1
+        cisa = _ci_parse_ts(r.get("cisa_reported_at"))
+        filed = _ci_parse_ts(r.get("sec_8k_filed_at"))
+        decided = _ci_parse_ts(r.get("materiality_decided_at"))
+        flow_ok = _ci_int(r.get("subcontractor_flowdown_notified"), 1) == 1
+        records = max(0, _ci_int(r.get("affected_records_count"), 0))
+        exposure = max(0.0, _safe_float(r.get("estimated_exposure_usd"), 0.0))
+        info = cinfo(cid)
+        label = f"{code_s} {title}".strip()
+        dfars_span = reg == "DFARS_7012" or cui
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail, clause):
+            f = {
+                "severity": severity, "code": fcode, "incident_id": iid, "incident_code": code_s, "title": title,
+                "regime": reg, "status": st, "contract_id": cid or None, "detail": detail, "clause": clause,
+                "estimated_exposure_usd": round(exposure, 2),
+            }
+            f.update(info)
+            findings.append(f)
+            row_findings.append(f)
+
+        if dfars_span and det is not None:
+            if dib is None:
+                elapsed = _ci_hours(det, now_dt)
+                if elapsed is not None and elapsed > DFARS_DIBNET_SLA_HOURS:
+                    add("CRITICAL", "dfars_7012_72h_dibnet_sla_breached",
+                        f"{label}: not reported to DIBNet {elapsed:.1f} hours after detection (72-hour DFARS 252.204-7012 window)",
+                        "DFARS 252.204-7012(c)")
+            else:
+                took = _ci_hours(det, dib)
+                if took is not None and took > DFARS_DIBNET_SLA_HOURS:
+                    add("CRITICAL", "dfars_7012_72h_dibnet_sla_breached",
+                        f"{label}: reported to DIBNet {took:.1f} hours after detection (72-hour DFARS 252.204-7012 window)",
+                        "DFARS 252.204-7012(c)")
+        if dfars_span and not cert_ok:
+            add("HIGH", "dibnet_medium_assurance_cert_invalid",
+                f"{label}: DIBNet Medium Assurance Certificate is missing or invalid, so the incident cannot be submitted to DIBNet",
+                "DFARS 252.204-7012(d)")
+        if dfars_span and media_days < DFARS_FORENSIC_MEDIA_MIN_DAYS:
+            add("HIGH", "dfars_90d_forensic_media_preservation_gap",
+                f"{label}: forensic media preserved for {media_days} days (DFARS 252.204-7012 requires at least 90 days)",
+                "DFARS 252.204-7012(e)")
+        if reg == "DFARS_7012" and malware and not dc3:
+            add("HIGH", "dc3_malware_submission_missing",
+                f"{label}: malicious software was isolated but not submitted to DC3",
+                "DFARS 252.204-7012(d)")
+
+        if ransom and det is not None:
+            if cisa is None:
+                elapsed = _ci_hours(det, now_dt)
+                if elapsed is not None and elapsed > CIRCIA_RANSOMWARE_SLA_HOURS:
+                    add("CRITICAL", "circia_24h_ransomware_payment_sla_breached",
+                        f"{label}: ransomware payment not reported to CISA {elapsed:.1f} hours after detection (24-hour CIRCIA window)",
+                        "CIRCIA 6 U.S.C. 681b")
+            else:
+                took = _ci_hours(det, cisa)
+                if took is not None and took > CIRCIA_RANSOMWARE_SLA_HOURS:
+                    add("CRITICAL", "circia_24h_ransomware_payment_sla_breached",
+                        f"{label}: ransomware payment reported to CISA {took:.1f} hours after detection (24-hour CIRCIA window)",
+                        "CIRCIA 6 U.S.C. 681b")
+        if reg == "CIRCIA" and not ransom and det is not None:
+            if cisa is None:
+                elapsed = _ci_hours(det, now_dt)
+                if elapsed is not None and elapsed > CIRCIA_INCIDENT_SLA_HOURS:
+                    add("HIGH", "circia_72h_cisa_incident_sla_breached",
+                        f"{label}: substantial cyber incident not reported to CISA {elapsed:.1f} hours after detection (72-hour CIRCIA window)",
+                        "CIRCIA 6 U.S.C. 681b")
+            else:
+                took = _ci_hours(det, cisa)
+                if took is not None and took > CIRCIA_INCIDENT_SLA_HOURS:
+                    add("HIGH", "circia_72h_cisa_incident_sla_breached",
+                        f"{label}: substantial cyber incident reported to CISA {took:.1f} hours after detection (72-hour CIRCIA window)",
+                        "CIRCIA 6 U.S.C. 681b")
+
+        if reg == "SEC_8K" and mat == "MATERIAL":
+            clock = decided or det
+            if clock is not None:
+                bd = _business_days_between(clock, filed or now_dt)
+                if bd > SEC_8K_SLA_BUSINESS_DAYS:
+                    state = "filed" if filed else "still unfiled"
+                    add("CRITICAL", "sec_8k_item_105_4bd_sla_breached",
+                        f"{label}: Form 8-K Item 1.05 {state} {bd} business days after the materiality determination (four-business-day SEC window)",
+                        "SEC Form 8-K Item 1.05")
+        if reg == "SEC_8K" and mat == "PENDING" and det is not None:
+            elapsed = _ci_hours(det, now_dt)
+            if elapsed is not None and elapsed > SEC_8K_MATERIALITY_STALL_HOURS:
+                add("HIGH", "sec_8k_materiality_determination_stalled",
+                    f"{label}: materiality determination still pending {elapsed:.1f} hours after detection (review expected within 96 hours)",
+                    "SEC Form 8-K Item 1.05")
+        if cid and not flow_ok:
+            add("MEDIUM", "subcontractor_flowdown_notification_missing",
+                f"{label}: subcontractors on the contract were not notified of the incident or flowdown obligations",
+                "DFARS 252.204-7012(m)")
+
+        if st != "CLOSED":
+            open_n += 1
+        if cui:
+            cui_n += 1
+        exposure_total += exposure
+        sla_hits = sum(1 for f in row_findings if f["code"] in _CYBER_INCIDENT_SLA_CODES)
+
+        br = by_regime.setdefault(reg or "UNKNOWN", {
+            "regime": reg or "UNKNOWN", "incidents": 0, "open_incidents": 0, "cui_incidents": 0, "sla_breaches_count": 0,
+            "estimated_exposure_usd": 0.0, "critical": 0, "high": 0, "medium": 0, "low": 0,
+        })
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None, **info, "incidents": 0, "open_incidents": 0, "cui_incidents": 0, "sla_breaches_count": 0,
+            "estimated_exposure_usd": 0.0, "critical": 0, "high": 0, "medium": 0, "low": 0,
+        })
+        for grp in (br, bc):
+            grp["incidents"] += 1
+            grp["open_incidents"] += 0 if st == "CLOSED" else 1
+            grp["cui_incidents"] += 1 if cui else 0
+            grp["sla_breaches_count"] += sla_hits
+            grp["estimated_exposure_usd"] += exposure
+            for f in row_findings:
+                k = f["severity"].lower()
+                if k in grp:
+                    grp[k] += 1
+
+        incidents.append({
+            "incident_id": iid, "org_id": _ci_int(r.get("org_id"), 0), "contract_id": cid or None, **info,
+            "incident_code": code_s, "title": title, "regime": reg, "severity": sev, "status": st,
+            "cui_involved": 1 if cui else 0, "ransomware_payment_made": 1 if ransom else 0,
+            "material_determination": mat,
+            "detected_at": str(r.get("detected_at") or ""),
+            "hours_since_detection": round(_ci_hours(det, now_dt), 2) if det is not None else None,
+            "dibnet_reported_at": str(r.get("dibnet_reported_at") or "") or None,
+            "dibnet_medium_assurance_cert_valid": 1 if cert_ok else 0,
+            "forensic_media_preserved_days": media_days,
+            "dc3_malware_submitted": 1 if dc3 else 0, "malware_isolated": 1 if malware else 0,
+            "cisa_reported_at": str(r.get("cisa_reported_at") or "") or None,
+            "sec_8k_filed_at": str(r.get("sec_8k_filed_at") or "") or None,
+            "materiality_decided_at": str(r.get("materiality_decided_at") or "") or None,
+            "subcontractor_flowdown_notified": 1 if flow_ok else 0,
+            "affected_records_count": records, "estimated_exposure_usd": round(exposure, 2),
+            "notes": str(r.get("notes") or ""),
+            "sla_breached": sla_hits > 0,
+            "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["incident_code"], f["incident_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low = sum(1 for f in findings if f["severity"] == "LOW")
+    sla_breaches = sum(1 for f in findings if f["code"] in _CYBER_INCIDENT_SLA_CODES)
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med - 1.0 * low)), 1)
+    grade = _letter_grade(score)
+    risk = _ci_risk_level(crit, high, med)
+
+    remediation = []
+    for fcode in _CYBER_INCIDENT_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = CYBER_INCIDENT_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "incidents": sorted({h["incident_code"] or h["title"] for h in hits}),
+                "estimated_exposure_usd": round(sum(h["estimated_exposure_usd"] for h in hits), 2),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    def finish(groups, key):
+        out = []
+        for g in sorted(groups.values(), key=key):
+            g["estimated_exposure_usd"] = round(g["estimated_exposure_usd"], 2)
+            g["score"] = round(max(0.0, min(100.0, 100.0 - 20.0 * g["critical"] - 10.0 * g["high"] - 4.0 * g["medium"] - 1.0 * g["low"])), 1)
+            g["grade"] = _letter_grade(g["score"])
+            out.append(g)
+        return out
+
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": cid_filter or None,
+        "regime_filter": regime_filter or None,
+        "status_filter": status_filter or None,
+        "summary": {
+            "total_incidents": len(rows),
+            "open_incidents": open_n,
+            "cui_incidents": cui_n,
+            "sla_breaches_count": sla_breaches,
+            "total_estimated_exposure_usd": round(exposure_total, 2),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+            "low_findings": low,
+            "score": score,
+            "grade": grade,
+            "risk_level": risk,
+        },
+        "by_regime": finish(by_regime, lambda g: g["regime"]),
+        "by_contract": finish(by_contract, lambda g: (g["contract_no"] or "", g["contract_name"])),
+        "incidents": incidents,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": CYBER_INCIDENT_REFERENCES,
+    }
+
+
+def _ci_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def render_cyber_incident_sla_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Executive Cyber Incident Reporting & Regulatory SLA Audit \u2014 Grade {s['grade']} ({s['score']}/100)",
+        "",
+        f"Generated: {rep['generated_at']}",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Total incidents | {s['total_incidents']} |",
+        f"| Open incidents | {s['open_incidents']} |",
+        f"| CUI incidents | {s['cui_incidents']} |",
+        f"| SLA breaches | {s['sla_breaches_count']} |",
+        f"| Total estimated exposure (USD) | {s['total_estimated_exposure_usd']:,.2f} |",
+        f"| Critical / High / Medium / Low findings | {s['critical_findings']} / {s['high_findings']} / {s['medium_findings']} / {s['low_findings']} |",
+        f"| Score | {s['score']} ({s['grade']}) |",
+        f"| Risk level | {s['risk_level']} |",
+        "",
+        "## By Regime",
+        "",
+        "| Regime | Incidents | Open | SLA breaches | Exposure (USD) | Critical | High | Medium |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for g in rep["by_regime"]:
+        lines.append(f"| {g['regime']} | {g['incidents']} | {g['open_incidents']} | {g['sla_breaches_count']} | {g['estimated_exposure_usd']:,.2f} | {g['critical']} | {g['high']} | {g['medium']} |")
+    if not rep["by_regime"]:
+        lines.append("| \u2014 | 0 | 0 | 0 | 0.00 | 0 | 0 | 0 |")
+    lines.extend(["", "## By Contract", "",
+                  "| Contract | Incidents | Open | SLA breaches | Exposure (USD) | Score | Grade |",
+                  "| --- | --- | --- | --- | --- | --- | --- |"])
+    for g in rep["by_contract"]:
+        lines.append(f"| {_ci_md(g['contract_no'] or g['contract_name'])} | {g['incidents']} | {g['open_incidents']} | {g['sla_breaches_count']} | {g['estimated_exposure_usd']:,.2f} | {g['score']} | {g['grade']} |")
+    lines.extend(["", "## Incidents", "",
+                  "| Incident | Title | Regime | Status | Detected | Exposure (USD) | Findings |",
+                  "| --- | --- | --- | --- | --- | --- | --- |"])
+    for i in rep["incidents"]:
+        lines.append(f"| {_ci_md(i['incident_code'])} | {_ci_md(i['title'])} | {i['regime']} | {i['status']} | {_ci_md(i['detected_at'])} | {i['estimated_exposure_usd']:,.2f} | {_ci_md(', '.join(i['finding_codes']) or 'None')} |")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.extend(["| Severity | Code | Incident | Contract | Detail | Clause |", "| --- | --- | --- | --- | --- | --- |"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_ci_md(f['incident_code'])} | {_ci_md(f['contract_no'] or f['contract_name'])} | {_ci_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Cyber incident reports meet the audited DFARS 252.204-7012, CIRCIA, SEC Form 8-K Item 1.05 and breach notification SLA checks.")
+    lines.extend(["", "## Remediation Checklist", ""])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References", ""])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cyber-incident-sla-audit")
+def api_contracts_cyber_incident_sla_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cyber_incident_sla_audit(contract_id=cid, regime=p.get("regime") or "", status=p.get("status") or "")
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cyber_incident_sla_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cyber-incident-sla-audit.md"'},
         )
     return JSONResponse(rep)
 

@@ -27188,6 +27188,74 @@
         ]
       }
     },
+    "/api/v1/contracts/cyber-incident-sla-audit": {
+      "get": {
+        "description": "Audits k_cyber_incident_reports for DFARS 252.204-7012 72-hour DIBNet reporting breaches, invalid DIBNet Medium Assurance Certificates, forensic media preserved under 90 days, missing DC3 malware submissions, CIRCIA 24-hour ransomware payment and 72-hour CISA incident reporting breaches, SEC Form 8-K Item 1.05 four-business-day filing breaches, stalled materiality determinations and missing subcontractor flowdown notifications; returns score, grade, risk level, SLA breach count and estimated exposure (?contract_id=&regime=DFARS_7012|CIRCIA|SEC_8K|PII_PHI&status=OPEN|CONTAINED|CLOSED&format=md).",
+        "operationId": "getCyberIncidentSlaAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DFARS 252.204-7012 (72-hour DIBNet), CIRCIA/CISA (72-hour incident / 24-hour ransomware), SEC Form 8-K Item 1.05 (4-business-day materiality) & breach notification SLA auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/data-rights-ip-audit": {
       "get": {
         "description": "Audits k_ip_data_rights assets for missing DFARS 252.227-7017 pre-award assertions, unverified restrictive marking legends, missing private-expense development evidence, copyleft open-source license conflicts, open DFARS 252.227-7037 government rights challenges, and expired or soon-expiring SBIR data rights protection; returns IP protection score, grade, IP forfeiture risk level, portfolio value, IP value at risk, marking compliant and pre-award 7017 percentages (?contract_id=&sbir_warn_days=180&format=md).",
@@ -49563,7 +49631,7 @@
     },
     "/api/v1/network/enterprise-posture/audit": {
       "post": {
-        "description": "Aggregates up to 19 multi-vendor network and firewall security auditors (Segmentation, FIPS VPN, NAT, Hygiene, HA/DR, SIEM, BGP, PDNS, TLS, L2/NAC, DDoS, SD-WAN, WAF, ZTNA, Cloud VPC/SG, OT/ICS Purdue, Wi-Fi WPA3, IPv6, and Mgmt-Plane) into a single boardroom posture index.",
+        "description": "Aggregates up to 25 multi-vendor network and firewall security auditors (Segmentation, FIPS VPN, NAT, Hygiene, HA/DR, SIEM, BGP, PDNS, TLS, L2/NAC, DDoS, SD-WAN, WAF, ZTNA, Cloud VPC/SG, OT/ICS Purdue, Wi-Fi WPA3, IPv6, and Mgmt-Plane) into a single boardroom posture index.",
         "operationId": "auditEnterpriseNetworkPosture",
         "parameters": [],
         "responses": {
@@ -49658,7 +49726,7 @@
             "bearer": []
           }
         ],
-        "summary": "Unified 19-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index",
+        "summary": "Unified 25-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index",
         "tags": [
           "Firewall"
         ]
@@ -71900,6 +71968,101 @@
           }
         ],
         "summary": "Get Google deps.dev v3 multi-ecosystem package metadata & supply-chain cache",
+        "tags": [
+          "SBOM"
+        ]
+      }
+    },
+    "/api/v1/sbom/endpoint-agent-hygiene-audit": {
+      "get": {
+        "operationId": "auditEndpointAgentHygiene",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cert_warn_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_risky_listeners",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Endpoint Agent Hygiene, Risky Wildcard Listeners, Local Cert Expiry & Remote Script Governance (NIST CM-6/CM-7/SC-12/SI-4, CIS v8)",
         "tags": [
           "SBOM"
         ]
