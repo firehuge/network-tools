@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 11.4.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise PCI-DSS v4.0.1 Merchant & Service-Provider AoC Auditor (`v1110-pci-dss-v4-merchant-aoc-audit`):**
+  - Added PCI-DSS v4.0.1 Merchant & Service-Provider Attestation of Compliance (AoC), Quarterly ASV Scan, CDE Segmentation & Req 6.4.3 / 11.6.1 Payment-Page Script Integrity Auditor (`GET /api/v1/contracts/pci-dss-v4-merchant-aoc-audit` + `?format=md`, IDs + crosswalks only), backed by `k_pci_dss_v4_environments` and demo seed data.
+
 ## 11.3.0-beta.1 (2026-12-25)
 
 ### Highlights (260 Combined Posture Domains & Pillars — 100 Network + 160 Server)

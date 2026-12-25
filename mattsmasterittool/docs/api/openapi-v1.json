@@ -40945,6 +40945,74 @@
         ]
       }
     },
+    "/api/v1/contracts/pci-dss-v4-merchant-aoc-audit": {
+      "get": {
+        "description": "Audits k_pci_dss_v4_environments against PCI DSS v4.0.1 requirement identifiers Req 6.4.3 payment page script inventory, Req 8.4.2 multi-factor authentication for all cardholder data environment access, Req 11.3.2 quarterly external Approved Scanning Vendor scans, Req 11.4.6 segmentation testing and Req 11.6.1 payment page change and tamper detection, plus Attestation of Compliance (AoC) currency; flags an expired, missing or invalid AoC, a failed ASV scan, missing MFA for all cardholder data environment access, unverified cardholder data environment segmentation, a missing or overdue (>90 days) quarterly ASV scan, a missing or overdue segmentation test (>180 days for service providers, >365 days for merchant and SAQ tiers), a missing payment page script inventory, missing payment page tamper detection, card data neither tokenized nor protected by point-to-point encryption, open QSA remediation items and an AoC expiring within 60 days; returns per-environment days to AoC expiry, days since ASV scan and segmentation test, compliance score and computed pass/warn/fail status, summary KPIs, overall score, overall letter grade A-F, PCI AoC readiness and prioritized remediation (?merchant_level=level1_merchant|level2_merchant|level1_service_provider|level2_service_provider|saq_a_ep|saq_d&status=pass|warn|fail&expired_aoc_only=1|true|0|false&asv_overdue_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getPciDssV4MerchantAocAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "PCI DSS v4 Merchant & Service-Provider Cardholder Data Environment, AoC, ASV Scan & Segmentation auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/privacy-data-governance-audit": {
       "get": {
         "description": "Audits k_privacy_data_systems against OMB M-03-22 privacy impact assessments, Privacy Act of 1974 system of records notices, NIST Privacy Framework 1.0 / SP 800-53 PT-2/PT-3/PM-25, HIPAA Privacy/Security Rule business associate agreements and PHI safeguards, GDPR Art. 30 records of processing and Art. 46 transfer mechanisms, CCPA/CPRA 45-day data subject request SLAs, data residency and retention / auto-purge rules; flags missing or expired PIAs, missing or pending SORNs, missing HIPAA BAAs, unapproved cross-border transfers, non-compliant residency, outdated RoPA, DSAR SLA breaches and retention or auto-purge gaps; returns per-system compliance score and PASS/WARN/FAIL risk grade, summary KPIs, overall portfolio score and prioritized remediation (?classification=CUI_PII|HIPAA_PHI|GDPR_SPECIAL|COMMERCIAL_PII|FEDERAL_SORN&status=PASS|WARN|FAIL|approved|expired|missing|pending|published|not_required&residency_only=1|true|0|false&contract_id=&format=md).",

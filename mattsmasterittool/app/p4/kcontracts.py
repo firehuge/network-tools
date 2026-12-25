@@ -545,6 +545,7 @@ def migrate():
         c.executescript(CLOUD_EXIT_SCHEMA)
         c.executescript(SOX_ITGC_SCHEMA)
         c.executescript(HIPAA_BAA_SCHEMA)
+        c.executescript(PCI_DSS_V4_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -19085,5 +19086,407 @@ def api_contracts_hipaa_hitech_baa_phi_audit(request: Request):
             render_hipaa_hitech_baa_phi_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-hipaa-hitech-baa-phi-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+PCI_DSS_V4_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_pci_dss_v4_environments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    env_code TEXT NOT NULL,
+    env_name TEXT NOT NULL,
+    merchant_level TEXT NOT NULL DEFAULT 'level1_merchant',
+    qsa_firm TEXT,
+    aoc_signed_date TEXT,
+    aoc_expiry_date TEXT,
+    pan_tokenized_or_p2pe INTEGER NOT NULL DEFAULT 1,
+    cde_segmented_verified INTEGER NOT NULL DEFAULT 1,
+    last_seg_test_date TEXT,
+    last_asv_scan_date TEXT,
+    asv_scan_passed INTEGER NOT NULL DEFAULT 1,
+    req_6_4_3_script_inventory INTEGER NOT NULL DEFAULT 1,
+    req_11_6_1_tamper_monitor INTEGER NOT NULL DEFAULT 1,
+    mfa_all_cde_access INTEGER NOT NULL DEFAULT 1,
+    open_qsa_remediation_items INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pass',
+    remediation_note TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+PCI_DSS_V4_LEVELS = (
+    "level1_merchant", "level2_merchant", "level1_service_provider", "level2_service_provider", "saq_a_ep", "saq_d",
+)
+
+
+PCI_DSS_V4_SERVICE_PROVIDERS = ("level1_service_provider", "level2_service_provider")
+
+
+PCI_DSS_V4_STATUSES = ("pass", "warn", "fail")
+
+
+PCI_DSS_V4_ASV_MAX_DAYS = 90
+
+
+PCI_DSS_V4_SEG_SP_MAX_DAYS = 180
+
+
+PCI_DSS_V4_SEG_MERCHANT_MAX_DAYS = 365
+
+
+PCI_DSS_V4_AOC_RENEWAL_DAYS = 60
+
+
+PCI_DSS_V4_REFERENCES = [
+    {"citation": "PCI DSS v4.0.1 Req 6.4.3", "title": "Payment page script inventory and authorization", "relevance": "Scripts loaded and executed in the consumer browser on payment pages are inventoried, authorized and integrity-assured"},
+    {"citation": "PCI DSS v4.0.1 Req 8.4.2", "title": "Multi-factor authentication for all cardholder data environment access", "relevance": "MFA is implemented for all access into the cardholder data environment"},
+    {"citation": "PCI DSS v4.0.1 Req 11.3.2", "title": "Quarterly external vulnerability scans by an Approved Scanning Vendor", "relevance": "External vulnerability scans run at least once every three months and after significant change, performed by an ASV, with passing results"},
+    {"citation": "PCI DSS v4.0.1 Req 11.4.6", "title": "Segmentation penetration testing for service providers", "relevance": "Service providers using segmentation confirm segmentation controls at least once every six months and after changes; merchants commonly test segmentation at least annually"},
+    {"citation": "PCI DSS v4.0.1 Req 11.6.1", "title": "Payment page change and tamper detection", "relevance": "A change- and tamper-detection mechanism alerts personnel to unauthorized modification of HTTP headers and payment page contents"},
+    {"citation": "PCI DSS v4.0.1 Attestation of Compliance (AoC)", "title": "Current signed attestation", "relevance": "Merchants and service providers keep a current signed AoC from a Qualified Security Assessor or a completed self-assessment, renewed at least annually"},
+]
+
+
+PCI_DSS_V4_REMEDIATION = {
+    "aoc_expired_or_missing": ("Renew the assessment, obtain a signed current Attestation of Compliance and record the signed and expiry dates", "PCI DSS v4.0.1 Attestation of Compliance (AoC)"),
+    "asv_scan_failed": ("Remediate the failing external vulnerabilities, rescan with the Approved Scanning Vendor and retain the passing scan report", "PCI DSS v4.0.1 Req 11.3.2"),
+    "mfa_cde_gap": ("Enforce multi-factor authentication for every user and administrator path into the cardholder data environment", "PCI DSS v4.0.1 Req 8.4.2"),
+    "cde_segmentation_unverified": ("Validate cardholder data environment segmentation with testing and document the verified boundary before relying on scope reduction", "PCI DSS v4.0.1 Req 11.4.6"),
+    "asv_scan_overdue": ("Run the quarterly external Approved Scanning Vendor scan and record the scan date; repeat at least every 90 days", "PCI DSS v4.0.1 Req 11.3.2"),
+    "segmentation_test_overdue": ("Repeat segmentation testing (every 180 days for service providers, every 365 days for merchants and SAQ tiers) and record the test date", "PCI DSS v4.0.1 Req 11.4.6"),
+    "script_inventory_missing": ("Build and maintain the payment page script inventory with written authorization and integrity assurance for each script", "PCI DSS v4.0.1 Req 6.4.3"),
+    "tamper_monitor_missing": ("Deploy change and tamper detection for payment page headers and contents, alerting at least weekly", "PCI DSS v4.0.1 Req 11.6.1"),
+    "pan_not_tokenized": ("Reduce stored primary account number exposure with tokenization or a validated point-to-point encryption solution", "PCI DSS v4.0.1 Attestation of Compliance (AoC)"),
+    "open_qsa_remediation_items": ("Close open QSA remediation items with evidence and confirm closure with the assessor before the next assessment", "PCI DSS v4.0.1 Attestation of Compliance (AoC)"),
+    "aoc_expiring_soon": ("Schedule the reassessment so the renewed Attestation of Compliance is signed before the current one expires within 60 days", "PCI DSS v4.0.1 Attestation of Compliance (AoC)"),
+}
+
+
+PCI_DSS_V4_ORDER = list(PCI_DSS_V4_REMEDIATION)
+
+
+def ensure_pci_dss_v4_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(PCI_DSS_V4_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pci_dss_v4_status(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "fail"
+    if high > 0 or score < 85.0:
+        return "warn"
+    return "pass"
+
+
+def _pci_dss_v4_letter(score: float) -> str:
+    if score < 60.0:
+        return "F"
+    if score < 70.0:
+        return "D"
+    if score < 80.0:
+        return "C"
+    if score < 90.0:
+        return "B"
+    return "A"
+
+
+def _pci_dss_v4_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_pci_dss_v4_merchant_aoc_audit(merchant_level: str = "", status: str = "", expired_aoc_only=None, asv_overdue_only=None, contract_id: int = 0) -> dict:
+    """Audit PCI DSS v4 merchant and service-provider cardholder data environments and AoC readiness."""
+    ensure_pci_dss_v4_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    level_filter = str(merchant_level or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if level_filter not in PCI_DSS_V4_LEVELS:
+        level_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in PCI_DSS_V4_STATUSES:
+        status_filter = ""
+    expired_filter = _vt_bool_filter(expired_aoc_only) == 1
+    asv_filter = _vt_bool_filter(asv_overdue_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, env_code, env_name, merchant_level, qsa_firm, aoc_signed_date, aoc_expiry_date, "
+        "pan_tokenized_or_p2pe, cde_segmented_verified, last_seg_test_date, last_asv_scan_date, asv_scan_passed, "
+        "req_6_4_3_script_inventory, req_11_6_1_tamper_monitor, mfa_all_cde_access, open_qsa_remediation_items, "
+        "status, remediation_note, updated_at FROM k_pci_dss_v4_environments ORDER BY env_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if level_filter:
+        rows = [r for r in rows if str(r.get("merchant_level") or "").strip().lower() == level_filter]
+
+    findings: list[dict] = []
+    envs: list[dict] = []
+
+    for r in rows:
+        eid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("env_code") or "").strip()
+        name = str(r.get("env_name") or "").strip()
+        level = str(r.get("merchant_level") or "").strip().lower()
+        tokenized = 1 if _bcp_flag(r.get("pan_tokenized_or_p2pe"), 1) else 0
+        segmented = 1 if _bcp_flag(r.get("cde_segmented_verified"), 1) else 0
+        asv_passed = 1 if _bcp_flag(r.get("asv_scan_passed"), 1) else 0
+        scripts = 1 if _bcp_flag(r.get("req_6_4_3_script_inventory"), 1) else 0
+        tamper = 1 if _bcp_flag(r.get("req_11_6_1_tamper_monitor"), 1) else 0
+        mfa = 1 if _bcp_flag(r.get("mfa_all_cde_access"), 1) else 0
+        open_items = max(0, _ci_int(r.get("open_qsa_remediation_items"), 0))
+
+        expiry_raw = str(r.get("aoc_expiry_date") or "").strip()
+        expiry = _vt_date(expiry_raw)
+        days_to_expiry = (expiry - today).days if expiry is not None else None
+        aoc_expired = expiry is None or expiry < today
+        aoc_expiring = (not aoc_expired) and days_to_expiry is not None and days_to_expiry <= PCI_DSS_V4_AOC_RENEWAL_DAYS
+
+        asv_raw = str(r.get("last_asv_scan_date") or "").strip()
+        asv_date = _vt_date(asv_raw)
+        days_since_asv = max(0, (today - asv_date).days) if asv_date is not None else None
+        asv_overdue = days_since_asv is None or days_since_asv > PCI_DSS_V4_ASV_MAX_DAYS
+
+        seg_raw = str(r.get("last_seg_test_date") or "").strip()
+        seg_date = _vt_date(seg_raw)
+        days_since_seg = max(0, (today - seg_date).days) if seg_date is not None else None
+        seg_limit = PCI_DSS_V4_SEG_SP_MAX_DAYS if level in PCI_DSS_V4_SERVICE_PROVIDERS else PCI_DSS_V4_SEG_MERCHANT_MAX_DAYS
+        seg_overdue = days_since_seg is None or days_since_seg > seg_limit
+
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "env_id": eid, "env_code": code, "env_name": name,
+                "merchant_level": level, "contract_id": cid or None, "detail": detail,
+                "clause": PCI_DSS_V4_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if aoc_expired:
+            why = "missing or invalid" if expiry is None else f"expired on {expiry.isoformat()}"
+            add("CRITICAL", "aoc_expired_or_missing", f"{label}: Attestation of Compliance expiry date is {why}")
+        if not asv_passed:
+            add("CRITICAL", "asv_scan_failed", f"{label}: latest external Approved Scanning Vendor scan did not pass")
+        if not mfa:
+            add("CRITICAL", "mfa_cde_gap", f"{label}: multi-factor authentication is not enforced for all cardholder data environment access (Req 8.4.2)")
+        if not segmented:
+            add("CRITICAL", "cde_segmentation_unverified", f"{label}: cardholder data environment segmentation is not verified")
+
+        if asv_overdue:
+            age = f"{days_since_asv} days old" if days_since_asv is not None else "missing or invalid"
+            add("HIGH", "asv_scan_overdue", f"{label}: last quarterly ASV scan is {age}; missing or older than 90 days (Req 11.3.2)")
+        if seg_overdue:
+            age = f"{days_since_seg} days old" if days_since_seg is not None else "missing or invalid"
+            add("HIGH", "segmentation_test_overdue", f"{label}: last segmentation test is {age}; missing or older than {seg_limit} days (Req 11.4.6)")
+        if not scripts:
+            add("HIGH", "script_inventory_missing", f"{label}: payment page script inventory and authorization not maintained (Req 6.4.3)")
+        if not tamper:
+            add("HIGH", "tamper_monitor_missing", f"{label}: payment page change and tamper detection not in place (Req 11.6.1)")
+
+        if not tokenized:
+            add("MEDIUM", "pan_not_tokenized", f"{label}: primary account numbers are neither tokenized nor protected by point-to-point encryption")
+        if open_items > 0:
+            add("MEDIUM", "open_qsa_remediation_items", f"{label}: {open_items} open QSA remediation item(s)")
+        if aoc_expiring:
+            add("MEDIUM", "aoc_expiring_soon", f"{label}: Attestation of Compliance expires in {days_to_expiry} day(s), within 60 days")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        computed = _pci_dss_v4_status(score, crit, high)
+
+        envs.append({
+            "env_id": eid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "env_code": code, "env_name": name, "merchant_level": level,
+            "qsa_firm": str(r.get("qsa_firm") or "").strip(),
+            "aoc_signed_date": str(r.get("aoc_signed_date") or "").strip() or None,
+            "aoc_expiry_date": expiry_raw or None, "days_to_aoc_expiry": days_to_expiry,
+            "aoc_expired": bool(aoc_expired), "aoc_expiring_soon": bool(aoc_expiring),
+            "pan_tokenized_or_p2pe": tokenized, "cde_segmented_verified": segmented,
+            "last_seg_test_date": seg_raw or None, "days_since_seg_test": days_since_seg,
+            "segmentation_test_max_days": seg_limit, "segmentation_test_overdue": bool(seg_overdue),
+            "last_asv_scan_date": asv_raw or None, "days_since_asv_scan": days_since_asv,
+            "asv_scan_overdue": bool(asv_overdue), "asv_scan_passed": asv_passed,
+            "req_6_4_3_script_inventory": scripts, "req_11_6_1_tamper_monitor": tamper,
+            "mfa_all_cde_access": mfa, "open_qsa_remediation_items": open_items,
+            "recorded_status": str(r.get("status") or "").strip().lower() or None,
+            "remediation_note": str(r.get("remediation_note") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "status": computed,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if status_filter:
+        envs = [x for x in envs if x["status"] == status_filter]
+    if expired_filter:
+        envs = [x for x in envs if x["aoc_expired"]]
+    if asv_filter:
+        envs = [x for x in envs if x["asv_scan_overdue"]]
+    keep = {x["env_id"] for x in envs}
+    findings = [f for f in findings if f["env_id"] in keep]
+    status_by_id = {x["env_id"]: x["status"] for x in envs}
+    for f in findings:
+        f["status"] = status_by_id[f["env_id"]]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["env_code"], f["env_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    n = len(envs)
+    overall_score = round(sum(x["compliance_score"] for x in envs) / n, 1) if n else 100.0
+    overall_grade = _pci_dss_v4_letter(overall_score)
+    ready = n > 0 and crit == 0 and high == 0 and med == 0
+
+    remediation = []
+    for fcode in PCI_DSS_V4_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = PCI_DSS_V4_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "environments": sorted({h["env_code"] or h["env_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "merchant_level": level_filter or None,
+            "status": status_filter or None,
+            "expired_aoc_only": expired_filter,
+            "asv_overdue_only": asv_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_environments": n,
+            "pass_count": sum(1 for x in envs if x["status"] == "pass"),
+            "warn_count": sum(1 for x in envs if x["status"] == "warn"),
+            "fail_count": sum(1 for x in envs if x["status"] == "fail"),
+            "expired_aoc_count": sum(1 for x in envs if x["aoc_expired"]),
+            "failed_or_overdue_asv_count": sum(1 for x in envs if x["asv_scan_passed"] == 0 or x["asv_scan_overdue"]),
+            "unsegmented_cde_count": sum(1 for x in envs if x["cde_segmented_verified"] == 0),
+            "script_integrity_gap_count": sum(1 for x in envs if x["req_6_4_3_script_inventory"] == 0 or x["req_11_6_1_tamper_monitor"] == 0),
+            "mfa_gap_count": sum(1 for x in envs if x["mfa_all_cde_access"] == 0),
+            "open_qsa_items_total": sum(x["open_qsa_remediation_items"] for x in envs),
+            "overall_score": overall_score,
+            "overall_grade": overall_grade,
+            "pci_aoc_ready": bool(ready),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "environments": envs,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "counts are clamped to zero when negative; flags are read as 1 or 0",
+            "aoc_expired is true when aoc_expiry_date is missing or invalid, or earlier than local date.today(); an expiry on local date.today() is still current",
+            "aoc_expiring_soon is true when the AoC is current and expires within 60 days of local date.today()",
+            "days_since_asv_scan and days_since_seg_test = local date.today() - recorded date, or null when missing or invalid; future dates are clamped to 0",
+            "asv_scan_overdue is true when last_asv_scan_date is missing or invalid, or more than 90 days before local date.today() (Req 11.3.2)",
+            "segmentation_test_overdue is true when last_seg_test_date is missing or invalid, or older than 180 days for level1_service_provider and level2_service_provider (Req 11.4.6), or older than 365 days for merchant and SAQ tiers",
+            "status is computed from findings: fail if any critical or compliance_score < 60, warn if any high or compliance_score < 85, else pass; the status filter uses the computed status",
+            "expired_aoc_only keeps environments with an expired, missing or invalid AoC; asv_overdue_only keeps environments whose last ASV scan is missing, invalid or older than 90 days",
+            "compliance_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); overall_score is the average compliance_score of the filtered environments (100 when none)",
+            "overall_grade: F if overall_score < 60, D if < 70, C if < 80, B if < 90, else A",
+            "pci_aoc_ready is true only when at least one environment is in scope and there are no critical, high or medium findings",
+        ],
+        "standards_references": [dict(x) for x in PCI_DSS_V4_REFERENCES],
+    }
+
+
+def render_pci_dss_v4_merchant_aoc_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive PCI DSS v4 Merchant & Service-Provider AoC Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Environments in scope: {s['total_environments']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall score: {s['overall_score']} / 100, overall grade: {s['overall_grade']}",
+        f"- PCI AoC ready: {'yes' if s['pci_aoc_ready'] else 'no'}",
+        f"- Expired or missing AoCs: {s['expired_aoc_count']}",
+        f"- Failed or overdue ASV scans: {s['failed_or_overdue_asv_count']}",
+        f"- Unverified CDE segmentation: {s['unsegmented_cde_count']}",
+        f"- Payment page script integrity gaps: {s['script_integrity_gap_count']}",
+        f"- MFA gaps for CDE access: {s['mfa_gap_count']}",
+        f"- Open QSA remediation items: {s['open_qsa_items_total']}",
+        f"- Findings: critical {s['critical_findings']}, high {s['high_findings']}, medium {s['medium_findings']}",
+        "",
+        "## Environments",
+        "",
+    ]
+    if rep["environments"]:
+        lines.append("| Environment | Name | Level | Status | Score | AoC expiry | ASV passed | ASV overdue | Segmentation verified | Seg test overdue | MFA | Open QSA items |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["environments"]:
+            lines.append(
+                f"| {_pci_dss_v4_md(x['env_code'])} | {_pci_dss_v4_md(x['env_name'])} | {x['merchant_level']} | {x['status']} | {x['compliance_score']} | "
+                f"{x['aoc_expiry_date'] or '-'} | {x['asv_scan_passed']} | {'yes' if x['asv_scan_overdue'] else 'no'} | {x['cde_segmented_verified']} | "
+                f"{'yes' if x['segmentation_test_overdue'] else 'no'} | {x['mfa_all_cde_access']} | {x['open_qsa_remediation_items']} |"
+            )
+    else:
+        lines.append("No cardholder data environments in scope.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Environment | Level | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_pci_dss_v4_md(f['env_code'])} | {f['merchant_level']} | {_pci_dss_v4_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Environments meet the audited AoC currency, ASV scan, MFA, segmentation, segmentation test cadence, payment page script and tamper monitoring, tokenization and QSA remediation checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** - {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/pci-dss-v4-merchant-aoc-audit")
+def api_contracts_pci_dss_v4_merchant_aoc_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_pci_dss_v4_merchant_aoc_audit(
+        merchant_level=p.get("merchant_level") or "", status=p.get("status") or "",
+        expired_aoc_only=p.get("expired_aoc_only"), asv_overdue_only=p.get("asv_overdue_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_pci_dss_v4_merchant_aoc_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-pci-dss-v4-merchant-aoc-audit.md"'},
         )
     return JSONResponse(rep)
