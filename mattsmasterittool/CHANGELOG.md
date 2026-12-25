@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 3.8.0-beta.1 (2026-12-25)
+- Hit the **50-Domain Unified Enterprise Network & Firewall Security Posture Index** milestone (`fw_enterprise_posture_v2.py`, folding `post_quantum_tls_vpn` & `zero_trust_segmentation_policy` alongside `ssl_vpn_edge`).
+
 ## 3.7.0-beta.1 (2026-12-25)
 - Added **NIST AI RMF 1.0 / OMB M-24-10 / ISO 42001 & Shadow-AI Governance Auditor** (`GET /api/v1/contracts/ai-governance-rmf-audit` JSON + MD).
 - Added **SIEM / Syslog Forwarding Auditor** and hit the **30-Pillar Unified Enterprise Server Posture Index** milestone.
