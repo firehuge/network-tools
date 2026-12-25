@@ -575,6 +575,7 @@ def migrate():
         _ensure_sam_license_defense_columns(c)
         c.executescript(AI_RMF_ISO42001_SCHEMA)
         c.executescript(MA_CYBER_DILIGENCE_SCHEMA)
+        c.executescript(LEGAL_HOLD_MATTERS_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -31989,5 +31990,293 @@ def api_contracts_ma_it_cyber_due_diligence_audit(request: Request):
             render_ma_it_cyber_due_diligence_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-ma-it-cyber-due-diligence-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+# ---------------- v16.10 legal-hold preservation, spoliation-risk & WORM retention compliance ----------------
+
+LEGAL_HOLD_MATTERS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_legal_hold_matters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    matter_code TEXT NOT NULL,
+    matter_name TEXT NOT NULL,
+    matter_type TEXT NOT NULL DEFAULT 'litigation',
+    custodian_count INTEGER NOT NULL DEFAULT 0,
+    acknowledged_custodians INTEGER NOT NULL DEFAULT 0,
+    auto_delete_suspended INTEGER NOT NULL DEFAULT 0,
+    worm_immutable_lock_enabled INTEGER NOT NULL DEFAULT 0,
+    ephemeral_chat_archived INTEGER NOT NULL DEFAULT 0,
+    last_reminder_date TEXT,
+    spoliation_alerts_open INTEGER NOT NULL DEFAULT 0,
+    counsel_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, matter_code)
+);
+"""
+
+
+LEGAL_HOLD_MATTER_TYPES = ("litigation", "regulatory_inquiry", "sec_finra_books", "far_contract_records", "internal_investigation")
+
+
+LEGAL_HOLD_STATUSES = ("pass", "warn", "fail")
+
+
+LEGAL_HOLD_REMINDER_MAX_DAYS = 180
+
+
+LEGAL_HOLD_CROSSWALK_IDS = [
+    "FRCP-Rule-37e-ESI",
+    "SEC-Rule-17a-4f-WORM",
+    "FINRA-Rule-4511",
+    "FAR-4.7-Contractor-Records",
+    "DOJ-Ephemeral-Messaging",
+]
+
+
+def ensure_legal_hold_matters_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(LEGAL_HOLD_MATTERS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _legal_hold_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_legal_hold_worm_retention_audit(matter_type: str = "", status: str = "", auto_delete_suspended=None,
+                                          worm_immutable_lock_enabled=None, has_spoliation_alerts=None, q: str = "") -> dict:
+    """Audit enterprise, GovCon and FinServ legal-hold matters for ESI preservation, spoliation risk and WORM retention (FRCP Rule 37(e) ESI preservation, SEC Rule 17a-4(f) WORM / audit-trail immutability, FINRA Rule 4511 books and records, FAR 4.7 contractor records retention and DOJ off-channel / ephemeral messaging guidance): unresolved ESI spoliation alerts, mailbox and chat auto-purge policies still active for held custodians, missing WORM immutable retention locks, unacknowledged custodian hold notices, unarchived ephemeral messaging and overdue custodian hold reminders."""
+    ensure_legal_hold_matters_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    type_filter = str(matter_type or "").strip().lower().replace("-", "_")
+    if type_filter not in LEGAL_HOLD_MATTER_TYPES:
+        type_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in LEGAL_HOLD_STATUSES:
+        status_filter = ""
+    autodelete_filter = _vt_bool_filter(auto_delete_suspended)
+    worm_filter = _vt_bool_filter(worm_immutable_lock_enabled)
+    spoliation_filter = _vt_bool_filter(has_spoliation_alerts)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, matter_code, matter_name, matter_type, custodian_count, acknowledged_custodians, "
+        "auto_delete_suspended, worm_immutable_lock_enabled, ephemeral_chat_archived, last_reminder_date, "
+        "spoliation_alerts_open, counsel_owner, notes, created_at "
+        "FROM k_legal_hold_matters ORDER BY matter_code, id"
+    )
+
+    matters: list[dict] = []
+    for r in rows:
+        code = str(r.get("matter_code") or "").strip()
+        name = str(r.get("matter_name") or "").strip()
+        mtype = str(r.get("matter_type") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        custodians = max(0, _ci_int(r.get("custodian_count"), 0))
+        acked = max(0, _ci_int(r.get("acknowledged_custodians"), 0))
+        unacked = max(0, custodians - acked)
+        ack_pct = 100.0 if custodians == 0 else round(min(acked, custodians) * 100.0 / custodians, 1)
+        autodelete = 1 if _bcp_flag(r.get("auto_delete_suspended"), 0) else 0
+        worm = 1 if _bcp_flag(r.get("worm_immutable_lock_enabled"), 0) else 0
+        ephemeral = 1 if _bcp_flag(r.get("ephemeral_chat_archived"), 0) else 0
+        spoliation = max(0, _ci_int(r.get("spoliation_alerts_open"), 0))
+
+        if spoliation > 0:
+            add("critical", "legal_hold_spoliation_alerts_open", "FRCP-Rule-37e-ESI", 35,
+                f"{label}: {spoliation} unresolved ESI spoliation / premature-deletion alert(s) - FRCP Rule 37(e) sanction risk")
+        if autodelete == 0:
+            add("critical", "legal_hold_auto_delete_not_suspended", "FRCP-Rule-37e-ESI", 30,
+                f"{label}: mailbox / chat auto-purge policies still active for held custodians")
+        if worm == 0:
+            add("critical", "legal_hold_worm_immutable_lock_missing", "SEC-Rule-17a-4f-WORM", 25,
+                f"{label}: WORM immutable retention lock missing - SEC Rule 17a-4(f) / audit-trail exposure")
+        if acked < custodians:
+            add("high", "legal_hold_custodians_unacknowledged", "FINRA-Rule-4511", 20,
+                f"{label}: {unacked} of {custodians} active custodian(s) have not acknowledged the legal-hold notice")
+        if ephemeral == 0:
+            add("high", "legal_hold_ephemeral_chat_not_archived", "DOJ-Ephemeral-Messaging", 15,
+                f"{label}: off-channel / ephemeral messaging not archived under hold")
+
+        reminder_raw = str(r.get("last_reminder_date") or "").strip()
+        reminder_d = _vt_date(reminder_raw)
+        days_reminder = (today - reminder_d).days if reminder_d is not None else None
+        reminder_overdue = days_reminder is None or days_reminder > LEGAL_HOLD_REMINDER_MAX_DAYS
+        if days_reminder is None:
+            add("medium", "legal_hold_custodian_reminder_overdue", "FAR-4.7-Contractor-Records", 10,
+                f"{label}: custodian hold reminder overdue > 180 days (reminder date missing)")
+        elif days_reminder > LEGAL_HOLD_REMINDER_MAX_DAYS:
+            add("medium", "legal_hold_custodian_reminder_overdue", "FAR-4.7-Contractor-Records", 10,
+                f"{label}: custodian hold reminder overdue > 180 days (last reminder {days_reminder} days ago)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        matters.append({
+            "matter_id": int(r["id"]), "org_id": r.get("org_id"),
+            "matter_code": code, "matter_name": name,
+            "matter_type": mtype,
+            "custodian_count": custodians,
+            "acknowledged_custodians": acked,
+            "unacknowledged_custodians": unacked,
+            "custodian_ack_pct": ack_pct,
+            "auto_delete_suspended": autodelete,
+            "worm_immutable_lock_enabled": worm,
+            "ephemeral_chat_archived": ephemeral,
+            "last_reminder_date": reminder_raw or None,
+            "days_since_reminder": days_reminder,
+            "reminder_overdue": bool(reminder_overdue),
+            "spoliation_alerts_open": spoliation,
+            "has_spoliation_alerts": bool(spoliation > 0),
+            "counsel_owner": str(r.get("counsel_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if type_filter:
+        matters = [x for x in matters if x["matter_type"] == type_filter]
+    if status_filter:
+        matters = [x for x in matters if x["status"] == status_filter]
+    if autodelete_filter is not None:
+        matters = [x for x in matters if x["auto_delete_suspended"] == autodelete_filter]
+    if worm_filter is not None:
+        matters = [x for x in matters if x["worm_immutable_lock_enabled"] == worm_filter]
+    if spoliation_filter is not None:
+        matters = [x for x in matters if int(x["has_spoliation_alerts"]) == spoliation_filter]
+    if q_filter:
+        matters = [x for x in matters if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("matter_code", "matter_name", "counsel_owner"))]
+
+    n = len(matters)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "matter_type": type_filter or None,
+            "status": status_filter or None,
+            "auto_delete_suspended": None if autodelete_filter is None else bool(autodelete_filter),
+            "worm_immutable_lock_enabled": None if worm_filter is None else bool(worm_filter),
+            "has_spoliation_alerts": None if spoliation_filter is None else bool(spoliation_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_matters": n,
+            "pass_count": sum(1 for x in matters if x["status"] == "pass"),
+            "warn_count": sum(1 for x in matters if x["status"] == "warn"),
+            "fail_count": sum(1 for x in matters if x["status"] == "fail"),
+            "total_custodians": sum(x["custodian_count"] for x in matters),
+            "total_unacknowledged_custodians": sum(x["unacknowledged_custodians"] for x in matters),
+            "spoliation_matters_count": sum(1 for x in matters if x["has_spoliation_alerts"]),
+            "total_spoliation_alerts": sum(x["spoliation_alerts_open"] for x in matters),
+            "autodelete_risk_count": sum(1 for x in matters if x["auto_delete_suspended"] == 0),
+            "worm_gap_count": sum(1 for x in matters if x["worm_immutable_lock_enabled"] == 0),
+            "ephemeral_gap_count": sum(1 for x in matters if x["ephemeral_chat_archived"] == 0),
+            "reminder_overdue_count": sum(1 for x in matters if x["reminder_overdue"]),
+            "avg_preservation_score": round(sum(x["score"] for x in matters) / n, 1) if n else 100.0,
+        },
+        "matters": matters,
+        "crosswalk_ids": list(LEGAL_HOLD_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_reminder is the number of days since the last periodic custodian hold reminder, or null when the date is missing",
+            "unacknowledged_custodians is custodian_count minus acknowledged_custodians, floored at 0",
+            "custodian_ack_pct is acknowledged_custodians divided by custodian_count as a percentage rounded to 1 decimal, or 100.0 when custodian_count is 0",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "unresolved ESI spoliation alerts, mailbox / chat auto-purge policies still active for held custodians and a missing WORM immutable retention lock are critical",
+            "unacknowledged legal-hold notices among active custodians and unarchived off-channel / ephemeral messaging are high",
+            "a custodian hold reminder missing or more than 180 days old is medium",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_legal_hold_worm_retention_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _legal_hold_md
+    lines = [
+        "# Legal-Hold Preservation, Spoliation-Risk & WORM Retention Compliance Audit (FRCP Rule 37(e) / SEC 17a-4(f) / FINRA 4511 / FAR 4.7)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Matters audited: {s['total_matters']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average preservation score: {s['avg_preservation_score']} / 100",
+        f"- Custodians: {s['total_custodians']} (unacknowledged {s['total_unacknowledged_custodians']})",
+        f"- Matters with open ESI spoliation alerts: {s['spoliation_matters_count']} ({s['total_spoliation_alerts']} alerts)",
+        f"- Matters with auto-purge policies still active: {s['autodelete_risk_count']}",
+        f"- Matters missing the WORM immutable retention lock: {s['worm_gap_count']}",
+        f"- Matters with unarchived off-channel / ephemeral messaging: {s['ephemeral_gap_count']}",
+        f"- Matters with custodian hold reminder overdue > 180 days: {s['reminder_overdue_count']}",
+        "",
+        "## Matters",
+        "",
+        "| Matter | Name | Type | Score | Status | Custodians | Acked | Unacked | Ack % | Auto-delete suspended | WORM lock | Ephemeral archived | Days since reminder | Spoliation alerts | Counsel owner |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["matters"]:
+        lines.append(
+            f"| {md(x['matter_code'])} | {md(x['matter_name'])} | {md(x['matter_type'])} | {x['score']} | {x['status']} | "
+            f"{x['custodian_count']} | {x['acknowledged_custodians']} | {x['unacknowledged_custodians']} | {x['custodian_ack_pct']:.1f} | "
+            f"{x['auto_delete_suspended']} | {x['worm_immutable_lock_enabled']} | {x['ephemeral_chat_archived']} | "
+            f"{dv(x['days_since_reminder'])} | {x['spoliation_alerts_open']} | {md(x['counsel_owner'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["matters"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['matter_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Matters meet the audited ESI preservation, custodian acknowledgement, auto-purge suspension, WORM immutability, ephemeral messaging and hold reminder checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/legal-hold-worm-retention-audit")
+def api_contracts_legal_hold_worm_retention_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_legal_hold_worm_retention_audit(
+        matter_type=p.get("matter_type") or "", status=p.get("status") or "",
+        auto_delete_suspended=p.get("auto_delete_suspended"),
+        worm_immutable_lock_enabled=p.get("worm_immutable_lock_enabled"),
+        has_spoliation_alerts=p.get("has_spoliation_alerts"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_legal_hold_worm_retention_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-legal-hold-worm-retention-audit.md"'},
         )
     return JSONResponse(rep)

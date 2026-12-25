@@ -53432,6 +53432,74 @@
         ]
       }
     },
+    "/api/v1/contracts/legal-hold-worm-retention-audit": {
+      "get": {
+        "description": "Audits k_legal_hold_matters of enterprise, GovCon and FinServ legal-hold matters (litigation, regulatory inquiries, SEC / FINRA books-and-records matters, FAR contract records holds and internal investigations) against FRCP Rule 37(e) ESI preservation, SEC Rule 17a-4(f) WORM / audit-trail immutability, FINRA Rule 4511 books and records, FAR 4.7 contractor records retention and DOJ off-channel / ephemeral messaging guidance; stores only rule and crosswalk identifiers, with no licensed text; flags unresolved ESI spoliation / premature-deletion alerts, mailbox / chat auto-purge policies still active for held custodians and a missing WORM immutable retention lock as critical, flags unacknowledged legal-hold notices among active custodians and unarchived off-channel / ephemeral messaging as high, and flags a custodian hold reminder missing or older than 180 days as medium; returns per-matter preservation score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, unacknowledged custodians, custodian acknowledgement percentage, days since reminder, summary rollups and crosswalk identifiers (?matter_type=litigation|regulatory_inquiry|sec_finra_books|far_contract_records|internal_investigation&status=pass|warn|fail&auto_delete_suspended=true|false&worm_immutable_lock_enabled=true|false&has_spoliation_alerts=true|false&q=&format=md).",
+        "operationId": "getLegalHoldWormRetentionAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Legal-Hold Preservation, Spoliation-Risk & WORM Retention Compliance auditor (FRCP Rule 37(e) / SEC 17a-4(f) / FINRA 4511 / FAR 4.7) (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/ma-it-cyber-due-diligence-audit": {
       "get": {
         "description": "Audits k_ma_cyber_diligence_targets of enterprise, private-equity and GovCon M&A deals (acquisitions, carve-out divestitures, joint ventures and PE rollups) for IT and cyber due-diligence virtual data-room readiness across Transition Services Agreement (TSA) IT / network exit deadlines, Active Directory / IdP forest trust separation before the Day-1 network link, Day-1 EDR and SIEM SOC telemetry ingestion, BlackDuck / FOSSA / SBOM OSS copyleft and IP cleanroom scans, unresolved compromise indicators found during pre-close cyber diligence, FAR 42.1204 contract novation and CUI / ITAR export-control boundary sign-off, and virtual data-room cyber questionnaire evidence completion (target at least 90%); stores only framework and crosswalk identifiers, with no licensed text; flags unresolved compromise indicators, an unisolated Active Directory / IdP trust boundary and a missed or missing TSA IT exit deadline as critical, flags Day-1 SOC telemetry not ready, an unmitigated OSS copyleft / IP cleanroom scan and pending FAR 42.1204 novation or CUI / export boundary sign-off as high, and flags a TSA IT exit deadline due within 45 days and virtual data-room cyber evidence completion below 90% as medium; returns per-deal diligence score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days until TSA exit, summary rollups and crosswalk identifiers (?deal_type=acquisition|carve_out_divestiture|joint_venture|pe_rollup&status=pass|warn|fail&ad_forest_trust_isolated=true|false&day1_soc_telemetry_ready=true|false&has_breach_indicators=true|false&q=&format=md).",

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 16.3.0-beta.1 (2026-12-25) — Legal-Hold Preservation, Spoliation-Risk & WORM Retention Compliance Auditor
+
+### Highlights
+- **Legal-Hold Preservation, Spoliation-Risk & WORM Retention Compliance Auditor (`v1610-legal-hold-worm-retention-audit`):**
+  - Added `GET /api/v1/contracts/legal-hold-worm-retention-audit` (JSON + `?format=md`) and `k_legal_hold_matters` (6 matters `LHM-01`..`LHM-06` seeded in demo), scoring custodian notice acknowledgements, SEC 17a-4 / FRCP 37(e) WORM immutability locks, auto-delete suspension, and spoliation exposure.
+
 ## 16.2.0-beta.1 (2026-12-25) — FHRP First-Hop Gateway Hijack, K8s Gateway API v1.x, Transportation OT & RoCEv2 PFC Congestion Guard Auditors
 
 ### Highlights
