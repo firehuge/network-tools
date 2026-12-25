@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 22.8.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise NIST CSF 2.0 Six-Function Tier Maturity & Profile Gap Auditor (`v2150-nist-csf2-six-function-tier-maturity-audit`):**
+  - Added Govern/Identify/Protect/Detect/Respond/Recover Tier 1–4 maturity & Organizational Profile Gap auditor (`k_nist_csf2_function_profiles`, demo-seeded `CSF-01`..`CSF-06`, JSON + Markdown).
+- **Enterprise Firewall Suite `FWV118A`–`FWV118D` (`v2280-fw-bgpasset-dnsecs-tlsems-ipv6nud-suite`):**
+  - Added BGP `AS_SET` Deprecation (`RFC 9774` / `RFC 6472`) & RPKI ROV-Integrity Guard (`FWV118A`), DNS `EDNS0` Client-Subnet (`ECS`, `RFC 7871`) Privacy & Split-Horizon Guard (`FWV118B`), TLS 1.2 Extended Master Secret (`EMS`, `RFC 7627`) & Secure Renegotiation (`RFC 5746`) Guard (`FWV118C`), and IPv6 `NUD` (`RFC 7048`) & Router-Solicitation Flood Guard (`FWV118D`).
+
 ## 22.7.0-beta.1 (2026-12-25)
 
 ### Highlights

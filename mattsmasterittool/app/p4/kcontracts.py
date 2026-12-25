@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_nist_csf2_function_profiles_table()
         ensure_ssdf_slsa_software_releases_table()
         ensure_zero_trust_ztmm_domains_table()
         ensure_ot_ics_purdue_zones_table()
@@ -46088,3 +46089,261 @@ def api_contracts_sec_8k_item105_materiality_10k_governance_audit(request: Reque
         disclosure_track=p.get("disclosure_track") or "", status=p.get("status") or "", org_id=org_id,
     )
     return JSONResponse(rep)
+
+# ---------------- v21.50 enterprise NIST CSF 2.0 six-function tier maturity and organizational profile gap auditor ----------------
+NIST_CSF2_FUNCTION_PROFILES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_nist_csf2_function_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    profile_code TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    profile_scope TEXT NOT NULL,
+    gv_tier INTEGER DEFAULT 1,
+    id_tier INTEGER DEFAULT 1,
+    pr_tier INTEGER DEFAULT 1,
+    de_tier INTEGER DEFAULT 1,
+    rs_tier INTEGER DEFAULT 1,
+    rc_tier INTEGER DEFAULT 1,
+    target_tier INTEGER DEFAULT 3,
+    c_scrm_govern_integrated INTEGER DEFAULT 1,
+    board_risk_appetite_approved INTEGER DEFAULT 1,
+    current_vs_target_action_plan INTEGER DEFAULT 1,
+    sp800_53_crosswalk_mapped INTEGER DEFAULT 1,
+    continuous_telemetry_linked INTEGER DEFAULT 1,
+    last_assessment_date TEXT DEFAULT '',
+    open_tier1_subcategories INTEGER DEFAULT 0,
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, profile_code)
+);
+"""
+
+
+NIST_CSF2_FUNCTIONS = (
+    ("GV", "gv_tier", "Govern"),
+    ("ID", "id_tier", "Identify"),
+    ("PR", "pr_tier", "Protect"),
+    ("DE", "de_tier", "Detect"),
+    ("RS", "rs_tier", "Respond"),
+    ("RC", "rc_tier", "Restore and Resilience"),
+)
+
+
+NIST_CSF2_TIER_NAMES = {1: "Partial", 2: "Risk Informed", 3: "Repeatable", 4: "Adaptive"}
+
+
+NIST_CSF2_STALE_DAYS = 365
+
+
+NIST_CSF2_OPEN_TIER1_LIMIT = 10
+
+
+NIST_CSF2_FRAMEWORK_REFS = [
+    "NIST CSF 2.0 (Feb 2024)",
+    "NIST CSF 2.0 Govern (GV) Function",
+    "NIST SP 800-53 Rev. 5 Crosswalk",
+    "NIST SP 800-161 Rev. 1 C-SCRM",
+    "NIST CSF 2.0 Implementation Tiers 1-4",
+]
+
+
+def ensure_nist_csf2_function_profiles_table() -> None:
+    """Create k_nist_csf2_function_profiles if missing."""
+    try:
+        with conn() as c:
+            c.executescript(NIST_CSF2_FUNCTION_PROFILES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _csf2_tier(v, default: int = 1) -> int:
+    return max(1, min(4, _ci_int(v, default)))
+
+
+def _csf2_org_int(org_id):
+    if org_id is None or org_id == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def build_nist_csf2_six_function_tier_maturity_audit(org_id=None) -> dict:
+    """Audit NIST CSF 2.0 organizational profiles across the Govern, Identify, Protect, Detect, Respond and Restore/Resilience functions for implementation tier maturity against the target tier, board risk appetite approval, C-SCRM governance integration, current-versus-target action plans, SP 800-53 crosswalk mapping, continuous telemetry linkage and assessment freshness."""
+    ensure_nist_csf2_function_profiles_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _csf2_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, profile_code, business_unit, profile_scope, gv_tier, id_tier, pr_tier, de_tier, "
+            "rs_tier, rc_tier, target_tier, c_scrm_govern_integrated, board_risk_appetite_approved, "
+            "current_vs_target_action_plan, sp800_53_crosswalk_mapped, continuous_telemetry_linked, "
+            "last_assessment_date, open_tier1_subcategories, notes, created_at "
+            "FROM k_nist_csf2_function_profiles WHERE org_id = ? ORDER BY profile_code, id",
+            (org_filter,),
+        )
+
+    profiles: list[dict] = []
+    flat: list[dict] = []
+    for r in rows:
+        code = str(r.get("profile_code") or "").strip()
+        unit = str(r.get("business_unit") or "").strip()
+        label = f"{code} {unit}".strip()
+        tiers = {fc: _csf2_tier(r.get(col), 1) for fc, col, _ in NIST_CSF2_FUNCTIONS}
+        target = _csf2_tier(r.get("target_tier"), 3)
+        cscrm = 1 if _bcp_flag(r.get("c_scrm_govern_integrated"), 1) else 0
+        board = 1 if _bcp_flag(r.get("board_risk_appetite_approved"), 1) else 0
+        plan = 1 if _bcp_flag(r.get("current_vs_target_action_plan"), 1) else 0
+        crosswalk = 1 if _bcp_flag(r.get("sp800_53_crosswalk_mapped"), 1) else 0
+        telemetry = 1 if _bcp_flag(r.get("continuous_telemetry_linked"), 1) else 0
+        open_t1 = max(0, _ci_int(r.get("open_tier1_subcategories"), 0))
+        assess_raw = str(r.get("last_assessment_date") or "").strip()
+        assess_d = _vt_date(assess_raw)
+        assess_age = (today - assess_d).days if assess_d is not None else None
+        stale = assess_age is None or assess_age > NIST_CSF2_STALE_DAYS
+
+        values = [tiers[fc] for fc, _, _ in NIST_CSF2_FUNCTIONS]
+        composite = round(sum(values) / 6.0, 2)
+        min_tier = min(values)
+        below = [fc for fc, _, _ in NIST_CSF2_FUNCTIONS if tiers[fc] < target]
+        critical_funcs: set[str] = set()
+        found: list[dict] = []
+
+        def add(rule_id, severity, message, ref):
+            found.append({"profile_code": code, "rule_id": rule_id, "severity": severity,
+                          "message": message, "framework_ref": ref})
+
+        if tiers["GV"] == 1:
+            critical_funcs.add("GV")
+            add("CSF2-CRIT-GV-TIER1", "critical",
+                f"{label}: Govern (GV) is at Tier 1 Partial",
+                "NIST CSF 2.0 Govern (GV) Function")
+        if min_tier == 1 and target >= 3:
+            low = [fc for fc, _, _ in NIST_CSF2_FUNCTIONS if tiers[fc] == 1]
+            critical_funcs.update(low)
+            if low != ["GV"] or tiers["GV"] != 1:
+                add("CSF2-CRIT-FUNCTION-TIER1", "critical",
+                    f"{label}: function(s) {', '.join(low)} at Tier 1 Partial while the target tier is {target}",
+                    "NIST CSF 2.0 Implementation Tiers 1-4")
+        if open_t1 >= NIST_CSF2_OPEN_TIER1_LIMIT and plan != 1:
+            add("CSF2-CRIT-OPEN-TIER1-NO-PLAN", "critical",
+                f"{label}: {open_t1} open Tier 1 subcategory gap(s) without a current-versus-target action plan",
+                "NIST CSF 2.0 (Feb 2024)")
+        gap_high = [fc for fc in below if fc not in critical_funcs]
+        if gap_high:
+            add("CSF2-HIGH-BELOW-TARGET", "high",
+                f"{label}: function(s) {', '.join(gap_high)} below the target tier {target}",
+                "NIST CSF 2.0 Implementation Tiers 1-4")
+        if board != 1:
+            add("CSF2-HIGH-BOARD-RISK-APPETITE", "high",
+                f"{label}: board risk appetite statement is not approved for the organizational profile",
+                "NIST CSF 2.0 Govern (GV) Function")
+        if cscrm != 1:
+            add("CSF2-HIGH-CSCRM-GOVERNANCE", "high",
+                f"{label}: cybersecurity supply chain risk management is not integrated into Govern",
+                "NIST SP 800-161 Rev. 1 C-SCRM")
+        if below and plan != 1:
+            add("CSF2-HIGH-NO-ACTION-PLAN", "high",
+                f"{label}: function(s) below the target tier without a current-versus-target action plan",
+                "NIST CSF 2.0 (Feb 2024)")
+        if crosswalk != 1:
+            add("CSF2-MED-SP80053-CROSSWALK", "medium",
+                f"{label}: NIST SP 800-53 Rev. 5 control crosswalk is not mapped",
+                "NIST SP 800-53 Rev. 5 Crosswalk")
+        if telemetry != 1:
+            add("CSF2-MED-TELEMETRY", "medium",
+                f"{label}: continuous telemetry is not linked to the organizational profile",
+                "NIST CSF 2.0 (Feb 2024)")
+        if stale:
+            if assess_age is None:
+                msg = f"{label}: no CSF 2.0 assessment date is recorded"
+            else:
+                msg = f"{label}: last CSF 2.0 assessment was {assess_age} day(s) ago, more than 365 days"
+            add("CSF2-MED-STALE-ASSESSMENT", "medium", msg, "NIST CSF 2.0 (Feb 2024)")
+
+        sev_rank = {"critical": 3, "high": 2, "medium": 1}
+        if found:
+            severity = max((f["severity"] for f in found), key=lambda s: sev_rank[s])
+        else:
+            severity = "none"
+        status = "fail" if severity == "critical" else ("warn" if found else "pass")
+        flat.extend(found)
+        profiles.append({
+            "profile_id": int(r["id"]),
+            "org_id": _csf2_org_int(r.get("org_id")),
+            "profile_code": code,
+            "business_unit": unit,
+            "profile_scope": str(r.get("profile_scope") or "").strip(),
+            "gv_tier": tiers["GV"], "id_tier": tiers["ID"], "pr_tier": tiers["PR"],
+            "de_tier": tiers["DE"], "rs_tier": tiers["RS"], "rc_tier": tiers["RC"],
+            "target_tier": target,
+            "target_tier_name": NIST_CSF2_TIER_NAMES.get(target, ""),
+            "c_scrm_govern_integrated": cscrm,
+            "board_risk_appetite_approved": board,
+            "current_vs_target_action_plan": plan,
+            "sp800_53_crosswalk_mapped": crosswalk,
+            "continuous_telemetry_linked": telemetry,
+            "last_assessment_date": assess_raw,
+            "assessment_age_days": assess_age,
+            "stale_assessment": stale,
+            "open_tier1_subcategories": open_t1,
+            "composite_tier": composite,
+            "min_function_tier": min_tier,
+            "functions_below_target": below,
+            "below_target_tier": bool(below),
+            "findings": found,
+            "severity": severity,
+            "status": status,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    n = len(profiles)
+    crit_n = sum(1 for f in flat if f["severity"] == "critical")
+    high_n = sum(1 for f in flat if f["severity"] == "high")
+    med_n = sum(1 for f in flat if f["severity"] == "medium")
+    avg_comp = round(sum(p["composite_tier"] for p in profiles) / n, 2) if n else 0.0
+    if crit_n:
+        overall = "fail"
+    elif high_n or med_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_profiles": n,
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "compliant_profiles": sum(1 for p in profiles if p["status"] == "pass"),
+        "avg_composite_tier": avg_comp,
+        "profiles_below_target_tier": sum(1 for p in profiles if p["below_target_tier"]),
+        "profiles_missing_govern_board_approval": sum(1 for p in profiles if p["board_risk_appetite_approved"] != 1),
+        "profiles_missing_cscrm_governance": sum(1 for p in profiles if p["c_scrm_govern_integrated"] != 1),
+        "stale_assessments": sum(1 for p in profiles if p["stale_assessment"]),
+        "csf2_maturity_score_pct": round(avg_comp / 4.0 * 100.0, 2) if n else 0.0,
+        "overall_status": overall,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "org_id": org_filter,
+        "summary": summary,
+        "profiles": profiles,
+        "findings": flat,
+        "framework_refs": list(NIST_CSF2_FRAMEWORK_REFS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "composite_tier is the mean of the six function tiers (GV, ID, PR, DE, RS, RC), rounded to 2 decimals",
+            "csf2_maturity_score_pct is avg_composite_tier divided by Tier 4 Adaptive, as a percentage",
+        ],
+    }
+
+
+@router.get("/api/v1/contracts/nist-csf2-six-function-tier-maturity-audit")
+def api_contracts_nist_csf2_six_function_tier_maturity_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_nist_csf2_six_function_tier_maturity_audit(org_id=org_id))
