@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.91.0-beta.1 (2026-12-24)
+- Added Multi-Vendor DNS Security, DoT/DoH & Egress Filtering Auditor (CISA Protective DNS / NIST SP 800-81-2: `POST /api/v1/network/dns-egress/audit` and `/network/dns-egress/audit.md`).
+
 ## 0.90.0-beta.1 (2026-12-24)
 - Added Multi-Vendor BGP & Routing Security Auditor (RFC 7454 / NIST SP 800-189 / MANRS: `POST /api/v1/network/bgp-routing/audit` and `/network/bgp-routing/audit.md`).
 - Added Unified 5-Pillar Server Audit Readiness Bundle (`GET /api/v1/compliance/server-readiness-bundle`, JSON & Markdown).

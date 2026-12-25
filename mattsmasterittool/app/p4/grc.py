@@ -1491,3 +1491,154 @@ def api_server_readiness_bundle(request: Request, format: str = "json"):
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_server_readiness_bundle_markdown(bundle), media_type="text/markdown; charset=utf-8")
     return JSONResponse(bundle)
+
+
+def audit_change_control_cm3() -> dict:
+    """Audit Change Management & Automation Governance against NIST SP 800-53 CM-3/CM-4/CM-5 and SOC 2 CC8.1."""
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    changes = []
+    try:
+        changes = [
+            dict(r)
+            for r in q(
+                "SELECT id, title, change_type, risk, requester, start, end, status, backout, ticket_id "
+                "FROM changes ORDER BY id ASC"
+            )
+        ]
+    except Exception:
+        changes = []
+
+    jobs = []
+    try:
+        jobs = [
+            dict(r)
+            for r in q(
+                "SELECT id, change_id, playbook, status, check_mode, ts, finished "
+                "FROM ansible_jobs ORDER BY id ASC"
+            )
+        ]
+    except Exception:
+        jobs = []
+
+    findings = []
+    penalty = 0
+
+    total_changes = len(changes)
+    missing_backout = [c for c in changes if not str(c.get("backout") or "").strip()]
+    emergency_changes = [c for c in changes if str(c.get("change_type") or "").strip().lower() == "emergency"]
+    high_risk_unapproved = [
+        c for c in changes
+        if str(c.get("risk") or "").strip().lower() in ("high", "critical")
+        and str(c.get("status") or "").strip().lower() in ("implemented", "completed", "closed", "in progress")
+        and not c.get("ticket_id")
+    ]
+
+    if missing_backout:
+        findings.append({
+            "severity": "high",
+            "control": "CM-3",
+            "code": "MISSING_BACKOUT_PLAN",
+            "detail": f"{len(missing_backout)}/{total_changes} change record(s) lack a documented rollback/backout plan",
+        })
+        penalty += min(25, 8 * len(missing_backout))
+
+    if total_changes > 0 and (len(emergency_changes) / total_changes) > 0.25:
+        findings.append({
+            "severity": "medium",
+            "control": "CM-3(2)",
+            "code": "HIGH_EMERGENCY_CHANGE_RATIO",
+            "detail": f"{len(emergency_changes)}/{total_changes} changes ({int(round(len(emergency_changes)/total_changes*100))}%) are Emergency bypasses (>25% threshold)",
+        })
+        penalty += 15
+
+    if high_risk_unapproved:
+        findings.append({
+            "severity": "critical",
+            "control": "CM-4",
+            "code": "HIGH_RISK_UNLINKED_CHANGE",
+            "detail": f"{len(high_risk_unapproved)} high/critical active or completed change(s) have no linked ticket/CAB reference",
+        })
+        penalty += min(30, 15 * len(high_risk_unapproved))
+
+    total_jobs = len(jobs)
+    failed_jobs = [j for j in jobs if str(j.get("status") or "").strip().lower() in ("failed", "error")]
+    unlinked_live_jobs = [j for j in jobs if not j.get("change_id") and not int(j.get("check_mode") or 0)]
+
+    if failed_jobs:
+        findings.append({
+            "severity": "medium",
+            "control": "CM-5",
+            "code": "FAILED_AUTOMATION_JOBS",
+            "detail": f"{len(failed_jobs)}/{total_jobs} Ansible automation run(s) failed without clean remediation",
+        })
+        penalty += min(18, 6 * len(failed_jobs))
+
+    if unlinked_live_jobs:
+        findings.append({
+            "severity": "high",
+            "control": "CM-3",
+            "code": "UNLINKED_LIVE_AUTOMATION",
+            "detail": f"{len(unlinked_live_jobs)} non-check-mode Ansible run(s) executed without an approved change_id",
+        })
+        penalty += min(20, 10 * len(unlinked_live_jobs))
+
+    score = max(0, 100 - penalty)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    job_success_pct = int(round(((total_jobs - len(failed_jobs)) / total_jobs) * 100)) if total_jobs else 100
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": ["NIST SP 800-53 CM-3/CM-4/CM-5", "SOC 2 CC8.1 Change Management", "ITIL 4 Change Enablement"],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "total_changes": total_changes,
+            "missing_backout_count": len(missing_backout),
+            "emergency_change_count": len(emergency_changes),
+            "high_risk_unlinked_count": len(high_risk_unapproved),
+            "total_automation_jobs": total_jobs,
+            "failed_automation_jobs": len(failed_jobs),
+            "unlinked_live_jobs": len(unlinked_live_jobs),
+            "automation_success_pct": job_success_pct,
+            "finding_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def _change_control_cm3_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Change Control, CAB Governance & Automation Compliance Audit (NIST CM-3 / SOC 2 CC8.1)",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Changes Audited:** {s['total_changes']} (Missing Backout: {s['missing_backout_count']}, Emergency: {s['emergency_change_count']}, High-Risk Unlinked: {s['high_risk_unlinked_count']})",
+        f"- **Automation Jobs:** {s['total_automation_jobs']} (Success Rate: {s['automation_success_pct']}%, Unlinked Live Runs: {s['unlinked_live_jobs']})",
+        "",
+        "| Severity | Control | Code | Detail |",
+        "|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | CM-3/CC8.1 | CLEAN | No change-control or automation governance findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/change-control-audit")
+def api_change_control_cm3_audit(request: Request, format: str = "json"):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_change_control_cm3()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_change_control_cm3_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

@@ -12944,6 +12944,83 @@
         ]
       }
     },
+    "/api/v1/compliance/change-control-audit": {
+      "get": {
+        "operationId": "auditChangeControlCm3",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Change Management, CAB linkage, rollback plans, and Ansible automation governance (NIST CM-3/CM-4/CM-5, SOC 2 CC8.1)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/checklists/import": {
       "post": {
         "description": "Import-only checklist ingestion (zero bundled licensed text). Accepts JSON payload or multipart/form-data file upload up to 5 MiB and 5,000 items, rejects XXE/DOCTYPE XML, and returns created metadata with SHA-256 provenance. Requires Idempotency-Key.",
@@ -27353,6 +27430,74 @@
           }
         ],
         "summary": "Teaming agreement, FAR 52.219-14 50% workshare limit, SAM.gov exclusion, and FAR 9.5 OCI audit (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/transition-clause-audit": {
+      "get": {
+        "description": "Audits k_transition milestones for overdue/14-day deadlines and missing completion evidence, flags unacknowledged contract alerts, and checks mandatory flowdown clauses against active subcontractors (?contract_id=&format=markdown).",
+        "operationId": "getTransitionClauseAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Contract transition-in/out milestone, CDRL evidence & mandatory FAR/DFARS clause flowdown auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -47310,6 +47455,101 @@
           }
         ],
         "summary": "Generate unified CMMC L2 & FedRAMP network/firewall compliance evidence bundle with POA&M items",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/dns-egress/audit": {
+      "post": {
+        "description": "Audits DoT/DoH encrypted upstream DNS, DNSSEC validation, direct port-53 bypass blocking, DNS sinkholing/RPZ, open WAN resolver exposure, and egress allow-list discipline across 7 firewall/router vendors.",
+        "operationId": "auditDnsEgressSecurity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control DNS & egress security check outcomes",
+                      "type": "array"
+                    },
+                    "dns_egress_grade": {
+                      "description": "DNS & egress security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "dns_egress_score": {
+                      "description": "CISA Protective DNS & NIST SP 800-81-2 egress score (0-100)",
+                      "type": "integer"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "protective_dns_ready": {
+                      "description": "Whether the device meets CISA Protective DNS & egress baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized DNS & egress hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified firewall/router vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor DNS security, DoT/DoH & egress filtering against CISA Protective DNS & NIST SP 800-81-2",
         "tags": [
           "Firewall"
         ]

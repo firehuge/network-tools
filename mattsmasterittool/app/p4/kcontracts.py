@@ -5155,3 +5155,169 @@ def api_exec_buyer_readiness_dossier(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-v090-buyer-readiness-dossier.md"'},
         )
     return JSONResponse(rep)
+
+
+# ── v0.91: Contract Transition-In/Out Milestone, Evidence & FAR/DFARS Clause Flowdown Auditor ──
+
+def build_transition_clause_audit(contract_id: int = 0) -> dict:
+    """Audit contract transition-in/out milestones (overdue, missing evidence), unack alerts, and mandatory FAR/DFARS clause flowdowns."""
+    now = dt.datetime.now(dt.timezone.utc)
+    now_s = now.strftime("%Y-%m-%d %H:%M:%S UTC")
+    today = now.date()
+
+    k_rows = _safe_rows("SELECT id, name, status FROM fin_customer_contracts")
+    k_map = {int(r["id"]): str(r.get("name") or f"Contract #{r['id']}") for r in k_rows}
+
+    t_rows = _safe_rows(
+        "SELECT id, contract_id, phase, milestone, owner, due, status, evidence FROM k_transition ORDER BY due ASC, id ASC"
+    )
+    a_rows = _safe_rows("SELECT id, contract_id, kind, text, ts FROM k_alerts WHERE ack_by IS NULL ORDER BY id DESC")
+    c_rows = _safe_rows(
+        "SELECT cc.contract_id, k.number, k.title FROM k_contract_clauses cc JOIN k_clauses k ON k.id=cc.clause_id WHERE k.flowdown_required=1"
+    )
+    s_rows = _safe_rows("SELECT id, contract_id, sub_name, flowdowns, status FROM k_subs WHERE status='Active'")
+
+    if contract_id > 0:
+        t_rows = [r for r in t_rows if int(r["contract_id"]) == contract_id]
+        a_rows = [r for r in a_rows if int(r.get("contract_id") or 0) == contract_id]
+        c_rows = [r for r in c_rows if int(r["contract_id"]) == contract_id]
+        s_rows = [r for r in s_rows if int(r["contract_id"]) == contract_id]
+
+    total_ms = len(t_rows)
+    completed = 0
+    overdue = []
+    due_soon = []
+    missing_evidence = []
+
+    for r in t_rows:
+        st = str(r.get("status") or "Open").strip().lower()
+        cid = int(r["contract_id"])
+        cname = k_map.get(cid, f"Contract #{cid}")
+        ev = str(r.get("evidence") or "").strip()
+        due_s = str(r.get("due") or "")[:10]
+        if st in ("done", "complete", "completed", "closed"):
+            completed += 1
+            if not ev:
+                missing_evidence.append({
+                    "id": int(r["id"]),
+                    "contract_id": cid,
+                    "contract_name": cname,
+                    "phase": r.get("phase") or "",
+                    "milestone": r.get("milestone") or "",
+                    "issue": "Completed transition milestone missing documentary evidence link/note",
+                })
+            continue
+        try:
+            d_due = dt.date.fromisoformat(due_s)
+            delta = (d_due - today).days
+            if delta < 0:
+                overdue.append({
+                    "id": int(r["id"]),
+                    "contract_id": cid,
+                    "contract_name": cname,
+                    "phase": r.get("phase") or "",
+                    "milestone": r.get("milestone") or "",
+                    "owner": r.get("owner") or "Unassigned",
+                    "due": due_s,
+                    "days_overdue": abs(delta),
+                })
+            elif delta <= 14:
+                due_soon.append({
+                    "id": int(r["id"]),
+                    "contract_id": cid,
+                    "contract_name": cname,
+                    "phase": r.get("phase") or "",
+                    "milestone": r.get("milestone") or "",
+                    "due": due_s,
+                    "days_left": delta,
+                })
+        except Exception:
+            pass
+
+    # Mandatory clause flowdown gap check
+    req_by_k: dict[int, set[str]] = {}
+    for cr in c_rows:
+        req_by_k.setdefault(int(cr["contract_id"]), set()).add(str(cr["number"]))
+
+    flowdown_gaps = []
+    for sr in s_rows:
+        cid = int(sr["contract_id"])
+        req = req_by_k.get(cid, set())
+        if not req:
+            continue
+        raw_fd = str(sr.get("flowdowns") or "[]")
+        try:
+            present = {str(x) for x in json.loads(raw_fd)}
+        except Exception:
+            present = set()
+        missing = sorted(req - present)
+        if missing:
+            flowdown_gaps.append({
+                "contract_id": cid,
+                "contract_name": k_map.get(cid, f"Contract #{cid}"),
+                "sub_name": sr.get("sub_name") or f"Sub #{sr['id']}",
+                "missing_clauses": missing,
+            })
+
+    # Score (0-100)
+    penalties = len(overdue) * 15.0 + len(missing_evidence) * 8.0 + len(flowdown_gaps) * 12.0 + min(20.0, len(a_rows) * 2.0)
+    readiness_score = round(max(0.0, 100.0 - penalties), 1)
+
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": contract_id,
+        "transition_readiness_score": readiness_score,
+        "transition_readiness_grade": _letter_grade(readiness_score),
+        "summary": {
+            "total_milestones": total_ms,
+            "completed_milestones": completed,
+            "overdue_milestones": len(overdue),
+            "due_within_14d": len(due_soon),
+            "missing_evidence_count": len(missing_evidence),
+            "mandatory_clause_flowdown_gaps": len(flowdown_gaps),
+            "unacknowledged_alerts": len(a_rows),
+        },
+        "overdue": overdue[:50],
+        "due_soon_14d": due_soon[:50],
+        "missing_evidence": missing_evidence[:50],
+        "flowdown_gaps": flowdown_gaps[:50],
+    }
+
+
+def render_transition_clause_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Contract Transition-In/Out & FAR/DFARS Clause Flowdown Audit — Grade {rep['transition_readiness_grade']} ({rep['transition_readiness_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Milestones: **{s['completed_milestones']}/{s['total_milestones']}** complete | **{s['overdue_milestones']}** overdue | **{s['due_within_14d']}** due within 14d | **{s['missing_evidence_count']}** missing evidence",
+        f"- Mandatory Clause Flowdown Gaps: **{s['mandatory_clause_flowdown_gaps']}** | Unacknowledged Contract Alerts: **{s['unacknowledged_alerts']}**",
+    ]
+    if rep["overdue"]:
+        lines.extend(["", "## Overdue Transition Milestones"])
+        for o in rep["overdue"]:
+            lines.append(f"- **{o['contract_name']}** [{o['phase']}] {o['milestone']} — due `{o['due']}` ({o['days_overdue']}d overdue, owner: {o['owner']})")
+    if rep["flowdown_gaps"]:
+        lines.extend(["", "## Subcontractor Mandatory Clause Flowdown Gaps"])
+        for g in rep["flowdown_gaps"]:
+            lines.append(f"- **{g['contract_name']}** -> `{g['sub_name']}` missing: {', '.join(g['missing_clauses'])}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/transition-clause-audit")
+def api_contracts_transition_clause_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        cid = max(0, int(p.get("contract_id") or 0))
+    except Exception:
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_transition_clause_audit(contract_id=cid)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_transition_clause_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-transition-clause-audit.md"'},
+        )
+    return JSONResponse(rep)
