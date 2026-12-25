@@ -17486,6 +17486,92 @@
         ]
       }
     },
+    "/api/v1/compliance/disa-stig-cat1-audit": {
+      "get": {
+        "operationId": "auditDisaStigCat1Hygiene",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_scan_age_days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Open DISA STIG CAT I Findings, Stale STIG/SCAP Scan Age & Unassigned Asset Hardening Baselines (DoDI 8500.01 / NIST CM-6)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/dr-exercises": {
       "get": {
         "description": "Returns organization-scoped Business Continuity & DR exercise runs with target vs. actual RTO/RPO SLA evaluation (met, rto_breach, rpo_breach, both_breach, failed), linked CP-9 backup restore tests, ConMon POA&M linkage, CP-4 SHA-256 Evidence Vault digests, and summary KPIs. Filter with tier, sla_status, exercise_type, org_id, and q.",
@@ -19045,6 +19131,101 @@
           }
         ],
         "summary": "Download compliance auditor ZIP package",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/fedramp-conmon-cadence-audit": {
+      "get": {
+        "operationId": "auditFedrampConmonCadence",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_dr_pending_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_conmon_gap_days",
+            "required": false,
+            "schema": {
+              "default": 45,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit FedRAMP ConMon Monthly Package Cadence, 30-Day High/Critical SLA Ceilings & Deviation Request Two-Person SoD (NIST 800-137 / CA-7)",
         "tags": [
           "Compliance"
         ]
@@ -52668,6 +52849,101 @@
         ]
       }
     },
+    "/api/v1/network/branch-pos-pci-segmentation/audit": {
+      "post": {
+        "description": "Audits FortiGate, PAN-OS, Meraki MX, and pfSense/OPNsense branch configs for CDE/POS VLAN isolation from Guest/Corp, default-deny egress, zero direct inbound NAT, stateful IPS, encrypted payment uplinks, and NTP+SIEM Req 10 logging.",
+        "operationId": "auditBranchPosPciSegmentation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "pci_cde_ready": {
+                      "description": "Whether branch CDE meets PCI-DSS 4.0 Req 1 & Req 10 baseline",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "0-100 Branch / POS PCI-DSS 4.0 CDE Segmentation posture score",
+                      "type": "integer"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected branch firewall vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit micro-branch & retail/POS Cardholder Data Environment (CDE) segmentation against PCI-DSS 4.0 Req 1 & 10",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/cdn-edge-bot-shield/audit": {
       "post": {
         "description": "Audits Cloudflare, Akamai, CloudFront, Fastly, and Azure Front Door for origin mTLS/SiteShield lockdown, Full (strict) TLS 1.2+/1.3, bot management & L7 rate limiting, managed OWASP WAF blocking, HSTS/cache-bypass, and Logpush SIEM streaming.",
@@ -53462,6 +53738,101 @@
           }
         ],
         "summary": "Audit Cross-Domain Solution (CDS), Unidirectional Data Diode & Air-Gap transfer configs against NSA RTB & NIST SC-7",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/dci-multisite-stretch/audit": {
+      "post": {
+        "description": "Audits Cisco NX-OS EVPN Multi-Site BGW, Arista EVPN-DCI, Juniper EVPN Type-5 DCI, and NSX Federation for underlay encryption, BUM storm-control/ARP suppression, BGW VNI/RT boundary filters, BPDU isolation, BGP TCP-AO, and split-brain tracking.",
+        "operationId": "auditDciMultisiteStretch",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "dci_hardened": {
+                      "description": "Whether DCI fabric meets RFC 9014 & NIST SC-7/SC-8 baseline",
+                      "type": "boolean"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "0-100 Data-Center Interconnect (DCI) & Multi-Site Stretch posture score",
+                      "type": "integer"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected DCI / EVPN fabric vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Data-Center Interconnect (DCI) & multi-site EVPN/VXLAN stretch security against RFC 9014",
         "tags": [
           "Firewall"
         ]
@@ -54709,6 +55080,101 @@
           }
         ],
         "summary": "Audit Network-Attached HSM & KMS transport configs against FIPS 140-3 L3 & NIST SP 800-57",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/hw-secure-boot-firmware/audit": {
+      "post": {
+        "description": "Audits Cisco TAM/SUDI, Juniper Verified Exec, Arista Signed SWI, PAN-OS FIPS-CC, and FortiGate BIOS Security Level for Secure Boot, TPM root-of-trust, signed firmware verification, BIOS/ROMMON password lock, anti-rollback, and boot attestation logging.",
+        "operationId": "auditHwSecureBootFirmware",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "firmware_resilient": {
+                      "description": "Whether hardware meets NIST SP 800-193 & SI-7 firmware baseline",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "0-100 Hardware Secure-Boot & Firmware Integrity posture score",
+                      "type": "integer"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected network hardware / OS vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network hardware Secure-Boot, TPM/TAM root-of-trust & firmware integrity against NIST SP 800-193",
         "tags": [
           "Firewall"
         ]
@@ -63583,6 +64049,101 @@
         ]
       }
     },
+    "/api/v1/network/segment-routing-srv6/audit": {
+      "post": {
+        "description": "Audits Cisco IOS-XR, Juniper Junos, Arista EOS, and FRR/SONiC SR-MPLS/SRv6 & PCEP configs for domain-edge SID ingress ACLs, SRH HMAC TLV verification, PCEPS TLS/TCP-AO, IGP/BGP-LS auth, SRGB/SRLB bounds, uRPF, and telemetry auditing.",
+        "operationId": "auditSegmentRoutingSrv6",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "0-100 Segment Routing (SR-MPLS / SRv6) & PCE Security posture score",
+                      "type": "integer"
+                    },
+                    "srv6_hardened": {
+                      "description": "Whether SR-MPLS/SRv6 & PCE meets RFC 8754/8253 & NIST SC-7 baseline",
+                      "type": "boolean"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected routing OS / Segment Routing vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Segment Routing (SR-MPLS / SRv6) & PCE path-control configs against RFC 8754 & RFC 8253",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/segmentation-matrix": {
       "get": {
         "description": "Audits org-defined allowed, forbidden, and port-restricted zone-pair policies against collected PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD rulebases, returning exact offending rule IDs and summary.",
@@ -64946,6 +65507,101 @@
         ]
       }
     },
+    "/api/v1/network/tls-revocation-ocsp-crl/audit": {
+      "post": {
+        "description": "Audits PAN-OS, FortiOS, F5 BIG-IP, Cisco PKI, and HAProxy/Envoy TLS profiles for active OCSP/CRL checks, fail-closed expired/unknown blocking, RFC 6961 OCSP stapling, CA pinning/CT validation, and SIEM logging.",
+        "operationId": "auditTlsRevocationOcspCrl",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "revocation_hardened": {
+                      "description": "Whether TLS revocation meets NIST SP 800-52r2 & RFC 6960/6961",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "0-100 TLS Revocation (OCSP Stapling / CRL / Pinning) posture score",
+                      "type": "integer"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected firewall / ADC / proxy vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit firewall/ADC TLS certificate revocation (OCSP stapling, CRL & CA pinning) against NIST SP 800-52r2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/voip-sip-sbc/audit": {
       "post": {
         "description": "Audits Cisco CUBE, Oracle/Acme Packet, AudioCodes, Ribbon SBC, PAN-OS, and FortiGate VoIP configs for SIP-TLS/SRTP encryption, disabled perimeter SIP-ALG, Voice VLAN/DSCP QoS segmentation, toll-fraud & SIP flood rate-limiting, B2BUA topology hiding, and CDR/SIEM logging.",
@@ -65961,6 +66617,101 @@
           }
         ],
         "summary": "Audit Zero-Trust Policy-as-Code, Identity-Aware Micro-Perimeter & Continuous Verification (NIST SP 800-207)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/zt-connector-tunnel/audit": {
+      "post": {
+        "description": "Audits Cloudflare Tunnel, Zscaler ZPA App Connector, Prisma Access Service Connection, Netskope Publisher, and Tailscale Subnet Router configs for origin TLS validation, least-privilege app scoping, zero inbound ports, IdP/mTLS binding, HA groups, and SIEM logging.",
+        "operationId": "auditZtConnectorTunnel",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "0-100 Zero-Trust App Connector & Tunnel Security posture score",
+                      "type": "integer"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected Zero-Trust connector / tunnel platform",
+                      "type": "string"
+                    },
+                    "zt_connector_ready": {
+                      "description": "Whether Zero-Trust connector meets CISA ZTMM & NIST 800-207 baseline",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Zero-Trust App Connectors & outbound-only reverse-proxy tunnels against CISA ZTMM & NIST 800-207",
         "tags": [
           "Firewall"
         ]

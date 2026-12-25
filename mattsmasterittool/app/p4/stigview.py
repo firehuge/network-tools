@@ -479,3 +479,166 @@ def checklist_carry(aid: int, fw: int = Form(...), u=Depends(user)):
     carried, rereview, unmatched = content.apply_carried_reviews(aid, fw)
     audit(u, f"stig carry-forward asset #{aid} fw={fw}: carried={carried} rereview={rereview}")
     return go(f"/devices/{aid}/checklist?fw={fw}", f"Carry-forward: {carried} applied, {rereview} flagged for re-review, {unmatched} unmatched")
+
+
+def audit_disa_stig_cat1_hygiene(max_scan_age_days: int = 90) -> dict:
+    """DISA STIG CAT I Open Findings, Asset Baseline Coverage & Checklist Currency Auditor (DoDI 8500.01 / NIST CM-6)."""
+    from datetime import datetime, timezone
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_scan_age_days = max(7, min(int(max_scan_age_days or 90), 365))
+
+    try:
+        stig_fws = q("SELECT id, name FROM frameworks WHERE LOWER(COALESCE(kind,''))='stig'")
+    except Exception:
+        stig_fws = []
+    try:
+        open_cat1 = q(
+            "SELECT f.id, f.asset_id, f.title, f.severity, f.last_seen, a.name AS asset_name "
+            "FROM findings f LEFT JOIN assets a ON a.id=f.asset_id "
+            "WHERE LOWER(COALESCE(f.status,'open')) IN ('open','fail','failed') "
+            "AND (LOWER(COALESCE(f.severity,'')) IN ('cat i','cat1','critical') OR LOWER(COALESCE(f.title,'')) LIKE '%stig%')"
+        )
+    except Exception:
+        open_cat1 = []
+    try:
+        assets = q("SELECT id, name, type FROM assets")
+    except Exception:
+        assets = []
+    try:
+        assigned = q("SELECT DISTINCT asset_id FROM asset_frameworks")
+    except Exception:
+        assigned = []
+
+    assigned_ids = {r.get("asset_id") for r in assigned}
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    for f in open_cat1:
+        fid = f.get("id")
+        aname = str(f.get("asset_name") or f"asset-{f.get('asset_id')}")
+        sev = str(f.get("severity") or "").strip().lower()
+        if sev in ("cat i", "cat1", "critical"):
+            _add(
+                "critical",
+                "DISA STIG CAT I / NIST CM-6",
+                "STIG_CAT1_OPEN_FINDING",
+                f"finding:{fid}:{aname}",
+                f"Open CAT I / Critical STIG finding #{fid} on '{aname}': {f.get('title')}.",
+                "Remediate the CAT I STIG finding immediately or document an AO-approved mitigation waiver.",
+            )
+        ls = str(f.get("last_seen") or "").strip()
+        if ls:
+            try:
+                dt = datetime.fromisoformat(ls.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                age = max(0, int((now_dt - dt).total_seconds() // 86400))
+                if age > max_scan_age_days:
+                    _add(
+                        "high",
+                        "DISA STIG / NIST CA-7",
+                        "STIG_SCAN_STALE",
+                        f"finding:{fid}:{aname}",
+                        f"STIG finding #{fid} on '{aname}' was last scanned {age} days ago (limit {max_scan_age_days}d).",
+                        "Re-run the STIG/SCAP benchmark scan to verify current host compliance state.",
+                    )
+            except Exception:
+                pass
+
+    if stig_fws and assets:
+        for a in assets:
+            if a.get("id") not in assigned_ids:
+                _add(
+                    "medium",
+                    "DISA STIG / NIST CM-6",
+                    "STIG_UNASSIGNED_ASSET",
+                    f"asset:{a.get('id')}:{a.get('name')}",
+                    f"Asset '{a.get('name')}' has no STIG/CIS hardening framework assigned.",
+                    "Bind the applicable DISA STIG or CIS Benchmark checklist to the asset.",
+                )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "DISA Security Technical Implementation Guides (STIG)",
+            "DoDI 8500.01 / RMF CAT I Zero-Tolerance",
+            "NIST SP 800-53 CM-6 / CA-7",
+        ],
+        "thresholds": {
+            "max_scan_age_days": max_scan_age_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "stig_frameworks_loaded": len(stig_fws),
+            "assets_audited": len(assets),
+            "open_cat1_findings": sum(1 for f in findings if f["code"] == "STIG_CAT1_OPEN_FINDING"),
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _disa_stig_cat1_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# DISA STIG CAT I & Checklist Currency Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** stig_frameworks={s['stig_frameworks_loaded']}, assets={s['assets_audited']}, open_cat1={s['open_cat1_findings']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | DISA STIG / CM-6 | CLEAN | stigview | Zero open CAT I STIG findings, stale scans, or unassigned assets |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/disa-stig-cat1-audit")
+def api_disa_stig_cat1_audit(request: Request, max_scan_age_days: int = 90, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_disa_stig_cat1_hygiene(max_scan_age_days=max_scan_age_days)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_disa_stig_cat1_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

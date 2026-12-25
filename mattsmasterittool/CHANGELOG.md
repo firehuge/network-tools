@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 6.2.0-beta.1 (2026-12-25)
+- **80-Domain Network Posture Milestone + 52-Pillar Server Posture Index (132 Combined Posture Domains & Pillars):** Folded `v610-fw-posture-80d-milestone` (80-Domain Network Posture Index) and `v610-server-posture-52p-conmon-stig` (52-Pillar Server Posture Index with ConMon & STIG auditors).
+
 ## 6.1.0-beta.1 (2026-12-25)
 - **124 Combined Posture Domains & Pillars (74 Network + 50 Server) + Enterprise SAM/License True-Up Auditor:**
   - **50-Pillar Server Posture Milestone:** Upgraded `/api/v1/compliance/enterprise-server-posture` from 46 to **50 pillars** with **Agent Script Guard (`agent_script_guard`)**, **CISA BOD 26-02 End-of-Support Edge Decommission (`bod2602_edge_eos`)**, **32 CFR Part 170 CMMC 2.0 / SPRS Readiness (`cmmc_sprs_readiness`)**, and **CISA BOD 26-04 SSVC Remediation SLA (`bod2604_ssvc_sla`)**.

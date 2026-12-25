@@ -1,6 +1,6 @@
-"""Unified 74-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 80-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
-Aggregates all 74 MMIT multi-vendor network and firewall security auditors into a single
+Aggregates all 80 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
 a domain subset, or per-domain exports via `configs_by_domain`):
 1. Zero-Trust Micro-Segmentation (NIST SP 800-207)
@@ -75,6 +75,12 @@ from . import (
     fw_split_tunnel_local_breakout,
     fw_ztp_secure_bootstrap_security,
     fw_gnmi_netconf_telemetry_security,
+    fw_segment_routing_srv6_security,
+    fw_zt_connector_tunnel_security,
+    fw_dci_multisite_stretch_security,
+    fw_tls_revocation_ocsp_crl_security,
+    fw_hw_secure_boot_firmware_integrity,
+    fw_branch_pos_pci_segmentation,
     fw_wifi_wpa3,
     fw_aaa_radius_tacacs,
     fw_adc_loadbalancer,
@@ -214,6 +220,12 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("split_tunnel_local_breakout", "SD-Branch & SASE Local-Breakout Split-Tunnel Security (CISA TIC 3.0 / NIST SP 800-46r2)", lambda t, v: fw_split_tunnel_local_breakout.audit_split_tunnel_local_breakout(t, vendor=v), "split_tunnel_score", "tic3_breakout_ready"),
     ("ztp_secure_bootstrap", "Zero-Touch Provisioning (ZTP / SZTP) & Secure Device Bootstrap (RFC 8572 / IEEE 802.1AR)", lambda t, v: fw_ztp_secure_bootstrap_security.audit_ztp_secure_bootstrap(t, vendor=v), "score", "sztp_ready"),
     ("gnmi_netconf_telemetry", "Model-Driven Streaming Telemetry (gNMI) & NETCONF/RESTCONF Security (RFC 6242 / 8040 / 8341)", lambda t, v: fw_gnmi_netconf_telemetry_security.audit_gnmi_netconf_telemetry(t, vendor=v), "score", "telemetry_hardened"),
+    ("segment_routing_srv6", "Segment Routing (SR-MPLS / SRv6) & PCE Path-Control Security (RFC 8754 / 8253)", lambda t, v: fw_segment_routing_srv6_security.audit_segment_routing_srv6(t, vendor=v), "score", "srv6_hardened"),
+    ("zt_connector_tunnel", "Zero-Trust App Connector & Outbound-Only Tunnel Security (CISA ZTMM / NIST 800-207)", lambda t, v: fw_zt_connector_tunnel_security.audit_zt_connector_tunnel(t, vendor=v), "score", "zt_connector_ready"),
+    ("dci_multisite_stretch", "Data-Center Interconnect (DCI) & Multi-Site EVPN/VXLAN Stretch Security (RFC 9014)", lambda t, v: fw_dci_multisite_stretch_security.audit_dci_multisite_stretch(t, vendor=v), "score", "dci_hardened"),
+    ("tls_revocation_ocsp_crl", "TLS Certificate Revocation (OCSP Stapling, CRL & CA Pinning) Enforcement (NIST 800-52r2)", lambda t, v: fw_tls_revocation_ocsp_crl_security.audit_tls_revocation_ocsp_crl(t, vendor=v), "score", "revocation_hardened"),
+    ("hw_secure_boot_firmware", "Network Hardware Supply-Chain, TPM/Secure-Boot & Firmware Integrity (NIST SP 800-193)", lambda t, v: fw_hw_secure_boot_firmware_integrity.audit_hw_secure_boot_firmware(t, vendor=v), "score", "firmware_resilient"),
+    ("branch_pos_pci_segmentation", "Micro-Branch, Retail/POS & PCI-DSS 4.0 CDE Network Segmentation (PCI-DSS 4.0 Req 1/10)", lambda t, v: fw_branch_pos_pci_segmentation.audit_branch_pos_pci_segmentation(t, vendor=v), "score", "pci_cde_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -226,7 +238,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 74 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 80 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 
@@ -294,7 +306,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 74-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 80-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -346,7 +358,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 74-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 80-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",

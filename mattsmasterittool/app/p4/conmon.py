@@ -2147,3 +2147,185 @@ def api_compliance_conmon_promote_poam(request: Request, body: ConmonPromotePoam
         return 201, res, {"Location": f"/api/v1/compliance/conmon/sla?org_id={target_org}"}
 
     return apiq.idempotent(request, tok, body.model_dump(), _run)
+
+
+def audit_fedramp_conmon_cadence(max_dr_pending_days: int = 30, max_conmon_gap_days: int = 45) -> dict:
+    """FedRAMP Continuous Monitoring (ConMon), NIST SP 800-137 & CA-7 Monthly Cadence, SLA & Deviation Request SoD Auditor."""
+    from datetime import datetime, timezone
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_dr_pending_days = max(1, min(int(max_dr_pending_days or 30), 365))
+    max_conmon_gap_days = max(7, min(int(max_conmon_gap_days or 45), 365))
+
+    try:
+        drs = q("SELECT id, system_id, dr_type, status, requested_by, ts, decided_by FROM conmon_dr")
+    except Exception:
+        drs = []
+    try:
+        policies = q("SELECT org_id, critical_days, high_days, medium_days, auto_promote_enabled FROM conmon_sla_policies")
+    except Exception:
+        policies = []
+    try:
+        systems = q("SELECT id, name FROM grc_systems WHERE kind='system'")
+    except Exception:
+        systems = []
+    try:
+        runs = q("SELECT system_id, MAX(ts) AS last_ts FROM conmon_runs GROUP BY system_id")
+    except Exception:
+        runs = []
+
+    last_run_by_sys = {r.get("system_id"): str(r.get("last_ts") or "") for r in runs}
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    def _age_days(ts_str: str) -> int | None:
+        if not ts_str:
+            return None
+        try:
+            dt = datetime.fromisoformat(str(ts_str).strip().replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return max(0, int((now_dt - dt).total_seconds() // 86400))
+        except Exception:
+            return None
+
+    for d in drs:
+        did = d.get("id")
+        req = str(d.get("requested_by") or "").strip().lower()
+        dec = str(d.get("decided_by") or "").strip().lower()
+        st = str(d.get("status") or "").strip().lower()
+        if req and dec and req == dec:
+            _add(
+                "critical",
+                "FedRAMP ConMon / NIST AC-5",
+                "CONMON_DR_SOD_SELF_APPROVAL",
+                f"conmon_dr:{did}",
+                f"ConMon Deviation Request #{did} ({d.get('dr_type')}) was self-decided by requester '{req}'.",
+                "Require independent ISSO/AO review and decision on all Operational Requirement, False Positive, and Risk Adjustment DRs.",
+            )
+        if st == "pending":
+            age = _age_days(str(d.get("ts") or ""))
+            if age is not None and age > max_dr_pending_days:
+                _add(
+                    "high",
+                    "FedRAMP ConMon DR SLA",
+                    "CONMON_DR_PENDING_OVERDUE",
+                    f"conmon_dr:{did}",
+                    f"ConMon Deviation Request #{did} has remained Pending for {age} days (limit {max_dr_pending_days}d).",
+                    "Approve or reject the pending Deviation Request before the monthly ConMon package submission.",
+                )
+
+    for p in policies:
+        oid = p.get("org_id")
+        cd = int(p.get("critical_days") or 15)
+        hd = int(p.get("high_days") or 30)
+        if cd > 30 or hd > 30:
+            _add(
+                "high",
+                "FedRAMP 30-Day High/Critical SLA",
+                "CONMON_SLA_POLICY_EXCEEDS_FEDRAMP",
+                f"conmon_sla_policy:org:{oid}",
+                f"Org #{oid} ConMon SLA policy sets critical_days={cd}, high_days={hd} (exceeds FedRAMP 30-day ceiling).",
+                "Tighten critical_days and high_days to <= 30 days to align with FedRAMP ConMon remediation SLAs.",
+            )
+
+    for s in systems:
+        sid = s.get("id")
+        sname = str(s.get("name") or f"system-{sid}")
+        lts = last_run_by_sys.get(sid, "")
+        age = _age_days(lts)
+        if not lts or (age is not None and age > max_conmon_gap_days):
+            _add(
+                "high",
+                "NIST SP 800-137 / CA-7",
+                "CONMON_MONTHLY_RUN_STALE",
+                f"grc_system:{sid}:{sname}",
+                f"System '{sname}' has no monthly ConMon run within the last {max_conmon_gap_days} days.",
+                "Generate and archive the monthly ConMon POA&M and inventory deliverable package.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "FedRAMP Continuous Monitoring (ConMon) Strategy Guide",
+            "NIST SP 800-137 & SP 800-53 CA-7",
+            "OMB M-24-15 Federal Authorization ConMon",
+        ],
+        "thresholds": {
+            "max_dr_pending_days": max_dr_pending_days,
+            "max_conmon_gap_days": max_conmon_gap_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "systems_audited": len(systems),
+            "deviation_requests": len(drs),
+            "sla_policies": len(policies),
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _fedramp_conmon_cadence_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# FedRAMP Continuous Monitoring (ConMon) Cadence & DR SoD Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** systems={s['systems_audited']}, deviation_requests={s['deviation_requests']}, sla_policies={s['sla_policies']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | FedRAMP ConMon / CA-7 | CLEAN | conmon | Zero DR self-approvals, overdue DRs, SLA ceiling violations, or stale monthly ConMon runs |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/fedramp-conmon-cadence-audit")
+def api_fedramp_conmon_cadence_audit(request: Request, max_dr_pending_days: int = 30, max_conmon_gap_days: int = 45, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *SPRS_VIEW)
+
+    report = audit_fedramp_conmon_cadence(max_dr_pending_days=max_dr_pending_days, max_conmon_gap_days=max_conmon_gap_days)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_fedramp_conmon_cadence_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
