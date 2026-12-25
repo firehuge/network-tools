@@ -546,6 +546,7 @@ def migrate():
         c.executescript(SOX_ITGC_SCHEMA)
         c.executescript(HIPAA_BAA_SCHEMA)
         c.executescript(PCI_DSS_V4_SCHEMA)
+        c.executescript(FEDRAMP_CONMON_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -19488,5 +19489,417 @@ def api_contracts_pci_dss_v4_merchant_aoc_audit(request: Request):
             render_pci_dss_v4_merchant_aoc_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-pci-dss-v4-merchant-aoc-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+FEDRAMP_CONMON_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_fedramp_conmon_packages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    package_code TEXT UNIQUE NOT NULL,
+    cso_name TEXT NOT NULL,
+    impact_level TEXT NOT NULL DEFAULT 'moderate',
+    authorization_type TEXT NOT NULL DEFAULT 'agency_auth',
+    sponsoring_agency TEXT,
+    assessor_3pao TEXT,
+    last_monthly_conmon_date TEXT,
+    last_annual_3pao_date TEXT,
+    overdue_high_poam_30d INTEGER NOT NULL DEFAULT 0,
+    overdue_moderate_poam_90d INTEGER NOT NULL DEFAULT 0,
+    overdue_low_poam_180d INTEGER NOT NULL DEFAULT 0,
+    unapproved_significant_changes INTEGER NOT NULL DEFAULT 0,
+    expired_deviation_requests INTEGER NOT NULL DEFAULT 0,
+    oscal_ssp_current INTEGER NOT NULL DEFAULT 1,
+    ir_tabletop_date TEXT,
+    status TEXT NOT NULL DEFAULT 'pass',
+    remediation_note TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+FEDRAMP_CONMON_IMPACT_LEVELS = ("li_saas", "moderate", "high", "dod_il4", "dod_il5")
+
+
+FEDRAMP_CONMON_AUTH_TYPES = ("agency_auth", "jab_provisional", "dod_pa")
+
+
+FEDRAMP_CONMON_STATUSES = ("pass", "warn", "fail")
+
+
+FEDRAMP_CONMON_MONTHLY_MAX_AGE_DAYS = 35
+
+
+FEDRAMP_CONMON_ANNUAL_MAX_AGE_DAYS = 365
+
+
+FEDRAMP_CONMON_TABLETOP_MAX_AGE_DAYS = 365
+
+
+FEDRAMP_CONMON_REF_CONMON = "FedRAMP Continuous Monitoring Strategy Guide (monthly vulnerability scanning and reporting; annual assessment by an accredited 3PAO)"
+
+
+FEDRAMP_CONMON_REF_POAM = "FedRAMP Plan of Action and Milestones (POA&M) Template Completion Guide (high findings remediated within 30 days, moderate within 90 days, low within 180 days)"
+
+
+FEDRAMP_CONMON_REF_SCR = "FedRAMP Significant Change Policies and Procedures (significant changes require prior approval before implementation)"
+
+
+FEDRAMP_CONMON_REF_DR = "FedRAMP Deviation Request Form and Guide (risk adjustments, false positives and operational requirements need an approved, unexpired deviation request)"
+
+
+FEDRAMP_CONMON_REF_OSCAL = "FedRAMP OSCAL System Security Plan requirements (machine-readable SSP kept current with the authorized baseline)"
+
+
+FEDRAMP_CONMON_REF_IR = "NIST SP 800-61 Rev. 2 Computer Security Incident Handling Guide and FedRAMP Incident Communications Procedures (annual incident response testing)"
+
+
+FEDRAMP_CONMON_REF_DOD = "DoD Cloud Computing Security Requirements Guide (Impact Levels 4 and 5 authorization requirements and continuous monitoring)"
+
+
+FEDRAMP_CONMON_REFERENCES = [
+    {"citation": FEDRAMP_CONMON_REF_CONMON, "title": "Continuous monitoring cadence", "relevance": "Cloud service offerings deliver monthly continuous monitoring deliverables and complete an annual assessment performed by an accredited third-party assessment organization"},
+    {"citation": FEDRAMP_CONMON_REF_POAM, "title": "POA&M remediation timeframes", "relevance": "Open POA&M items are remediated within 30 days for high risk, 90 days for moderate risk and 180 days for low risk"},
+    {"citation": FEDRAMP_CONMON_REF_SCR, "title": "Significant change approvals", "relevance": "Significant changes are submitted for review and approved before they are implemented in the authorized boundary"},
+    {"citation": FEDRAMP_CONMON_REF_DR, "title": "Deviation requests", "relevance": "Deviation requests carry an approval and an expiration; expired deviation requests must be renewed or closed"},
+    {"citation": FEDRAMP_CONMON_REF_OSCAL, "title": "OSCAL SSP currency", "relevance": "The machine-readable OSCAL system security plan reflects the current authorized state"},
+    {"citation": FEDRAMP_CONMON_REF_IR, "title": "Incident response testing", "relevance": "Incident response plans are tested at least annually through a tabletop exercise"},
+    {"citation": FEDRAMP_CONMON_REF_DOD, "title": "DoD Impact Level 4 and 5 authorizations", "relevance": "DoD provisional authorizations at Impact Levels 4 and 5 inherit FedRAMP continuous monitoring expectations"},
+]
+
+
+FEDRAMP_CONMON_REMEDIATION = {
+    "monthly_conmon_missing_or_overdue": ("Deliver the monthly continuous monitoring package (scans, inventory and POA&M updates) and record its submission date", FEDRAMP_CONMON_REF_CONMON),
+    "annual_3pao_missing_or_overdue": ("Schedule and complete the annual assessment with the accredited 3PAO and record the assessment completion date", FEDRAMP_CONMON_REF_CONMON),
+    "overdue_high_poam_30d": ("Remediate or formally disposition every high-risk POA&M item that is past the 30-day remediation SLA", FEDRAMP_CONMON_REF_POAM),
+    "unapproved_significant_changes": ("Submit each implemented significant change for approval or roll it back until approval is granted", FEDRAMP_CONMON_REF_SCR),
+    "overdue_moderate_poam_90d": ("Remediate every moderate-risk POA&M item that is past the 90-day remediation SLA", FEDRAMP_CONMON_REF_POAM),
+    "expired_deviation_requests": ("Renew or close expired deviation requests and update the POA&M accordingly", FEDRAMP_CONMON_REF_DR),
+    "ir_tabletop_missing_or_overdue": ("Conduct the annual incident response tabletop exercise and record its completion date", FEDRAMP_CONMON_REF_IR),
+    "overdue_low_poam_180d": ("Remediate every low-risk POA&M item that is past the 180-day remediation SLA", FEDRAMP_CONMON_REF_POAM),
+    "oscal_ssp_not_current": ("Regenerate the OSCAL system security plan so it reflects the current authorized baseline", FEDRAMP_CONMON_REF_OSCAL),
+}
+
+
+FEDRAMP_CONMON_ORDER = list(FEDRAMP_CONMON_REMEDIATION)
+
+
+def ensure_fedramp_conmon_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(FEDRAMP_CONMON_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fedramp_conmon_row_status(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "fail"
+    if score < 85.0 or high > 0:
+        return "warn"
+    return "pass"
+
+
+def _fedramp_conmon_letter(score: float) -> str:
+    if score >= 90.0:
+        return "A"
+    if score >= 80.0:
+        return "B"
+    if score >= 70.0:
+        return "C"
+    if score >= 60.0:
+        return "D"
+    return "F"
+
+
+def _fedramp_conmon_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _fedramp_conmon_age(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return max(0, (today - d).days)
+
+
+def build_fedramp_conmon_3pao_audit(impact_level: str = "", status: str = "", overdue_conmon_only=None, overdue_poam_only=None, contract_id: int = 0) -> dict:
+    """Audit FedRAMP and DoD cloud service offering authorization packages for continuous monitoring, annual 3PAO assessment, POA&M SLAs, significant changes, deviation requests, OSCAL SSP currency and incident response testing."""
+    ensure_fedramp_conmon_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    impact_filter = str(impact_level or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if impact_filter not in FEDRAMP_CONMON_IMPACT_LEVELS:
+        impact_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in FEDRAMP_CONMON_STATUSES:
+        status_filter = ""
+    conmon_filter = _vt_bool_filter(overdue_conmon_only) == 1
+    poam_filter = _vt_bool_filter(overdue_poam_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, package_code, cso_name, impact_level, authorization_type, sponsoring_agency, assessor_3pao, "
+        "last_monthly_conmon_date, last_annual_3pao_date, overdue_high_poam_30d, overdue_moderate_poam_90d, overdue_low_poam_180d, "
+        "unapproved_significant_changes, expired_deviation_requests, oscal_ssp_current, ir_tabletop_date, status, remediation_note, updated_at "
+        "FROM k_fedramp_conmon_packages ORDER BY package_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if impact_filter:
+        rows = [r for r in rows if str(r.get("impact_level") or "").strip().lower() == impact_filter]
+
+    findings: list[dict] = []
+    packages: list[dict] = []
+
+    for r in rows:
+        pid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("package_code") or "").strip()
+        name = str(r.get("cso_name") or "").strip()
+        impact = str(r.get("impact_level") or "").strip().lower()
+        auth_type = str(r.get("authorization_type") or "").strip().lower()
+        high_poam = max(0, _ci_int(r.get("overdue_high_poam_30d"), 0))
+        mod_poam = max(0, _ci_int(r.get("overdue_moderate_poam_90d"), 0))
+        low_poam = max(0, _ci_int(r.get("overdue_low_poam_180d"), 0))
+        scr = max(0, _ci_int(r.get("unapproved_significant_changes"), 0))
+        dr = max(0, _ci_int(r.get("expired_deviation_requests"), 0))
+        oscal = _bcp_flag(r.get("oscal_ssp_current"), 1)
+        monthly_raw = str(r.get("last_monthly_conmon_date") or "").strip()
+        annual_raw = str(r.get("last_annual_3pao_date") or "").strip()
+        tabletop_raw = str(r.get("ir_tabletop_date") or "").strip()
+        days_monthly = _fedramp_conmon_age(monthly_raw, today)
+        days_annual = _fedramp_conmon_age(annual_raw, today)
+        days_tabletop = _fedramp_conmon_age(tabletop_raw, today)
+        monthly_overdue = days_monthly is None or days_monthly > FEDRAMP_CONMON_MONTHLY_MAX_AGE_DAYS
+        annual_overdue = days_annual is None or days_annual > FEDRAMP_CONMON_ANNUAL_MAX_AGE_DAYS
+        tabletop_overdue = days_tabletop is None or days_tabletop > FEDRAMP_CONMON_TABLETOP_MAX_AGE_DAYS
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "package_id": pid, "package_code": code, "cso_name": name,
+                "impact_level": impact, "authorization_type": auth_type, "contract_id": cid or None, "detail": detail,
+                "clause": FEDRAMP_CONMON_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        def age_text(days):
+            return f"{days} days old" if days is not None else "missing or invalid"
+
+        if monthly_overdue:
+            add("CRITICAL", "monthly_conmon_missing_or_overdue", f"{label}: monthly continuous monitoring deliverable is {age_text(days_monthly)}; missing or older than 35 days")
+        if annual_overdue:
+            add("CRITICAL", "annual_3pao_missing_or_overdue", f"{label}: annual 3PAO assessment is {age_text(days_annual)}; missing or older than 365 days")
+        if high_poam > 0:
+            add("CRITICAL", "overdue_high_poam_30d", f"{label}: {high_poam} high-risk POA&M item(s) are past the 30-day remediation SLA")
+        if scr > 0:
+            add("CRITICAL", "unapproved_significant_changes", f"{label}: {scr} significant change(s) were implemented without approval")
+
+        if mod_poam > 0:
+            add("HIGH", "overdue_moderate_poam_90d", f"{label}: {mod_poam} moderate-risk POA&M item(s) are past the 90-day remediation SLA")
+        if dr > 0:
+            add("HIGH", "expired_deviation_requests", f"{label}: {dr} deviation request(s) have expired")
+        if tabletop_overdue:
+            add("HIGH", "ir_tabletop_missing_or_overdue", f"{label}: annual incident response tabletop exercise is {age_text(days_tabletop)}; missing or older than 365 days")
+
+        if low_poam > 0:
+            add("MEDIUM", "overdue_low_poam_180d", f"{label}: {low_poam} low-risk POA&M item(s) are past the 180-day remediation SLA")
+        if not oscal:
+            add("MEDIUM", "oscal_ssp_not_current", f"{label}: the OSCAL system security plan is not current")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        st = _fedramp_conmon_row_status(score, crit, high)
+
+        packages.append({
+            "package_id": pid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "package_code": code, "cso_name": name, "impact_level": impact, "authorization_type": auth_type,
+            "sponsoring_agency": str(r.get("sponsoring_agency") or ""), "assessor_3pao": str(r.get("assessor_3pao") or ""),
+            "last_monthly_conmon_date": monthly_raw or None, "days_since_monthly_conmon": days_monthly,
+            "monthly_conmon_overdue": bool(monthly_overdue),
+            "last_annual_3pao_date": annual_raw or None, "days_since_annual_3pao": days_annual,
+            "annual_3pao_overdue": bool(annual_overdue),
+            "overdue_high_poam_30d": high_poam, "overdue_moderate_poam_90d": mod_poam, "overdue_low_poam_180d": low_poam,
+            "overdue_poam_any": bool(high_poam or mod_poam or low_poam),
+            "unapproved_significant_changes": scr, "expired_deviation_requests": dr,
+            "oscal_ssp_current": 1 if oscal else 0, "oscal_gap": bool(not oscal),
+            "ir_tabletop_date": tabletop_raw or None, "days_since_ir_tabletop": days_tabletop,
+            "ir_tabletop_overdue": bool(tabletop_overdue),
+            "recorded_status": str(r.get("status") or "").strip().lower() or None,
+            "remediation_note": str(r.get("remediation_note") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "status": st,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if status_filter:
+        packages = [x for x in packages if x["status"] == status_filter]
+    if conmon_filter:
+        packages = [x for x in packages if x["monthly_conmon_overdue"] or x["annual_3pao_overdue"]]
+    if poam_filter:
+        packages = [x for x in packages if x["overdue_poam_any"]]
+    keep = {x["package_id"] for x in packages}
+    findings = [f for f in findings if f["package_id"] in keep]
+    status_by_id = {x["package_id"]: x["status"] for x in packages}
+    for f in findings:
+        f["status"] = status_by_id[f["package_id"]]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["package_code"], f["package_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    n = len(packages)
+    overall_score = round(sum(x["compliance_score"] for x in packages) / n, 1) if n else 100.0
+    overall_grade = _fedramp_conmon_letter(overall_score)
+    fail_count = sum(1 for x in packages if x["status"] == "fail")
+    ready = n > 0 and crit == 0 and high == 0 and fail_count == 0
+
+    remediation = []
+    for fcode in FEDRAMP_CONMON_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = FEDRAMP_CONMON_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "packages": sorted({h["package_code"] or h["cso_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "impact_level": impact_filter or None,
+            "status": status_filter or None,
+            "overdue_conmon_only": conmon_filter,
+            "overdue_poam_only": poam_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_packages": n,
+            "pass_count": sum(1 for x in packages if x["status"] == "pass"),
+            "warn_count": sum(1 for x in packages if x["status"] == "warn"),
+            "fail_count": fail_count,
+            "overdue_monthly_conmon_count": sum(1 for x in packages if x["monthly_conmon_overdue"]),
+            "overdue_annual_3pao_count": sum(1 for x in packages if x["annual_3pao_overdue"]),
+            "overdue_high_poam_total": sum(x["overdue_high_poam_30d"] for x in packages),
+            "overdue_moderate_poam_total": sum(x["overdue_moderate_poam_90d"] for x in packages),
+            "overdue_low_poam_total": sum(x["overdue_low_poam_180d"] for x in packages),
+            "unapproved_scr_total": sum(x["unapproved_significant_changes"] for x in packages),
+            "expired_dr_total": sum(x["expired_deviation_requests"] for x in packages),
+            "oscal_gap_count": sum(1 for x in packages if x["oscal_gap"]),
+            "overall_score": overall_score,
+            "overall_grade": overall_grade,
+            "fedramp_conmon_ready": bool(ready),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "packages": packages,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "Dates are evaluated against the local date.today(); last_monthly_conmon_date, last_annual_3pao_date and ir_tabletop_date are ISO dates, and missing or invalid values are treated as absent",
+            "days_since_* = local date.today() - recorded date, or null when missing or invalid; future dates are clamped to 0",
+            "monthly continuous monitoring is overdue when missing, invalid or more than 35 days old; the annual 3PAO assessment and the incident response tabletop are overdue when missing, invalid or more than 365 days old",
+            "overdue_conmon_only keeps packages whose monthly continuous monitoring deliverable or annual 3PAO assessment is overdue; overdue_poam_only keeps packages with any high, moderate or low POA&M item past its SLA",
+            "overdue_*_poam_total, unapproved_scr_total and expired_dr_total are sums of the recorded counts; overdue_monthly_conmon_count, overdue_annual_3pao_count and oscal_gap_count are package counts",
+            "package status is computed from findings: fail if any critical or score < 60, warn if score < 85 or any high, else pass; the recorded status column is returned as recorded_status",
+            "compliance_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); overall_score is the average across the filtered packages",
+            "overall_grade: A >= 90, B >= 80, C >= 70, D >= 60, else F",
+            "fedramp_conmon_ready is true only when at least one package is in scope and there are no critical or high findings and no failing packages",
+        ],
+        "standards_references": [dict(x) for x in FEDRAMP_CONMON_REFERENCES],
+    }
+
+
+def render_fedramp_conmon_3pao_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive FedRAMP Continuous Monitoring & Annual 3PAO Assessment Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (overall score {s['overall_score']})",
+        f"- FedRAMP continuous monitoring ready: **{'yes' if s['fedramp_conmon_ready'] else 'no'}**",
+        f"- Authorization packages audited: {s['total_packages']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Packages with overdue monthly continuous monitoring: {s['overdue_monthly_conmon_count']}",
+        f"- Packages with overdue annual 3PAO assessment: {s['overdue_annual_3pao_count']}",
+        f"- Overdue POA&M items: high {s['overdue_high_poam_total']}, moderate {s['overdue_moderate_poam_total']}, low {s['overdue_low_poam_total']}",
+        f"- Unapproved significant changes: {s['unapproved_scr_total']}",
+        f"- Expired deviation requests: {s['expired_dr_total']}",
+        f"- Packages with an OSCAL SSP gap: {s['oscal_gap_count']}",
+        f"- Findings: critical {s['critical_findings']}, high {s['high_findings']}, medium {s['medium_findings']}",
+        "",
+        "## Authorization Packages",
+        "",
+    ]
+    if rep["packages"]:
+        lines.append("| Code | Cloud service offering | Impact | Authorization type | Last monthly ConMon | Last annual 3PAO | High POA&M | Mod POA&M | Low POA&M | OSCAL current | IR tabletop | Score | Status |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["packages"]:
+            lines.append(
+                f"| {_fedramp_conmon_md(x['package_code'])} | {_fedramp_conmon_md(x['cso_name'])} | {x['impact_level']} | {x['authorization_type']} | "
+                f"{x['last_monthly_conmon_date'] or '-'} | {x['last_annual_3pao_date'] or '-'} | {x['overdue_high_poam_30d']} | "
+                f"{x['overdue_moderate_poam_90d']} | {x['overdue_low_poam_180d']} | {x['oscal_ssp_current']} | {x['ir_tabletop_date'] or '-'} | "
+                f"{x['compliance_score']} | {x['status']} |"
+            )
+    else:
+        lines.append("No authorization packages match the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Package | Impact | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_fedramp_conmon_md(f['package_code'])} | {f['impact_level']} | {_fedramp_conmon_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Authorization packages meet the audited continuous monitoring, annual assessment, POA&M, significant change, deviation request, OSCAL and incident response checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/fedramp-conmon-3pao-audit")
+def api_contracts_fedramp_conmon_3pao_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_fedramp_conmon_3pao_audit(
+        impact_level=p.get("impact_level") or "", status=p.get("status") or "",
+        overdue_conmon_only=p.get("overdue_conmon_only"), overdue_poam_only=p.get("overdue_poam_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_fedramp_conmon_3pao_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-fedramp-conmon-3pao-audit.md"'},
         )
     return JSONResponse(rep)

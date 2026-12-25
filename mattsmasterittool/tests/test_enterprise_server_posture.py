@@ -187,6 +187,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "ocr_pipeline_integrity",
         "timekeeping_approval_integrity",
         "hr_case_sla_hygiene",
+        "procurement_po_approval",
+        "p2p_delegation_budget",
+        "entity_intel_feed_freshness",
+        "capture_plan_gate",
+        "proposal_pipeline_pricing",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

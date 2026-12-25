@@ -14954,6 +14954,83 @@
         ]
       }
     },
+    "/api/v1/compliance/capture-plan-gate-audit": {
+      "get": {
+        "operationId": "getCapturePlanGateAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Control evidence capture plan & task SLA governance auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/catalog-fulfillment-governance-audit": {
       "get": {
         "operationId": "getCatalogFulfillmentGovernanceAudit",
@@ -21635,6 +21712,83 @@
         ]
       }
     },
+    "/api/v1/compliance/entity-intel-feed-freshness-audit": {
+      "get": {
+        "operationId": "getEntityIntelFeedFreshnessAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SAM.gov entity & market intelligence feed freshness auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/eol-lifecycle-risk-audit": {
       "get": {
         "operationId": "auditEolLifecycleRisk",
@@ -28188,6 +28342,83 @@
         ]
       }
     },
+    "/api/v1/compliance/p2p-delegation-budget-audit": {
+      "get": {
+        "operationId": "getP2pDelegationBudgetAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Procure-to-pay delegation, budget & attachment custody auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/pam-checkout-hygiene-audit": {
       "get": {
         "operationId": "getPamCheckoutHygieneAudit",
@@ -30335,6 +30566,83 @@
         ]
       }
     },
+    "/api/v1/compliance/procurement-po-approval-audit": {
+      "get": {
+        "operationId": "getProcurementPoApprovalAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Procurement, PO approval & disposal chain-of-custody auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/program-delivery-raid-audit": {
       "get": {
         "operationId": "getProgramDeliveryRaidAudit",
@@ -30407,6 +30715,83 @@
           }
         ],
         "summary": "Program delivery gates, RAID & baseline governance auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/proposal-pipeline-pricing-audit": {
+      "get": {
+        "operationId": "getProposalPipelinePricingAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Proposal pipeline, compliance matrix & contract hygiene auditor (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -39996,6 +40381,74 @@
           }
         ],
         "summary": "Live Federal Register FAR/DFARS/CMMC regulatory rule-change watch",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/fedramp-conmon-3pao-audit": {
+      "get": {
+        "description": "Audits k_fedramp_conmon_packages against the FedRAMP Continuous Monitoring Strategy Guide, the FedRAMP POA&M remediation timeframes (high 30 days, moderate 90 days, low 180 days), FedRAMP significant change and deviation request procedures, FedRAMP OSCAL system security plan requirements, NIST SP 800-61 incident response testing and the DoD Cloud Computing Security Requirements Guide for Impact Levels 4 and 5; flags a monthly continuous monitoring deliverable missing or older than 35 days, an annual 3PAO assessment missing or older than 365 days, high-risk POA&M items past 30 days, unapproved significant changes, moderate-risk POA&M items past 90 days, expired deviation requests, an incident response tabletop missing or older than 365 days, low-risk POA&M items past 180 days and an OSCAL system security plan that is not current; returns per-package compliance score and pass/warn/fail status, summary KPIs, overall score, overall letter grade A-F, FedRAMP continuous monitoring readiness and prioritized remediation (?impact_level=li_saas|moderate|high|dod_il4|dod_il5&status=pass|warn|fail&overdue_conmon_only=1|true|0|false&overdue_poam_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getFedrampConmon3paoAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "FedRAMP & DoD Continuous Monitoring, Annual 3PAO Assessment, POA&M SLA, Significant Change & Deviation Request auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -63548,6 +64001,113 @@
         ]
       }
     },
+    "/api/v1/network/api-gw-graphql-grpc-waf-perimeter/audit": {
+      "post": {
+        "description": "Evaluates enterprise API gateway, GraphQL and gRPC perimeter security controls against OWASP API Top 10 (2023) and NIST SP 800-204.",
+        "operationId": "auditApiGwGraphqlGrpcWafPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "api_abuse_logs_siem": {
+                      "description": "Schema rejects, GraphQL complexity blocks and 401/403 spikes streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "api_gateway": {
+                      "description": "Enterprise API gateway or edge GraphQL/gRPC ingress name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified API gateway, GraphQL & gRPC perimeter findings",
+                      "type": "string"
+                    },
+                    "gateway_stack": {
+                      "description": "Stack (Kong Enterprise, Google Apigee, AWS API GW + WAF, Envoy)",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "graphql_depth_introspect_locked": {
+                      "description": "GraphQL introspection disabled in prod with strict query-depth & cost caps",
+                      "type": "boolean"
+                    },
+                    "grpc_reflection_off_mtls": {
+                      "description": "gRPC server reflection disabled in prod; service-to-service enforces mTLS",
+                      "type": "boolean"
+                    },
+                    "openapi_schema_enforced": {
+                      "description": "Edge gateway enforces positive OpenAPI/Protobuf schema validation on requests",
+                      "type": "boolean"
+                    },
+                    "per_token_bola_rate_limits": {
+                      "description": "Per-subject JWT/OAuth2 rate limits & anomaly detection block BOLA scraping",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit API gateways for positive OpenAPI schema validation, GraphQL introspection disable & depth caps, gRPC reflection off/mTLS & BOLA rate limits",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/appid-l7-identity-firewall/audit": {
       "post": {
         "description": "Audits PAN-OS App-ID/User-ID, FortiGate App-Control/FSSO, and Cisco FTD AVC/ISE SGT for elimination of port-only application-any rules, User-ID/SGT binding, application-default enforcement, Tor/RMM blocking, TLS decryption, and SIEM logging.",
@@ -65456,6 +66016,113 @@
           }
         ],
         "summary": "Audit campus access switches for 802.1X EAP-TLS closed-mode, EDR CoA Quarantine VLAN, DHCP Snooping/DAI & shut unused ports",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/campus-l2-dai-dhcp-snooping-bpdu-guard/audit": {
+      "post": {
+        "description": "Evaluates campus Layer-2 switch hardening controls against DISA STIG L2 Switch, CIS Network Benchmarks and NIST SC-7.",
+        "operationId": "auditCampusL2DaiDhcpSnoopingBpduGuard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bpdu_and_root_guard": {
+                      "description": "STP BPDU Guard enforced on all edge ports; Root Guard on distribution uplinks",
+                      "type": "boolean"
+                    },
+                    "dhcp_snooping_and_dai": {
+                      "description": "DHCP Snooping + Dynamic ARP Inspection (DAI) active on all user VLANs",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified campus L2 switch hardening findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "l2_violations_streamed_siem": {
+                      "description": "ARP-spoof, rogue-DHCP and BPDU-guard err-disable traps streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "storm_control_caps_active": {
+                      "description": "Broadcast, multicast and unknown-unicast storm-control thresholds active",
+                      "type": "boolean"
+                    },
+                    "switch_closet": {
+                      "description": "Campus access switch stack or IDF closet identifier",
+                      "type": "string"
+                    },
+                    "switch_vendor": {
+                      "description": "Vendor (Cisco Catalyst 9300, Arista 720XP, Juniper EX4400, Aruba CX)",
+                      "type": "string"
+                    },
+                    "unused_ports_shutdown_blackhole": {
+                      "description": "Unused access ports are admin-down and parked in dead blackhole VLAN",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit campus access switches for DHCP Snooping + Dynamic ARP Inspection (DAI), BPDU/Root Guard, shutdown blackhole ports & storm-control",
         "tags": [
           "Firewall"
         ]
@@ -70176,6 +70843,113 @@
           }
         ],
         "summary": "Audit Kubernetes/container clusters for eBPF L7 identity policies, kernel reverse-shell blocks, denied hostNetwork & FQDN egress",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/edge-bot-mgmt-ai-scraper-shield/audit": {
+      "post": {
+        "description": "Evaluates enterprise edge bot management, ATO and AI-scraper controls against OWASP Automated Threats and NIST SP 800-63B.",
+        "operationId": "auditEdgeBotMgmtAiScraperShield",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ai_scraper_rate_governed": {
+                      "description": "Unauthorized AI crawler/scraper user-agents and ASNs rate-capped or blocked",
+                      "type": "boolean"
+                    },
+                    "bot_mitigation_logs_siem": {
+                      "description": "Bot score spikes, ATO waves and scraper blocks streamed to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "bot_platform": {
+                      "description": "Platform (Cloudflare Bot Mgmt, Akamai Bot Manager, F5 XC, AWS WAF Bot)",
+                      "type": "string"
+                    },
+                    "edge_app": {
+                      "description": "Protected public web application or login edge domain",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified edge bot management & AI-scraper shield findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ja4_headless_fingerprinting": {
+                      "description": "JA4/TLS + behavioral fingerprinting flags residential-proxy headless bots",
+                      "type": "boolean"
+                    },
+                    "leaked_cred_check_active": {
+                      "description": "Edge WAF checks login attempts against compromised-credential feeds",
+                      "type": "boolean"
+                    },
+                    "login_checkout_bot_mitigated": {
+                      "description": "Active JS/Turnstile challenge or block enforced on login, reset and checkout",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit CDN/edge WAF bot defenses for login/checkout challenges, leaked-credential checks, JA4 headless fingerprinting & AI-scraper rate caps",
         "tags": [
           "Firewall"
         ]
@@ -75775,6 +76549,113 @@
           }
         ],
         "summary": "Audit NGFW IDS/IPS, threat-prevention & C2 DNS sinkhole posture (NIST SI-3/SI-4 / PCI-DSS 4.0)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ipsec-ikev2-crypto-pfs-dpd-audit/audit": {
+      "post": {
+        "description": "Evaluates multi-vendor IPsec/IKEv2 site-to-site VPN cryptography and scoping against NIST SP 800-77 Rev 1, RFC 8221 and FIPS 140-3.",
+        "operationId": "auditIpsecIkev2CryptoPfsDpdAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "aes256_gcm_dh19_pfs": {
+                      "description": "Phase 1 & 2 enforce AES-256-GCM + SHA-384/512 + DH Group 19/20/21 PFS",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified site-to-site IPsec / IKEv2 crypto findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ikev2_only_no_ikev1": {
+                      "description": "Strictly enforces IKEv2 (zero legacy IKEv1 Main or Aggressive Mode)",
+                      "type": "boolean"
+                    },
+                    "ipsec_dpd_rekey_siem": {
+                      "description": "IKE auth failures, DPD teardowns and SA rekey errors streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "strict_phase2_proxy_ids": {
+                      "description": "Phase-2 selectors scoped to exact CIDR pairs with firewall ACLs (no any/any)",
+                      "type": "boolean"
+                    },
+                    "tunnel_name": {
+                      "description": "Site-to-site IPsec VPN tunnel or crypto-profile name",
+                      "type": "string"
+                    },
+                    "vpn_platform": {
+                      "description": "Platform (Palo Alto PAN-OS, FortiGate, Cisco IOS-XE, VyOS, pfSense)",
+                      "type": "string"
+                    },
+                    "x509_cert_peer_auth": {
+                      "description": "Peers authenticate with managed X.509 certificates instead of static PSKs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit site-to-site IPsec VPN fleets for IKEv2-only enforcement, AES-256-GCM + DH19/20/21 PFS, X.509 cert peer auth & scoped Phase-2 proxy-IDs",
         "tags": [
           "Firewall"
         ]

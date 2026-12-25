@@ -687,3 +687,108 @@ try:   # register with finproc (it calls these when present; without this module
     from . import finproc as _fp
     _fp.HOOKS.update(submit=submit_hook, may_sign=may_sign, inbox_match=inbox_match, received=received_hook)
 except Exception: pass
+
+
+# ── Pillar 167: Procure-to-Pay Delegation, Budget & Attachment Custody ──────
+def audit_p2p_delegation_budget() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        delegations = _q("SELECT id, from_user, to_user, start, end, scope, max_amount, revoked_ts FROM fin_delegations")
+    except Exception:
+        delegations = []
+    try:
+        attachments = _q("SELECT id, filename, sha256 FROM fin_attachments")
+    except Exception:
+        attachments = []
+    try:
+        budgets = _q("SELECT id, cost_center, amount, owner FROM fin_budget_lines")
+    except Exception:
+        budgets = []
+
+    active_del = [d for d in delegations if not str(d.get("revoked_ts") or "").strip()]
+    unlimited_del = [d for d in active_del if d.get("max_amount") is None or float(d.get("max_amount") or 0) <= 0]
+    expired_del = [d for d in active_del if str(d.get("end") or "") and str(d.get("end"))[:10] < today]
+    unhashed_att = [a for a in attachments if not str(a.get("sha256") or "").strip()]
+    bad_budgets = [b for b in budgets if not str(b.get("owner") or "").strip() or float(b.get("amount") or 0) < 0]
+
+    if unlimited_del:
+        findings.append({
+            "id": "P2P-001", "severity": "critical",
+            "title": f"{len(unlimited_del)} active approval delegations have no monetary cap (max_amount)",
+            "detail": f"Delegates: {', '.join(str(d.get('to_user')) for d in unlimited_del[:5])}",
+            "recommendation": "Set explicit max_amount thresholds on every financial approval delegation.",
+        })
+    if expired_del:
+        findings.append({
+            "id": "P2P-002", "severity": "high",
+            "title": f"{len(expired_del)} expired approval delegations have not been formally revoked",
+            "detail": f"Delegation IDs: {', '.join(str(d.get('id')) for d in expired_del[:5])}",
+            "recommendation": "Revoke expired delegations promptly to maintain strict Segregation of Duties.",
+        })
+    if unhashed_att:
+        findings.append({
+            "id": "P2P-003", "severity": "medium",
+            "title": f"{len(unhashed_att)} procurement attachments lack SHA-256 integrity digests",
+            "detail": f"Files: {', '.join(str(a.get('filename') or a.get('id')) for a in unhashed_att[:5])}",
+            "recommendation": "Compute and store SHA-256 hashes on all quotes, POs, and invoice attachments.",
+        })
+    if bad_budgets:
+        findings.append({
+            "id": "P2P-004", "severity": "medium",
+            "title": f"{len(bad_budgets)} budget lines lack an owner or carry negative allocation",
+            "detail": f"Cost centers: {', '.join(str(b.get('cost_center') or b.get('id')) for b in bad_budgets[:5])}",
+            "recommendation": "Assign accountable budget owners and reconcile negative budget lines.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "p2p_delegation_budget",
+        "title": "Procure-to-Pay Delegation, Budget & Attachment Custody",
+        "framework": "SOX 404 / COSO ICFR / NIST AU-9",
+        "score": score, "grade": grade,
+        "summary": {
+            "active_delegations": len(active_del),
+            "unlimited_delegations": len(unlimited_del),
+            "expired_unrevoked_delegations": len(expired_del),
+            "unhashed_attachments": len(unhashed_att),
+            "invalid_budget_lines": len(bad_budgets),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_p2p_delegation_budget_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. P2P delegations, budgets, and attachment custody are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/p2p-delegation-budget-audit")
+def api_p2p_delegation_budget_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_p2p_delegation_budget()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_p2p_delegation_budget_md(res), media_type="text/markdown")
+    return JSONResponse(res)

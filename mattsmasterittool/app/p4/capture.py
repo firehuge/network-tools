@@ -192,3 +192,108 @@ async def act(request: Request, tid: int, u=Depends(user)):
             ex("UPDATE capture_tasks SET artifact_ids=? WHERE id=?", (json.dumps(json.loads(q("SELECT artifact_ids FROM capture_tasks WHERE id=?", (tid,), one=True)["artifact_ids"]) + new_ids), tid))
     except ValueError as e: return RedirectResponse(f"/capture/{tid}?msg={e}", 303)
     return RedirectResponse(f"/capture/{tid}?msg=Submitted; an ISSO will review and sign it off", 303)
+
+
+# ── Pillar 169: Control Evidence Capture Plan & Task SLA Governance ─────────
+def audit_capture_plan_gate() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        plans = _q("SELECT id, framework_key, ctrl_id, who_role, renew_days FROM capture_plans")
+    except Exception:
+        plans = []
+    try:
+        tasks = _q("SELECT id, framework_key, ctrl_id, assignee, due, state, artifact_ids FROM capture_tasks")
+    except Exception:
+        tasks = []
+
+    closed_states = {"done", "completed", "closed"}
+    open_tasks = [t for t in tasks if str(t.get("state") or "open").strip().lower() not in closed_states]
+    done_tasks = [t for t in tasks if str(t.get("state") or "").strip().lower() in closed_states]
+
+    done_no_evidence = [t for t in done_tasks if str(t.get("artifact_ids") or "[]").strip() in ("", "[]", "null")]
+    overdue_tasks = [t for t in open_tasks if str(t.get("due") or "").strip() and str(t.get("due"))[:10] < today]
+    unassigned_tasks = [t for t in open_tasks if not str(t.get("assignee") or "").strip()]
+    weak_plans = [p for p in plans if not str(p.get("who_role") or "").strip() or int(p.get("renew_days") or 0) > 90]
+
+    if done_no_evidence:
+        findings.append({
+            "id": "CAP-001", "severity": "critical",
+            "title": f"{len(done_no_evidence)} completed evidence capture tasks have zero attached artifact_ids",
+            "detail": f"Controls: {', '.join(str(t.get('ctrl_id') or t.get('id')) for t in done_no_evidence[:5])}",
+            "recommendation": "Attach immutable evidence artifacts before marking any control capture task complete.",
+        })
+    if overdue_tasks:
+        findings.append({
+            "id": "CAP-002", "severity": "high",
+            "title": f"{len(overdue_tasks)} open evidence capture tasks are past due",
+            "detail": f"Controls: {', '.join(str(t.get('ctrl_id') or t.get('id')) for t in overdue_tasks[:5])}",
+            "recommendation": "Collect overdue continuous-monitoring evidence to prevent audit readiness gaps.",
+        })
+    if unassigned_tasks:
+        findings.append({
+            "id": "CAP-003", "severity": "medium",
+            "title": f"{len(unassigned_tasks)} open evidence capture tasks have no assignee",
+            "detail": f"Task IDs: {', '.join(str(t.get('id')) for t in unassigned_tasks[:5])}",
+            "recommendation": "Assign control owners to all open evidence collection tasks.",
+        })
+    if weak_plans:
+        findings.append({
+            "id": "CAP-004", "severity": "low",
+            "title": f"{len(weak_plans)} capture plans lack who_role or exceed 90-day renewal cadence",
+            "detail": f"Controls: {', '.join(str(p.get('ctrl_id') or p.get('id')) for p in weak_plans[:5])}",
+            "recommendation": "Set responsible role and <=90-day renewal cadence on every evidence capture plan.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "capture_plan_gate",
+        "title": "Control Evidence Capture Plan & Task SLA Governance",
+        "framework": "FedRAMP ConMon / SOC 2 CC4.1 / NIST CA-7",
+        "score": score, "grade": grade,
+        "summary": {
+            "capture_plans": len(plans),
+            "open_tasks": len(open_tasks),
+            "completed_without_evidence": len(done_no_evidence),
+            "overdue_tasks": len(overdue_tasks),
+            "unassigned_tasks": len(unassigned_tasks),
+            "weak_plans": len(weak_plans),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_capture_plan_gate_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Control evidence capture tasks and plans are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/capture-plan-gate-audit")
+def api_capture_plan_gate_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_capture_plan_gate()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_capture_plan_gate_md(res), media_type="text/markdown")
+    return JSONResponse(res)

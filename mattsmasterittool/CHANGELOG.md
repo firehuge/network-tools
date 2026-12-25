@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 11.6.0-beta.1 (2026-12-25) — Triple-Bot Sweep (270 Combined Posture Domains & Pillars)
+
+### Highlights (270 Combined Posture Domains & Pillars — 100 Network + 170 Server)
+- **170-Pillar Enterprise Server Posture Milestone (`v1140-server-posture-170p-milestone`, Pillars 166–170):**
+  - Pillar 166 — Procurement & Asset Disposal Custody (`app/p4/finproc.py`).
+  - Pillar 167 — P2P Delegation & Budget Governance (`app/p4/p2p.py`).
+  - Pillar 168 — SAM.gov Entity Intelligence Hygiene (`app/p4/intel.py`).
+  - Pillar 169 — Capture Plan Gate Governance (`app/p4/capture.py`).
+  - Pillar 170 — Proposal Pipeline & Contract Governance (`app/p4/proposals.py`).
+- **Enterprise FedRAMP Rev 5 ConMon & 3PAO Auditor (`v1130-fedramp-conmon-3pao-audit`):**
+  - Added FedRAMP Rev 5 Continuous Monitoring (ConMon), 3PAO Annual Assessment, Significant Change Request (SCR) & 30/90/180-Day POA&M SLA Auditor (`GET /api/v1/contracts/fedramp-conmon-3pao-audit` + `?format=md`), backed by `k_fedramp_conmon_packages` and demo seed data.
+- **Firewall & Network Mega-Suite (`v1150-fw-milestone-115-mega-suite`):**
+  - Zero-Trust API Gateway GraphQL / gRPC WAF Perimeter Auditor.
+  - Enterprise WAN Site-to-Site IPsec / IKEv2 Crypto & PFS Auditor.
+  - Edge WAF Bot Management & AI-Scraper / ATO Shield Auditor.
+  - Campus L2 Switch DHCP-Snooping, DAI & BPDU-Guard Auditor.
+
 ## 11.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone Release
 
 ### Highlights (265 Combined Posture Domains & Pillars — 100 Network + 165 Server)

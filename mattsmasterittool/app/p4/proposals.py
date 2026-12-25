@@ -566,3 +566,121 @@ def api_win_loss_summary(request: Request):
     return JSONResponse(compute_win_loss_summary(rows))
 
 JINJA = {"BD_GLOSSARY": GLOSSARY}
+
+
+# ── Pillar 170: Proposal Pipeline, Compliance Matrix & Contract Hygiene ───────
+def audit_proposal_pipeline_pricing() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        opps = _q("SELECT id, number, name, stage, owner, due_ts FROM bd_opps")
+    except Exception:
+        opps = []
+    try:
+        reqs = _q("SELECT id, opp_id, ref, req_type, response_status FROM bd_requirements")
+    except Exception:
+        reqs = []
+    try:
+        pricing = _q("SELECT id, opp_id, description, qty, unit_cost FROM bd_pricing")
+    except Exception:
+        pricing = []
+    try:
+        contracts = _q("SELECT id, name, end_date, status FROM fin_customer_contracts")
+    except Exception:
+        contracts = []
+
+    closed_stages = {"won", "lost", "no-bid", "canceled", "cancelled", "archived", "closed"}
+    open_opps = [o for o in opps if str(o.get("stage") or "").strip().lower() not in closed_stages]
+    overdue_opps = [o for o in open_opps if str(o.get("due_ts") or "").strip() and str(o.get("due_ts"))[:10] < today]
+    unstarted_must = [
+        r for r in reqs
+        if str(r.get("req_type") or "").strip().lower() == "must"
+        and str(r.get("response_status") or "").strip().lower() in ("", "not started", "open")
+    ]
+    expired_active_contracts = [
+        c for c in contracts
+        if str(c.get("status") or "").strip().lower() == "active"
+        and str(c.get("end_date") or "").strip() and str(c.get("end_date"))[:10] < today
+    ]
+    bad_pricing = [p for p in pricing if float(p.get("qty") or 0) <= 0 or float(p.get("unit_cost") or 0) < 0]
+
+    if expired_active_contracts:
+        findings.append({
+            "id": "PROP-001", "severity": "critical",
+            "title": f"{len(expired_active_contracts)} active customer contracts are past their period-of-performance end_date",
+            "detail": f"Contracts: {', '.join(str(c.get('name') or c.get('id')) for c in expired_active_contracts[:5])}",
+            "recommendation": "Execute option/modification or close out expired contracts immediately to prevent unauthorized work.",
+        })
+    if overdue_opps:
+        findings.append({
+            "id": "PROP-002", "severity": "high",
+            "title": f"{len(overdue_opps)} open proposal opportunities are past their submission due date",
+            "detail": f"Opps: {', '.join(str(o.get('number') or o.get('name') or o.get('id')) for o in overdue_opps[:5])}",
+            "recommendation": "Disposition overdue proposals (Submitted/Won/Lost/No-Bid) to keep pipeline forecasts accurate.",
+        })
+    if unstarted_must:
+        findings.append({
+            "id": "PROP-003", "severity": "high",
+            "title": f"{len(unstarted_must)} mandatory ('Must') proposal compliance requirements remain Not Started",
+            "detail": f"Refs: {', '.join(str(r.get('ref') or r.get('id')) for r in unstarted_must[:5])}",
+            "recommendation": "Assign volume leads to address every mandatory RFP compliance matrix requirement.",
+        })
+    if bad_pricing:
+        findings.append({
+            "id": "PROP-004", "severity": "medium",
+            "title": f"{len(bad_pricing)} proposal pricing lines have non-positive qty or negative unit_cost",
+            "detail": f"Line IDs: {', '.join(str(p.get('id')) for p in bad_pricing[:5])}",
+            "recommendation": "Audit BOE/pricing lines before Pink/Red Team cost volume sign-off.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "proposal_pipeline_pricing",
+        "title": "Proposal Pipeline, Compliance Matrix & Contract Hygiene",
+        "framework": "FAR Part 15 / Shipley Capture / GovCon Contract PoP",
+        "score": score, "grade": grade,
+        "summary": {
+            "open_opps": len(open_opps),
+            "overdue_opps": len(overdue_opps),
+            "unstarted_must_reqs": len(unstarted_must),
+            "expired_active_contracts": len(expired_active_contracts),
+            "invalid_pricing_lines": len(bad_pricing),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_proposal_pipeline_pricing_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Proposal pipeline, compliance matrix, and customer contracts are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/proposal-pipeline-pricing-audit")
+def api_proposal_pipeline_pricing_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_proposal_pipeline_pricing()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_proposal_pipeline_pricing_md(res), media_type="text/markdown")
+    return JSONResponse(res)

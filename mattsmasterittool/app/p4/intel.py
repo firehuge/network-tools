@@ -1937,3 +1937,113 @@ def api_intel_fx_rates(request: Request):
         except (OSError, ValueError) as exc:
             raise apiq.ApiError(502, "upstream_error", f"Treasury FX sync failed: {str(exc)[:140]}")
     return get_treasury_fx_cached(country, currency, amt, lim)
+
+
+# ── Pillar 168: SAM.gov Entity & Market Intelligence Feed Freshness ─────────
+def audit_entity_intel_feed_freshness() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone, timedelta
+
+    now_dt = datetime.now(timezone.utc)
+    today = now_dt.strftime("%Y-%m-%d")
+    cutoff_30d = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        entities = _q("SELECT id, uei, legal_name, registration_status, expiration FROM intel_entities")
+    except Exception:
+        entities = []
+    try:
+        runs = _q("SELECT id, source, status, sha256, ts FROM intel_feed_runs ORDER BY id DESC LIMIT 50")
+    except Exception:
+        runs = []
+    try:
+        fx = _q("SELECT currency, fetched_ts FROM intel_fx_rates_cache")
+    except Exception:
+        fx = []
+
+    expired_entities = [
+        e for e in entities
+        if (str(e.get("expiration") or "") and str(e.get("expiration"))[:10] < today)
+        or str(e.get("registration_status") or "").strip().lower() in ("expired", "inactive", "excluded")
+    ]
+    failed_runs = [r for r in runs if str(r.get("status") or "").strip().lower() in ("failed", "error")]
+    unhashed_runs = [r for r in runs if not str(r.get("sha256") or "").strip()]
+    stale_fx = [f for f in fx if not str(f.get("fetched_ts") or "") or str(f.get("fetched_ts"))[:10] < cutoff_30d]
+
+    if expired_entities:
+        findings.append({
+            "id": "INTEL-001", "severity": "high",
+            "title": f"{len(expired_entities)} tracked SAM.gov entities are expired, inactive, or excluded",
+            "detail": f"UEIs: {', '.join(str(e.get('uei') or e.get('id')) for e in expired_entities[:5])}",
+            "recommendation": "Verify vendor eligibility in SAM.gov before issuing awards or renewals per FAR 9.4.",
+        })
+    if failed_runs:
+        findings.append({
+            "id": "INTEL-002", "severity": "high",
+            "title": f"{len(failed_runs)} recent market/entity intelligence feed ingest runs failed",
+            "detail": f"Sources: {', '.join(sorted({str(r.get('source') or '') for r in failed_runs})[:5])}",
+            "recommendation": "Check API keys/rate limits and re-run failed intelligence feeds.",
+        })
+    if unhashed_runs:
+        findings.append({
+            "id": "INTEL-003", "severity": "medium",
+            "title": f"{len(unhashed_runs)} intelligence feed runs lack SHA-256 payload custody digests",
+            "detail": f"Run IDs: {', '.join(str(r.get('id')) for r in unhashed_runs[:5])}",
+            "recommendation": "Record SHA-256 hashes for all ingested external intelligence snapshots.",
+        })
+    if stale_fx:
+        findings.append({
+            "id": "INTEL-004", "severity": "low",
+            "title": f"{len(stale_fx)} Treasury FX rate cache entries are older than 30 days",
+            "detail": f"Currencies: {', '.join(sorted({str(f.get('currency') or '') for f in stale_fx})[:5])}",
+            "recommendation": "Refresh Treasury Fiscal Data FX rates monthly for accurate international pricing.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "entity_intel_feed_freshness",
+        "title": "SAM.gov Entity & Market Intelligence Feed Freshness",
+        "framework": "FAR 9.4 / SAM.gov Responsibility / SCRM",
+        "score": score, "grade": grade,
+        "summary": {
+            "entities_tracked": len(entities),
+            "expired_or_excluded_entities": len(expired_entities),
+            "failed_feed_runs": len(failed_runs),
+            "unhashed_feed_runs": len(unhashed_runs),
+            "stale_fx_rates": len(stale_fx),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_entity_intel_feed_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Entity responsibility and intelligence feeds are fresh.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/entity-intel-feed-freshness-audit")
+def api_entity_intel_feed_freshness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_entity_intel_feed_freshness()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_entity_intel_feed_md(res), media_type="text/markdown")
+    return JSONResponse(res)

@@ -849,3 +849,118 @@ def ticket_vendor_ctx(t):
 def vendors_for_pick(): return q("SELECT id, name FROM vendors ORDER BY lower(name)")
 
 JINJA = {"fin_ticket_vendor": ticket_vendor_ctx, "fin_vendor_pick": vendors_for_pick}
+
+
+# ── Pillar 166: Procurement, PO Approval & Disposal Chain-of-Custody ────────
+def audit_procurement_po_approval() -> dict:
+    from ..db import q as _q
+
+    findings = []
+    try:
+        approvals = _q("SELECT id, subject_kind, subject_id, decision, approver, esign_id FROM fin_approvals")
+    except Exception:
+        approvals = []
+    try:
+        invoices = _q("SELECT id, invoice_no, status, match_flags FROM fin_invoices")
+    except Exception:
+        invoices = []
+    try:
+        orders = _q("SELECT id, po_number, status, issued_by, charge_code_id FROM fin_orders")
+    except Exception:
+        orders = []
+    try:
+        disposals = _q("SELECT id, asset_id, action, method, cert_ref, witness FROM stock_disposals")
+    except Exception:
+        disposals = []
+
+    unsigned_approvals = [
+        a for a in approvals
+        if str(a.get("decision") or "").strip().lower() in ("approved", "approve")
+        and (not a.get("esign_id") or not str(a.get("approver") or "").strip())
+    ]
+    match_exceptions = [i for i in invoices if str(i.get("match_flags") or "").strip() not in ("", "[]", "{}")]
+    unwitnessed_disposals = [
+        d for d in disposals
+        if not str(d.get("cert_ref") or "").strip() or not str(d.get("witness") or "").strip()
+    ]
+    unattributed_orders = [
+        o for o in orders
+        if not str(o.get("issued_by") or "").strip() or not o.get("charge_code_id")
+    ]
+
+    if unsigned_approvals:
+        findings.append({
+            "id": "FINP-001", "severity": "critical",
+            "title": f"{len(unsigned_approvals)} approved procurement steps lack cryptographic e-signature or approver identity",
+            "detail": f"Approval IDs: {', '.join(str(a.get('id')) for a in unsigned_approvals[:5])}",
+            "recommendation": "Enforce e-signature (esign_id) and approver identity on all procurement approvals for SOX ITGC.",
+        })
+    if unwitnessed_disposals:
+        findings.append({
+            "id": "FINP-002", "severity": "high",
+            "title": f"{len(unwitnessed_disposals)} asset/media disposals lack sanitization certificate reference or witness",
+            "detail": f"Disposal IDs: {', '.join(str(d.get('id')) for d in unwitnessed_disposals[:5])}",
+            "recommendation": "Record NIST 800-88 certificate of destruction (cert_ref) and witness on every disposal.",
+        })
+    if match_exceptions:
+        findings.append({
+            "id": "FINP-003", "severity": "high",
+            "title": f"{len(match_exceptions)} vendor invoices have unresolved 3-way match flags",
+            "detail": f"Invoices: {', '.join(str(i.get('invoice_no') or i.get('id')) for i in match_exceptions[:5])}",
+            "recommendation": "Resolve PO/receipt/invoice variance flags before authorizing payment disbursement.",
+        })
+    if unattributed_orders:
+        findings.append({
+            "id": "FINP-004", "severity": "medium",
+            "title": f"{len(unattributed_orders)} purchase orders lack issued_by attribution or charge_code_id",
+            "detail": f"POs: {', '.join(str(o.get('po_number') or o.get('id')) for o in unattributed_orders[:5])}",
+            "recommendation": "Bind every PO to an authorized buyer and valid charge code.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "procurement_po_approval",
+        "title": "Procurement, PO Approval & Disposal Chain-of-Custody",
+        "framework": "SOX ITGC / NIST SP 800-88 / FAR 45",
+        "score": score, "grade": grade,
+        "summary": {
+            "approvals_total": len(approvals),
+            "unsigned_approvals": len(unsigned_approvals),
+            "invoice_match_exceptions": len(match_exceptions),
+            "unwitnessed_disposals": len(unwitnessed_disposals),
+            "unattributed_orders": len(unattributed_orders),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_procurement_po_approval_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Procurement approvals and disposal custody records are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/procurement-po-approval-audit")
+def api_procurement_po_approval_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_procurement_po_approval()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_procurement_po_approval_md(res), media_type="text/markdown")
+    return JSONResponse(res)
