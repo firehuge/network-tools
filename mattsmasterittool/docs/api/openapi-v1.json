@@ -148904,6 +148904,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-far52203-ethics-pia-audit": {
+      "get": {
+        "description": "Audits k_govcon_ethics_pia_programs rows from the caller's organization for a missing contractor code of business ethics and conduct, credible evidence of a violation awaiting timely disclosure to the OIG, anti-kickback control gaps, unverified Procurement Integrity Act source-selection information firewalls, inactive whistleblower hotlines outside commercial-exempt programs, annual ethics training overdue or due within 45 days, and missing subcontractor ethics clause flowdowns on prime and subcontract programs (FAR 52.203-13, FAR 52.203-7, FAR 3.104). Optional program_scope (PRIME_OVER_6M, SUBCONTRACT_FLOWDOWN, PROPOSAL_CAPTURE, COMMERCIAL_EXEMPT) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconFar52203EthicsPiaAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon Business Ethics (FAR 52.203-13), Anti-Kickback (FAR 52.203-7) & Procurement Integrity Act (FAR 3.104) Compliance auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-far52219-subcontracting-esrs-goals-audit": {
       "get": {
         "description": "Audits k_govcon_subcontracting_plans rows from the caller's organization for overdue or soon-due semi-annual eSRS Individual Subcontracting Reports, unaccepted Summary Subcontracting Reports, missed Small Business goals without documented good-faith effort (FAR 52.219-16 liquidated damages), severe and minor Small Business goal shortfalls, missed SDB, WOSB, HUBZone and SDVOSB socioeconomic sub-goals and unverified mandatory FAR/DFARS flow-down clauses (FAR 52.219-9, FAR 52.219-16, eSRS ISR and SSR reporting, DoD/SBA Mentor-Protege).",
@@ -202729,6 +202797,112 @@
         ]
       }
     },
+    "/api/v1/network/http-banner-error-leak-cwe209-sec/audit": {
+      "post": {
+        "operationId": "auditHttpBannerErrorLeakCwe209Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlation_id_opaque_only": {
+                      "description": "True when error responses return only opaque correlation IDs",
+                      "type": "boolean"
+                    },
+                    "error_leak_dlp_logged_siem": {
+                      "description": "True when intercepted CWE-209 error leaks are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "gateway_name": {
+                      "description": "Edge WAF or reverse proxy hostname",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "server_powered_by_stripped": {
+                      "description": "True when Server, X-Powered-By, and internal Via banners are stripped",
+                      "type": "boolean"
+                    },
+                    "sql_ldap_error_strings_blocked": {
+                      "description": "True when SQL and LDAP exception strings are suppressed from responses",
+                      "type": "boolean"
+                    },
+                    "stack_trace_5xx_scrubbed": {
+                      "description": "True when upstream 5xx stack traces and debug pages are replaced",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and reverse proxies for CWE-209 error-information-exposure defenses, stripping Server/X-Powered-By/X-AspNet-Version/Via banners, scrubbing upstream 5xx stack traces and SQL errors, and emitting sanitized correlation IDs",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/http-cache-deception-rfc9111-sec/audit": {
       "post": {
         "operationId": "auditHttpCacheDeceptionRfc9111Sec",
@@ -203140,6 +203314,112 @@
           }
         ],
         "summary": "Audit edge WAFs and reverse proxies for CWE-78 OS command injection defenses, blocking shell chaining metacharacters, $IFS whitespace evasion, subshell substitution, and reverse-shell payloads across query, body, and headers",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/http-cookie-prefix-cwe384-sec/audit": {
+      "post": {
+        "operationId": "auditHttpCookiePrefixCwe384Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cookie_fixation_telemetry_logged": {
+                      "description": "True when cookie-tossing and fixation anomalies are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "duplicate_cookie_shadowing_blocked": {
+                      "description": "True when duplicate conflicting session cookies are rejected",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "gateway_name": {
+                      "description": "Edge WAF or reverse proxy hostname",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "host_cookie_prefix_enforced": {
+                      "description": "True when session cookies enforce the __Host- prefix",
+                      "type": "boolean"
+                    },
+                    "httponly_secure_samesite_enforced": {
+                      "description": "True when auth cookies enforce HttpOnly, Secure, and SameSite",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "session_id_rotated_on_login": {
+                      "description": "True when session IDs rotate on login to block CWE-384 fixation",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and reverse proxies for RFC 6265bis __Host-/__Secure- cookie prefix enforcement, Secure/HttpOnly/SameSite attributes, cookie-tossing prevention, and CWE-384 session-fixation rotation checks",
         "tags": [
           "Firewall"
         ]
@@ -204884,6 +205164,112 @@
           }
         ],
         "summary": "Audit API gateways and edge WAFs for CWE-915 mass assignment and OWASP API3 BOPLA defenses, blocking privileged field injection (isAdmin/role/tenant_id) in JSON PATCH/POST bodies via strict OpenAPI schema allowlisting",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/http-multi-range-dos-sec/audit": {
+      "post": {
+        "operationId": "auditHttpMultiRangeDosSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "gateway_name": {
+                      "description": "Edge WAF or CDN hostname",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "legacy_request_range_stripped": {
+                      "description": "True when deprecated Request-Range headers are stripped at the edge",
+                      "type": "boolean"
+                    },
+                    "max_range_segments_capped": {
+                      "description": "True when HTTP Range headers are capped at <= 5 segments",
+                      "type": "boolean"
+                    },
+                    "overlapping_ranges_rejected": {
+                      "description": "True when overlapping or unsorted byte-range requests are rejected",
+                      "type": "boolean"
+                    },
+                    "range_disabled_dynamic_api": {
+                      "description": "True when Range slicing is disabled on dynamic API/HTML routes",
+                      "type": "boolean"
+                    },
+                    "range_dos_telemetry_logged": {
+                      "description": "True when multi-range DoS blocks are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and CDNs for RFC 9110 Range header DoS defenses, capping maximum byte-range segments, rejecting overlapping or reverse-order ranges, stripping Request-Range, and enforcing HTTP 416 circuit breakers",
         "tags": [
           "Firewall"
         ]
@@ -232295,6 +232681,112 @@
           }
         ],
         "summary": "Audit Optical DWDM / OTN Layer-1 Transport Encryption & Fiber-Tap Security (NIST SC-8 / CSfC)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/oracle-tns1521-sql-browser1434-fw-sec/audit": {
+      "post": {
+        "operationId": "auditOracleTns1521SqlBrowser1434FwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "db_port_probes_logged_siem": {
+                      "description": "True when unauthorized database port probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "db_tls_tcps_enforced": {
+                      "description": "True when encrypted TCPS/TLS database transport is enforced",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Data-center firewall or segmentation gateway hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "sql_browser_udp1434_blocked": {
+                      "description": "True when MS-SQL Browser UDP 1434 is blocked globally",
+                      "type": "boolean"
+                    },
+                    "tns_listener_poison_cost_blocked": {
+                      "description": "True when TNS listener poisoning / remote registration is blocked",
+                      "type": "boolean"
+                    },
+                    "tns_tcp1521_isolated_app_tier": {
+                      "description": "True when Oracle TNS TCP 1521 is restricted to app-tier subnets only",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit data-center firewalls for Oracle TNS TCP 1521 listener-poisoning CVE-2012-1675 segmentation, MS-SQL Browser UDP 1434 blocking, TDS TCP 1433 app-tier isolation, and encrypted TCPS/TLS database transport",
         "tags": [
           "Firewall"
         ]

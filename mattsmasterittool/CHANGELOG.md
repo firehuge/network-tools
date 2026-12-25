@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 26.2.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise GovCon FAR 52.203 Ethics, Mandatory Disclosure & Procurement Integrity Act Auditor (`v2430-govcon-far52203-ethics-pia-audit`):**
+  - Added FAR 52.203-13 Mandatory Disclosure, Ethics Program, Anti-Kickback, and Procurement Integrity Act (PIA) compliance audit coverage.
+- **Enterprise Firewall Suite `FWV149A`–`FWV149D` (`v2590-fw-tns1521-multirange-cookie384-errleak209-suite`):**
+  - Added Oracle TNS (`TCP 1521`) Listener Poisoning & MS-SQL Browser (`UDP 1434`) DB-Perimeter FW, HTTP Overlapping Multi-Range DoS (`CVE-2011-3192`) WAF, Cookie Prefix (`__Host-`/`__Secure-`) & Session-Fixation (`CWE-384`) WAF, and Server-Banner & Stack-Trace Error-Leak (`CWE-209`) WAF guards.
+
 ## 26.1.0-beta.1 (2026-12-25)
 
 ### Highlights

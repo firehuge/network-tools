@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_ethics_pia_programs_table()
         ensure_govcon_ip_data_rights_assets_table()
         ensure_govcon_contract_closeout_cases_table()
         ensure_govcon_tina_pricing_submissions_table()
@@ -52244,3 +52245,308 @@ def api_contracts_govcon_dfars227_ip_rights_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_dfars227_ip_rights_audit(
         org_id=org_id, asset_type=p.get("asset_type") or "", status=p.get("status") or ""))
+
+
+
+
+# ---------------- v24.30 enterprise GovCon business ethics (FAR 52.203-13), anti-kickback (FAR 52.203-7) and Procurement Integrity Act (FAR 3.104) compliance auditor ----------------
+GOVCON_ETHICS_PIA_PROGRAMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_ethics_pia_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    program_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    program_scope TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL,
+    code_of_ethics_active INTEGER NOT NULL DEFAULT 1,
+    ethics_training_due_date TEXT,
+    whistleblower_hotline_active INTEGER NOT NULL DEFAULT 1,
+    credible_violation_pending INTEGER NOT NULL DEFAULT 0,
+    oig_disclosure_filed INTEGER NOT NULL DEFAULT 0,
+    anti_kickback_controls_ok INTEGER NOT NULL DEFAULT 1,
+    pia_firewall_verified INTEGER NOT NULL DEFAULT 1,
+    subcontractor_flowdown_ok INTEGER NOT NULL DEFAULT 1,
+    ethics_officer_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_ethics_pia_programs_org_code
+    ON k_govcon_ethics_pia_programs (org_id, program_code);
+"""
+
+
+GOVCON_ETHICS_PIA_SCOPES = ("PRIME_OVER_6M", "SUBCONTRACT_FLOWDOWN", "PROPOSAL_CAPTURE", "COMMERCIAL_EXEMPT")
+
+
+GOVCON_ETHICS_PIA_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ETHICS_PIA_FLOWDOWN_SCOPES = ("PRIME_OVER_6M", "SUBCONTRACT_FLOWDOWN")
+
+
+GOVCON_ETHICS_PIA_TRAINING_SOON_DAYS = 45
+
+
+GOVCON_ETHICS_PIA_PENALTIES = {
+    "code_of_ethics_missing": 40,
+    "oig_disclosure_overdue": 45,
+    "anti_kickback_control_gap": 35,
+    "pia_firewall_unverified": 35,
+    "whistleblower_hotline_inactive": 25,
+    "ethics_training_overdue": 20,
+    "ethics_training_due_soon": 10,
+    "subcontractor_ethics_flowdown_missing": 25,
+}
+
+
+GOVCON_ETHICS_PIA_NONCOMPLIANT_FLAGS = (
+    "code_of_ethics_missing", "oig_disclosure_overdue", "anti_kickback_control_gap",
+    "pia_firewall_unverified", "whistleblower_hotline_inactive", "ethics_training_overdue",
+    "subcontractor_ethics_flowdown_missing",
+)
+
+
+GOVCON_ETHICS_PIA_FAR_CLAUSES = [
+    "FAR 52.203-13 Contractor Code of Business Ethics and Conduct",
+    "FAR 52.203-14 Display of Hotline Poster(s)",
+    "FAR 52.203-7 Anti-Kickback Procedures",
+    "FAR 3.104 Procurement Integrity (Procurement Integrity Act)",
+    "FAR 52.203-13(d) Subcontract flowdown of the ethics clause",
+    "FAR 3.1003 Requirements (contractor code of business ethics and conduct)",
+]
+
+
+def ensure_govcon_ethics_pia_programs_table() -> None:
+    """Create k_govcon_ethics_pia_programs if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ETHICS_PIA_PROGRAMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ethics_pia_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _ethics_pia_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _ethics_pia_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ethics_pia_scope(v) -> str:
+    return str(v or "").strip().upper().replace("-", "_").replace(" ", "_")
+
+
+def _ethics_pia_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_far52203_ethics_pia_audit(org_id=None, program_scope: str = "", status: str = "") -> dict:
+    """Audit GovCon business ethics programs for a missing contractor code of business ethics and conduct, credible evidence of a violation awaiting OIG disclosure, anti-kickback control gaps, unverified Procurement Integrity Act source-selection firewalls, inactive whistleblower hotlines, overdue or soon-due annual ethics training, and missing subcontractor ethics flowdowns (FAR 52.203-13, FAR 52.203-7, FAR 3.104)."""
+    ensure_govcon_ethics_pia_programs_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _ethics_pia_org_int(org_id)
+    scope_filter = _ethics_pia_scope(program_scope)
+    if scope_filter not in GOVCON_ETHICS_PIA_SCOPES:
+        scope_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_ETHICS_PIA_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, program_code, contract_number, business_unit, program_scope, contract_value_usd, "
+            "code_of_ethics_active, ethics_training_due_date, whistleblower_hotline_active, credible_violation_pending, "
+            "oig_disclosure_filed, anti_kickback_controls_ok, pia_firewall_verified, subcontractor_flowdown_ok, "
+            "ethics_officer_owner, notes, updated_at "
+            "FROM k_govcon_ethics_pia_programs WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    programs: list[dict] = []
+    for r in rows:
+        code = str(r.get("program_code") or "").strip()
+        contract = str(r.get("contract_number") or "").strip()
+        unit = str(r.get("business_unit") or "").strip()
+        label = f"{code} {unit}".strip()
+        scope = _ethics_pia_scope(r.get("program_scope"))
+        value = max(0.0, _ethics_pia_float(r.get("contract_value_usd")))
+        ethics_active = _ethics_pia_flag(r.get("code_of_ethics_active"), 1)
+        training_raw = str(r.get("ethics_training_due_date") or "").strip()
+        training_d = _ethics_pia_date(training_raw)
+        days_until_training = (training_d - today).days if training_d is not None else None
+        hotline = _ethics_pia_flag(r.get("whistleblower_hotline_active"), 1)
+        credible = _ethics_pia_flag(r.get("credible_violation_pending"), 0)
+        oig_filed = _ethics_pia_flag(r.get("oig_disclosure_filed"), 0)
+        kickback_ok = _ethics_pia_flag(r.get("anti_kickback_controls_ok"), 1)
+        pia_ok = _ethics_pia_flag(r.get("pia_firewall_verified"), 1)
+        flowdown_ok = _ethics_pia_flag(r.get("subcontractor_flowdown_ok"), 1)
+
+        flags = {
+            "code_of_ethics_missing": bool(ethics_active == 0),
+            "oig_disclosure_overdue": bool(credible == 1 and oig_filed == 0),
+            "anti_kickback_control_gap": bool(kickback_ok == 0),
+            "pia_firewall_unverified": bool(pia_ok == 0),
+            "whistleblower_hotline_inactive": bool(scope != "COMMERCIAL_EXEMPT" and hotline == 0),
+            "ethics_training_overdue": bool(days_until_training is not None and days_until_training < 0),
+            "ethics_training_due_soon": bool(
+                days_until_training is not None and 0 <= days_until_training <= GOVCON_ETHICS_PIA_TRAINING_SOON_DAYS),
+            "subcontractor_ethics_flowdown_missing": bool(
+                scope in GOVCON_ETHICS_PIA_FLOWDOWN_SCOPES and flowdown_ok == 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "program_code": code, "contract_number": contract,
+                          "business_unit": unit, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_ETHICS_PIA_PENALTIES[flag]})
+
+        if flags["code_of_ethics_missing"]:
+            add("code_of_ethics_missing", "critical",
+                f"{label}: written contractor code of business ethics and conduct not active",
+                "FAR 52.203-13 Contractor Code of Business Ethics and Conduct")
+        if flags["oig_disclosure_overdue"]:
+            add("oig_disclosure_overdue", "critical",
+                f"{label}: credible evidence of a violation is under review but no timely disclosure to the OIG is filed",
+                "FAR 52.203-13 Contractor Code of Business Ethics and Conduct")
+        if flags["anti_kickback_control_gap"]:
+            add("anti_kickback_control_gap", "high",
+                f"{label}: anti-kickback procedures and controls not verified",
+                "FAR 52.203-7 Anti-Kickback Procedures")
+        if flags["pia_firewall_unverified"]:
+            add("pia_firewall_unverified", "high",
+                f"{label}: Procurement Integrity Act firewall protecting source-selection and contractor bid information not verified",
+                "FAR 3.104 Procurement Integrity (Procurement Integrity Act)")
+        if flags["whistleblower_hotline_inactive"]:
+            add("whistleblower_hotline_inactive", "high",
+                f"{label}: whistleblower hotline not active",
+                "FAR 52.203-14 Display of Hotline Poster(s)")
+        if flags["ethics_training_overdue"]:
+            add("ethics_training_overdue", "high",
+                f"{label}: annual ethics training was due on {training_raw}, {-days_until_training} days ago",
+                "FAR 52.203-13 Contractor Code of Business Ethics and Conduct")
+        if flags["ethics_training_due_soon"]:
+            add("ethics_training_due_soon", "medium",
+                f"{label}: annual ethics training due on {training_raw}, in {days_until_training} days",
+                "FAR 52.203-13 Contractor Code of Business Ethics and Conduct")
+        if flags["subcontractor_ethics_flowdown_missing"]:
+            add("subcontractor_ethics_flowdown_missing", "high",
+                f"{label}: subcontractor ethics clause flowdown not verified",
+                "FAR 52.203-13(d) Subcontract flowdown of the ethics clause")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_ETHICS_PIA_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        prog = {
+            "id": int(r["id"]),
+            "org_id": _ethics_pia_org_int(r.get("org_id")),
+            "program_code": code,
+            "contract_number": contract,
+            "business_unit": unit,
+            "program_scope": scope,
+            "contract_value_usd": value,
+            "code_of_ethics_active": ethics_active,
+            "ethics_training_due_date": training_raw or None,
+            "days_until_training_due": days_until_training,
+            "whistleblower_hotline_active": hotline,
+            "credible_violation_pending": credible,
+            "oig_disclosure_filed": oig_filed,
+            "anti_kickback_controls_ok": kickback_ok,
+            "pia_firewall_verified": pia_ok,
+            "subcontractor_flowdown_ok": flowdown_ok,
+            "ethics_officer_owner": str(r.get("ethics_officer_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        prog.update(flags)
+        prog["findings"] = found
+        prog["finding_count"] = len(found)
+        prog["risk_score"] = risk
+        prog["compliance_status"] = comp
+        programs.append(prog)
+
+    if scope_filter:
+        programs = [p for p in programs if p["program_scope"] == scope_filter]
+    if status_filter:
+        programs = [p for p in programs if p["compliance_status"] == status_filter]
+
+    findings = [f for p in programs for f in p["findings"]]
+    n = len(programs)
+    compliant_n = sum(1 for p in programs if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in programs if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in programs if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_programs": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "prime_over_6m_count": sum(1 for p in programs if p["program_scope"] == "PRIME_OVER_6M"),
+        "subcontract_flowdown_count": sum(1 for p in programs if p["program_scope"] == "SUBCONTRACT_FLOWDOWN"),
+        "proposal_capture_count": sum(1 for p in programs if p["program_scope"] == "PROPOSAL_CAPTURE"),
+        "commercial_exempt_count": sum(1 for p in programs if p["program_scope"] == "COMMERCIAL_EXEMPT"),
+        "oig_disclosure_gap_count": sum(1 for p in programs if p["oig_disclosure_overdue"]),
+        "pia_firewall_gap_count": sum(1 for p in programs if p["pia_firewall_unverified"]),
+        "anti_kickback_gap_count": sum(1 for p in programs if p["anti_kickback_control_gap"]),
+        "training_overdue_count": sum(1 for p in programs if p["ethics_training_overdue"]),
+        "total_contract_value_usd": round(sum(p["contract_value_usd"] for p in programs), 2),
+        "at_risk_contract_value_usd": round(
+            sum(p["contract_value_usd"] for p in programs if p["compliance_status"] != "compliant"), 2),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in programs) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_ETHICS_PIA_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"program_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "programs": programs,
+        "findings": findings,
+        "far_clauses": list(GOVCON_ETHICS_PIA_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far52203-ethics-pia-audit")
+def api_contracts_govcon_far52203_ethics_pia_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_far52203_ethics_pia_audit(
+        org_id=org_id, program_scope=p.get("program_scope") or "", status=p.get("status") or ""))
