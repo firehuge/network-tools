@@ -382,6 +382,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_chatops_target_private_egress_and_health_audit",
         "server_cis_attestation_expiry_and_esign_audit",
         "server_class_c_capture_overdue_and_artifact_audit",
+        "server_cisco_connection_tls_verify_and_health_audit",
+        "server_cloud_inv_posture_run_critical_and_evidence_audit",
+        "server_cloud_posture_finding_critical_and_mapping_audit",
+        "server_cloud_posture_run_failure_and_error_audit",
+        "server_cloud_posture_target_cred_and_scope_audit",
+        "server_cmdb_sync_result_failure_and_latency_audit",
+        "server_cmmc_affirmation_expiry_and_esign_audit",
+        "server_cmmc_assessment_ssp_and_closeout_audit",
+        "server_cmp_capa_overdue_and_verification_audit",
+        "server_cmp_dr_test_failure_and_witness_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

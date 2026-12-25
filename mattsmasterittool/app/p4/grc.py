@@ -2750,16 +2750,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_catfulfill_dns_zone_verification_and_cred_audit", "DNS Zone Verification, Credentials & DC Read-Only Lock", "Core Services / DNS Zones", "/api/v1/compliance/server-catfulfill-dns-zone-verification-and-cred-audit", lambda: audit_server_catfulfill_dns_zone_verification_and_cred_audit()),
         ("server_catfulfill_pqc_ca_winrm_tls_and_auth_audit", "PQC CA WinRM HTTPS, TLS Verification & Auth Binding", "PKI & Cryptography / Post-Quantum CA", "/api/v1/compliance/server-catfulfill-pqc-ca-winrm-tls-and-auth-audit", lambda: audit_server_catfulfill_pqc_ca_winrm_tls_and_auth_audit()),
         ("server_catfulfill_server_cred_binding_hygiene_audit", "Server Credential Binding Validity & Timestamp Hygiene", "Identity & Access / Credential Vault", "/api/v1/compliance/server-catfulfill-server-cred-binding-hygiene-audit", lambda: audit_server_catfulfill_server_cred_binding_hygiene_audit()),
-        ("server_certauto_profile_cred_and_settings_audit", "CertAuto Profile Credential Binding & Settings Hygiene", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-profile-cred-and-settings-audit", lambda: audit_server_certauto_profile_cred_and_settings_audit()),
-        ("server_certauto_push_failure_and_sha256_audit", "CertAuto Certificate Push Failures, Rollbacks & SHA-256", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-push-failure-and-sha256-audit", lambda: audit_server_certauto_push_failure_and_sha256_audit()),
-        ("server_certauto_run_verdict_and_change_link_audit", "CertAuto Renewal Run Verdicts & Change-Ticket Linkage", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-run-verdict-and-change-link-audit", lambda: audit_server_certauto_run_verdict_and_change_link_audit()),
-        ("server_certauto_signed_chain_and_sha256_audit", "CertAuto Signed Certificate Chain PEM & SHA-256 Integrity", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-signed-chain-and-sha256-audit", lambda: audit_server_certauto_signed_chain_and_sha256_audit()),
-        ("server_container_checkin_findings_and_env_scrub_audit", "Container Runtime Check-In Findings & Env-Secret Scrubbing", "Containers & Cloud-Native / Runtime", "/api/v1/compliance/server-container-checkin-findings-and-env-scrub-audit", lambda: audit_server_container_checkin_findings_and_env_scrub_audit()),
-        ("server_container_workload_priv_root_and_digest_audit", "Container Workload Privileged, Root, HostNet & Digest Pinning", "Containers & Cloud-Native / Workloads", "/api/v1/compliance/server-container-workload-priv-root-and-digest-audit", lambda: audit_server_container_workload_priv_root_and_digest_audit()),
-        ("server_falcon_edr_host_containment_and_vulns_audit", "CrowdStrike Falcon EDR Containment, Spotlight Vulns & Sensor", "Endpoint Security / EDR", "/api/v1/compliance/server-falcon-edr-host-containment-and-vulns-audit", lambda: audit_server_falcon_edr_host_containment_and_vulns_audit()),
-        ("server_device_cred_tls_sha1_and_test_health_audit", "Device Credentials TLS Verify, Legacy SHA-1 KEX & Health", "Identity & Access / Device Vault", "/api/v1/compliance/server-device-cred-tls-sha1-and-test-health-audit", lambda: audit_server_device_cred_tls_sha1_and_test_health_audit()),
-        ("server_inbound_webhook_replay_burst_audit", "Inbound Webhook Replay Burst & Duplicate Signature Telemetry", "API & Integration Security / Webhooks", "/api/v1/compliance/server-inbound-webhook-replay-burst-audit", lambda: audit_server_inbound_webhook_replay_burst_audit()),
-        ("server_ipam_dns_audit_drift_and_ptr_mismatch_audit", "IPAM-to-DNS Forward/PTR Drift & Mismatch Audit", "Core Services / IPAM & DNS", "/api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit", lambda: audit_server_ipam_dns_audit_drift_and_ptr_mismatch_audit()),
+        ("server_certauto_profile_cred_and_settings_audit", "CertAuto Profile Credential & Settings Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-profile-cred-and-settings-audit", lambda: audit_server_certauto_profile_cred_and_settings_audit()),
+        ("server_certauto_push_failure_and_sha256_audit", "CertAuto Push Failure & SHA-256 Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-push-failure-and-sha256-audit", lambda: audit_server_certauto_push_failure_and_sha256_audit()),
+        ("server_certauto_run_verdict_and_change_link_audit", "CertAuto Run Verdict & Change-Link Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-run-verdict-and-change-link-audit", lambda: audit_server_certauto_run_verdict_and_change_link_audit()),
+        ("server_certauto_signed_chain_and_sha256_audit", "CertAuto Signed Chain & SHA-256 Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-signed-chain-and-sha256-audit", lambda: audit_server_certauto_signed_chain_and_sha256_audit()),
+        ("server_container_checkin_findings_and_env_scrub_audit", "Container Checkin Findings & Env Scrub Audit", "Container & Workload Security", "/api/v1/compliance/server-container-checkin-findings-and-env-scrub-audit", lambda: audit_server_container_checkin_findings_and_env_scrub_audit()),
+        ("server_container_workload_priv_root_and_digest_audit", "Container Workload Priv/Root & Digest Audit", "Container & Workload Security", "/api/v1/compliance/server-container-workload-priv-root-and-digest-audit", lambda: audit_server_container_workload_priv_root_and_digest_audit()),
+        ("server_falcon_edr_host_containment_and_vulns_audit", "Falcon EDR Host Containment & Spotlight Vulns Audit", "Endpoint Detection & Response", "/api/v1/compliance/server-falcon-edr-host-containment-and-vulns-audit", lambda: audit_server_falcon_edr_host_containment_and_vulns_audit()),
+        ("server_device_cred_tls_sha1_and_test_health_audit", "Device Credential TLS, SHA-1 & Health Audit", "Identity & Access / Credential Vault", "/api/v1/compliance/server-device-cred-tls-sha1-and-test-health-audit", lambda: audit_server_device_cred_tls_sha1_and_test_health_audit()),
+        ("server_inbound_webhook_replay_burst_audit", "Inbound Webhook Replay Burst Audit", "API & Integration Security", "/api/v1/compliance/server-inbound-webhook-replay-burst-audit", lambda: audit_server_inbound_webhook_replay_burst_audit()),
+        ("server_ipam_dns_audit_drift_and_ptr_mismatch_audit", "IPAM DNS A/PTR Drift & Mismatch Audit", "Core Network & DNS Hygiene", "/api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit", lambda: audit_server_ipam_dns_audit_drift_and_ptr_mismatch_audit()),
         ("server_agent_sbom_snapshot_freshness_and_coverage_audit", "Agent SBOM Snapshot Freshness & Coverage Audit", "Supply Chain & SBOM Governance", "/api/v1/compliance/server-agent-sbom-snapshot-freshness-and-coverage-audit", lambda: audit_server_agent_sbom_snapshot_freshness_and_coverage_audit()),
         ("server_alert_suppression_critical_and_unwindowed_audit", "Alert Suppression Critical & Unwindowed Guard Audit", "Monitoring & Incident Response", "/api/v1/compliance/server-alert-suppression-critical-and-unwindowed-audit", lambda: audit_server_alert_suppression_critical_and_unwindowed_audit()),
         ("server_api_client_secret_rotation_and_wildcard_scope_audit", "API Client Secret Rotation & Wildcard Scope Audit", "Identity & Access / API Governance", "/api/v1/compliance/server-api-client-secret-rotation-and-wildcard-scope-audit", lambda: audit_server_api_client_secret_rotation_and_wildcard_scope_audit()),
@@ -2780,6 +2780,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_chatops_target_private_egress_and_health_audit", "ChatOps Target Private-Egress & Health Audit", "API & Integration Security", "/api/v1/compliance/server-chatops-target-private-egress-and-health-audit", lambda: audit_server_chatops_target_private_egress_and_health_audit()),
         ("server_cis_attestation_expiry_and_esign_audit", "CIS Attestation Expiry & E-Sign Integrity Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-cis-attestation-expiry-and-esign-audit", lambda: audit_server_cis_attestation_expiry_and_esign_audit()),
         ("server_class_c_capture_overdue_and_artifact_audit", "Class-C Capture Overdue & Artifact Hygiene Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-class-c-capture-overdue-and-artifact-audit", lambda: audit_server_class_c_capture_overdue_and_artifact_audit()),
+        ("server_cisco_connection_tls_verify_and_health_audit", "Cisco Controller Connection TLS & Health Audit", "Network & Controller Security", "/api/v1/compliance/server-cisco-connection-tls-verify-and-health-audit", lambda: audit_server_cisco_connection_tls_verify_and_health_audit()),
+        ("server_cloud_inv_posture_run_critical_and_evidence_audit", "Cloud Inventory Posture Run Critical & Evidence Audit", "Cloud Security Posture", "/api/v1/compliance/server-cloud-inv-posture-run-critical-and-evidence-audit", lambda: audit_server_cloud_inv_posture_run_critical_and_evidence_audit()),
+        ("server_cloud_posture_finding_critical_and_mapping_audit", "Cloud Posture Finding Critical & Control-Mapping Audit", "Cloud Security Posture", "/api/v1/compliance/server-cloud-posture-finding-critical-and-mapping-audit", lambda: audit_server_cloud_posture_finding_critical_and_mapping_audit()),
+        ("server_cloud_posture_run_failure_and_error_audit", "Cloud Posture Scan Run Failure & Error Audit", "Cloud Security Posture", "/api/v1/compliance/server-cloud-posture-run-failure-and-error-audit", lambda: audit_server_cloud_posture_run_failure_and_error_audit()),
+        ("server_cloud_posture_target_cred_and_scope_audit", "Cloud Posture Target Credential & Scope Audit", "Cloud Security Posture", "/api/v1/compliance/server-cloud-posture-target-cred-and-scope-audit", lambda: audit_server_cloud_posture_target_cred_and_scope_audit()),
+        ("server_cmdb_sync_result_failure_and_latency_audit", "CMDB Sync Result Failure & Latency Audit", "Asset & CMDB Governance", "/api/v1/compliance/server-cmdb-sync-result-failure-and-latency-audit", lambda: audit_server_cmdb_sync_result_failure_and_latency_audit()),
+        ("server_cmmc_affirmation_expiry_and_esign_audit", "CMMC Annual Affirmation Expiry & E-Sign Audit", "GovCon & CMMC Compliance", "/api/v1/compliance/server-cmmc-affirmation-expiry-and-esign-audit", lambda: audit_server_cmmc_affirmation_expiry_and_esign_audit()),
+        ("server_cmmc_assessment_ssp_and_closeout_audit", "CMMC Assessment SSP & 180-Day Closeout Audit", "GovCon & CMMC Compliance", "/api/v1/compliance/server-cmmc-assessment-ssp-and-closeout-audit", lambda: audit_server_cmmc_assessment_ssp_and_closeout_audit()),
+        ("server_cmp_capa_overdue_and_verification_audit", "Compliance CAPA Overdue & Effectiveness Verification Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-cmp-capa-overdue-and-verification-audit", lambda: audit_server_cmp_capa_overdue_and_verification_audit()),
+        ("server_cmp_dr_test_failure_and_witness_audit", "DR Test Failures, Witness & CAPA Linkage Audit", "Backup & Disaster Recovery", "/api/v1/compliance/server-cmp-dr-test-failure-and-witness-audit", lambda: audit_server_cmp_dr_test_failure_and_witness_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -3340,7 +3350,7 @@ def audit_dcim_physical_power(max_poll_age_hours: int = 24) -> dict:
             "unlinked_mounts": unlinked_mounts,
             "pdu_poll_errors": pdu_errors,
             "pdu_stale": pdu_stale,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "racks": rack_summaries,
@@ -3659,7 +3669,7 @@ def audit_monitoring_availability(
             "backup_jobs_rpo_breached": rpo_breached_jobs,
             "self_backup_failed": sb_failed,
             "self_backup_stale": sb_stale,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -3980,7 +3990,7 @@ def audit_privacy_training_ato(
             "ato_expiring_soon": ato_expiring_soon,
             "ato_missing_roles": ato_missing_roles,
             "ato_low_coverage": ato_low_coverage,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4240,7 +4250,7 @@ def audit_api_token_webhook(
             "webhooks_high_failure": hooks_high_fail,
             "inbound_webhooks_active": len(inbound),
             "inbound_webhooks_unsigned": inbound_unsigned,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4446,7 +4456,7 @@ def audit_vuln_scan_hostkey(
             "scan_runs_with_failures": runs_with_failures,
             "ssh_hostkeys_total": len(hostkeys),
             "ssh_hostkeys_weak": weak_hostkeys,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4620,7 +4630,7 @@ def audit_siem_syslog_forwarding(
             "last_forwarded_id": last_id,
             "max_audit_id": max_audit_id,
             "lag_rows": lag_rows,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -14833,7 +14843,6 @@ async def api_server_catfulfill_server_cred_binding_hygiene_audit(request: Reque
         return PlainTextResponse(_render_core_ops_md("Server Credential Binding Hygiene Audit", data), media_type="text/markdown")
     return data
 
-
 def audit_server_certauto_profile_cred_and_settings_audit() -> dict:
     """Pillar 331: Audit certauto_profiles for missing cred_id, empty settings, or missing creator."""
     from ..db import q as _q
@@ -15598,7 +15607,7 @@ def audit_server_cfg_change_check_unapproved_and_sha_audit() -> dict:
             findings.append({"code": "CFG_CHANGE_CHECK_UNAPPROVED_NO_CHANGE", "severity": "high", "resource": res, "detail": f"Config change check {r['id']} is {st} with no linked change_id."})
         if not (r["version_sha"] or "").strip():
             findings.append({"code": "CFG_CHANGE_CHECK_MISSING_SHA", "severity": "medium", "resource": res, "detail": f"Config change check {r['id']} lacks version_sha hash."})
-        if st in ("approved", "authorized", "acknowledged", "rejected") and not (r["decided_by"] or "").strip():
+        if st in ("approved", "rejected", "authorized", "acknowledged") and not (r["decided_by"] or "").strip():
             findings.append({"code": "CFG_CHANGE_CHECK_MISSING_DECIDER", "severity": "low", "resource": res, "detail": f"Decided config change check {r['id']} lacks decided_by attribution."})
     score = max(0, 100 - len(findings) * 5)
     return {
@@ -15931,4 +15940,352 @@ async def api_server_class_c_capture_overdue_and_artifact_audit(request: Request
     data = audit_server_class_c_capture_overdue_and_artifact_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Class-C Capture Overdue & Artifact Hygiene Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_cisco_connection_tls_verify_and_health_audit() -> dict:
+    """Pillar 361: Cisco Controller Connection TLS Verification & Sync Health Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, kind, scope_key, enabled, verify_tls, last_test_ok, secret_enc FROM cisco_connections ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"cisco_conn:{r['id']}:{r['kind']}:{r['scope_key']}"
+        if not r["verify_tls"]:
+            findings.append({"code": "CISCO_CONN_TLS_VERIFY_DISABLED", "severity": "high", "resource": res, "detail": f"Enabled Cisco connection {res} disables TLS verification."})
+        if r["last_test_ok"] == 0:
+            findings.append({"code": "CISCO_CONN_LAST_TEST_FAILED", "severity": "medium", "resource": res, "detail": f"Enabled Cisco connection {res} failed its last connectivity test."})
+        if not (r["secret_enc"] or "").strip():
+            findings.append({"code": "CISCO_CONN_MISSING_SECRET", "severity": "medium", "resource": res, "detail": f"Enabled Cisco connection {res} has no encrypted credential secret."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_cisco_connection_tls_verify_and_health_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"connections_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 IA-5", "CIS v8 12.6"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cisco-connection-tls-verify-and-health-audit")
+async def api_server_cisco_connection_tls_verify_and_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cisco_connection_tls_verify_and_health_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Cisco Controller Connection TLS & Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cloud_inv_posture_run_critical_and_evidence_audit() -> dict:
+    """Pillar 362: Cloud Inventory Posture Run Critical Failures & Evidence Hash Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, critical_failed, high_failed, evidence_artifact_id, evidence_sha256 FROM cloud_inv_posture_runs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"cloud_inv_run:{r['id']}:org:{r['org_id']}"
+        if int(r["critical_failed"] or 0) > 0:
+            findings.append({"code": "CLOUD_INV_RUN_CRITICAL_FAILURES", "severity": "high", "resource": res, "detail": f"Cloud inventory posture run {r['id']} recorded {r['critical_failed']} critical failures."})
+        if int(r["high_failed"] or 0) >= 5:
+            findings.append({"code": "CLOUD_INV_RUN_HIGH_FAILURES", "severity": "medium", "resource": res, "detail": f"Cloud inventory posture run {r['id']} recorded {r['high_failed']} high failures."})
+        if not (r["evidence_sha256"] or "").strip():
+            findings.append({"code": "CLOUD_INV_RUN_MISSING_EVIDENCE_SHA", "severity": "low", "resource": res, "detail": f"Cloud inventory posture run {r['id']} lacks evidence_sha256 integrity hash."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_cloud_inv_posture_run_critical_and_evidence_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"runs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-7", "CIS Cloud Benchmarks", "SOC 2 CC7.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cloud-inv-posture-run-critical-and-evidence-audit")
+async def api_server_cloud_inv_posture_run_critical_and_evidence_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cloud_inv_posture_run_critical_and_evidence_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Cloud Inventory Posture Run Critical & Evidence Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cloud_posture_finding_critical_and_mapping_audit() -> dict:
+    """Pillar 363: Cloud Posture Finding Critical Failures & Control-Mapping Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, provider, service, check_id, resource_id, status, severity, nist_controls, remediation FROM cloud_posture_findings ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        st = (r["status"] or "").lower()
+        sev = (r["severity"] or "").lower()
+        res = f"cloud_finding:{r['id']}:{r['provider']}:{r['check_id']}"
+        if st in ("fail", "failed", "open") and sev in ("critical", "high"):
+            findings.append({"code": "CLOUD_POSTURE_CRITICAL_OPEN", "severity": "high", "resource": res, "detail": f"Open {sev} cloud posture finding {r['check_id']} on {r['resource_id']}."})
+        if st in ("fail", "failed", "open") and not (r["remediation"] or "").strip():
+            findings.append({"code": "CLOUD_POSTURE_MISSING_REMEDIATION", "severity": "low", "resource": res, "detail": f"Cloud posture finding {r['check_id']} lacks remediation guidance."})
+        if not (r["nist_controls"] or "").strip():
+            findings.append({"code": "CLOUD_POSTURE_UNMAPPED_NIST", "severity": "low", "resource": res, "detail": f"Cloud posture finding {r['check_id']} has no NIST control mapping."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cloud_posture_finding_critical_and_mapping_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"findings_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-6", "CIS Cloud Benchmarks", "CSA CCM"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cloud-posture-finding-critical-and-mapping-audit")
+async def api_server_cloud_posture_finding_critical_and_mapping_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cloud_posture_finding_critical_and_mapping_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Cloud Posture Finding Critical & Control-Mapping Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cloud_posture_run_failure_and_error_audit() -> dict:
+    """Pillar 364: Cloud Posture Scan Run Failures & Critical-Count Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, target_id, provider, status, critical_failed, error, finished_at FROM cloud_posture_runs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"cloud_posture_run:{r['id']}:{r['provider']}"
+        st = (r["status"] or "").lower()
+        if st in ("failed", "error", "aborted") or (r["error"] or "").strip():
+            findings.append({"code": "CLOUD_POSTURE_RUN_ERROR", "severity": "high", "resource": res, "detail": f"Cloud posture run {r['id']} ({r['provider']}) ended in status={st}."})
+        if int(r["critical_failed"] or 0) > 0:
+            findings.append({"code": "CLOUD_POSTURE_RUN_CRITICAL_FAILED", "severity": "high", "resource": res, "detail": f"Cloud posture run {r['id']} reported {r['critical_failed']} critical check failures."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_cloud_posture_run_failure_and_error_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"runs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-7", "NIST SP 800-53 SI-4", "CIS v8 13.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cloud-posture-run-failure-and-error-audit")
+async def api_server_cloud_posture_run_failure_and_error_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cloud_posture_run_failure_and_error_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Cloud Posture Scan Run Failure & Error Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cloud_posture_target_cred_and_scope_audit() -> dict:
+    """Pillar 365: Cloud Posture Target Credential Binding & Scope Governance Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, provider, label, scope_id, auth_mode, vault_cred_id, cloud_account_id, enabled FROM cloud_posture_targets ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"cloud_target:{r['id']}:{r['provider']}:{r['label']}"
+        if not r["vault_cred_id"] and not r["cloud_account_id"]:
+            findings.append({"code": "CLOUD_TARGET_MISSING_CRED_OR_ACCOUNT", "severity": "high", "resource": res, "detail": f"Enabled cloud posture target {r['label']} has neither vault_cred_id nor cloud_account_id."})
+        if not (r["scope_id"] or "").strip():
+            findings.append({"code": "CLOUD_TARGET_MISSING_SCOPE", "severity": "medium", "resource": res, "detail": f"Enabled cloud posture target {r['label']} lacks an explicit scope_id."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_cloud_posture_target_cred_and_scope_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"targets_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 IA-5", "NIST SP 800-53 CM-8", "CIS v8 1.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cloud-posture-target-cred-and-scope-audit")
+async def api_server_cloud_posture_target_cred_and_scope_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cloud_posture_target_cred_and_scope_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Cloud Posture Target Credential & Scope Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmdb_sync_result_failure_and_latency_audit() -> dict:
+    """Pillar 366: CMDB Sync Result Failures & Slow-Sync Latency Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, asset_name, source, status, duration_ms, message FROM cmdb_sync_results ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"cmdb_sync:{r['id']}:{r['source'] or 'src'}:{r['asset_name'] or r['asset_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("failed", "error", "timeout"):
+            findings.append({"code": "CMDB_SYNC_RESULT_FAILED", "severity": "high", "resource": res, "detail": f"CMDB sync {r['id']} from {r['source']} failed: {(r['message'] or '')[:100]}."})
+        if int(r["duration_ms"] or 0) > 60000:
+            findings.append({"code": "CMDB_SYNC_SLOW_DURATION", "severity": "low", "resource": res, "detail": f"CMDB sync {r['id']} took {r['duration_ms']}ms (>60s threshold)."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cmdb_sync_result_failure_and_latency_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"sync_results_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-8", "ITIL 4 Service Config Mgmt", "CIS v8 1.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmdb-sync-result-failure-and-latency-audit")
+async def api_server_cmdb_sync_result_failure_and_latency_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmdb_sync_result_failure_and_latency_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("CMDB Sync Result Failure & Latency Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmmc_affirmation_expiry_and_esign_audit() -> dict:
+    """Pillar 367: CMMC Annual Affirmation Expiry, SPRS Ref & E-Sign Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, assessment_id, affirming_official, next_due, sprs_entry_ref, esign_id FROM cmmc_affirmations ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"cmmc_affirmation:{r['id']}:assessment:{r['assessment_id']}"
+        due = (r["next_due"] or "").strip()
+        if due and due[:10] < now_iso:
+            findings.append({"code": "CMMC_AFFIRMATION_OVERDUE", "severity": "high", "resource": res, "detail": f"CMMC annual affirmation {r['id']} is past next_due ({due})."})
+        if not r["esign_id"]:
+            findings.append({"code": "CMMC_AFFIRMATION_MISSING_ESIGN", "severity": "medium", "resource": res, "detail": f"CMMC affirmation {r['id']} lacks senior-official esign_id."})
+        if not (r["sprs_entry_ref"] or "").strip():
+            findings.append({"code": "CMMC_AFFIRMATION_MISSING_SPRS_REF", "severity": "medium", "resource": res, "detail": f"CMMC affirmation {r['id']} lacks an SPRS entry reference."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_cmmc_affirmation_expiry_and_esign_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"affirmations_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["32 CFR Part 170 CMMC", "DFARS 252.204-7021", "NIST SP 800-171"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmmc-affirmation-expiry-and-esign-audit")
+async def api_server_cmmc_affirmation_expiry_and_esign_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmmc_affirmation_expiry_and_esign_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("CMMC Annual Affirmation Expiry & E-Sign Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmmc_assessment_ssp_and_closeout_audit() -> dict:
+    """Pillar 368: CMMC Assessment SSP Presence & 180-Day POA&M Closeout Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, system_id, name, level, has_ssp, status, closeout_due FROM cmmc_assessments ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"cmmc_assessment:{r['id']}:{r['name'] or r['system_id']}"
+        if not r["has_ssp"]:
+            findings.append({"code": "CMMC_ASSESSMENT_MISSING_SSP", "severity": "high", "resource": res, "detail": f"CMMC assessment {r['id']} ({r['level']}) has has_ssp=0."})
+        due = (r["closeout_due"] or "").strip()
+        st = (r["status"] or "").lower()
+        if st not in ("final", "closed", "certified", "completed") and due and due[:10] < now_iso:
+            findings.append({"code": "CMMC_ASSESSMENT_CLOSEOUT_OVERDUE", "severity": "high", "resource": res, "detail": f"CMMC conditional assessment {r['id']} missed 180-day closeout_due ({due})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_cmmc_assessment_ssp_and_closeout_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"assessments_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["32 CFR Part 170.21", "NIST SP 800-171 3.12.4", "DFARS 252.204-7019"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmmc-assessment-ssp-and-closeout-audit")
+async def api_server_cmmc_assessment_ssp_and_closeout_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmmc_assessment_ssp_and_closeout_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("CMMC Assessment SSP & 180-Day Closeout Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmp_capa_overdue_and_verification_audit() -> dict:
+    """Pillar 369: Compliance CAPA Overdue & Effectiveness Verification Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, capa_key, title, root_cause, owner, due_date, status, verifier, verified_ts FROM cmp_capa ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"cmp_capa:{r['id']}:{r['capa_key'] or r['title']}"
+        st = (r["status"] or "").lower()
+        due = (r["due_date"] or "").strip()
+        if st not in ("closed", "verified", "done") and due and due[:10] < now_iso:
+            findings.append({"code": "CMP_CAPA_OVERDUE", "severity": "high", "resource": res, "detail": f"CAPA {r['capa_key'] or r['id']} is past due ({due}) in status {st}."})
+        if st in ("closed", "done") and not (r["verified_ts"] or "").strip():
+            findings.append({"code": "CMP_CAPA_UNVERIFIED_CLOSURE", "severity": "medium", "resource": res, "detail": f"Closed CAPA {r['capa_key'] or r['id']} lacks effectiveness verification timestamp."})
+        if not (r["root_cause"] or "").strip():
+            findings.append({"code": "CMP_CAPA_MISSING_ROOT_CAUSE", "severity": "low", "resource": res, "detail": f"CAPA {r['capa_key'] or r['id']} lacks documented root_cause."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cmp_capa_overdue_and_verification_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"capas_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["ISO 27001 Clause 10.2", "NIST SP 800-53 CA-5", "SOC 2 CC4.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-capa-overdue-and-verification-audit")
+async def api_server_cmp_capa_overdue_and_verification_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_capa_overdue_and_verification_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Compliance CAPA Overdue & Effectiveness Verification Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmp_dr_test_failure_and_witness_audit() -> dict:
+    """Pillar 370: Disaster Recovery Test Failures, Witness & CAPA Linkage Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, plan_id, test_date, test_type, result, capa_id, poam_id, witness FROM cmp_dr_tests ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"cmp_dr_test:{r['id']}:plan:{r['plan_id']}"
+        res_v = (r["result"] or "").lower()
+        if res_v in ("fail", "failed", "partial"):
+            findings.append({"code": "CMP_DR_TEST_FAILED", "severity": "high", "resource": res, "detail": f"DR test {r['id']} for plan {r['plan_id']} ended with result={res_v}."})
+            if not r["capa_id"] and not r["poam_id"]:
+                findings.append({"code": "CMP_DR_TEST_FAIL_NO_REMEDIATION", "severity": "medium", "resource": res, "detail": f"Failed DR test {r['id']} has neither capa_id nor poam_id linked."})
+        if not (r["witness"] or "").strip():
+            findings.append({"code": "CMP_DR_TEST_NO_WITNESS", "severity": "low", "resource": res, "detail": f"DR test {r['id']} lacks an independent witness attribution."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cmp_dr_test_failure_and_witness_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"dr_tests_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CP-4", "ISO 22301 Clause 8.5", "SOC 2 A1.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-dr-test-failure-and-witness-audit")
+async def api_server_cmp_dr_test_failure_and_witness_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_dr_test_failure_and_witness_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("DR Test Failures, Witness & CAPA Linkage Audit", data), media_type="text/markdown")
     return data

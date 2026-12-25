@@ -610,6 +610,8 @@ def migrate():
 
         c.executescript(SSDF_SLSA_RELEASE_PIPELINES_SCHEMA)
 
+        c.executescript(DR_FAILOVER_RTO_RPO_TIERS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -34377,5 +34379,307 @@ def api_contracts_ssdf_slsa_sbom_provenance_audit(request: Request):
             render_ssdf_slsa_sbom_provenance_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-ssdf-slsa-sbom-provenance-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+
+# ---------------- v17.00 enterprise DR failover drill, immutable air-gapped backup & RTO/RPO SLA ----------------
+
+DR_FAILOVER_RTO_RPO_TIERS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_dr_failover_rto_rpo_tiers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    tier_code TEXT NOT NULL,
+    tier_name TEXT NOT NULL,
+    criticality_tier TEXT NOT NULL DEFAULT 'tier2_business_ops',
+    immutable_airgap_vault INTEGER NOT NULL DEFAULT 0,
+    target_rto_minutes INTEGER NOT NULL DEFAULT 0,
+    actual_rto_minutes INTEGER NOT NULL DEFAULT 0,
+    target_rpo_minutes INTEGER NOT NULL DEFAULT 0,
+    actual_rpo_minutes INTEGER NOT NULL DEFAULT 0,
+    last_failover_drill_date TEXT,
+    key_escrow_tested INTEGER NOT NULL DEFAULT 0,
+    geo_separated_replica INTEGER NOT NULL DEFAULT 0,
+    open_drill_deficiencies INTEGER NOT NULL DEFAULT 0,
+    resilience_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, tier_code)
+);
+"""
+
+
+DR_FAILOVER_CRITICALITY_TIERS = ("tier0_mission_critical", "tier1_financial_core", "tier2_business_ops", "tier3_support")
+
+
+DR_FAILOVER_STATUSES = ("pass", "warn", "fail")
+
+
+DR_FAILOVER_DRILL_MAX_DAYS = 180
+
+
+DR_FAILOVER_CROSSWALK_IDS = [
+    "NIST-SP-800-34-CP",
+    "FFIEC-BCM-IT-Resilience",
+    "EU-DORA-Art-11-12",
+    "ISO-27031-ICT-Continuity",
+    "SOC2-A1-2-Availability",
+]
+
+
+def ensure_dr_failover_rto_rpo_tiers_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(DR_FAILOVER_RTO_RPO_TIERS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dr_failover_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_dr_failover_immutable_rto_rpo_audit(criticality_tier: str = "", status: str = "", immutable_airgap_vault=None,
+                                              rto_breached=None, rpo_breached=None, q: str = "") -> dict:
+    """Audit enterprise DR failover drill tiers for immutable WORM / air-gapped backup vaults, measured failover RTO and restore RPO against contractual SLA targets, full failover and restore drill freshness (180 days), out-of-band backup encryption key escrow and break-glass restore testing, cross-region geographic replica separation and unresolved drill action items."""
+    ensure_dr_failover_rto_rpo_tiers_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(criticality_tier or "").strip().lower().replace("-", "_")
+    if tier_filter not in DR_FAILOVER_CRITICALITY_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in DR_FAILOVER_STATUSES:
+        status_filter = ""
+    immutable_filter = _vt_bool_filter(immutable_airgap_vault)
+    rto_filter = _vt_bool_filter(rto_breached)
+    rpo_filter = _vt_bool_filter(rpo_breached)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, tier_code, tier_name, criticality_tier, immutable_airgap_vault, "
+        "target_rto_minutes, actual_rto_minutes, target_rpo_minutes, actual_rpo_minutes, "
+        "last_failover_drill_date, key_escrow_tested, geo_separated_replica, open_drill_deficiencies, "
+        "resilience_owner, notes, created_at "
+        "FROM k_dr_failover_rto_rpo_tiers ORDER BY tier_code, id"
+    )
+
+    tiers: list[dict] = []
+    for r in rows:
+        code = str(r.get("tier_code") or "").strip()
+        name = str(r.get("tier_name") or "").strip()
+        ctier = str(r.get("criticality_tier") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        immutable = 1 if _bcp_flag(r.get("immutable_airgap_vault"), 0) else 0
+        escrow = 1 if _bcp_flag(r.get("key_escrow_tested"), 0) else 0
+        geo = 1 if _bcp_flag(r.get("geo_separated_replica"), 0) else 0
+        target_rto = max(0, _ci_int(r.get("target_rto_minutes"), 0))
+        actual_rto = max(0, _ci_int(r.get("actual_rto_minutes"), 0))
+        target_rpo = max(0, _ci_int(r.get("target_rpo_minutes"), 0))
+        actual_rpo = max(0, _ci_int(r.get("actual_rpo_minutes"), 0))
+        open_def = max(0, _ci_int(r.get("open_drill_deficiencies"), 0))
+        rto_bad = actual_rto > target_rto
+        rpo_bad = actual_rpo > target_rpo
+
+        if immutable == 0:
+            add("critical", "dr_immutable_airgap_vault_missing", "SOC2-A1-2-Availability", 30,
+                f"{label}: immutable WORM / air-gapped backup vault not enabled")
+        if rto_bad:
+            add("critical", "dr_rto_sla_breached", "NIST-SP-800-34-CP", 30,
+                f"{label}: measured failover RTO exceeds contractual SLA target ({actual_rto} min measured vs {target_rto} min target)")
+        if rpo_bad:
+            add("critical", "dr_rpo_sla_breached", "ISO-27031-ICT-Continuity", 25,
+                f"{label}: measured restore RPO exceeds contractual SLA target ({actual_rpo} min measured vs {target_rpo} min target)")
+
+        drill_raw = str(r.get("last_failover_drill_date") or "").strip()
+        drill_d = _vt_date(drill_raw)
+        days_drill = (today - drill_d).days if drill_d is not None else None
+        drill_overdue = days_drill is None or days_drill > DR_FAILOVER_DRILL_MAX_DAYS
+        if days_drill is None:
+            add("high", "dr_failover_drill_overdue_180d", "FFIEC-BCM-IT-Resilience", 20,
+                f"{label}: full DR failover & restore drill overdue > 180 days (drill date missing)")
+        elif days_drill > DR_FAILOVER_DRILL_MAX_DAYS:
+            add("high", "dr_failover_drill_overdue_180d", "FFIEC-BCM-IT-Resilience", 20,
+                f"{label}: full DR failover & restore drill overdue > 180 days (last drill {days_drill} days ago)")
+
+        if escrow == 0:
+            add("high", "dr_key_escrow_untested", "EU-DORA-Art-11-12", 15,
+                f"{label}: out-of-band backup encryption key escrow & break-glass restore untested")
+        if geo == 0:
+            add("high", "dr_geo_separated_replica_missing", "EU-DORA-Art-11-12", 15,
+                f"{label}: cross-region / geographically separated replica missing")
+        if open_def > 0:
+            add("medium", "dr_open_drill_deficiencies", "NIST-SP-800-34-CP", 10,
+                f"{label}: unresolved DR failover drill action items open ({open_def} item(s))")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        tiers.append({
+            "tier_id": int(r["id"]), "org_id": r.get("org_id"),
+            "tier_code": code, "tier_name": name,
+            "criticality_tier": ctier,
+            "immutable_airgap_vault": immutable,
+            "target_rto_minutes": target_rto,
+            "actual_rto_minutes": actual_rto,
+            "rto_breached": bool(rto_bad),
+            "target_rpo_minutes": target_rpo,
+            "actual_rpo_minutes": actual_rpo,
+            "rpo_breached": bool(rpo_bad),
+            "last_failover_drill_date": drill_raw or None,
+            "days_since_failover_drill": days_drill,
+            "failover_drill_overdue": bool(drill_overdue),
+            "key_escrow_tested": escrow,
+            "geo_separated_replica": geo,
+            "open_drill_deficiencies": open_def,
+            "resilience_owner": str(r.get("resilience_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        tiers = [x for x in tiers if x["criticality_tier"] == tier_filter]
+    if status_filter:
+        tiers = [x for x in tiers if x["status"] == status_filter]
+    if immutable_filter is not None:
+        tiers = [x for x in tiers if x["immutable_airgap_vault"] == immutable_filter]
+    if rto_filter is not None:
+        tiers = [x for x in tiers if int(x["rto_breached"]) == rto_filter]
+    if rpo_filter is not None:
+        tiers = [x for x in tiers if int(x["rpo_breached"]) == rpo_filter]
+    if q_filter:
+        tiers = [x for x in tiers if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("tier_code", "tier_name", "resilience_owner"))]
+
+    n = len(tiers)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "criticality_tier": tier_filter or None,
+            "status": status_filter or None,
+            "immutable_airgap_vault": None if immutable_filter is None else bool(immutable_filter),
+            "rto_breached": None if rto_filter is None else bool(rto_filter),
+            "rpo_breached": None if rpo_filter is None else bool(rpo_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_tiers": n,
+            "pass_count": sum(1 for x in tiers if x["status"] == "pass"),
+            "warn_count": sum(1 for x in tiers if x["status"] == "warn"),
+            "fail_count": sum(1 for x in tiers if x["status"] == "fail"),
+            "immutable_gap_count": sum(1 for x in tiers if x["immutable_airgap_vault"] == 0),
+            "rto_breach_count": sum(1 for x in tiers if x["rto_breached"]),
+            "rpo_breach_count": sum(1 for x in tiers if x["rpo_breached"]),
+            "drill_overdue_count": sum(1 for x in tiers if x["failover_drill_overdue"]),
+            "key_escrow_gap_count": sum(1 for x in tiers if x["key_escrow_tested"] == 0),
+            "geo_replica_gap_count": sum(1 for x in tiers if x["geo_separated_replica"] == 0),
+            "open_deficiency_tiers_count": sum(1 for x in tiers if x["open_drill_deficiencies"] > 0),
+            "total_open_deficiencies": sum(x["open_drill_deficiencies"] for x in tiers),
+            "avg_dr_score": round(sum(x["score"] for x in tiers) / n, 1) if n else 100.0,
+        },
+        "tiers": tiers,
+        "crosswalk_ids": list(DR_FAILOVER_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_failover_drill is the number of days since the last full cross-region or bare-metal restore drill, or null when the date is missing",
+            "rto_breached is true when actual_rto_minutes exceeds target_rto_minutes; rpo_breached is true when actual_rpo_minutes exceeds target_rpo_minutes",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "a missing immutable WORM / air-gapped backup vault, a measured failover RTO above the contractual SLA target and a measured restore RPO above the contractual SLA target are critical",
+            "a full DR failover & restore drill missing or more than 180 days old, untested out-of-band backup encryption key escrow & break-glass restore and a missing cross-region / geographically separated replica are high",
+            "unresolved DR failover drill action items are medium",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_dr_failover_immutable_rto_rpo_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _dr_failover_md
+    lines = [
+        "# Enterprise DR Failover Drill, Immutable Air-Gapped Backup & RTO/RPO SLA Compliance Audit (NIST SP 800-34 / FFIEC BCM / EU DORA Art. 11-12 / ISO 27031 / SOC 2 A1.2)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- DR tiers audited: {s['total_tiers']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average DR score: {s['avg_dr_score']} / 100",
+        f"- Tiers without an immutable WORM / air-gapped backup vault: {s['immutable_gap_count']}",
+        f"- Tiers with measured failover RTO above contractual SLA target: {s['rto_breach_count']}",
+        f"- Tiers with measured restore RPO above contractual SLA target: {s['rpo_breach_count']}",
+        f"- Tiers with full DR failover & restore drill overdue > 180 days: {s['drill_overdue_count']}",
+        f"- Tiers with untested out-of-band backup encryption key escrow & break-glass restore: {s['key_escrow_gap_count']}",
+        f"- Tiers missing a cross-region / geographically separated replica: {s['geo_replica_gap_count']}",
+        f"- Tiers with unresolved DR failover drill action items: {s['open_deficiency_tiers_count']} ({s['total_open_deficiencies']} items)",
+        "",
+        "## DR Tiers",
+        "",
+        "| Tier | Name | Criticality | Score | Status | Immutable vault | Target RTO (min) | Actual RTO (min) | RTO breached | Target RPO (min) | Actual RPO (min) | RPO breached | Days since failover drill | Key escrow tested | Geo-separated replica | Open drill deficiencies | Resilience owner |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["tiers"]:
+        lines.append(
+            f"| {md(x['tier_code'])} | {md(x['tier_name'])} | {md(x['criticality_tier'])} | {x['score']} | {x['status']} | "
+            f"{x['immutable_airgap_vault']} | {x['target_rto_minutes']} | {x['actual_rto_minutes']} | {int(x['rto_breached'])} | "
+            f"{x['target_rpo_minutes']} | {x['actual_rpo_minutes']} | {int(x['rpo_breached'])} | {dv(x['days_since_failover_drill'])} | "
+            f"{x['key_escrow_tested']} | {x['geo_separated_replica']} | {x['open_drill_deficiencies']} | {md(x['resilience_owner'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["tiers"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['tier_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. DR tiers meet the audited immutable backup vault, RTO/RPO SLA, failover drill freshness, key escrow, geographic replica and drill action item checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/dr-failover-immutable-rto-rpo-audit")
+def api_contracts_dr_failover_immutable_rto_rpo_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_dr_failover_immutable_rto_rpo_audit(
+        criticality_tier=p.get("criticality_tier") or "", status=p.get("status") or "",
+        immutable_airgap_vault=p.get("immutable_airgap_vault"),
+        rto_breached=p.get("rto_breached"),
+        rpo_breached=p.get("rpo_breached"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_dr_failover_immutable_rto_rpo_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-dr-failover-immutable-rto-rpo-audit.md"'},
         )
     return JSONResponse(rep)

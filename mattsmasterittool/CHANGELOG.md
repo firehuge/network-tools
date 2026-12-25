@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 17.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 470 Combined Posture Domains & Pillars (370 Server + 100 Network) & DR Failover / Immutable Backup RTO/RPO Auditor
+
+### Highlights
+- **470 Combined Posture Domains & Pillars (370 Server + 100 Network — `v1730-server-posture-370p-milestone`):**
+  - Expanded Enterprise Server Posture through **370 Pillars (Pillars 361–370)** with regenerated OpenAPI v1 specs and full test coverage.
+- **Disaster Recovery Failover, Immutable Backup & RTO/RPO Compliance Auditor (`v1700-dr-failover-immutable-rto-rpo-audit`):**
+  - Added enterprise DR failover testing, air-gapped/immutable backup verification, and RTO/RPO SLA compliance auditing with seeded demo data.
+- **Signed Prerelease Rollup (`17.1.0-beta.1` -> `17.5.0-beta.1`):**
+  - Includes Privacy/DSAR/GDPR/CPRA Breach, VDP/CVD/Pentest SLA, SOX ITGC Change/CAB/SoD, NIST SSDF/SLSA/SBOM Provenance, DR Failover/RTO/RPO, K8s Cilium/Service Mesh/WAAP/OOB, TLS 1.3/SASE/PDNS/Multi-Cloud, and ICS/OT IEC 62443/SD-WAN/DCI suites.
+
 ## 17.4.0-beta.1 (2026-12-25) — NIST SSDF/SLSA/SBOM Provenance & Enterprise ICS/IEC 62443/SD-WAN/DCI Suite
 
 ### Highlights
