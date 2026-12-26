@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 26.4.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise GovCon Combating Trafficking in Persons (`FAR 52.222-50` / `52.222-56`) Auditor (`v2440-govcon-far52222-ctip-audit`):**
+  - Added CTIP Compliance Plan, Annual Certification, and subcontractor flow-down audit coverage (`k_govcon_ctip_compliance_plans`).
+- **Enterprise Firewall Suite `FWV151A`–`FWV151D` (`v2610-fw-kafka9092-prom9090-pg5432-vault8200-suite`):**
+  - Added Apache Kafka (`9092`/`9093`), RabbitMQ (`5672`/`15672`) & NATS (`4222`) Message-Broker FW; Prometheus (`9090`), Grafana (`3000`) & OTLP (`4317`/`4318`) Observability FW; PostgreSQL (`5432`) & MySQL (`3306`) RDBMS TLS FW; and HashiCorp Vault (`8200`/`8201`) & Consul (`8500`/`8300`) Secrets-Plane FW guards.
+
 ## 26.3.0-beta.1 (2026-12-25)
 
 ### Highlights

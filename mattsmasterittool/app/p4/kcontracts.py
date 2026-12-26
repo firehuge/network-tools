@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_ctip_compliance_plans_table()
         ensure_govcon_ethics_pia_programs_table()
         ensure_govcon_ip_data_rights_assets_table()
         ensure_govcon_contract_closeout_cases_table()
@@ -52550,3 +52551,306 @@ def api_contracts_govcon_far52203_ethics_pia_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_far52203_ethics_pia_audit(
         org_id=org_id, program_scope=p.get("program_scope") or "", status=p.get("status") or ""))
+
+
+
+
+# ---------------- v24.40 enterprise GovCon combating trafficking in persons (FAR 52.222-50), anti-trafficking compliance plan and annual certification auditor ----------------
+GOVCON_CTIP_COMPLIANCE_PLANS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_ctip_compliance_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    plan_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    performance_scope TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL,
+    compliance_plan_posted INTEGER NOT NULL DEFAULT 1,
+    annual_cert_due_date TEXT,
+    zero_recruitment_fee_verified INTEGER NOT NULL DEFAULT 1,
+    employee_rights_notice_posted INTEGER NOT NULL DEFAULT 1,
+    housing_transport_compliant INTEGER NOT NULL DEFAULT 1,
+    subcontractor_ctip_cert_ok INTEGER NOT NULL DEFAULT 1,
+    credible_incident_unreported INTEGER NOT NULL DEFAULT 0,
+    compliance_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_ctip_compliance_plans_org_code
+    ON k_govcon_ctip_compliance_plans (org_id, plan_code);
+"""
+
+
+GOVCON_CTIP_SCOPES = ("OVERSEAS_OVER_550K", "DOMESTIC_PRIME", "SUBCONTRACT_FLOWDOWN", "COTS_EXEMPT")
+
+
+GOVCON_CTIP_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_CTIP_PLAN_SCOPES = ("OVERSEAS_OVER_550K", "SUBCONTRACT_FLOWDOWN")
+
+
+GOVCON_CTIP_CERT_SOON_DAYS = 45
+
+
+GOVCON_CTIP_PENALTIES = {
+    "compliance_plan_not_posted": 35,
+    "annual_cert_overdue": 30,
+    "annual_cert_due_soon": 10,
+    "recruitment_fee_violation_risk": 35,
+    "employee_rights_notice_missing": 25,
+    "housing_transport_noncompliant": 30,
+    "subcontractor_ctip_cert_missing": 25,
+    "credible_trafficking_incident_unreported": 45,
+}
+
+
+GOVCON_CTIP_NONCOMPLIANT_FLAGS = (
+    "compliance_plan_not_posted", "annual_cert_overdue", "recruitment_fee_violation_risk",
+    "employee_rights_notice_missing", "housing_transport_noncompliant", "subcontractor_ctip_cert_missing",
+    "credible_trafficking_incident_unreported",
+)
+
+
+GOVCON_CTIP_FAR_CLAUSES = [
+    "FAR 52.222-50 Combating Trafficking in Persons",
+    "FAR 52.222-50(b) Prohibited activities, including recruitment fees charged to employees",
+    "FAR 52.222-50(h) Compliance plan for supplies (other than COTS items) acquired outside the United States over $550,000",
+    "FAR 52.222-50(h)(3) Annual certification of the compliance plan",
+    "FAR 52.222-50(i) Notification of credible information of a violation",
+    "FAR 52.222-56 Certification Regarding Trafficking in Persons Compliance Plan",
+    "FAR 22.1705 Contract clause (combating trafficking in persons)",
+]
+
+
+def ensure_govcon_ctip_compliance_plans_table() -> None:
+    """Create k_govcon_ctip_compliance_plans if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CTIP_COMPLIANCE_PLANS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ctip_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _ctip_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _ctip_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ctip_scope(v) -> str:
+    return str(v or "").strip().upper().replace("-", "_").replace(" ", "_")
+
+
+def _ctip_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_far52222_ctip_audit(org_id=None, performance_scope: str = "", status: str = "") -> dict:
+    """Audit GovCon anti-trafficking compliance plans for an unposted compliance plan, an annual certification overdue or due within 45 days, unverified zero-recruitment-fee attestations, missing employee rights notices, non-compliant overseas housing and transportation, missing subcontractor CTIP certifications, and credible trafficking incidents not reported (FAR 52.222-50, FAR 52.222-56)."""
+    ensure_govcon_ctip_compliance_plans_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _ctip_org_int(org_id)
+    scope_filter = _ctip_scope(performance_scope)
+    if scope_filter not in GOVCON_CTIP_SCOPES:
+        scope_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_CTIP_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, plan_code, contract_number, program_name, performance_scope, contract_value_usd, "
+            "compliance_plan_posted, annual_cert_due_date, zero_recruitment_fee_verified, employee_rights_notice_posted, "
+            "housing_transport_compliant, subcontractor_ctip_cert_ok, credible_incident_unreported, "
+            "compliance_owner, notes, updated_at "
+            "FROM k_govcon_ctip_compliance_plans WHERE org_id = ? ORDER BY plan_code, id",
+            (org_filter,),
+        )
+
+    plans: list[dict] = []
+    for r in rows:
+        code = str(r.get("plan_code") or "").strip()
+        contract = str(r.get("contract_number") or "").strip()
+        program = str(r.get("program_name") or "").strip()
+        label = f"{code} {program}".strip()
+        scope = _ctip_scope(r.get("performance_scope"))
+        value = max(0.0, _ctip_float(r.get("contract_value_usd")))
+        plan_posted = _ctip_flag(r.get("compliance_plan_posted"), 1)
+        cert_raw = str(r.get("annual_cert_due_date") or "").strip()
+        cert_d = _ctip_date(cert_raw)
+        days_until_cert = (cert_d - today).days if cert_d is not None else None
+        fee_ok = _ctip_flag(r.get("zero_recruitment_fee_verified"), 1)
+        notice_posted = _ctip_flag(r.get("employee_rights_notice_posted"), 1)
+        housing_ok = _ctip_flag(r.get("housing_transport_compliant"), 1)
+        sub_cert_ok = _ctip_flag(r.get("subcontractor_ctip_cert_ok"), 1)
+        incident = _ctip_flag(r.get("credible_incident_unreported"), 0)
+        not_cots = scope != "COTS_EXEMPT"
+
+        flags = {
+            "compliance_plan_not_posted": bool(scope in GOVCON_CTIP_PLAN_SCOPES and plan_posted == 0),
+            "annual_cert_overdue": bool(not_cots and days_until_cert is not None and days_until_cert < 0),
+            "annual_cert_due_soon": bool(
+                not_cots and days_until_cert is not None and 0 <= days_until_cert <= GOVCON_CTIP_CERT_SOON_DAYS),
+            "recruitment_fee_violation_risk": bool(fee_ok == 0),
+            "employee_rights_notice_missing": bool(not_cots and notice_posted == 0),
+            "housing_transport_noncompliant": bool(scope == "OVERSEAS_OVER_550K" and housing_ok == 0),
+            "subcontractor_ctip_cert_missing": bool(scope in GOVCON_CTIP_PLAN_SCOPES and sub_cert_ok == 0),
+            "credible_trafficking_incident_unreported": bool(incident == 1),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "plan_code": code, "contract_number": contract,
+                          "program_name": program, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_CTIP_PENALTIES[flag]})
+
+        if flags["compliance_plan_not_posted"]:
+            add("compliance_plan_not_posted", "high",
+                f"{label}: anti-trafficking compliance plan not posted at the workplace and on the contractor website",
+                "FAR 52.222-50(h) Compliance plan for supplies (other than COTS items) acquired outside the United States over $550,000")
+        if flags["annual_cert_overdue"]:
+            add("annual_cert_overdue", "high",
+                f"{label}: annual anti-trafficking certification was due on {cert_raw}, {-days_until_cert} days ago",
+                "FAR 52.222-56 Certification Regarding Trafficking in Persons Compliance Plan")
+        if flags["annual_cert_due_soon"]:
+            add("annual_cert_due_soon", "medium",
+                f"{label}: annual anti-trafficking certification due on {cert_raw}, in {days_until_cert} days",
+                "FAR 52.222-50(h)(3) Annual certification of the compliance plan")
+        if flags["recruitment_fee_violation_risk"]:
+            add("recruitment_fee_violation_risk", "high",
+                f"{label}: zero recruitment fee attestation not verified for employees and recruited applicants",
+                "FAR 52.222-50(b) Prohibited activities, including recruitment fees charged to employees")
+        if flags["employee_rights_notice_missing"]:
+            add("employee_rights_notice_missing", "high",
+                f"{label}: employee rights and anti-trafficking notice not posted",
+                "FAR 52.222-50 Combating Trafficking in Persons")
+        if flags["housing_transport_noncompliant"]:
+            add("housing_transport_noncompliant", "high",
+                f"{label}: overseas employee housing and transportation not verified as meeting host country standards",
+                "FAR 52.222-50 Combating Trafficking in Persons")
+        if flags["subcontractor_ctip_cert_missing"]:
+            add("subcontractor_ctip_cert_missing", "high",
+                f"{label}: subcontractor anti-trafficking compliance plan certification not on file",
+                "FAR 52.222-50(h) Compliance plan for supplies (other than COTS items) acquired outside the United States over $550,000")
+        if flags["credible_trafficking_incident_unreported"]:
+            add("credible_trafficking_incident_unreported", "critical",
+                f"{label}: credible information of a trafficking violation not reported to the contracting officer and agency Inspector General",
+                "FAR 52.222-50(i) Notification of credible information of a violation")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_CTIP_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        plan = {
+            "id": int(r["id"]),
+            "org_id": _ctip_org_int(r.get("org_id")),
+            "plan_code": code,
+            "contract_number": contract,
+            "program_name": program,
+            "performance_scope": scope,
+            "contract_value_usd": value,
+            "compliance_plan_posted": plan_posted,
+            "annual_cert_due_date": cert_raw or None,
+            "days_until_annual_cert_due": days_until_cert,
+            "zero_recruitment_fee_verified": fee_ok,
+            "employee_rights_notice_posted": notice_posted,
+            "housing_transport_compliant": housing_ok,
+            "subcontractor_ctip_cert_ok": sub_cert_ok,
+            "credible_incident_unreported": incident,
+            "compliance_owner": str(r.get("compliance_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        plan.update(flags)
+        plan["findings"] = found
+        plan["finding_count"] = len(found)
+        plan["risk_score"] = risk
+        plan["compliance_status"] = comp
+        plans.append(plan)
+
+    if scope_filter:
+        plans = [p for p in plans if p["performance_scope"] == scope_filter]
+    if status_filter:
+        plans = [p for p in plans if p["compliance_status"] == status_filter]
+
+    findings = [f for p in plans for f in p["findings"]]
+    n = len(plans)
+    compliant_n = sum(1 for p in plans if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in plans if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in plans if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_plans": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "overseas_over_550k_count": sum(1 for p in plans if p["performance_scope"] == "OVERSEAS_OVER_550K"),
+        "domestic_prime_count": sum(1 for p in plans if p["performance_scope"] == "DOMESTIC_PRIME"),
+        "subcontract_flowdown_count": sum(1 for p in plans if p["performance_scope"] == "SUBCONTRACT_FLOWDOWN"),
+        "cots_exempt_count": sum(1 for p in plans if p["performance_scope"] == "COTS_EXEMPT"),
+        "plan_gap_count": sum(1 for p in plans if p["compliance_plan_not_posted"]),
+        "cert_overdue_count": sum(1 for p in plans if p["annual_cert_overdue"]),
+        "recruitment_fee_gap_count": sum(1 for p in plans if p["recruitment_fee_violation_risk"]),
+        "unreported_incident_count": sum(1 for p in plans if p["credible_trafficking_incident_unreported"]),
+        "total_contract_value_usd": round(sum(p["contract_value_usd"] for p in plans), 2),
+        "at_risk_contract_value_usd": round(
+            sum(p["contract_value_usd"] for p in plans if p["compliance_status"] != "compliant"), 2),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in plans) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_CTIP_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"performance_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "plans": plans,
+        "findings": findings,
+        "far_clauses": list(GOVCON_CTIP_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far52222-ctip-audit")
+def api_contracts_govcon_far52222_ctip_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_far52222_ctip_audit(
+        org_id=org_id, performance_scope=p.get("performance_scope") or "", status=p.get("status") or ""))

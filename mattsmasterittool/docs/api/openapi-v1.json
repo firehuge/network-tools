@@ -150965,6 +150965,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-far52222-ctip-audit": {
+      "get": {
+        "description": "Audits k_govcon_ctip_compliance_plans rows from the caller's organization for an unposted anti-trafficking compliance plan on overseas programs over $550,000 and subcontract flowdowns, annual certifications overdue or due within 45 days, unverified zero recruitment fee attestations, missing employee rights notices, non-compliant overseas housing and transportation, missing subcontractor CTIP certifications, and credible trafficking incidents not reported (FAR 52.222-50, FAR 52.222-56). Optional performance_scope (OVERSEAS_OVER_550K, DOMESTIC_PRIME, SUBCONTRACT_FLOWDOWN, COTS_EXEMPT) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconFar52222CtipAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon Combating Trafficking in Persons (FAR 52.222-50), Anti-Trafficking Compliance Plan & Annual Certification auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-gfp-iuid-pmsa-audit": {
       "get": {
         "description": "Audits k_govcon_gfp_property_records rows from the caller's organization for Government-furnished property (GFE, GFM, special tooling and special test equipment) with required IUID marks not registered in the IUID Registry, PIEE property receipts not logged, annual physical inventories that are unreconciled, missing or older than 365 days, inadequate or pending DCMA PMSA ratings, open Lost, Theft, Damaged or Destroyed (LTDD) cases and LTDD reports outside the reporting window, and pending property disposition closeouts (FAR 52.245-1 GFP, DFARS 252.211-7003 IUID, DFARS 252.245-7002, DFARS 252.245-7003, DFARS 252.245-7004). Optional category (GFE, GFM, ST, STE) and status (compliant, at_risk, non_compliant) filters.",
@@ -221684,6 +221752,112 @@
         ]
       }
     },
+    "/api/v1/network/kafka9092-rabbitmq5672-nats4222-fw-sec/audit": {
+      "post": {
+        "operationId": "auditKafka9092Rabbitmq5672Nats4222FwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "broker_port_probes_logged_siem": {
+                      "description": "True when unauthorized broker port probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "broker_zookeeper_2181_kraft_locked": {
+                      "description": "True when ZooKeeper 2181 and KRaft controller ports are broker-only",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Data-center firewall or VPC security gateway hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "kafka_plaintext_9092_blocked": {
+                      "description": "True when plaintext Kafka 9092 is blocked and TLS 9093 is isolated",
+                      "type": "boolean"
+                    },
+                    "nats_4222_cluster_6222_isolated": {
+                      "description": "True when NATS 4222/6222 are isolated with TLS and NKey/JWT auth",
+                      "type": "boolean"
+                    },
+                    "rabbitmq_5672_mgmt_15672_isolated": {
+                      "description": "True when cleartext AMQP 5672 is blocked and 15672 is admin-only",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit data-center and cloud-VPC firewalls for Apache Kafka TCP 9092/9093, RabbitMQ AMQP 5672/5671/15672, and NATS 4222 segmentation, blocking cleartext broker ports and enforcing mTLS/SASL app-tier isolation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/l2-dai-dhcp-snooping-lldp-guard/audit": {
       "post": {
         "description": "Evaluates Layer-2 switch spoofing and topology-hijack defenses against DISA STIG L2 Switch SRG and CIS Benchmarks.",
@@ -239179,6 +239353,112 @@
         ]
       }
     },
+    "/api/v1/network/postgres5432-mysql3306-rdbms-fw-sec/audit": {
+      "post": {
+        "operationId": "auditPostgres5432Mysql3306RdbmsFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device_name": {
+                      "description": "Data-tier firewall or DB segmentation gateway hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "mysql_3306_app_tier_only": {
+                      "description": "True when MySQL/MariaDB 3306/33060 are restricted to app-tier and bastion IPs",
+                      "type": "boolean"
+                    },
+                    "postgres_5432_app_tier_only": {
+                      "description": "True when PostgreSQL TCP 5432 is restricted to app-tier and bastion IPs",
+                      "type": "boolean"
+                    },
+                    "rdbms_port_probes_logged_siem": {
+                      "description": "True when unauthorized TCP 5432/3306 probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "rdbms_tls_verify_full_enforced": {
+                      "description": "True when mandatory TLS 1.2+ transport is enforced on DB connections",
+                      "type": "boolean"
+                    },
+                    "replication_subnet_segmented": {
+                      "description": "True when DB replication traffic is isolated on a private DB VRF",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit perimeter and data-tier firewalls for PostgreSQL TCP 5432 and MySQL/MariaDB TCP 3306 isolation, blocking WAN and workstation-VLAN access, enforcing TLS 1.2+ sslmode=verify-full, and isolating replication subnets",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/pppoe-bng-subscriber-iso-sec/audit": {
       "post": {
         "operationId": "auditPppoeBngSubscriberIso",
@@ -240396,6 +240676,112 @@
           }
         ],
         "summary": "Audit enterprise Private 5G/CBRS/LTE APNs for NGFW termination, IMSI/IMEI SIM lock, slice VRFs & IPSec user-plane",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/prom9090-grafana3000-otlp4317-fw-sec/audit": {
+      "post": {
+        "operationId": "auditProm9090Grafana3000Otlp4317FwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "alertmanager_9093_admin_only": {
+                      "description": "True when Alertmanager 9093 and remote-write are telemetry-plane only",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Telemetry-plane firewall or VPC gateway hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "grafana_3000_sso_reverse_proxy": {
+                      "description": "True when Grafana 3000 is gated behind HTTPS SSO/MFA reverse proxy",
+                      "type": "boolean"
+                    },
+                    "otlp_4317_4318_mtls_scoped": {
+                      "description": "True when OTLP 4317/4318 enforces TLS and agent subnet pinning",
+                      "type": "boolean"
+                    },
+                    "prometheus_9090_metrics_isolated": {
+                      "description": "True when Prometheus 9090 and exporter ports are isolated to collectors",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "telemetry_plane_probes_logged": {
+                      "description": "True when unauthorized observability port probes are logged to SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit perimeter and telemetry-plane firewalls for Prometheus TCP 9090, Alertmanager 9093, Grafana 3000, and OpenTelemetry OTLP 4317/4318 segmentation, blocking public /metrics exposure and enforcing mTLS/OIDC access",
         "tags": [
           "Firewall"
         ]
@@ -255836,6 +256222,112 @@
           }
         ],
         "summary": "Audit perimeter and corporate egress firewalls for blocking deprecated UUCP TCP 540, cleartext NNTP TCP 119, and IRC C2 botnet ports TCP 6660-6669 across all zones with App-ID inspection and SIEM alerting",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/vault8200-consul8500-secrets-fw-sec/audit": {
+      "post": {
+        "operationId": "auditVault8200Consul8500SecretsFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "consul_8500_http_blocked_8501_mtls": {
+                      "description": "True when cleartext Consul 8500 is blocked and HTTPS 8501 uses mTLS/ACLs",
+                      "type": "boolean"
+                    },
+                    "consul_rpc_serf_8300_8302_isolated": {
+                      "description": "True when Consul RPC 8300 and Serf 8301-8302 are cluster-only with encryption",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Secrets-plane firewall or zero-trust gateway hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "secrets_plane_probes_logged_siem": {
+                      "description": "True when unauthorized Vault/Consul probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "vault_8200_tls_internal_only": {
+                      "description": "True when Vault API 8200 enforces TLS and zero WAN exposure",
+                      "type": "boolean"
+                    },
+                    "vault_cluster_8201_peer_only": {
+                      "description": "True when Vault HA cluster port 8201 is restricted to peer nodes only",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit perimeter and secrets-plane firewalls for HashiCorp Vault API 8200, cluster port 8201, Consul HTTP/HTTPS 8500/8501, and Serf/RPC 8300-8302 isolation, enforcing mTLS, zero WAN exposure, and audit-log SIEM egress",
         "tags": [
           "Firewall"
         ]
