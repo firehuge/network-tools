@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 26.5.0-beta.1 (2026-12-25)
+
+### Highlights (Ed25519-Signed Landmark Release)
+- **HISTORIC 1,600 Server + 100 Network = 1,700 Combined Posture Landmark (`v2550-server-posture-1600p-1700-combined-landmark`):**
+  - Added `+25` live operational Server Posture pillars (`1576`–`1600`), crossing the historic **1,600 Server / 1,700 Combined Posture** milestone.
+- **Enterprise Firewall Suite `FWV152A`–`FWV152D` (`v2620-fw-cassandra9042-cicd-aiml8265-hypervisor902-suite`):**
+  - Added Apache Cassandra (`9042`/`7000`) & ClickHouse (`8123`/`9000`) Analytics FW; CI/CD Runner Egress, Jenkins (`8080`/`50000`) & ArgoCD FW; AI/ML Ray (`8265` ShadowRay), Jupyter (`8888`), Spark (`7077`) & MLflow (`5000`) Pipeline FW; and vCenter (`443`/`5480`), ESXi (`902`/`22`) & Proxmox (`8006`) Hypervisor Management FW — reaching **958 Enterprise Modules**.
+
 ## 26.4.0-beta.1 (2026-12-25)
 
 ### Highlights

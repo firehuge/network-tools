@@ -3995,6 +3995,31 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_ops_ztmm_mtls_unmanaged_or_pdp_enforce", "Live Server Zero-Trust East-West mTLS, Unmanaged Device Exceptions & PDP Policy Enforcement Audit", "Zero-Trust Architecture", "/api/v1/compliance/server-ops-ztmm-mtls-unmanaged-or-pdp-enforce-audit", lambda: audit_server_ops_ztmm_mtls_unmanaged_or_pdp_enforce()),
         ("server_ops_endpoint_mdm_tpm2_cis_or_local_admin", "Live Server Endpoint MDM Enrollment, TPM 2.0 Secure Boot, CIS Benchmark & Local Admin Removal Audit", "Endpoint EDR & MDM", "/api/v1/compliance/server-ops-endpoint-mdm-tpm2-cis-or-local-admin-audit", lambda: audit_server_ops_endpoint_mdm_tpm2_cis_or_local_admin()),
         ("server_ops_1575p_1675_combined_secops_cloud_infra_govcon_rollup", "1,575-Server / 1,675-Combined SecOps, Privacy, ESG, Cyber Insurance, DORA, NIS2, SOX & ZTMM Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1575p-1675-combined-secops-cloud-infra-govcon-rollup-audit", lambda: audit_server_ops_1575p_1675_combined_secops_cloud_infra_govcon_rollup()),
+        ("server_ops_shipley_gates_red_gold_or_ptw", "Live Server Shipley Proposal Section L/M Matrix, Pink/Red/Gold Team & PTW Model Audit", "GovCon Capture & Shipley", "/api/v1/compliance/server-ops-shipley-gates-red-gold-or-ptw-audit", lambda: audit_server_ops_shipley_gates_red_gold_or_ptw()),
+        ("server_ops_shipley_oci_teaming_or_key_lois", "Live Server Shipley OCI Mitigation, Teaming Agreements, CPARS Verification & Key Personnel LOIs Audit", "GovCon Capture & Shipley", "/api/v1/compliance/server-ops-shipley-oci-teaming-or-key-lois-audit", lambda: audit_server_ops_shipley_oci_teaming_or_key_lois()),
+        ("server_ops_prevailing_wage_base_fringe_or_whd", "Live Server SCA/DBA Prevailing Wage Base/Fringe Shortfall, Certified Payroll & WHD Findings Audit", "GovCon Prevailing Wage", "/api/v1/compliance/server-ops-prevailing-wage-base-fringe-or-whd-audit", lambda: audit_server_ops_prevailing_wage_base_fringe_or_whd()),
+        ("server_ops_dcaa_indirect_ics_adequacy_or_floor", "Live Server DCAA Indirect Rate Pool ICS Filing, Adequacy, Provisional Approval & Floor-Check Audit", "GovCon DCAA Indirect Rates", "/api/v1/compliance/server-ops-dcaa-indirect-ics-adequacy-or-floor-audit", lambda: audit_server_ops_dcaa_indirect_ics_adequacy_or_floor()),
+        ("server_ops_dcaa_wrap_ceiling_or_unbilled_var", "Live Server DCAA Actual Wrap-Rate Ceiling Breach & Unbilled Indirect Variance Exposure Audit", "GovCon DCAA Indirect Rates", "/api/v1/compliance/server-ops-dcaa-wrap-ceiling-or-unbilled-var-audit", lambda: audit_server_ops_dcaa_wrap_ceiling_or_unbilled_var()),
+        ("server_ops_cpars_cure_showcause_or_fapiis", "Live Server CPARS Cure/Show-Cause Notices, FAPIIS Adverse Entries & Contractor Response Audit", "GovCon CPARS & FAPIIS", "/api/v1/compliance/server-ops-cpars-cure-showcause-or-fapiis-audit", lambda: audit_server_ops_cpars_cure_showcause_or_fapiis()),
+        ("server_ops_nist_csf2_govern_cscrm_or_tier1", "Live Server NIST CSF 2.0 Govern/C-SCRM Integration, Board Risk Appetite, Telemetry & Tier-1 Gaps Audit", "NIST CSF 2.0 Governance", "/api/v1/compliance/server-ops-nist-csf2-govern-cscrm-or-tier1-audit", lambda: audit_server_ops_nist_csf2_govern_cscrm_or_tier1()),
+        ("server_ops_cisa_kev_bod2201_retest_or_exception", "Live Server CISA KEV BOD 22-01 Remediation Status, Scanner Retest & CISO Exception Sign-Off Audit", "CISA KEV BOD 22-01", "/api/v1/compliance/server-ops-cisa-kev-bod2201-retest-or-exception-audit", lambda: audit_server_ops_cisa_kev_bod2201_retest_or_exception()),
+        ("server_ops_cas_ds1_gdm_401_or_dcaa_noncomp", "Live Server CAS DS-1 Submission, 60-Day GDM Filing, CAS 401/402/403/418 & DCAA Noncompliance Audit", "GovCon CAS Disclosure", "/api/v1/compliance/server-ops-cas-ds1-gdm-401-or-dcaa-noncomp-audit", lambda: audit_server_ops_cas_ds1_gdm_401_or_dcaa_noncomp()),
+        ("server_ops_govcon_subk_esrs_isr_ssr_or_flowdown", "Live Server GovCon Subcontracting eSRS ISR/SSR Acceptance, Good-Faith Effort & Flowdown Audit", "GovCon Subcontracting", "/api/v1/compliance/server-ops-govcon-subk-esrs-isr-ssr-or-flowdown-audit", lambda: audit_server_ops_govcon_subk_esrs_isr_ssr_or_flowdown()),
+        ("server_ops_govcon_subk_socioeconomic_goals", "Live Server GovCon Subcontracting SB/SDB/WOSB/HUBZone/SDVOSB Goal Attainment Shortfall Audit", "GovCon Subcontracting", "/api/v1/compliance/server-ops-govcon-subk-socioeconomic-goals-audit", lambda: audit_server_ops_govcon_subk_socioeconomic_goals()),
+        ("server_ops_cscrm_dfars7012_ndaa889_fasc_sam", "Live Server C-SCRM DFARS 7012 Flowdown, DIBNet 72h, NDAA 889, FASC Exclusion & SAM Debarment Audit", "C-SCRM & DFARS 7012", "/api/v1/compliance/server-ops-cscrm-dfars7012-ndaa889-fasc-sam-audit", lambda: audit_server_ops_cscrm_dfars7012_ndaa889_fasc_sam()),
+        ("server_ops_cscrm_foci_hw_bom_taa_or_subtier", "Live Server C-SCRM FOCI Mitigation, Hardware BOM Provenance, TAA Country-of-Origin & Subtier Audit", "C-SCRM & DFARS 7012", "/api/v1/compliance/server-ops-cscrm-foci-hw-bom-taa-or-subtier-audit", lambda: audit_server_ops_cscrm_foci_hw_bom_taa_or_subtier()),
+        ("server_ops_gfp_iuid_piee_inventory_or_ltdd", "Live Server GFP IUID Registry, PIEE Receipt, Physical Inventory Reconciliation & LTDD SLA Audit", "GovCon GFP Property", "/api/v1/compliance/server-ops-gfp-iuid-piee-inventory-or-ltdd-audit", lambda: audit_server_ops_gfp_iuid_piee_inventory_or_ltdd()),
+        ("server_ops_tina_ccpd_sweep_flowdown_or_dcaa", "Live Server TINA CCPD Submission, Pre-Handshake Sweep, Subcontractor Flowdown & Defective Pricing Audit", "GovCon TINA Pricing", "/api/v1/compliance/server-ops-tina-ccpd-sweep-flowdown-or-dcaa-audit", lambda: audit_server_ops_tina_ccpd_sweep_flowdown_or_dcaa()),
+        ("server_ops_closeout_rates_claims_gfp_or_dd1594", "Live Server FAR 4.804 Final Rates, Release of Claims, Patent/GFP Clearance & DD-1594 Filing Audit", "GovCon Contract Closeout", "/api/v1/compliance/server-ops-closeout-rates-claims-gfp-or-dd1594-audit", lambda: audit_server_ops_closeout_rates_claims_gfp_or_dd1594()),
+        ("server_ops_ma_diligence_hunt_compromise_or_cfius", "Live Server M&A Threat Hunt, Active Compromise, Network Isolation, CFIUS/FOCI & TSA Exit Plan Audit", "M&A Cyber Diligence", "/api/v1/compliance/server-ops-ma-diligence-hunt-compromise-or-cfius-audit", lambda: audit_server_ops_ma_diligence_hunt_compromise_or_cfius()),
+        ("server_ops_pqc_cnsa2_cbom_hsm_agility_or_m2302", "Live Server PQC CNSA 2.0 CBOM Inventory, FIPS 140-3 HSM Readiness, Crypto Agility & OMB M-23-02 Audit", "PQC & CNSA 2.0 Crypto", "/api/v1/compliance/server-ops-pqc-cnsa2-cbom-hsm-agility-or-m2302-audit", lambda: audit_server_ops_pqc_cnsa2_cbom_hsm_agility_or_m2302()),
+        ("server_ops_ssdf_slsa_attest_sign_hermetic_kev", "Live Server SSDF/SLSA CISA Attestation, Ed25519/Sigstore Signing, Hermetic Build, VEX & KEV Audit", "SSDF & SLSA Releases", "/api/v1/compliance/server-ops-ssdf-slsa-attest-sign-hermetic-kev-audit", lambda: audit_server_ops_ssdf_slsa_attest_sign_hermetic_kev()),
+        ("server_ops_ai_rmf_m2410_redteam_killswitch", "Live Server AI RMF Model Card, Human Oversight, Red-Team Pass, Provenance, Bias & Kill-Switch Audit", "AI RMF & OMB M-24-10", "/api/v1/compliance/server-ops-ai-rmf-m2410-redteam-killswitch-audit", lambda: audit_server_ops_ai_rmf_m2410_redteam_killswitch()),
+        ("server_ops_finops_focus_waste_untagged_anomaly", "Live Server FinOps FOCUS v1.1 Idle Waste, Untagged Spend, Open Cost Anomalies & Chargeback Audit", "FinOps FOCUS v1.1", "/api/v1/compliance/server-ops-finops-focus-waste-untagged-anomaly-audit", lambda: audit_server_ops_finops_focus_waste_untagged_anomaly()),
+        ("server_ops_evms_dcma_ibr_ipmdar_or_otb", "Live Server EVMS DCMA Validation, IBR Completion, IPMDAR Currency, VAR Filing & Unapproved OTB Audit", "GovCon EVMS EIA-748", "/api/v1/compliance/server-ops-evms-dcma-ibr-ipmdar-or-otb-audit", lambda: audit_server_ops_evms_dcma_ibr_ipmdar_or_otb()),
+        ("server_ops_evms_cpi_spi_or_eac_overrun", "Live Server EVMS Cost/Schedule Performance Index (CPI/SPI < 0.90) & EAC Budget-at-Completion Overrun Audit", "GovCon EVMS EIA-748", "/api/v1/compliance/server-ops-evms-cpi-spi-or-eac-overrun-audit", lambda: audit_server_ops_evms_cpi_spi_or_eac_overrun()),
+        ("server_ops_ip_rights_dfars227_legend_or_challenge", "Live Server DFARS Part 227 Pre-Award Assertion, Restrictive Legend, Private-Expense Proof & Challenge Audit", "GovCon IP Data Rights", "/api/v1/compliance/server-ops-ip-rights-dfars227-legend-or-challenge-audit", lambda: audit_server_ops_ip_rights_dfars227_legend_or_challenge()),
+        ("server_ops_1600p_1700_combined_landmark_govcon_pqc_csf2_kev_rollup", "HISTORIC 1,600-Server / 1,700-Combined Landmark Shipley, DCAA, CPARS, CSF 2.0, KEV, PQC CNSA 2.0, EVMS & DFARS 227 Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1600p-1700-combined-landmark-govcon-pqc-csf2-kev-rollup-audit", lambda: audit_server_ops_1600p_1700_combined_landmark_govcon_pqc_csf2_kev_rollup()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -46807,5 +46832,529 @@ async def api_server_ops_1575p_1675_combined_secops_cloud_infra_govcon_rollup_au
     data = audit_server_ops_1575p_1675_combined_secops_cloud_infra_govcon_rollup()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("1,575-Server / 1,675-Combined SecOps, Privacy, ESG, Cyber Insurance, DORA, NIS2, SOX & ZTMM Meta-Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_shipley_gates_red_gold_or_ptw() -> dict:
+    """Pillar 1576: Live Server Shipley Proposal Section L/M Matrix, Pink/Red/Gold Team & PTW Model Audit."""
+    rows = _q580("SELECT id, COALESCE(proposal_code, opportunity_name) AS rid FROM k_govcon_shipley_proposal_gates WHERE COALESCE(section_lm_matrix_complete,0) = 0 OR COALESCE(pink_team_passed,0) = 0 OR COALESCE(red_team_score,0) < 80 OR COALESCE(gold_team_exec_signed,0) = 0 OR COALESCE(ptw_model_validated,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SHP_GAT", "resource": f"server_ops_shipley_gates_red_gold_or_ptw:{rid}",
+                         "detail": f"Live Server Shipley Proposal Section L/M Matrix, Pink/Red/Gold Team & PTW Model Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_shipley_gates_red_gold_or_ptw", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-shipley-gates-red-gold-or-ptw-audit")
+async def api_server_ops_shipley_gates_red_gold_or_ptw_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_shipley_gates_red_gold_or_ptw()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Shipley Proposal Section L/M Matrix, Pink/Red/Gold Team & PTW Model Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_shipley_oci_teaming_or_key_lois() -> dict:
+    """Pillar 1577: Live Server Shipley OCI Mitigation, Teaming Agreements, CPARS Verification & Key Personnel LOIs Audit."""
+    rows = _q580("SELECT id, COALESCE(proposal_code, opportunity_name) AS rid FROM k_govcon_shipley_proposal_gates WHERE (COALESCE(oci_conflict_flagged,0) = 1 AND COALESCE(oci_mitigation_plan_approved,0) = 0) OR COALESCE(teaming_agreements_executed,0) = 0 OR COALESCE(past_perf_cpars_verified,0) = 0 OR COALESCE(key_personnel_lois_signed,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SHP_OCI", "resource": f"server_ops_shipley_oci_teaming_or_key_lois:{rid}",
+                         "detail": f"Live Server Shipley OCI Mitigation, Teaming Agreements, CPARS Verification & Key Personnel LOIs Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_shipley_oci_teaming_or_key_lois", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-shipley-oci-teaming-or-key-lois-audit")
+async def api_server_ops_shipley_oci_teaming_or_key_lois_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_shipley_oci_teaming_or_key_lois()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Shipley OCI Mitigation, Teaming Agreements, CPARS Verification & Key Personnel LOIs Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_prevailing_wage_base_fringe_or_whd() -> dict:
+    """Pillar 1578: Live Server SCA/DBA Prevailing Wage Base/Fringe Shortfall, Certified Payroll & WHD Findings Audit."""
+    rows = _q580("SELECT id, COALESCE(contract_code, contract_title) AS rid FROM k_govcon_prevailing_wage_contracts WHERE COALESCE(wd_revision_current,0) = 0 OR COALESCE(actual_base_rate_usd,0) < COALESCE(wd_min_base_rate_usd,0) OR COALESCE(actual_fringe_rate_usd,0) < COALESCE(wd_min_fringe_rate_usd,0) OR COALESCE(certified_payroll_current,0) = 0 OR COALESCE(open_whd_findings,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PWD_RAT", "resource": f"server_ops_prevailing_wage_base_fringe_or_whd:{rid}",
+                         "detail": f"Live Server SCA/DBA Prevailing Wage Base/Fringe Shortfall, Certified Payroll & WHD Findings Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_prevailing_wage_base_fringe_or_whd", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-prevailing-wage-base-fringe-or-whd-audit")
+async def api_server_ops_prevailing_wage_base_fringe_or_whd_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_prevailing_wage_base_fringe_or_whd()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server SCA/DBA Prevailing Wage Base/Fringe Shortfall, Certified Payroll & WHD Findings Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_dcaa_indirect_ics_adequacy_or_floor() -> dict:
+    """Pillar 1579: Live Server DCAA Indirect Rate Pool ICS Filing, Adequacy, Provisional Approval & Floor-Check Audit."""
+    rows = _q580("SELECT id, COALESCE(pool_code, pool_name) AS rid FROM k_govcon_dcaa_indirect_rate_pools WHERE COALESCE(ics_submitted,0) = 0 OR COALESCE(dcaa_adequacy_passed,0) = 0 OR COALESCE(provisional_rate_approved,0) = 0 OR COALESCE(unallowable_segregation_ok,0) = 0 OR COALESCE(floor_check_current,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_DCA_POL", "resource": f"server_ops_dcaa_indirect_ics_adequacy_or_floor:{rid}",
+                         "detail": f"Live Server DCAA Indirect Rate Pool ICS Filing, Adequacy, Provisional Approval & Floor-Check Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_dcaa_indirect_ics_adequacy_or_floor", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-dcaa-indirect-ics-adequacy-or-floor-audit")
+async def api_server_ops_dcaa_indirect_ics_adequacy_or_floor_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_dcaa_indirect_ics_adequacy_or_floor()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server DCAA Indirect Rate Pool ICS Filing, Adequacy, Provisional Approval & Floor-Check Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_dcaa_wrap_ceiling_or_unbilled_var() -> dict:
+    """Pillar 1580: Live Server DCAA Actual Wrap-Rate Ceiling Breach & Unbilled Indirect Variance Exposure Audit."""
+    rows = _q580("SELECT id, COALESCE(pool_code, pool_name) AS rid FROM k_govcon_dcaa_indirect_rate_pools WHERE (COALESCE(ceiling_wrap_rate,0) > 0 AND COALESCE(actual_wrap_rate,0) > ceiling_wrap_rate) OR ABS(COALESCE(unbilled_variance_usd,0)) > 100000")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_DCA_WRP", "resource": f"server_ops_dcaa_wrap_ceiling_or_unbilled_var:{rid}",
+                         "detail": f"Live Server DCAA Actual Wrap-Rate Ceiling Breach & Unbilled Indirect Variance Exposure Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_dcaa_wrap_ceiling_or_unbilled_var", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-dcaa-wrap-ceiling-or-unbilled-var-audit")
+async def api_server_ops_dcaa_wrap_ceiling_or_unbilled_var_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_dcaa_wrap_ceiling_or_unbilled_var()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server DCAA Actual Wrap-Rate Ceiling Breach & Unbilled Indirect Variance Exposure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_cpars_cure_showcause_or_fapiis() -> dict:
+    """Pillar 1581: Live Server CPARS Cure/Show-Cause Notices, FAPIIS Adverse Entries & Contractor Response Audit."""
+    rows = _q580("SELECT id, COALESCE(eval_code, contract_number) AS rid FROM k_govcon_cpars_evaluations WHERE COALESCE(cure_notice_active,0) = 1 OR COALESCE(show_cause_notice_active,0) = 1 OR COALESCE(fapiis_adverse_entry,0) = 1 OR COALESCE(contractor_response_submitted,0) = 0 OR COALESCE(remediation_plan_approved,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CPR_ADV", "resource": f"server_ops_cpars_cure_showcause_or_fapiis:{rid}",
+                         "detail": f"Live Server CPARS Cure/Show-Cause Notices, FAPIIS Adverse Entries & Contractor Response Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cpars_cure_showcause_or_fapiis", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cpars-cure-showcause-or-fapiis-audit")
+async def api_server_ops_cpars_cure_showcause_or_fapiis_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cpars_cure_showcause_or_fapiis()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server CPARS Cure/Show-Cause Notices, FAPIIS Adverse Entries & Contractor Response Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_nist_csf2_govern_cscrm_or_tier1() -> dict:
+    """Pillar 1582: Live Server NIST CSF 2.0 Govern/C-SCRM Integration, Board Risk Appetite, Telemetry & Tier-1 Gaps Audit."""
+    rows = _q580("SELECT id, COALESCE(profile_code, business_unit) AS rid FROM k_nist_csf2_function_profiles WHERE COALESCE(c_scrm_govern_integrated,0) = 0 OR COALESCE(board_risk_appetite_approved,0) = 0 OR COALESCE(sp800_53_crosswalk_mapped,0) = 0 OR COALESCE(continuous_telemetry_linked,0) = 0 OR COALESCE(open_tier1_subcategories,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CSF_GV2", "resource": f"server_ops_nist_csf2_govern_cscrm_or_tier1:{rid}",
+                         "detail": f"Live Server NIST CSF 2.0 Govern/C-SCRM Integration, Board Risk Appetite, Telemetry & Tier-1 Gaps Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_nist_csf2_govern_cscrm_or_tier1", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-nist-csf2-govern-cscrm-or-tier1-audit")
+async def api_server_ops_nist_csf2_govern_cscrm_or_tier1_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_nist_csf2_govern_cscrm_or_tier1()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server NIST CSF 2.0 Govern/C-SCRM Integration, Board Risk Appetite, Telemetry & Tier-1 Gaps Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_cisa_kev_bod2201_retest_or_exception() -> dict:
+    """Pillar 1583: Live Server CISA KEV BOD 22-01 Remediation Status, Scanner Retest & CISO Exception Sign-Off Audit."""
+    rows = _q580("SELECT id, COALESCE(kev_code, cve_id) AS rid FROM k_cisa_kev_remediation_sla WHERE LOWER(COALESCE(remediation_status,'')) NOT IN ('remediated','mitigated','closed') OR COALESCE(scanner_retest_passed,0) = 0 OR (COALESCE(internet_facing,0) = 1 AND COALESCE(compensating_control_verified,0) = 0 AND COALESCE(ciso_exception_signed,0) = 0)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_KEV_BOD", "resource": f"server_ops_cisa_kev_bod2201_retest_or_exception:{rid}",
+                         "detail": f"Live Server CISA KEV BOD 22-01 Remediation Status, Scanner Retest & CISO Exception Sign-Off Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cisa_kev_bod2201_retest_or_exception", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cisa-kev-bod2201-retest-or-exception-audit")
+async def api_server_ops_cisa_kev_bod2201_retest_or_exception_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cisa_kev_bod2201_retest_or_exception()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server CISA KEV BOD 22-01 Remediation Status, Scanner Retest & CISO Exception Sign-Off Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_cas_ds1_gdm_401_or_dcaa_noncomp() -> dict:
+    """Pillar 1584: Live Server CAS DS-1 Submission, 60-Day GDM Filing, CAS 401/402/403/418 & DCAA Noncompliance Audit."""
+    rows = _q580("SELECT id, COALESCE(segment_code, business_segment) AS rid FROM k_govcon_cas_disclosure_units WHERE COALESCE(ds1_submitted,0) = 0 OR LOWER(COALESCE(ds1_adequacy_status,'')) != 'adequate' OR (COALESCE(unilateral_change_pending,0) = 1 AND COALESCE(gdm_submitted_within_60d,0) = 0) OR COALESCE(cas_401_402_consistent,0) = 0 OR COALESCE(cas_403_418_home_office_ok,0) = 0 OR COALESCE(open_dcaa_noncompliance_count,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CAS_GDM", "resource": f"server_ops_cas_ds1_gdm_401_or_dcaa_noncomp:{rid}",
+                         "detail": f"Live Server CAS DS-1 Submission, 60-Day GDM Filing, CAS 401/402/403/418 & DCAA Noncompliance Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cas_ds1_gdm_401_or_dcaa_noncomp", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cas-ds1-gdm-401-or-dcaa-noncomp-audit")
+async def api_server_ops_cas_ds1_gdm_401_or_dcaa_noncomp_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cas_ds1_gdm_401_or_dcaa_noncomp()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server CAS DS-1 Submission, 60-Day GDM Filing, CAS 401/402/403/418 & DCAA Noncompliance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_govcon_subk_esrs_isr_ssr_or_flowdown() -> dict:
+    """Pillar 1585: Live Server GovCon Subcontracting eSRS ISR/SSR Acceptance, Good-Faith Effort & Flowdown Audit."""
+    rows = _q580("SELECT id, COALESCE(plan_code, contract_number) AS rid FROM k_govcon_subcontracting_plans WHERE COALESCE(esrs_isr_submitted,0) = 0 OR COALESCE(esrs_ssr_accepted,0) = 0 OR COALESCE(good_faith_effort_documented,0) = 0 OR COALESCE(flowdown_clauses_verified,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SUB_ESR", "resource": f"server_ops_govcon_subk_esrs_isr_ssr_or_flowdown:{rid}",
+                         "detail": f"Live Server GovCon Subcontracting eSRS ISR/SSR Acceptance, Good-Faith Effort & Flowdown Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_govcon_subk_esrs_isr_ssr_or_flowdown", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-govcon-subk-esrs-isr-ssr-or-flowdown-audit")
+async def api_server_ops_govcon_subk_esrs_isr_ssr_or_flowdown_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_govcon_subk_esrs_isr_ssr_or_flowdown()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server GovCon Subcontracting eSRS ISR/SSR Acceptance, Good-Faith Effort & Flowdown Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_govcon_subk_socioeconomic_goals() -> dict:
+    """Pillar 1586: Live Server GovCon Subcontracting SB/SDB/WOSB/HUBZone/SDVOSB Goal Attainment Shortfall Audit."""
+    rows = _q580("SELECT id, COALESCE(plan_code, contract_number) AS rid FROM k_govcon_subcontracting_plans WHERE COALESCE(sb_actual_pct,0) < COALESCE(sb_goal_pct,0) OR COALESCE(sdb_actual_pct,0) < COALESCE(sdb_goal_pct,0) OR COALESCE(wosb_actual_pct,0) < COALESCE(wosb_goal_pct,0) OR COALESCE(hubzone_actual_pct,0) < COALESCE(hubzone_goal_pct,0) OR COALESCE(sdvosb_actual_pct,0) < COALESCE(sdvosb_goal_pct,0)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SUB_SOC", "resource": f"server_ops_govcon_subk_socioeconomic_goals:{rid}",
+                         "detail": f"Live Server GovCon Subcontracting SB/SDB/WOSB/HUBZone/SDVOSB Goal Attainment Shortfall Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_govcon_subk_socioeconomic_goals", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-govcon-subk-socioeconomic-goals-audit")
+async def api_server_ops_govcon_subk_socioeconomic_goals_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_govcon_subk_socioeconomic_goals()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server GovCon Subcontracting SB/SDB/WOSB/HUBZone/SDVOSB Goal Attainment Shortfall Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_cscrm_dfars7012_ndaa889_fasc_sam() -> dict:
+    """Pillar 1587: Live Server C-SCRM DFARS 7012 Flowdown, DIBNet 72h, NDAA 889, FASC Exclusion & SAM Debarment Audit."""
+    rows = _q580("SELECT id, COALESCE(supplier_code, supplier_name) AS rid FROM k_cscrm_dfars7012_ndaa889_vendors WHERE (COALESCE(handles_cui_cdi,0) = 1 AND (COALESCE(dfars_7012_flowdown_signed,0) = 0 OR COALESCE(dibnet_72h_reporting_ready,0) = 0)) OR COALESCE(ndaa_889_prohibited_tech_free,0) = 0 OR COALESCE(fasc_exclusion_screened_clean,0) = 0 OR COALESCE(sam_debarment_clean,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CSC_889", "resource": f"server_ops_cscrm_dfars7012_ndaa889_fasc_sam:{rid}",
+                         "detail": f"Live Server C-SCRM DFARS 7012 Flowdown, DIBNet 72h, NDAA 889, FASC Exclusion & SAM Debarment Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cscrm_dfars7012_ndaa889_fasc_sam", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cscrm-dfars7012-ndaa889-fasc-sam-audit")
+async def api_server_ops_cscrm_dfars7012_ndaa889_fasc_sam_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cscrm_dfars7012_ndaa889_fasc_sam()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server C-SCRM DFARS 7012 Flowdown, DIBNet 72h, NDAA 889, FASC Exclusion & SAM Debarment Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_cscrm_foci_hw_bom_taa_or_subtier() -> dict:
+    """Pillar 1588: Live Server C-SCRM FOCI Mitigation, Hardware BOM Provenance, TAA Country-of-Origin & Subtier Audit."""
+    rows = _q580("SELECT id, COALESCE(supplier_code, supplier_name) AS rid FROM k_cscrm_dfars7012_ndaa889_vendors WHERE (COALESCE(foci_foreign_ownership_flag,0) = 1 AND COALESCE(foci_mitigation_approved,0) = 0) OR COALESCE(hardware_provenance_bom_verified,0) = 0 OR COALESCE(taa_country_of_origin_compliant,0) = 0 OR COALESCE(subtier_flowdown_audited,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CSC_TAA", "resource": f"server_ops_cscrm_foci_hw_bom_taa_or_subtier:{rid}",
+                         "detail": f"Live Server C-SCRM FOCI Mitigation, Hardware BOM Provenance, TAA Country-of-Origin & Subtier Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cscrm_foci_hw_bom_taa_or_subtier", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cscrm-foci-hw-bom-taa-or-subtier-audit")
+async def api_server_ops_cscrm_foci_hw_bom_taa_or_subtier_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cscrm_foci_hw_bom_taa_or_subtier()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server C-SCRM FOCI Mitigation, Hardware BOM Provenance, TAA Country-of-Origin & Subtier Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_gfp_iuid_piee_inventory_or_ltdd() -> dict:
+    """Pillar 1589: Live Server GFP IUID Registry, PIEE Receipt, Physical Inventory Reconciliation & LTDD SLA Audit."""
+    rows = _q580("SELECT id, COALESCE(property_code, contract_number) AS rid FROM k_govcon_gfp_property_records WHERE (COALESCE(iuid_required,0) = 1 AND COALESCE(iuid_registered_in_registry,0) = 0) OR COALESCE(piee_receipt_logged,0) = 0 OR COALESCE(inventory_reconciled,0) = 0 OR COALESCE(open_ltdd_cases,0) > 0 OR COALESCE(ltdd_reported_within_sla,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_GFP_IUD", "resource": f"server_ops_gfp_iuid_piee_inventory_or_ltdd:{rid}",
+                         "detail": f"Live Server GFP IUID Registry, PIEE Receipt, Physical Inventory Reconciliation & LTDD SLA Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_gfp_iuid_piee_inventory_or_ltdd", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-gfp-iuid-piee-inventory-or-ltdd-audit")
+async def api_server_ops_gfp_iuid_piee_inventory_or_ltdd_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_gfp_iuid_piee_inventory_or_ltdd()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server GFP IUID Registry, PIEE Receipt, Physical Inventory Reconciliation & LTDD SLA Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_tina_ccpd_sweep_flowdown_or_dcaa() -> dict:
+    """Pillar 1590: Live Server TINA CCPD Submission, Pre-Handshake Sweep, Subcontractor Flowdown & Defective Pricing Audit."""
+    rows = _q580("SELECT id, COALESCE(submission_code, contract_or_mod) AS rid FROM k_govcon_tina_pricing_submissions WHERE (COALESCE(exemption_documented,0) = 0 AND COALESCE(ccpd_package_submitted,0) = 0) OR COALESCE(sweep_completed_before_handshake,0) = 0 OR COALESCE(subcontractor_tina_flowdown_ok,0) = 0 OR COALESCE(open_dcaa_defective_pricing_audit,0) = 1")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_TIN_CCP", "resource": f"server_ops_tina_ccpd_sweep_flowdown_or_dcaa:{rid}",
+                         "detail": f"Live Server TINA CCPD Submission, Pre-Handshake Sweep, Subcontractor Flowdown & Defective Pricing Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_tina_ccpd_sweep_flowdown_or_dcaa", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-tina-ccpd-sweep-flowdown-or-dcaa-audit")
+async def api_server_ops_tina_ccpd_sweep_flowdown_or_dcaa_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_tina_ccpd_sweep_flowdown_or_dcaa()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server TINA CCPD Submission, Pre-Handshake Sweep, Subcontractor Flowdown & Defective Pricing Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_closeout_rates_claims_gfp_or_dd1594() -> dict:
+    """Pillar 1591: Live Server FAR 4.804 Final Rates, Release of Claims, Patent/GFP Clearance & DD-1594 Filing Audit."""
+    rows = _q580("SELECT id, COALESCE(closeout_code, contract_number) AS rid FROM k_govcon_contract_closeout_cases WHERE COALESCE(final_rates_settled,0) = 0 OR COALESCE(release_of_claims_signed,0) = 0 OR COALESCE(patent_royalty_cleared,0) = 0 OR COALESCE(property_and_gfp_cleared,0) = 0 OR COALESCE(dd1594_filed,0) = 0 OR COALESCE(final_invoice_submitted,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLS_480", "resource": f"server_ops_closeout_rates_claims_gfp_or_dd1594:{rid}",
+                         "detail": f"Live Server FAR 4.804 Final Rates, Release of Claims, Patent/GFP Clearance & DD-1594 Filing Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_closeout_rates_claims_gfp_or_dd1594", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-closeout-rates-claims-gfp-or-dd1594-audit")
+async def api_server_ops_closeout_rates_claims_gfp_or_dd1594_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_closeout_rates_claims_gfp_or_dd1594()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server FAR 4.804 Final Rates, Release of Claims, Patent/GFP Clearance & DD-1594 Filing Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ma_diligence_hunt_compromise_or_cfius() -> dict:
+    """Pillar 1592: Live Server M&A Threat Hunt, Active Compromise, Network Isolation, CFIUS/FOCI & TSA Exit Plan Audit."""
+    rows = _q580("SELECT id, COALESCE(deal_code, target_name) AS rid FROM k_ma_cyber_due_diligence_deals WHERE COALESCE(threat_hunt_complete,0) = 0 OR COALESCE(active_compromise_found,0) = 1 OR COALESCE(network_isolation_verified,0) = 0 OR COALESCE(sso_mfa_enforced,0) = 0 OR COALESCE(critical_vulns_open,0) > 0 OR COALESCE(cfius_foci_cleared,0) = 0 OR COALESCE(tsa_exit_plan_approved,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_MAD_HNT", "resource": f"server_ops_ma_diligence_hunt_compromise_or_cfius:{rid}",
+                         "detail": f"Live Server M&A Threat Hunt, Active Compromise, Network Isolation, CFIUS/FOCI & TSA Exit Plan Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ma_diligence_hunt_compromise_or_cfius", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ma-diligence-hunt-compromise-or-cfius-audit")
+async def api_server_ops_ma_diligence_hunt_compromise_or_cfius_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ma_diligence_hunt_compromise_or_cfius()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server M&A Threat Hunt, Active Compromise, Network Isolation, CFIUS/FOCI & TSA Exit Plan Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_pqc_cnsa2_cbom_hsm_agility_or_m2302() -> dict:
+    """Pillar 1593: Live Server PQC CNSA 2.0 CBOM Inventory, FIPS 140-3 HSM Readiness, Crypto Agility & OMB M-23-02 Audit."""
+    rows = _q580("SELECT id, COALESCE(crypto_code, system_name) AS rid FROM k_pqc_cnsa2_crypto_systems WHERE COALESCE(cbom_inventory_complete,0) = 0 OR COALESCE(hsm_fips140_3_pqc_ready,0) = 0 OR COALESCE(crypto_agility_verified,0) = 0 OR COALESCE(omb_m2302_annual_reported,0) = 0 OR (COALESCE(harvest_now_decrypt_later_risk,0) = 1 AND LOWER(COALESCE(pqc_migration_status,'')) NOT IN ('completed','hybrid_deployed'))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PQC_CN2", "resource": f"server_ops_pqc_cnsa2_cbom_hsm_agility_or_m2302:{rid}",
+                         "detail": f"Live Server PQC CNSA 2.0 CBOM Inventory, FIPS 140-3 HSM Readiness, Crypto Agility & OMB M-23-02 Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_pqc_cnsa2_cbom_hsm_agility_or_m2302", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-pqc-cnsa2-cbom-hsm-agility-or-m2302-audit")
+async def api_server_ops_pqc_cnsa2_cbom_hsm_agility_or_m2302_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_pqc_cnsa2_cbom_hsm_agility_or_m2302()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server PQC CNSA 2.0 CBOM Inventory, FIPS 140-3 HSM Readiness, Crypto Agility & OMB M-23-02 Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ssdf_slsa_attest_sign_hermetic_kev() -> dict:
+    """Pillar 1594: Live Server SSDF/SLSA CISA Attestation, Ed25519/Sigstore Signing, Hermetic Build, VEX & KEV Audit."""
+    rows = _q580("SELECT id, COALESCE(release_code, product_name) AS rid FROM k_ssdf_slsa_software_releases WHERE COALESCE(cisa_self_attestation_signed,0) = 0 OR COALESCE(ed25519_or_sigstore_signed,0) = 0 OR COALESCE(hermetic_ephemeral_build,0) = 0 OR COALESCE(vex_triage_current,0) = 0 OR COALESCE(open_kev_in_sbom_count,0) > 0 OR COALESCE(open_critical_osv_cves,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SLS_REL", "resource": f"server_ops_ssdf_slsa_attest_sign_hermetic_kev:{rid}",
+                         "detail": f"Live Server SSDF/SLSA CISA Attestation, Ed25519/Sigstore Signing, Hermetic Build, VEX & KEV Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ssdf_slsa_attest_sign_hermetic_kev", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ssdf-slsa-attest-sign-hermetic-kev-audit")
+async def api_server_ops_ssdf_slsa_attest_sign_hermetic_kev_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ssdf_slsa_attest_sign_hermetic_kev()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server SSDF/SLSA CISA Attestation, Ed25519/Sigstore Signing, Hermetic Build, VEX & KEV Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ai_rmf_m2410_redteam_killswitch() -> dict:
+    """Pillar 1595: Live Server AI RMF Model Card, Human Oversight, Red-Team Pass, Provenance, Bias & Kill-Switch Audit."""
+    rows = _q580("SELECT id, COALESCE(system_code, system_name) AS rid FROM k_ai_rmf_eu_ai_act_systems WHERE COALESCE(model_card_published,0) = 0 OR COALESCE(human_oversight_enabled,0) = 0 OR COALESCE(red_team_passed,0) = 0 OR COALESCE(training_data_provenance_ok,0) = 0 OR COALESCE(bias_fairness_tested,0) = 0 OR COALESCE(incident_kill_switch_tested,0) = 0 OR COALESCE(eu_ai_act_registered,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AIR_M24", "resource": f"server_ops_ai_rmf_m2410_redteam_killswitch:{rid}",
+                         "detail": f"Live Server AI RMF Model Card, Human Oversight, Red-Team Pass, Provenance, Bias & Kill-Switch Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ai_rmf_m2410_redteam_killswitch", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ai-rmf-m2410-redteam-killswitch-audit")
+async def api_server_ops_ai_rmf_m2410_redteam_killswitch_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ai_rmf_m2410_redteam_killswitch()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server AI RMF Model Card, Human Oversight, Red-Team Pass, Provenance, Bias & Kill-Switch Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_finops_focus_waste_untagged_anomaly() -> dict:
+    """Pillar 1596: Live Server FinOps FOCUS v1.1 Idle Waste, Untagged Spend, Open Cost Anomalies & Chargeback Audit."""
+    rows = _q580("SELECT id, COALESCE(finops_code, account_name) AS rid FROM k_finops_focus_v11_governance WHERE COALESCE(untagged_spend_pct,0) > 10 OR COALESCE(open_cost_anomalies,0) > 0 OR COALESCE(anomaly_alerting_enabled,0) = 0 OR COALESCE(chargeback_showback_active,0) = 0 OR COALESCE(unit_economics_kpi_defined,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FIN_F11", "resource": f"server_ops_finops_focus_waste_untagged_anomaly:{rid}",
+                         "detail": f"Live Server FinOps FOCUS v1.1 Idle Waste, Untagged Spend, Open Cost Anomalies & Chargeback Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_finops_focus_waste_untagged_anomaly", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-finops-focus-waste-untagged-anomaly-audit")
+async def api_server_ops_finops_focus_waste_untagged_anomaly_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_finops_focus_waste_untagged_anomaly()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server FinOps FOCUS v1.1 Idle Waste, Untagged Spend, Open Cost Anomalies & Chargeback Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_evms_dcma_ibr_ipmdar_or_otb() -> dict:
+    """Pillar 1597: Live Server EVMS DCMA Validation, IBR Completion, IPMDAR Currency, VAR Filing & Unapproved OTB Audit."""
+    rows = _q580("SELECT id, COALESCE(program_code, contract_number) AS rid FROM k_govcon_evms_programs WHERE COALESCE(dcma_evms_validated,0) = 0 OR COALESCE(ibr_completed,0) = 0 OR COALESCE(ipmdar_current,0) = 0 OR COALESCE(var_submitted,0) = 0 OR COALESCE(otb_unapproved,0) = 1")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_EVM_748", "resource": f"server_ops_evms_dcma_ibr_ipmdar_or_otb:{rid}",
+                         "detail": f"Live Server EVMS DCMA Validation, IBR Completion, IPMDAR Currency, VAR Filing & Unapproved OTB Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_evms_dcma_ibr_ipmdar_or_otb", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-evms-dcma-ibr-ipmdar-or-otb-audit")
+async def api_server_ops_evms_dcma_ibr_ipmdar_or_otb_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_evms_dcma_ibr_ipmdar_or_otb()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server EVMS DCMA Validation, IBR Completion, IPMDAR Currency, VAR Filing & Unapproved OTB Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_evms_cpi_spi_or_eac_overrun() -> dict:
+    """Pillar 1598: Live Server EVMS Cost/Schedule Performance Index (CPI/SPI < 0.90) & EAC Budget-at-Completion Overrun Audit."""
+    rows = _q580("SELECT id, COALESCE(program_code, contract_number) AS rid FROM k_govcon_evms_programs WHERE (COALESCE(acwp_usd,0) > 0 AND (COALESCE(bcwp_usd,0) / acwp_usd) < 0.90) OR (COALESCE(bcws_usd,0) > 0 AND (COALESCE(bcwp_usd,0) / bcws_usd) < 0.90) OR (COALESCE(bac_usd,0) > 0 AND COALESCE(eac_usd,0) > bac_usd * 1.10)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_EVM_CPI", "resource": f"server_ops_evms_cpi_spi_or_eac_overrun:{rid}",
+                         "detail": f"Live Server EVMS Cost/Schedule Performance Index (CPI/SPI < 0.90) & EAC Budget-at-Completion Overrun Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_evms_cpi_spi_or_eac_overrun", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-evms-cpi-spi-or-eac-overrun-audit")
+async def api_server_ops_evms_cpi_spi_or_eac_overrun_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_evms_cpi_spi_or_eac_overrun()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server EVMS Cost/Schedule Performance Index (CPI/SPI < 0.90) & EAC Budget-at-Completion Overrun Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ip_rights_dfars227_legend_or_challenge() -> dict:
+    """Pillar 1599: Live Server DFARS Part 227 Pre-Award Assertion, Restrictive Legend, Private-Expense Proof & Challenge Audit."""
+    rows = _q580("SELECT id, COALESCE(asset_code, ip_asset_name) AS rid FROM k_govcon_ip_data_rights_assets WHERE COALESCE(pre_award_assertion_filed,0) = 0 OR COALESCE(restrictive_legend_verified,0) = 0 OR COALESCE(private_expense_proof_on_file,0) = 0 OR COALESCE(open_gov_rights_challenge,0) = 1 OR COALESCE(subcontractor_ip_flowdown_ok,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_IPR_227", "resource": f"server_ops_ip_rights_dfars227_legend_or_challenge:{rid}",
+                         "detail": f"Live Server DFARS Part 227 Pre-Award Assertion, Restrictive Legend, Private-Expense Proof & Challenge Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ip_rights_dfars227_legend_or_challenge", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ip-rights-dfars227-legend-or-challenge-audit")
+async def api_server_ops_ip_rights_dfars227_legend_or_challenge_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ip_rights_dfars227_legend_or_challenge()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server DFARS Part 227 Pre-Award Assertion, Restrictive Legend, Private-Expense Proof & Challenge Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_1600p_1700_combined_landmark_govcon_pqc_csf2_kev_rollup() -> dict:
+    """Pillar 1600: HISTORIC 1,600-Server / 1,700-Combined Landmark Shipley, DCAA, CPARS, CSF 2.0, KEV, PQC CNSA 2.0, EVMS & DFARS 227 Meta-Audit."""
+    rows = _q580("SELECT id, COALESCE(proposal_code, opportunity_name) AS rid FROM k_govcon_shipley_proposal_gates WHERE COALESCE(gold_team_exec_signed,0) = 0 UNION ALL SELECT id, COALESCE(kev_code, cve_id) AS rid FROM k_cisa_kev_remediation_sla WHERE COALESCE(scanner_retest_passed,0) = 0 UNION ALL SELECT id, COALESCE(crypto_code, system_name) AS rid FROM k_pqc_cnsa2_crypto_systems WHERE COALESCE(cbom_inventory_complete,0) = 0 UNION ALL SELECT id, COALESCE(program_code, contract_number) AS rid FROM k_govcon_evms_programs WHERE COALESCE(dcma_evms_validated,0) = 0 UNION ALL SELECT id, COALESCE(asset_code, ip_asset_name) AS rid FROM k_govcon_ip_data_rights_assets WHERE COALESCE(restrictive_legend_verified,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_1600P_1700C", "resource": f"server_ops_1600p_1700_combined_landmark_govcon_pqc_csf2_kev_rollup:{rid}",
+                         "detail": f"HISTORIC 1,600-Server / 1,700-Combined Landmark Shipley, DCAA, CPARS, CSF 2.0, KEV, PQC CNSA 2.0, EVMS & DFARS 227 Meta-Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_1600p_1700_combined_landmark_govcon_pqc_csf2_kev_rollup", "landmark_1600p_1700c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-1600p-1700-combined-landmark-govcon-pqc-csf2-kev-rollup-audit")
+async def api_server_ops_1600p_1700_combined_landmark_govcon_pqc_csf2_kev_rollup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_1600p_1700_combined_landmark_govcon_pqc_csf2_kev_rollup()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("HISTORIC 1,600-Server / 1,700-Combined Landmark Shipley, DCAA, CPARS, CSF 2.0, KEV, PQC CNSA 2.0, EVMS & DFARS 227 Meta-Audit", data), media_type="text/markdown")
     return JSONResponse(data)
 

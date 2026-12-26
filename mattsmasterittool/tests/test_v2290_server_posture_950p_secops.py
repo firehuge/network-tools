@@ -59,8 +59,8 @@ def test_v2290_950p_secops_endpoints_and_detection():
             from app.p4 import grc
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1575
-            assert len(rollup["pillars"]) == 1575
+            assert rollup["summary"]["pillars_total"] == 1600
+            assert len(rollup["pillars"]) == 1600
 
             con = sqlite3.connect(db_path)
             con.execute(
