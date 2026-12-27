@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 26.8.0-beta.1 (2026-12-27)
+
+### Highlights
+- **1,675 Server / 1,775 Combined Posture (`v2580-server-posture-1675p-deep-cloud-infra-secops-govcon`):**
+  - Added `+25` live operational Server Posture pillars (`1651`-`1675`) covering IPsec VPN IKE, PFS and DPD health, BD capture pipeline and federal award intelligence, privacy impact assessment authority and disposal, connector health for Meraki, ChatOps, Jira, PagerDuty and NetBox, procurement export control and networked supply-chain origin, interface error and utilization saturation, OSCAL assessment-result regressions, FortiGate patch TLS, external domain DNSSEC, DMARC, SPF and MTA-STS, config backup integrity, SIEM log rules, evidence OCR and PII leakage, security training, crosswalk attestation digests, crypto key rotation and DFARS 252.204-7012 CUI handling, plus a Pillar `1675` meta-rollup.
+- **Milestone 155th Enterprise Firewall Suite `FWV155A`-`FWV155D` (`v2650-fw-m155-trino8443-nomad4646-harbor-zk2181-suite`):**
+  - Added Trino / Presto (`8443`), Hive Metastore (`9083`) and Thrift (`10000`) lakehouse FW; HashiCorp Nomad (`4646`/`4647`), Boundary (`9200`/`9202`) and Teleport (`3025`) PAM and orchestrator FW; Harbor, JFrog Artifactory (`8081`/`8082`) and Sonatype Nexus artifact-registry FW; and Apache ZooKeeper (`2181`/`2888`/`3888`) and Nacos (`8848`/`9848`) service-coordination FW. Enterprise modules: `970`.
+- **GovCon Limitations on Subcontracting Auditor (`v2520-govcon-far1914-subcontract-limits-audit`):**
+  - Added the FAR 52.219-14 / 13 CFR 125.6 limitations on subcontracting and 13 CFR 121.103(h) ostensible subcontractor affiliation auditor, with seeded demo records `LOS-01`..`LOS-06` and `GET /api/v1/contracts/govcon-far1914-subcontract-limits-audit`.
+
 ## 26.7.0-beta.1 (2026-12-26)
 
 ### Highlights

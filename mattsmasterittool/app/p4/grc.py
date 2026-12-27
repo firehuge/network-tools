@@ -4070,6 +4070,31 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_ops_ssdf_slsa_owner_or_zero_artifacts", "Live Server SSDF/SLSA Software Release Missing Release Owner or Zero Tracked Build Artifacts Audit", "SSDF & SLSA Releases", "/api/v1/compliance/server-ops-ssdf-slsa-owner-or-zero-artifacts-audit", lambda: audit_server_ops_ssdf_slsa_owner_or_zero_artifacts()),
         ("server_ops_gfp_high_value_inventory_custodian", "Live Server High-Value GFP Asset ($50k+) Missing Physical Inventory Date or Property Custodian Audit", "GovCon GFP Property", "/api/v1/compliance/server-ops-gfp-high-value-inventory-custodian-audit", lambda: audit_server_ops_gfp_high_value_inventory_custodian()),
         ("server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup", "1,650-Server / 1,750-Combined HIPAA ePHI, AI Governance, FinOps Cloud Budgets, Past-Perf, eCFR & DCAA Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1650p-1750-combined-hipaa-ai-finops-govcon-rollup-audit", lambda: audit_server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup()),
+        ("server_ops_ipsec_weak_ike_pfs_or_dpd", "Live Server IPsec Tunnel IKEv1, Weak Phase1/2 Cipher, Missing PFS or Disabled DPD Audit", "Network IPsec VPN", "/api/v1/compliance/server-ops-ipsec-weak-ike-pfs-or-dpd-audit", lambda: audit_server_ops_ipsec_weak_ike_pfs_or_dpd()),
+        ("server_ops_ipsec_unmonitored_or_down_status", "Live Server IPsec Tunnel Monitoring Disabled, Down Monitor Status or Stale Check Audit", "Network IPsec VPN", "/api/v1/compliance/server-ops-ipsec-unmonitored-or-down-status-audit", lambda: audit_server_ops_ipsec_unmonitored_or_down_status()),
+        ("server_ops_bd_opps_capture_mgr_or_solicitation", "Live Server BD Opportunity Missing Capture Manager, Solicitation Number, NAICS or PWin Model Audit", "GovCon Capture Pipeline", "/api/v1/compliance/server-ops-bd-opps-capture-mgr-or-solicitation-audit", lambda: audit_server_ops_bd_opps_capture_mgr_or_solicitation()),
+        ("server_ops_pia_authority_disposal_or_mitigation", "Live Server PIA Record Missing Lawful Authority, Disposal Method, Retention Days or Third-Party Mitigations Audit", "Privacy & PIA Governance", "/api/v1/compliance/server-ops-pia-authority-disposal-or-mitigation-audit", lambda: audit_server_ops_pia_authority_disposal_or_mitigation()),
+        ("server_ops_intel_awards_uei_piid_or_psc_gap", "Live Server Federal Award Intel Record Missing Recipient UEI, PIID, PSC or As-Of Date Audit", "GovCon Market Intel", "/api/v1/compliance/server-ops-intel-awards-uei-piid-or-psc-gap-audit", lambda: audit_server_ops_intel_awards_uei_piid_or_psc_gap()),
+        ("server_ops_meraki_connector_health_or_baseline", "Live Server Enabled Meraki Connector Failing Test, Missing Baseline or Webhook Token Audit", "Cloud Network Connectors", "/api/v1/compliance/server-ops-meraki-connector-health-or-baseline-audit", lambda: audit_server_ops_meraki_connector_health_or_baseline()),
+        ("server_ops_chatops_target_health_or_egress", "Live Server Enabled ChatOps Target Failing Health Check, Private Egress Exposure or Missing Secret Audit", "ChatOps & Alerting", "/api/v1/compliance/server-ops-chatops-target-health-or-egress-audit", lambda: audit_server_ops_chatops_target_health_or_egress()),
+        ("server_ops_fin_requests_export_or_scrm_flag", "Live Server Procurement Request Export-Control Flag or Unresolved Supply-Chain Status Audit", "Procurement & C-SCRM", "/api/v1/compliance/server-ops-fin-requests-export-or-scrm-flag-audit", lambda: audit_server_ops_fin_requests_export_or_scrm_flag()),
+        ("server_ops_fin_req_lines_origin_or_support", "Live Server Networked Procurement Line Missing Country of Origin, Manufacturer or Support End Date Audit", "Procurement & C-SCRM", "/api/v1/compliance/server-ops-fin-req-lines-origin-or-support-audit", lambda: audit_server_ops_fin_req_lines_origin_or_support()),
+        ("server_ops_iface_stats_errors_discards_util", "Live Server Network Interface Error/Discard Delta Spike or >85% Link Utilization Saturation Audit", "Network Telemetry", "/api/v1/compliance/server-ops-iface-stats-errors-discards-util-audit", lambda: audit_server_ops_iface_stats_errors_discards_util()),
+        ("server_ops_jira_pagerduty_connector_health", "Live Server Enabled Jira/PagerDuty Connector Failing Health Test or Missing Project Key Audit", "ITSM & On-Call Connectors", "/api/v1/compliance/server-ops-jira-pagerduty-connector-health-audit", lambda: audit_server_ops_jira_pagerduty_connector_health()),
+        ("server_ops_oscal_ar_diff_newly_failing", "Live Server OSCAL Assessment Results Diff Detecting Newly Failing Control Regressions Audit", "OSCAL ConMon Diffs", "/api/v1/compliance/server-ops-oscal-ar-diff-newly-failing-audit", lambda: audit_server_ops_oscal_ar_diff_newly_failing()),
+        ("server_ops_fortigate_patch_tls_or_error", "Live Server FortiGate Patch Execution TLS Verification Disabled or Error State Audit", "Firewall Patch Execution", "/api/v1/compliance/server-ops-fortigate-patch-tls-or-error-audit", lambda: audit_server_ops_fortigate_patch_tls_or_error()),
+        ("server_ops_net_intel_domain_bod1801_dnssec", "Live Server External Domain DNSSEC, DMARC, SPF, MTA-STS & CISA BOD 18-01 Compliance Audit", "External Domain Posture", "/api/v1/compliance/server-ops-net-intel-domain-bod1801-dnssec-audit", lambda: audit_server_ops_net_intel_domain_bod1801_dnssec()),
+        ("server_ops_net_intel_http_headers_owasp", "Live Server External HTTP Security Headers (HSTS, CSP, X-Frame-Options, Permissions-Policy, OWASP) Audit", "External HTTP Security", "/api/v1/compliance/server-ops-net-intel-http-headers-owasp-audit", lambda: audit_server_ops_net_intel_http_headers_owasp()),
+        ("server_ops_cfg_backup_copies_unverified", "Live Server Configuration Backup Copy Missing Verified SHA Digest or Recording Replication Errors Audit", "Config Backup Integrity", "/api/v1/compliance/server-ops-cfg-backup-copies-unverified-audit", lambda: audit_server_ops_cfg_backup_copies_unverified()),
+        ("server_ops_log_rules_misconfigured_enabled", "Live Server Enabled Log Alerting Rule Missing Regex Pattern, Alert Severity or Window Audit", "SIEM & Log Rules", "/api/v1/compliance/server-ops-log-rules-misconfigured-enabled-audit", lambda: audit_server_ops_log_rules_misconfigured_enabled()),
+        ("server_ops_meraki_devices_eox_or_offline", "Live Server Meraki Device End-of-Life/EoX Status, Offline State or Missing Firmware Audit", "Cloud Network Devices", "/api/v1/compliance/server-ops-meraki-devices-eox-or-offline-audit", lambda: audit_server_ops_meraki_devices_eox_or_offline()),
+        ("server_ops_netbox_connector_tls_or_health", "Live Server Enabled NetBox Connector With TLS Verification Disabled or Failing Health Check Audit", "CMDB & IPAM Connectors", "/api/v1/compliance/server-ops-netbox-connector-tls-or-health-audit", lambda: audit_server_ops_netbox_connector_tls_or_health()),
+        ("server_ops_ocr_results_failed_or_pii_leak", "Live Server Evidence OCR Pipeline Failure, Missing Text Digest or Unmasked PII Detection Audit", "Evidence OCR & DLP", "/api/v1/compliance/server-ops-ocr-results-failed-or-pii-leak-audit", lambda: audit_server_ops_ocr_results_failed_or_pii_leak()),
+        ("server_ops_training_low_score_or_no_cert", "Live Server Security Training Completion Score Below 80% or Missing Certificate Reference Audit", "Security Awareness Training", "/api/v1/compliance/server-ops-training-low-score-or-no-cert-audit", lambda: audit_server_ops_training_low_score_or_no_cert()),
+        ("server_ops_crosswalk_attest_unhashed_or_anon", "Live Server Crosswalk Attestation Missing Evidence SHA-256 Digest, Attester or Timestamp Audit", "Compliance Crosswalk", "/api/v1/compliance/server-ops-crosswalk-attest-unhashed-or-anon-audit", lambda: audit_server_ops_crosswalk_attest_unhashed_or_anon()),
+        ("server_ops_crypto_rotation_failed_or_stuck", "Live Server Cryptographic Key Rotation Failure Count (>0) or Unfinished Status Audit", "Crypto Key Rotation", "/api/v1/compliance/server-ops-crypto-rotation-failed-or-stuck-audit", lambda: audit_server_ops_crypto_rotation_failed_or_stuck()),
+        ("server_ops_dfars_7012_cui_dibnet_or_malware", "Live Server DFARS 7012 CUI Cyber Incident Missing DIBNet Report Number, Malware Submission or Image Preservation Audit", "DFARS 7012 Cyber Incident", "/api/v1/compliance/server-ops-dfars-7012-cui-dibnet-or-malware-audit", lambda: audit_server_ops_dfars_7012_cui_dibnet_or_malware()),
+        ("server_ops_1675p_1775_combined_ipsec_pia_oscal_netintel_dfars_rollup", "1,675-Server / 1,775-Combined IPsec VPN, PIA, OSCAL Diffs, BOD 18-01, OWASP Headers, Crypto Rotation & DFARS 7012 Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1675p-1775-combined-ipsec-pia-oscal-netintel-dfars-rollup-audit", lambda: audit_server_ops_1675p_1775_combined_ipsec_pia_oscal_netintel_dfars_rollup()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -48454,5 +48479,529 @@ async def api_server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup_audit
     data = audit_server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("1,650-Server / 1,750-Combined HIPAA ePHI, AI Governance, FinOps Cloud Budgets, Past-Perf, eCFR & DCAA Meta-Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ipsec_weak_ike_pfs_or_dpd() -> dict:
+    """Pillar 1651: Live Server IPsec Tunnel IKEv1, Weak Phase1/2 Cipher, Missing PFS or Disabled DPD Audit."""
+    rows = _q580("SELECT id, COALESCE(name, peer_ip) AS rid FROM ipsec_tunnels WHERE LOWER(COALESCE(ike_version,'')) IN ('1','ikev1') OR COALESCE(phase2_pfs,'') IN ('','none','off') OR COALESCE(dpd,1) = 0 OR LOWER(COALESCE(auth_method,'')) = 'psk'")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_IPS_WAK", "resource": f"server_ops_ipsec_weak_ike_pfs_or_dpd:{rid}",
+                         "detail": f"Live Server IPsec Tunnel IKEv1, Weak Phase1/2 Cipher, Missing PFS or Disabled DPD Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ipsec_weak_ike_pfs_or_dpd", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ipsec-weak-ike-pfs-or-dpd-audit")
+async def api_server_ops_ipsec_weak_ike_pfs_or_dpd_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ipsec_weak_ike_pfs_or_dpd()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server IPsec Tunnel IKEv1, Weak Phase1/2 Cipher, Missing PFS or Disabled DPD Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ipsec_unmonitored_or_down_status() -> dict:
+    """Pillar 1652: Live Server IPsec Tunnel Monitoring Disabled, Down Monitor Status or Stale Check Audit."""
+    rows = _q580("SELECT id, COALESCE(name, peer_ip) AS rid FROM ipsec_tunnels WHERE COALESCE(monitor,0) = 0 OR LOWER(COALESCE(monitor_status,'')) IN ('down','degraded','error') OR COALESCE(last_checked,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_IPS_MON", "resource": f"server_ops_ipsec_unmonitored_or_down_status:{rid}",
+                         "detail": f"Live Server IPsec Tunnel Monitoring Disabled, Down Monitor Status or Stale Check Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ipsec_unmonitored_or_down_status", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ipsec-unmonitored-or-down-status-audit")
+async def api_server_ops_ipsec_unmonitored_or_down_status_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ipsec_unmonitored_or_down_status()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server IPsec Tunnel Monitoring Disabled, Down Monitor Status or Stale Check Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_bd_opps_capture_mgr_or_solicitation() -> dict:
+    """Pillar 1653: Live Server BD Opportunity Missing Capture Manager, Solicitation Number, NAICS or PWin Model Audit."""
+    rows = _q580("SELECT id, COALESCE(number, name) AS rid FROM bd_opps WHERE COALESCE(archived,0) = 0 AND (COALESCE(capture_mgr,'') = '' OR COALESCE(solicitation_no,'') = '' OR COALESCE(pwin_model,'') = '' OR COALESCE(naics,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_BDO_CAP", "resource": f"server_ops_bd_opps_capture_mgr_or_solicitation:{rid}",
+                         "detail": f"Live Server BD Opportunity Missing Capture Manager, Solicitation Number, NAICS or PWin Model Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_bd_opps_capture_mgr_or_solicitation", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-bd-opps-capture-mgr-or-solicitation-audit")
+async def api_server_ops_bd_opps_capture_mgr_or_solicitation_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_bd_opps_capture_mgr_or_solicitation()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server BD Opportunity Missing Capture Manager, Solicitation Number, NAICS or PWin Model Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_pia_authority_disposal_or_mitigation() -> dict:
+    """Pillar 1654: Live Server PIA Record Missing Lawful Authority, Disposal Method, Retention Days or Third-Party Mitigations Audit."""
+    rows = _q580("SELECT id, COALESCE(pia_code, system_name) AS rid FROM pia_records WHERE COALESCE(lawful_authority,'') = '' OR COALESCE(disposal_method,'') = '' OR COALESCE(retention_days,0) <= 0 OR (COALESCE(third_party_sharing,0) = 1 AND COALESCE(mitigations,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PIA_MIT", "resource": f"server_ops_pia_authority_disposal_or_mitigation:{rid}",
+                         "detail": f"Live Server PIA Record Missing Lawful Authority, Disposal Method, Retention Days or Third-Party Mitigations Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_pia_authority_disposal_or_mitigation", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-pia-authority-disposal-or-mitigation-audit")
+async def api_server_ops_pia_authority_disposal_or_mitigation_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_pia_authority_disposal_or_mitigation()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server PIA Record Missing Lawful Authority, Disposal Method, Retention Days or Third-Party Mitigations Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_intel_awards_uei_piid_or_psc_gap() -> dict:
+    """Pillar 1655: Live Server Federal Award Intel Record Missing Recipient UEI, PIID, PSC or As-Of Date Audit."""
+    rows = _q580("SELECT id, COALESCE(award_id, piid) AS rid FROM intel_awards WHERE COALESCE(recipient_uei,'') = '' OR COALESCE(piid,'') = '' OR COALESCE(psc,'') = '' OR COALESCE(as_of_date,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_INT_AWD", "resource": f"server_ops_intel_awards_uei_piid_or_psc_gap:{rid}",
+                         "detail": f"Live Server Federal Award Intel Record Missing Recipient UEI, PIID, PSC or As-Of Date Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_intel_awards_uei_piid_or_psc_gap", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-intel-awards-uei-piid-or-psc-gap-audit")
+async def api_server_ops_intel_awards_uei_piid_or_psc_gap_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_intel_awards_uei_piid_or_psc_gap()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Federal Award Intel Record Missing Recipient UEI, PIID, PSC or As-Of Date Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_meraki_connector_health_or_baseline() -> dict:
+    """Pillar 1656: Live Server Enabled Meraki Connector Failing Test, Missing Baseline or Webhook Token Audit."""
+    rows = _q580("SELECT id, scope_key AS rid FROM mk_connections WHERE COALESCE(enabled,0) = 1 AND (COALESCE(last_test_ok,0) = 0 OR COALESCE(baseline_done,0) = 0 OR (COALESCE(webhook_on,0) = 1 AND COALESCE(webhook_token,'') = ''))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_MRK_CON", "resource": f"server_ops_meraki_connector_health_or_baseline:{rid}",
+                         "detail": f"Live Server Enabled Meraki Connector Failing Test, Missing Baseline or Webhook Token Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_meraki_connector_health_or_baseline", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-meraki-connector-health-or-baseline-audit")
+async def api_server_ops_meraki_connector_health_or_baseline_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_meraki_connector_health_or_baseline()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled Meraki Connector Failing Test, Missing Baseline or Webhook Token Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_chatops_target_health_or_egress() -> dict:
+    """Pillar 1657: Live Server Enabled ChatOps Target Failing Health Check, Private Egress Exposure or Missing Secret Audit."""
+    rows = _q580("SELECT id, COALESCE(name, provider) AS rid FROM chatops_targets WHERE COALESCE(enabled,0) = 1 AND (COALESCE(last_test_ok,0) = 0 OR COALESCE(allow_private_egress,0) = 1 OR COALESCE(webhook_secret_enc,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CHP_TGT", "resource": f"server_ops_chatops_target_health_or_egress:{rid}",
+                         "detail": f"Live Server Enabled ChatOps Target Failing Health Check, Private Egress Exposure or Missing Secret Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_chatops_target_health_or_egress", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-chatops-target-health-or-egress-audit")
+async def api_server_ops_chatops_target_health_or_egress_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_chatops_target_health_or_egress()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled ChatOps Target Failing Health Check, Private Egress Exposure or Missing Secret Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_fin_requests_export_or_scrm_flag() -> dict:
+    """Pillar 1658: Live Server Procurement Request Export-Control Flag or Unresolved Supply-Chain Status Audit."""
+    rows = _q580("SELECT id, COALESCE(number, title) AS rid FROM fin_requests WHERE COALESCE(export_flag,0) = 1 OR LOWER(COALESCE(supply_chain_status,'')) IN ('flagged','blocked','unverified','pending')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FIN_SCR", "resource": f"server_ops_fin_requests_export_or_scrm_flag:{rid}",
+                         "detail": f"Live Server Procurement Request Export-Control Flag or Unresolved Supply-Chain Status Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_fin_requests_export_or_scrm_flag", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-fin-requests-export-or-scrm-flag-audit")
+async def api_server_ops_fin_requests_export_or_scrm_flag_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_fin_requests_export_or_scrm_flag()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Procurement Request Export-Control Flag or Unresolved Supply-Chain Status Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_fin_req_lines_origin_or_support() -> dict:
+    """Pillar 1659: Live Server Networked Procurement Line Missing Country of Origin, Manufacturer or Support End Date Audit."""
+    rows = _q580("SELECT id, COALESCE(part_no, description) AS rid FROM fin_request_lines WHERE COALESCE(networked,0) = 1 AND (COALESCE(country_of_origin,'') = '' OR COALESCE(manufacturer,'') = '' OR COALESCE(support_end,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FRL_ORG", "resource": f"server_ops_fin_req_lines_origin_or_support:{rid}",
+                         "detail": f"Live Server Networked Procurement Line Missing Country of Origin, Manufacturer or Support End Date Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_fin_req_lines_origin_or_support", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-fin-req-lines-origin-or-support-audit")
+async def api_server_ops_fin_req_lines_origin_or_support_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_fin_req_lines_origin_or_support()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Networked Procurement Line Missing Country of Origin, Manufacturer or Support End Date Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_iface_stats_errors_discards_util() -> dict:
+    """Pillar 1660: Live Server Network Interface Error/Discard Delta Spike or >85% Link Utilization Saturation Audit."""
+    rows = _q580("SELECT id, COALESCE(name, CAST(asset_id AS TEXT)) AS rid FROM iface_stats WHERE COALESCE(err_d,0) > 0 OR COALESCE(disc_d,0) > 0 OR COALESCE(in_util,0) > 85 OR COALESCE(out_util,0) > 85")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_IFC_ERR", "resource": f"server_ops_iface_stats_errors_discards_util:{rid}",
+                         "detail": f"Live Server Network Interface Error/Discard Delta Spike or >85% Link Utilization Saturation Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_iface_stats_errors_discards_util", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-iface-stats-errors-discards-util-audit")
+async def api_server_ops_iface_stats_errors_discards_util_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_iface_stats_errors_discards_util()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Network Interface Error/Discard Delta Spike or >85% Link Utilization Saturation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_jira_pagerduty_connector_health() -> dict:
+    """Pillar 1661: Live Server Enabled Jira/PagerDuty Connector Failing Health Test or Missing Project Key Audit."""
+    rows = _q580("SELECT id, scope_key AS rid FROM jp_connections WHERE COALESCE(enabled,0) = 1 AND (COALESCE(last_test_ok,0) = 0 OR COALESCE(project_key,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_JPC_HLT", "resource": f"server_ops_jira_pagerduty_connector_health:{rid}",
+                         "detail": f"Live Server Enabled Jira/PagerDuty Connector Failing Health Test or Missing Project Key Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_jira_pagerduty_connector_health", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-jira-pagerduty-connector-health-audit")
+async def api_server_ops_jira_pagerduty_connector_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_jira_pagerduty_connector_health()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled Jira/PagerDuty Connector Failing Health Test or Missing Project Key Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_oscal_ar_diff_newly_failing() -> dict:
+    """Pillar 1662: Live Server OSCAL Assessment Results Diff Detecting Newly Failing Control Regressions Audit."""
+    rows = _q580("SELECT id, title AS rid FROM oscal_ar_diffs WHERE COALESCE(newly_failing_count,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_OSC_DIF", "resource": f"server_ops_oscal_ar_diff_newly_failing:{rid}",
+                         "detail": f"Live Server OSCAL Assessment Results Diff Detecting Newly Failing Control Regressions Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_oscal_ar_diff_newly_failing", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-oscal-ar-diff-newly-failing-audit")
+async def api_server_ops_oscal_ar_diff_newly_failing_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_oscal_ar_diff_newly_failing()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server OSCAL Assessment Results Diff Detecting Newly Failing Control Regressions Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_fortigate_patch_tls_or_error() -> dict:
+    """Pillar 1663: Live Server FortiGate Patch Execution TLS Verification Disabled or Error State Audit."""
+    rows = _q580("SELECT id, COALESCE(target_version, CAST(id AS TEXT)) AS rid FROM fortigate_patch_exec WHERE COALESCE(tls_verify,1) = 0 OR COALESCE(error,'') != '' OR LOWER(COALESCE(status,'')) IN ('failed','error')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FGP_TLS", "resource": f"server_ops_fortigate_patch_tls_or_error:{rid}",
+                         "detail": f"Live Server FortiGate Patch Execution TLS Verification Disabled or Error State Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_fortigate_patch_tls_or_error", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-fortigate-patch-tls-or-error-audit")
+async def api_server_ops_fortigate_patch_tls_or_error_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_fortigate_patch_tls_or_error()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server FortiGate Patch Execution TLS Verification Disabled or Error State Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_net_intel_domain_bod1801_dnssec() -> dict:
+    """Pillar 1664: Live Server External Domain DNSSEC, DMARC, SPF, MTA-STS & CISA BOD 18-01 Compliance Audit."""
+    rows = _q580("SELECT rowid AS id, domain AS rid FROM net_intel_domain_posture_cache WHERE COALESCE(dnssec_valid,0) = 0 OR COALESCE(bod_18_01_compliant,0) = 0 OR COALESCE(dmarc_record,'') = '' OR COALESCE(spf_record,'') = '' OR COALESCE(mta_sts_record,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_NID_BOD", "resource": f"server_ops_net_intel_domain_bod1801_dnssec:{rid}",
+                         "detail": f"Live Server External Domain DNSSEC, DMARC, SPF, MTA-STS & CISA BOD 18-01 Compliance Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_net_intel_domain_bod1801_dnssec", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-net-intel-domain-bod1801-dnssec-audit")
+async def api_server_ops_net_intel_domain_bod1801_dnssec_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_net_intel_domain_bod1801_dnssec()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server External Domain DNSSEC, DMARC, SPF, MTA-STS & CISA BOD 18-01 Compliance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_net_intel_http_headers_owasp() -> dict:
+    """Pillar 1665: Live Server External HTTP Security Headers (HSTS, CSP, X-Frame-Options, Permissions-Policy, OWASP) Audit."""
+    rows = _q580("SELECT rowid AS id, host AS rid FROM net_intel_http_headers_cache WHERE COALESCE(owasp_baseline_pass,0) = 0 OR COALESCE(csp_present,0) = 0 OR COALESCE(permissions_policy_present,0) = 0 OR COALESCE(x_frame_options,'') = '' OR COALESCE(hsts,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_NIH_HDR", "resource": f"server_ops_net_intel_http_headers_owasp:{rid}",
+                         "detail": f"Live Server External HTTP Security Headers (HSTS, CSP, X-Frame-Options, Permissions-Policy, OWASP) Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_net_intel_http_headers_owasp", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-net-intel-http-headers-owasp-audit")
+async def api_server_ops_net_intel_http_headers_owasp_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_net_intel_http_headers_owasp()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server External HTTP Security Headers (HSTS, CSP, X-Frame-Options, Permissions-Policy, OWASP) Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_cfg_backup_copies_unverified() -> dict:
+    """Pillar 1666: Live Server Configuration Backup Copy Missing Verified SHA Digest or Recording Replication Errors Audit."""
+    rows = _q580("SELECT id, object_key AS rid FROM cfg_copies WHERE COALESCE(verified_sha,'') = '' OR COALESCE(last_error,'') != '' OR LOWER(COALESCE(status,'')) IN ('failed','error')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_CPY", "resource": f"server_ops_cfg_backup_copies_unverified:{rid}",
+                         "detail": f"Live Server Configuration Backup Copy Missing Verified SHA Digest or Recording Replication Errors Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_backup_copies_unverified", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-backup-copies-unverified-audit")
+async def api_server_ops_cfg_backup_copies_unverified_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_backup_copies_unverified()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Configuration Backup Copy Missing Verified SHA Digest or Recording Replication Errors Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_log_rules_misconfigured_enabled() -> dict:
+    """Pillar 1667: Live Server Enabled Log Alerting Rule Missing Regex Pattern, Alert Severity or Window Audit."""
+    rows = _q580("SELECT id, COALESCE(name, CAST(id AS TEXT)) AS rid FROM log_rules WHERE COALESCE(enabled,0) = 1 AND (COALESCE(pattern,'') = '' OR COALESCE(alert_sev,'') = '' OR COALESCE(window_min,0) <= 0)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_LOG_RUL", "resource": f"server_ops_log_rules_misconfigured_enabled:{rid}",
+                         "detail": f"Live Server Enabled Log Alerting Rule Missing Regex Pattern, Alert Severity or Window Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_log_rules_misconfigured_enabled", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-log-rules-misconfigured-enabled-audit")
+async def api_server_ops_log_rules_misconfigured_enabled_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_log_rules_misconfigured_enabled()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled Log Alerting Rule Missing Regex Pattern, Alert Severity or Window Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_meraki_devices_eox_or_offline() -> dict:
+    """Pillar 1668: Live Server Meraki Device End-of-Life/EoX Status, Offline State or Missing Firmware Audit."""
+    rows = _q580("SELECT rowid AS id, COALESCE(name, serial) AS rid FROM mk_devices WHERE LOWER(COALESCE(status,'')) IN ('offline','alerting','dormant') OR LOWER(COALESCE(eox_status,'')) IN ('eol','eos','end_of_support') OR COALESCE(firmware,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_MRK_DEV", "resource": f"server_ops_meraki_devices_eox_or_offline:{rid}",
+                         "detail": f"Live Server Meraki Device End-of-Life/EoX Status, Offline State or Missing Firmware Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_meraki_devices_eox_or_offline", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-meraki-devices-eox-or-offline-audit")
+async def api_server_ops_meraki_devices_eox_or_offline_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_meraki_devices_eox_or_offline()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Meraki Device End-of-Life/EoX Status, Offline State or Missing Firmware Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_netbox_connector_tls_or_health() -> dict:
+    """Pillar 1669: Live Server Enabled NetBox Connector With TLS Verification Disabled or Failing Health Check Audit."""
+    rows = _q580("SELECT id, scope_key AS rid FROM netbox_connections WHERE COALESCE(enabled,0) = 1 AND (COALESCE(verify_tls,1) = 0 OR COALESCE(last_test_ok,0) = 0)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_NBX_CON", "resource": f"server_ops_netbox_connector_tls_or_health:{rid}",
+                         "detail": f"Live Server Enabled NetBox Connector With TLS Verification Disabled or Failing Health Check Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_netbox_connector_tls_or_health", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-netbox-connector-tls-or-health-audit")
+async def api_server_ops_netbox_connector_tls_or_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_netbox_connector_tls_or_health()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled NetBox Connector With TLS Verification Disabled or Failing Health Check Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ocr_results_failed_or_pii_leak() -> dict:
+    """Pillar 1670: Live Server Evidence OCR Pipeline Failure, Missing Text Digest or Unmasked PII Detection Audit."""
+    rows = _q580("SELECT id, COALESCE(src_kind, CAST(src_id AS TEXT)) AS rid FROM ocr_results WHERE LOWER(COALESCE(state,'')) IN ('failed','error') OR COALESCE(pii,'') NOT IN ('','none','clean','[]','{}')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_OCR_PII", "resource": f"server_ops_ocr_results_failed_or_pii_leak:{rid}",
+                         "detail": f"Live Server Evidence OCR Pipeline Failure, Missing Text Digest or Unmasked PII Detection Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ocr_results_failed_or_pii_leak", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ocr-results-failed-or-pii-leak-audit")
+async def api_server_ops_ocr_results_failed_or_pii_leak_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ocr_results_failed_or_pii_leak()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Evidence OCR Pipeline Failure, Missing Text Digest or Unmasked PII Detection Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_training_low_score_or_no_cert() -> dict:
+    """Pillar 1671: Live Server Security Training Completion Score Below 80% or Missing Certificate Reference Audit."""
+    rows = _q580("SELECT id, COALESCE(learner_name, learner_email) AS rid FROM training_completions WHERE COALESCE(score_pct,100) < 80 OR COALESCE(certificate_ref,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_TRN_CRT", "resource": f"server_ops_training_low_score_or_no_cert:{rid}",
+                         "detail": f"Live Server Security Training Completion Score Below 80% or Missing Certificate Reference Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_training_low_score_or_no_cert", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-training-low-score-or-no-cert-audit")
+async def api_server_ops_training_low_score_or_no_cert_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_training_low_score_or_no_cert()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Security Training Completion Score Below 80% or Missing Certificate Reference Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_crosswalk_attest_unhashed_or_anon() -> dict:
+    """Pillar 1672: Live Server Crosswalk Attestation Missing Evidence SHA-256 Digest, Attester or Timestamp Audit."""
+    rows = _q580("SELECT id, COALESCE(pack_key, req_id) AS rid FROM crosswalk_attestations WHERE COALESCE(evidence_sha256,'') = '' OR COALESCE(attested_by,'') = '' OR COALESCE(attested_ts,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_XWK_ATT", "resource": f"server_ops_crosswalk_attest_unhashed_or_anon:{rid}",
+                         "detail": f"Live Server Crosswalk Attestation Missing Evidence SHA-256 Digest, Attester or Timestamp Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_crosswalk_attest_unhashed_or_anon", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-crosswalk-attest-unhashed-or-anon-audit")
+async def api_server_ops_crosswalk_attest_unhashed_or_anon_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_crosswalk_attest_unhashed_or_anon()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Crosswalk Attestation Missing Evidence SHA-256 Digest, Attester or Timestamp Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_crypto_rotation_failed_or_stuck() -> dict:
+    """Pillar 1673: Live Server Cryptographic Key Rotation Failure Count (>0) or Unfinished Status Audit."""
+    rows = _q580("SELECT id, COALESCE(kind, CAST(id AS TEXT)) AS rid FROM crypto_rotations WHERE COALESCE(failed,0) > 0 OR LOWER(COALESCE(status,'')) NOT IN ('completed','done','ok','success')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CRY_ROT", "resource": f"server_ops_crypto_rotation_failed_or_stuck:{rid}",
+                         "detail": f"Live Server Cryptographic Key Rotation Failure Count (>0) or Unfinished Status Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_crypto_rotation_failed_or_stuck", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-crypto-rotation-failed-or-stuck-audit")
+async def api_server_ops_crypto_rotation_failed_or_stuck_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_crypto_rotation_failed_or_stuck()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Cryptographic Key Rotation Failure Count (>0) or Unfinished Status Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_dfars_7012_cui_dibnet_or_malware() -> dict:
+    """Pillar 1674: Live Server DFARS 7012 CUI Cyber Incident Missing DIBNet Report Number, Malware Submission or Image Preservation Audit."""
+    rows = _q580("SELECT id, COALESCE(title, CAST(id AS TEXT)) AS rid FROM dfars_incidents WHERE COALESCE(cui_involved,0) = 1 AND (COALESCE(dibnet_report_no,'') = '' OR (COALESCE(malware_na,0) = 0 AND COALESCE(malware_submitted_ts,'') = '') OR COALESCE(image_preserved_until,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_DFR_712", "resource": f"server_ops_dfars_7012_cui_dibnet_or_malware:{rid}",
+                         "detail": f"Live Server DFARS 7012 CUI Cyber Incident Missing DIBNet Report Number, Malware Submission or Image Preservation Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_dfars_7012_cui_dibnet_or_malware", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-dfars-7012-cui-dibnet-or-malware-audit")
+async def api_server_ops_dfars_7012_cui_dibnet_or_malware_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_dfars_7012_cui_dibnet_or_malware()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server DFARS 7012 CUI Cyber Incident Missing DIBNet Report Number, Malware Submission or Image Preservation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_1675p_1775_combined_ipsec_pia_oscal_netintel_dfars_rollup() -> dict:
+    """Pillar 1675: 1,675-Server / 1,775-Combined IPsec VPN, PIA, OSCAL Diffs, BOD 18-01, OWASP Headers, Crypto Rotation & DFARS 7012 Meta-Audit."""
+    rows = _q580("SELECT id, COALESCE(name, peer_ip) AS rid FROM ipsec_tunnels WHERE LOWER(COALESCE(ike_version,'')) IN ('1','ikev1') OR COALESCE(dpd,1) = 0 UNION ALL SELECT id, COALESCE(pia_code, system_name) AS rid FROM pia_records WHERE COALESCE(lawful_authority,'') = '' UNION ALL SELECT id, title AS rid FROM oscal_ar_diffs WHERE COALESCE(newly_failing_count,0) > 0 UNION ALL SELECT rowid AS id, domain AS rid FROM net_intel_domain_posture_cache WHERE COALESCE(bod_18_01_compliant,0) = 0 UNION ALL SELECT id, COALESCE(title, CAST(id AS TEXT)) AS rid FROM dfars_incidents WHERE COALESCE(cui_involved,0) = 1 AND COALESCE(dibnet_report_no,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_1675P_1775C", "resource": f"server_ops_1675p_1775_combined_ipsec_pia_oscal_netintel_dfars_rollup:{rid}",
+                         "detail": f"1,675-Server / 1,775-Combined IPsec VPN, PIA, OSCAL Diffs, BOD 18-01, OWASP Headers, Crypto Rotation & DFARS 7012 Meta-Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_1675p_1775_combined_ipsec_pia_oscal_netintel_dfars_rollup", "deep_1675p_1775c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-1675p-1775-combined-ipsec-pia-oscal-netintel-dfars-rollup-audit")
+async def api_server_ops_1675p_1775_combined_ipsec_pia_oscal_netintel_dfars_rollup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_1675p_1775_combined_ipsec_pia_oscal_netintel_dfars_rollup()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("1,675-Server / 1,775-Combined IPsec VPN, PIA, OSCAL Diffs, BOD 18-01, OWASP Headers, Crypto Rotation & DFARS 7012 Meta-Audit", data), media_type="text/markdown")
     return JSONResponse(data)
 

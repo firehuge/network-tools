@@ -105,9 +105,9 @@ def test_v2530_server_posture_1550p_compliance_cloud_govcon():
             con.close()
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1650
-            assert rollup["summary"]["pillars_total"] + 100 == 1750
-            assert len(rollup["pillars"]) == 1650
+            assert rollup["summary"]["pillars_total"] == 1675
+            assert rollup["summary"]["pillars_total"] + 100 == 1775
+            assert len(rollup["pillars"]) == 1675
             by_key = {p["key"]: p for p in rollup["pillars"]}
             for k in NEW_KEYS:
                 assert k in by_key, f"Missing pillar {k}"

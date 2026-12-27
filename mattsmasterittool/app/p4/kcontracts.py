@@ -649,6 +649,7 @@ def migrate():
         ensure_hipaa_ephi_systems_table()
         ensure_govcon_ctip_compliance_plans_table()
         ensure_govcon_lof_burn_rate_watches_table()
+        ensure_govcon_far1914_subcontract_limits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -54317,3 +54318,287 @@ def api_contracts_govcon_far3222_lof_burn_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_far3222_lof_burn_audit(
         org_id=org_id, funding_type=p.get("funding_type") or "", status=p.get("status") or ""))
+
+
+# ---------------- v25.20 enterprise GovCon small business teaming, limitations on subcontracting (FAR 52.219-14 / 13 CFR 125.6) and ostensible subcontractor affiliation (13 CFR 121.103(h)) auditor ----------------
+GOVCON_FAR1914_LOS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_far1914_subcontract_limits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    limit_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    work_category TEXT NOT NULL,
+    set_aside_type TEXT NOT NULL,
+    total_contract_paid_usd REAL NOT NULL,
+    prime_and_sse_paid_usd REAL NOT NULL,
+    non_sse_sub_paid_usd REAL NOT NULL,
+    prime_performs_vital_work INTEGER NOT NULL DEFAULT 1,
+    pm_employed_by_prime INTEGER NOT NULL DEFAULT 1,
+    jv_mentor_protege_compliant INTEGER NOT NULL DEFAULT 1,
+    annual_los_cert_due_date TEXT,
+    teaming_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_far1914_subcontract_limits_org_code
+    ON k_govcon_far1914_subcontract_limits (org_id, limit_code);
+"""
+
+
+GOVCON_FAR1914_WORK_CATEGORIES = ("SERVICES", "SUPPLIES", "GEN_CONSTRUCTION", "SPEC_CONSTRUCTION")
+
+
+GOVCON_FAR1914_SET_ASIDES = ("SMALL_BIZ", "8A", "SDVOSB", "WOSB", "HUBZONE")
+
+
+GOVCON_FAR1914_MAX_NON_SSE_PCT = {
+    "SERVICES": 50.0,
+    "SUPPLIES": 50.0,
+    "GEN_CONSTRUCTION": 85.0,
+    "SPEC_CONSTRUCTION": 75.0,
+}
+
+
+GOVCON_FAR1914_TIGHT_MARGIN_PCT = 5.0
+
+
+GOVCON_FAR1914_CERT_DUE_SOON_DAYS = 45
+
+
+GOVCON_FAR1914_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FAR1914_PENALTIES = {
+    "far1914_subcontract_cap_breached": 40,
+    "far1914_cap_margin_tight": 15,
+    "ostensible_subcontractor_vital_work_risk": 30,
+    "ostensible_subcontractor_pm_risk": 25,
+    "jv_mentor_protege_noncompliant": 30,
+    "annual_los_cert_overdue": 20,
+    "annual_los_cert_due_soon": 10,
+}
+
+
+GOVCON_FAR1914_NONCOMPLIANT_FLAGS = (
+    "far1914_subcontract_cap_breached", "ostensible_subcontractor_vital_work_risk",
+    "ostensible_subcontractor_pm_risk", "jv_mentor_protege_noncompliant", "annual_los_cert_overdue",
+)
+
+
+GOVCON_FAR1914_CLAUSES = [
+    "FAR 52.219-14 Limitations on Subcontracting",
+    "13 CFR 125.6 Limitations on Subcontracting",
+    "13 CFR 121.103(h) Affiliation Based on Identity of Interest / Ostensible Subcontractor",
+]
+
+
+def ensure_govcon_far1914_subcontract_limits_table() -> None:
+    """Create k_govcon_far1914_subcontract_limits if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FAR1914_LOS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _far1914_work_category(v) -> str:
+    s = _lof_funding_type(v)
+    aliases = {
+        "SERVICE": "SERVICES", "SUPPLY": "SUPPLIES",
+        "GENERAL_CONSTRUCTION": "GEN_CONSTRUCTION", "GENCONSTRUCTION": "GEN_CONSTRUCTION",
+        "SPECIALTY_CONSTRUCTION": "SPEC_CONSTRUCTION", "SPECIAL_TRADE_CONSTRUCTION": "SPEC_CONSTRUCTION",
+        "SPECCONSTRUCTION": "SPEC_CONSTRUCTION",
+    }
+    return aliases.get(s, s)
+
+
+def build_govcon_far1914_subcontract_limits_audit(org_id=None, work_category: str = "", status: str = "") -> dict:
+    """Audit GovCon small business set-aside contracts for limitations on subcontracting breaches and tight cap margins by work category, ostensible subcontractor affiliation signs (prime not performing the primary and vital work, project manager not employed by the prime), non-compliant Mentor-Protege joint ventures, and annual limitations-on-subcontracting certifications overdue or due within 45 days (FAR 52.219-14, 13 CFR 125.6, 13 CFR 121.103(h))."""
+    ensure_govcon_far1914_subcontract_limits_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    cat_filter = _far1914_work_category(work_category)
+    if cat_filter not in GOVCON_FAR1914_WORK_CATEGORIES:
+        cat_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_FAR1914_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, limit_code, contract_number, program_name, work_category, set_aside_type, "
+            "total_contract_paid_usd, prime_and_sse_paid_usd, non_sse_sub_paid_usd, prime_performs_vital_work, "
+            "pm_employed_by_prime, jv_mentor_protege_compliant, annual_los_cert_due_date, teaming_owner, notes, "
+            "updated_at FROM k_govcon_far1914_subcontract_limits WHERE org_id = ? ORDER BY limit_code, id",
+            (org_filter,),
+        )
+
+    contracts: list[dict] = []
+    for r in rows:
+        code = str(r.get("limit_code") or "").strip()
+        cnum = str(r.get("contract_number") or "").strip()
+        label = f"{code} ({cnum})".strip()
+        cat = _far1914_work_category(r.get("work_category"))
+        aside = _lof_funding_type(r.get("set_aside_type"))
+        total = _lof_float(r.get("total_contract_paid_usd"))
+        prime_sse = _lof_float(r.get("prime_and_sse_paid_usd"))
+        non_sse = _lof_float(r.get("non_sse_sub_paid_usd"))
+        vital = _lof_flag(r.get("prime_performs_vital_work"), 1)
+        pm_prime = _lof_flag(r.get("pm_employed_by_prime"), 1)
+        jv_ok = _lof_flag(r.get("jv_mentor_protege_compliant"), 1)
+        due_raw = str(r.get("annual_los_cert_due_date") or "").strip()
+        due_d = _lof_date(due_raw)
+        days_until_cert_due = (due_d - today).days if due_d is not None else None
+
+        share = round((non_sse / total) * 100.0, 1) if total > 0 else 0.0
+        max_allowed = GOVCON_FAR1914_MAX_NON_SSE_PCT.get(cat, 50.0)
+
+        flags = {
+            "far1914_subcontract_cap_breached": bool(share > max_allowed),
+            "far1914_cap_margin_tight": bool(max_allowed - GOVCON_FAR1914_TIGHT_MARGIN_PCT <= share <= max_allowed),
+            "ostensible_subcontractor_vital_work_risk": bool(vital == 0),
+            "ostensible_subcontractor_pm_risk": bool(pm_prime == 0),
+            "jv_mentor_protege_noncompliant": bool(jv_ok == 0),
+            "annual_los_cert_overdue": bool(due_d is not None and due_d < today),
+            "annual_los_cert_due_soon": bool(
+                due_d is not None and 0 <= (due_d - today).days <= GOVCON_FAR1914_CERT_DUE_SOON_DAYS),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "limit_code": code, "contract_number": cnum,
+                          "work_category": cat, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_FAR1914_PENALTIES[flag]})
+
+        los_ref = "FAR 52.219-14 Limitations on Subcontracting; 13 CFR 125.6"
+        ost_ref = "13 CFR 121.103(h) Ostensible Subcontractor Affiliation"
+        if flags["far1914_subcontract_cap_breached"]:
+            add("far1914_subcontract_cap_breached", "critical",
+                f"{label}: {share}% of amounts paid went to subcontractors that are not similarly situated, above the {max_allowed}% limit for {cat}",
+                los_ref)
+        if flags["far1914_cap_margin_tight"]:
+            add("far1914_cap_margin_tight", "medium",
+                f"{label}: {share}% paid to non-similarly-situated subcontractors is within {GOVCON_FAR1914_TIGHT_MARGIN_PCT}% of the {max_allowed}% limit for {cat}",
+                los_ref)
+        if flags["ostensible_subcontractor_vital_work_risk"]:
+            add("ostensible_subcontractor_vital_work_risk", "high",
+                f"{label}: the prime does not perform the primary and vital requirements of the contract, an ostensible subcontractor affiliation sign",
+                ost_ref)
+        if flags["ostensible_subcontractor_pm_risk"]:
+            add("ostensible_subcontractor_pm_risk", "high",
+                f"{label}: the project manager is not employed by the prime, an ostensible subcontractor affiliation sign",
+                ost_ref)
+        if flags["jv_mentor_protege_noncompliant"]:
+            add("jv_mentor_protege_noncompliant", "high",
+                f"{label}: the Mentor-Protege joint venture does not meet the joint venture requirements for set-aside performance",
+                "13 CFR 125.6; 13 CFR 121.103(h)")
+        if flags["annual_los_cert_overdue"]:
+            add("annual_los_cert_overdue", "high",
+                f"{label}: annual limitations on subcontracting certification was due {due_raw} and is overdue",
+                los_ref)
+        if flags["annual_los_cert_due_soon"]:
+            add("annual_los_cert_due_soon", "low",
+                f"{label}: annual limitations on subcontracting certification is due {due_raw} (in {days_until_cert_due} days)",
+                los_ref)
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_FAR1914_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "limit_code": code,
+            "contract_number": cnum,
+            "program_name": str(r.get("program_name") or "").strip(),
+            "work_category": cat,
+            "set_aside_type": aside,
+            "total_contract_paid_usd": total,
+            "prime_and_sse_paid_usd": prime_sse,
+            "non_sse_sub_paid_usd": non_sse,
+            "prime_performs_vital_work": vital,
+            "pm_employed_by_prime": pm_prime,
+            "jv_mentor_protege_compliant": jv_ok,
+            "annual_los_cert_due_date": due_raw or None,
+            "days_until_cert_due": days_until_cert_due,
+            "teaming_owner": str(r.get("teaming_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+            "non_sse_share_pct": share,
+            "max_non_sse_allowed_pct": max_allowed,
+            "cap_margin_pct": round(max_allowed - share, 1),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["risk_score"] = risk
+        item["compliance_status"] = comp
+        contracts.append(item)
+
+    if cat_filter:
+        contracts = [x for x in contracts if x["work_category"] == cat_filter]
+    if status_filter:
+        contracts = [x for x in contracts if x["compliance_status"] == status_filter]
+
+    findings = [f for x in contracts for f in x["findings"]]
+    n = len(contracts)
+    compliant_n = sum(1 for x in contracts if x["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for x in contracts if x["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for x in contracts if x["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_contracts": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "services_count": sum(1 for x in contracts if x["work_category"] == "SERVICES"),
+        "supplies_count": sum(1 for x in contracts if x["work_category"] == "SUPPLIES"),
+        "gen_construction_count": sum(1 for x in contracts if x["work_category"] == "GEN_CONSTRUCTION"),
+        "spec_construction_count": sum(1 for x in contracts if x["work_category"] == "SPEC_CONSTRUCTION"),
+        "cap_breach_count": sum(1 for x in contracts if x["far1914_subcontract_cap_breached"]),
+        "ostensible_risk_count": sum(
+            1 for x in contracts
+            if x["ostensible_subcontractor_vital_work_risk"] or x["ostensible_subcontractor_pm_risk"]),
+        "jv_gap_count": sum(1 for x in contracts if x["jv_mentor_protege_noncompliant"]),
+        "cert_overdue_count": sum(1 for x in contracts if x["annual_los_cert_overdue"]),
+        "total_contract_paid_usd": round(sum(x["total_contract_paid_usd"] for x in contracts), 2),
+        "total_non_sse_paid_usd": round(sum(x["non_sse_sub_paid_usd"] for x in contracts), 2),
+        "at_risk_contract_value_usd": round(
+            sum(x["total_contract_paid_usd"] for x in contracts if x["compliance_status"] != "compliant"), 2),
+        "overall_readiness_pct": round(sum(100 - x["risk_score"] for x in contracts) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_FAR1914_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"work_category": cat_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "contracts": contracts,
+        "findings": findings,
+        "far_clauses": list(GOVCON_FAR1914_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far1914-subcontract-limits-audit")
+def api_contracts_govcon_far1914_subcontract_limits_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_far1914_subcontract_limits_audit(
+        org_id=org_id, work_category=p.get("work_category") or "", status=p.get("status") or ""))

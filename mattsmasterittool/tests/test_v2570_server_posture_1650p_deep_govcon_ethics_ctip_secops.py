@@ -82,9 +82,9 @@ def test_v2570_server_posture_1650p_deep_govcon_ethics_ctip_secops():
                 conn.close()
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1650
-            assert len(rollup["pillars"]) == 1650
-            assert rollup["summary"]["pillars_total"] + 100 == 1750
+            assert rollup["summary"]["pillars_total"] == 1675
+            assert len(rollup["pillars"]) == 1675
+            assert rollup["summary"]["pillars_total"] + 100 == 1775
             present = {p["key"] for p in rollup["pillars"]}
             for k in NEW_KEYS:
                 assert k in present, f"Missing pillar {k} in rollup"
