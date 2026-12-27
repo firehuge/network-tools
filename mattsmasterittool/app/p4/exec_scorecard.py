@@ -5140,6 +5140,157 @@ def v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups(org_id=None):
     return out
 
 
+
+V31_MILESTONE = "27.7.0-beta.1"
+V31_FRAMEWORKS_ADDED = [
+    "SAM.gov UEI registration currency (FAR 52.204-7 / FAR 52.204-13) and subcontractor exclusion and debarment screening (FAR 9.405 / FAR 52.209-6), with live SAM.gov Entities v3 and Exclusions v4 HTTP 200 proof",
+    "EO 14028 Sec 4 / OMB M-22-18 and M-23-16 / NIST SP 800-218 SSDF secure software self-attestation, SPDX / CycloneDX SBOM minimum elements and NVD 2.0 software supply chain, with live NVD 2.0 HTTP 200 proof",
+    "Service Contract Act (FAR 52.222-41) and Davis-Bacon Act (FAR 52.222-6) wage determinations, health and welfare fringe, SF 1444 conformance, WH-347 certified payroll and FAR 52.222-43 price adjustments",
+    "ITAR (22 CFR Parts 120-130) and EAR (15 CFR Parts 730-774) DDTC registration currency, Technology Control Plans, foreign-person deemed exports, TAA / MLA and BIS licenses, Part 130 disclosures and Voluntary Self-Disclosures",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V31_TABLES = {
+    "samgov_exclusion_screening": "k_govcon_samgov_vendor_screenings",
+    "eo14028_sbom_ssdf": "k_govcon_eo14028_sbom_attestations",
+    "sca_dba_wage_determination": "k_govcon_sca_dba_wage_audits",
+    "itar_ear_export_control": "k_govcon_itar_ear_export_programs",
+}
+V31_BUILDERS = {
+    "samgov_exclusion_screening": "build_govcon_samgov_exclusion_screening_audit",
+    "eo14028_sbom_ssdf": "build_govcon_eo14028_sbom_ssdf_audit",
+    "sca_dba_wage_determination": "build_govcon_sca_dba_wage_determination_audit",
+    "itar_ear_export_control": "build_govcon_itar_ear_export_control_audit",
+}
+V31_AUDIT_ENDPOINTS = {
+    "samgov_exclusion_screening": "/api/v1/contracts/govcon-samgov-exclusion-screening-audit",
+    "eo14028_sbom_ssdf": "/api/v1/contracts/govcon-eo14028-sbom-ssdf-audit",
+    "sca_dba_wage_determination": "/api/v1/contracts/govcon-sca-dba-wage-determination-audit",
+    "itar_ear_export_control": "/api/v1/contracts/govcon-itar-ear-export-control-audit",
+}
+# (output key, summary key, kind) per register.
+V31_FIELDS = {
+    "samgov_exclusion_screening": (
+        ("total_vendors", "total_vendors", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("active_exclusion_hits", "active_exclusion_hits", "int"),
+        ("total_subcontract_value_usd", "total_subcontract_value_usd", "usd"),
+        ("blocked_or_at_risk_value_usd", "blocked_or_at_risk_value_usd", "usd"),
+        ("samgov_screening_readiness_pct", "samgov_screening_readiness_pct", "pct"),
+    ),
+    "eo14028_sbom_ssdf": (
+        ("total_products", "total_products", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("open_kev_cve_total", "open_kev_cve_total", "int"),
+        ("open_critical_nvd_cve_total", "open_critical_nvd_cve_total", "int"),
+        ("avg_ssdf_practice_pct", "avg_ssdf_practice_pct", "num"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_contract_value_usd", "at_risk_contract_value_usd", "usd"),
+        ("sbom_ssdf_readiness_pct", "sbom_ssdf_readiness_pct", "pct"),
+    ),
+    "sca_dba_wage_determination": (
+        ("total_contracts", "total_contracts", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("total_labor_headcount", "total_labor_headcount", "int"),
+        ("total_annual_labor_value_usd", "total_annual_labor_value_usd", "usd"),
+        ("total_back_wage_liability_usd", "total_back_wage_liability_usd", "usd"),
+        ("total_unclaimed_price_adj_usd", "total_unclaimed_price_adj_usd", "usd"),
+        ("sca_dba_readiness_pct", "sca_dba_readiness_pct", "pct"),
+    ),
+    "itar_ear_export_control": (
+        ("total_programs", "total_programs", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("ddtc_lapsed_count", "ddtc_lapsed_count", "int"),
+        ("unlicensed_deemed_export_total", "unlicensed_deemed_export_total", "int"),
+        ("open_vsd_total", "open_vsd_total", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_contract_value_usd", "at_risk_contract_value_usd", "usd"),
+        ("export_control_readiness_pct", "export_control_readiness_pct", "pct"),
+    ),
+}
+V31_TOTAL_KEYS = {
+    "samgov_exclusion_screening": "total_vendors",
+    "eo14028_sbom_ssdf": "total_products",
+    "sca_dba_wage_determination": "total_contracts",
+    "itar_ear_export_control": "total_programs",
+}
+V31_READINESS_KEYS = {
+    "samgov_exclusion_screening": "samgov_screening_readiness_pct",
+    "eo14028_sbom_ssdf": "sbom_ssdf_readiness_pct",
+    "sca_dba_wage_determination": "sca_dba_readiness_pct",
+    "itar_ear_export_control": "export_control_readiness_pct",
+}
+
+
+def _v31_org_ok(org):
+    return isinstance(org, int) and not isinstance(org, bool)
+
+
+def _v31_summary(group, org):
+    """Return the auditor summary for one v31 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V31_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V31_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def v31_samgov_sbom_sca_itar_rollups(org_id=None):
+    """Live 27.7.0-beta.1 rollups for the caller's organization: SAM.gov UEI registration and subcontractor exclusion screenings with status counts, active exclusion hits, subcontract value, blocked or at-risk value and screening readiness; EO 14028 / OMB M-22-18 / NIST SP 800-218 SSDF and SBOM software products with status counts, open KEV and critical NVD CVEs, average SSDF practice share, contract value, at-risk contract value and SBOM / SSDF readiness; SCA and DBA wage determination contracts with status counts, labor headcount, annual labor value, back-wage liability, unclaimed price adjustments and SCA / DBA readiness; and ITAR / EAR export control programs with status counts, lapsed DDTC registrations, unlicensed deemed exports, open Voluntary Self-Disclosures, contract value, at-risk contract value and export control readiness; plus a combined block. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V31_MILESTONE,
+        "cert_pack_tier": "v31",
+    }
+    blocks = {}
+    for group, fields in V31_FIELDS.items():
+        summ = _v31_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in fields:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            elif kind == "num":
+                block[out_key] = _v30_num(summ, src_key, 100.0)
+            else:
+                block[out_key] = _v30_pct(summ, src_key)
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V31_TABLES[group]))
+        block["audit_endpoint"] = V31_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    readiness = [blocks[g][k] for g, k in V31_READINESS_KEYS.items()]
+    sca = blocks["sca_dba_wage_determination"]
+    out["combined"] = {
+        "total_v31_records": sum(blocks[g][k] for g, k in V31_TOTAL_KEYS.items()),
+        "total_at_risk_or_non_compliant_records": sum(
+            blocks[g]["at_risk_count"] + blocks[g]["non_compliant_count"] for g in V31_TOTAL_KEYS),
+        "combined_back_wage_and_price_adj_usd": round(
+            sca["total_back_wage_liability_usd"] + sca["total_unclaimed_price_adj_usd"], 2),
+        "combined_at_risk_portfolio_usd": round(
+            blocks["samgov_exclusion_screening"]["blocked_or_at_risk_value_usd"]
+            + blocks["eo14028_sbom_ssdf"]["at_risk_contract_value_usd"]
+            + blocks["itar_ear_export_control"]["at_risk_contract_value_usd"], 2),
+        "v31_pack_readiness_pct": round(sum(readiness) / len(readiness), 1) if readiness else 100.0,
+    }
+    out["frameworks_added"] = list(V31_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -5183,6 +5334,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v28 = v28_sam_far31_wawf_protest_lof_rollups(org_id)
     v29 = v29_los_cpsr_estimating_gsa_sec889_rollups(org_id)
     v30 = v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups(org_id)
+    v31 = v31_samgov_sbom_sca_itar_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -5249,6 +5401,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v28_milestone": V28_MILESTONE,
         "v29_milestone": V29_MILESTONE,
         "v30_milestone": V30_MILESTONE,
+        "v31_milestone": V31_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -5307,6 +5460,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v28_sam_far31_wawf_protest_lof_rollups": v28,
         "v29_los_cpsr_estimating_gsa_sec889_rollups": v29,
         "v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups": v30,
+        "v31_samgov_sbom_sca_itar_rollups": v31,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

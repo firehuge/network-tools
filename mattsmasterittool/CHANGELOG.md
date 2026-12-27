@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 27.6.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v31 and GovCon capture readiness auditor:**
+  - Added Certification Pack v31, rolling up the SAM.gov UEI and subcontractor exclusion screening, EO 14028 SBOM / SSDF, SCA / DBA wage determination and ITAR / EAR export control auditors, and refreshed the backlog, buyer overview and testing matrix docs.
+  - Added the Shipley capture gate review (Gate 0 - Gate 4), Black-Hat / Price-to-Win, teaming agreement and mutual NDA, and Pink / Red / Gold color-team proposal readiness auditor (GET /api/v1/contracts/govcon-capture-gate-color-team-audit), and wired its table into the 1,700-server / 1,800-combined posture landmark rollup.
+- **SBOM static analysis hardening and OSV.dev ecosystems:**
+  - Removed the remaining medium-severity static analysis findings in the SBOM module by replacing dynamically built SQL fragments with fixed queries and bound parameters.
+  - Expanded OSV.dev ecosystem mapping for Ubuntu 26.04 LTS, Debian 11 and 12, Maven, NuGet, RubyGems and Packagist.
+- **Enterprise Firewall Suite FWV163A-FWV163D (Milestone 163):**
+  - Added the live zero-key endoflife.date firewall OS firmware end-of-life and exposure auditor for PAN-OS, FortiOS, Cisco IOS-XE and OPNsense.
+  - Added the Nutanix Prism (9440), XCP-ng and OpenStack HCI FW auditor; the PingFederate (9031), ForgeRock and Authentik enterprise IAM FW auditor; and the Rancher (8443), Portainer and KubeSphere multi-cluster Kubernetes management FW auditor.
+  - Registered 1,004 modules.
+
 ## 27.5.0-beta.1 (2026-12-27)
 
 ### Highlights

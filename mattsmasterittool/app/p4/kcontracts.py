@@ -662,6 +662,7 @@ def migrate():
         ensure_govcon_eo14028_sbom_attestations_table()
         ensure_govcon_sca_dba_wage_audits_table()
         ensure_govcon_itar_ear_export_programs_table()
+        ensure_govcon_capture_gate_color_teams_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -58337,3 +58338,274 @@ def api_contracts_govcon_itar_ear_export_control_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_itar_ear_export_control_audit(
         org_id=org_id, control_regime=p.get("control_regime") or "", status=p.get("status") or ""))
+
+
+# ---------------- v26.80 GovCon Shipley capture gate review (Gate 0 - Gate 4), Black-Hat / Price-to-Win (PTW), Teaming Agreement / Mutual NDA and Color-Team (Pink / Red / Gold) proposal readiness auditor ----------------
+GOVCON_CAPTURE_GATE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_capture_gate_color_teams (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    pursuit_ref TEXT NOT NULL,
+    opportunity_name TEXT NOT NULL,
+    capture_gate TEXT NOT NULL DEFAULT 'gate_2_bid',
+    total_contract_value_usd REAL NOT NULL DEFAULT 0.0,
+    pwin_pct REAL NOT NULL DEFAULT 50.0,
+    bnp_budget_usd REAL NOT NULL DEFAULT 0.0,
+    bnp_spent_usd REAL NOT NULL DEFAULT 0.0,
+    teaming_agreements_signed INTEGER NOT NULL DEFAULT 1,
+    black_hat_complete INTEGER NOT NULL DEFAULT 1,
+    ptw_vs_igce_variance_pct REAL NOT NULL DEFAULT 0.0,
+    pink_team_complete INTEGER NOT NULL DEFAULT 1,
+    red_team_score_pct REAL NOT NULL DEFAULT 90.0,
+    gold_team_signed INTEGER NOT NULL DEFAULT 1,
+    rfp_due_date TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_capture_gate_color_teams_org_ref
+    ON k_govcon_capture_gate_color_teams (org_id, pursuit_ref);
+"""
+
+
+GOVCON_CAPTURE_GATES = ("gate_0_id", "gate_1_qualify", "gate_2_bid", "gate_3_proposal", "gate_4_submit")
+
+
+GOVCON_CAPTURE_BID_GATES = ("gate_2_bid", "gate_3_proposal", "gate_4_submit")
+
+
+GOVCON_CAPTURE_PROPOSAL_GATES = ("gate_3_proposal", "gate_4_submit")
+
+
+GOVCON_CAPTURE_STATUSES = ("ready", "at_risk", "blocked")
+
+
+GOVCON_CAPTURE_SEVERITY_ORDER = {"blocked": 0, "at_risk": 1, "ready": 2}
+
+
+GOVCON_CAPTURE_BLOCKED_FLAGS = (
+    "teaming_agreements_unsigned", "pink_team_incomplete", "red_team_score_below_80pct",
+    "gold_team_exec_signoff_missing", "ptw_above_igce_ceiling",
+)
+
+
+GOVCON_CAPTURE_AT_RISK_FLAGS = (
+    "black_hat_missing", "bnp_budget_overrun", "low_pwin_for_bid_gate", "rfp_due_within_14d_with_gaps",
+)
+
+
+GOVCON_CAPTURE_PTW_CEILING_PCT = 5.0
+
+
+GOVCON_CAPTURE_RED_TEAM_MIN_PCT = 80.0
+
+
+GOVCON_CAPTURE_LOW_PWIN_PCT = 35.0
+
+
+GOVCON_CAPTURE_RFP_SOON_DAYS = 14
+
+
+GOVCON_CAPTURE_METHODOLOGY_REFS = [
+    "Shipley Gate 0-4 Lifecycle", "Color-Team Reviews (Pink/Red/Gold)", "Black-Hat & Price-to-Win (PTW)",
+    "FAR 9.6 Contractor Team Arrangements", "B&P Cost Control (FAR 31.205-18)",
+]
+
+
+def ensure_govcon_capture_gate_color_teams_table() -> None:
+    """Create k_govcon_capture_gate_color_teams if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CAPTURE_GATE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _capture_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def build_govcon_capture_gate_color_team_audit(org_id=None, capture_gate: str = "", status: str = "") -> dict:
+    """Audit GovCon capture pursuits across the Shipley Gate 0 - Gate 4 lifecycle: unsigned teaming agreements or mutual NDAs, missing Black-Hat review, Price-to-Win more than 5 percent above the IGCE ceiling, incomplete Pink-Team review, Red-Team score below 80 percent, missing Gold-Team executive sign-off, B&P budget overrun, low PWin at the bid gate or later, and RFP due within 14 days with open gaps (FAR 9.6, FAR 31.205-18)."""
+    ensure_govcon_capture_gate_color_teams_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    gate_filter = _capture_norm(capture_gate)
+    if gate_filter not in GOVCON_CAPTURE_GATES:
+        gate_filter = ""
+    status_filter = _capture_norm(status)
+    if status_filter not in GOVCON_CAPTURE_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, pursuit_ref, opportunity_name, capture_gate, total_contract_value_usd, "
+            "pwin_pct, bnp_budget_usd, bnp_spent_usd, teaming_agreements_signed, black_hat_complete, "
+            "ptw_vs_igce_variance_pct, pink_team_complete, red_team_score_pct, gold_team_signed, rfp_due_date, "
+            "notes, created_at FROM k_govcon_capture_gate_color_teams WHERE org_id = ? ORDER BY pursuit_ref, id",
+            (org_filter,),
+        )
+
+    pursuits: list[dict] = []
+    for r in rows:
+        ref = str(r.get("pursuit_ref") or "").strip()
+        name = str(r.get("opportunity_name") or "").strip()
+        label = f"{ref} ({name})".strip()
+        gate = _capture_norm(r.get("capture_gate")) or "gate_2_bid"
+        tcv = _lof_float(r.get("total_contract_value_usd"))
+        pwin = _lof_float(r.get("pwin_pct"), 50.0)
+        bnp_budget = _lof_float(r.get("bnp_budget_usd"))
+        bnp_spent = _lof_float(r.get("bnp_spent_usd"))
+        teaming_ok = _ci_int(r.get("teaming_agreements_signed"), 1)
+        black_hat_ok = _ci_int(r.get("black_hat_complete"), 1)
+        ptw_var = _lof_float(r.get("ptw_vs_igce_variance_pct"))
+        pink_ok = _ci_int(r.get("pink_team_complete"), 1)
+        red_score = _lof_float(r.get("red_team_score_pct"), 90.0)
+        gold_ok = _ci_int(r.get("gold_team_signed"), 1)
+        due_raw = str(r.get("rfp_due_date") or "").strip()
+        due_d = _lof_date(due_raw)
+        days_to_due = (due_d - today).days if due_d is not None else None
+        bid_stage = gate in GOVCON_CAPTURE_BID_GATES
+        proposal_stage = gate in GOVCON_CAPTURE_PROPOSAL_GATES
+
+        flags = {
+            "teaming_agreements_unsigned": bool(bid_stage and teaming_ok == 0),
+            "black_hat_missing": bool(bid_stage and black_hat_ok == 0),
+            "ptw_above_igce_ceiling": bool(ptw_var > GOVCON_CAPTURE_PTW_CEILING_PCT),
+            "pink_team_incomplete": bool(proposal_stage and pink_ok == 0),
+            "red_team_score_below_80pct": bool(proposal_stage and red_score < GOVCON_CAPTURE_RED_TEAM_MIN_PCT),
+            "gold_team_exec_signoff_missing": bool(gate == "gate_4_submit" and gold_ok == 0),
+            "bnp_budget_overrun": bool(bnp_budget > 0 and bnp_spent > bnp_budget),
+            "low_pwin_for_bid_gate": bool(bid_stage and pwin < GOVCON_CAPTURE_LOW_PWIN_PCT),
+        }
+        flags["rfp_due_within_14d_with_gaps"] = bool(
+            days_to_due is not None and 0 <= days_to_due <= GOVCON_CAPTURE_RFP_SOON_DAYS
+            and any(flags.values()))
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, methodology_ref):
+            found.append({"code": flag, "severity": severity, "pursuit_ref": ref, "opportunity_name": name,
+                          "message": message, "methodology_ref": methodology_ref})
+
+        if flags["teaming_agreements_unsigned"]:
+            add("teaming_agreements_unsigned", "high",
+                f"{label}: key subcontractor teaming agreements or mutual NDAs are not all signed at {gate}",
+                "FAR 9.6 Contractor Team Arrangements")
+        if flags["black_hat_missing"]:
+            add("black_hat_missing", "medium",
+                f"{label}: competitive Black-Hat review is not complete at {gate}",
+                "Black-Hat & Price-to-Win (PTW)")
+        if flags["ptw_above_igce_ceiling"]:
+            add("ptw_above_igce_ceiling", "high",
+                f"{label}: Price-to-Win is {ptw_var:.1f} percent above the IGCE / PTW ceiling (limit 5.0 percent)",
+                "Black-Hat & Price-to-Win (PTW)")
+        if flags["pink_team_incomplete"]:
+            add("pink_team_incomplete", "high",
+                f"{label}: Pink-Team review is not complete at {gate}",
+                "Color-Team Reviews (Pink/Red/Gold)")
+        if flags["red_team_score_below_80pct"]:
+            add("red_team_score_below_80pct", "high",
+                f"{label}: independent Red-Team score is {red_score:.1f} percent (minimum 80.0 percent) at {gate}",
+                "Color-Team Reviews (Pink/Red/Gold)")
+        if flags["gold_team_exec_signoff_missing"]:
+            add("gold_team_exec_signoff_missing", "high",
+                f"{label}: Gold-Team executive sign-off is missing at {gate}",
+                "Color-Team Reviews (Pink/Red/Gold)")
+        if flags["bnp_budget_overrun"]:
+            add("bnp_budget_overrun", "medium",
+                f"{label}: B&P spend {bnp_spent:.2f} USD exceeds the B&P budget {bnp_budget:.2f} USD",
+                "B&P Cost Control (FAR 31.205-18)")
+        if flags["low_pwin_for_bid_gate"]:
+            add("low_pwin_for_bid_gate", "medium",
+                f"{label}: probability of win is {pwin:.1f} percent (below 35.0 percent) at {gate}",
+                "Shipley Gate 0-4 Lifecycle")
+        if flags["rfp_due_within_14d_with_gaps"]:
+            add("rfp_due_within_14d_with_gaps", "medium",
+                f"{label}: RFP is due {due_raw} (in {days_to_due} day(s)) with open capture or proposal gaps",
+                "Shipley Gate 0-4 Lifecycle")
+
+        if any(flags[k] for k in GOVCON_CAPTURE_BLOCKED_FLAGS):
+            state = "blocked"
+        elif any(flags[k] for k in GOVCON_CAPTURE_AT_RISK_FLAGS):
+            state = "at_risk"
+        else:
+            state = "ready"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "pursuit_ref": ref,
+            "opportunity_name": name,
+            "capture_gate": gate,
+            "total_contract_value_usd": tcv,
+            "pwin_pct": pwin,
+            "pwin_weighted_tcv_usd": round(tcv * pwin / 100.0, 2),
+            "bnp_budget_usd": bnp_budget,
+            "bnp_spent_usd": bnp_spent,
+            "teaming_agreements_signed": teaming_ok,
+            "black_hat_complete": black_hat_ok,
+            "ptw_vs_igce_variance_pct": ptw_var,
+            "pink_team_complete": pink_ok,
+            "red_team_score_pct": red_score,
+            "gold_team_signed": gold_ok,
+            "rfp_due_date": due_raw or None,
+            "days_to_rfp_due": days_to_due,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        pursuits.append(item)
+
+    if gate_filter:
+        pursuits = [x for x in pursuits if x["capture_gate"] == gate_filter]
+    if status_filter:
+        pursuits = [x for x in pursuits if x["status"] == status_filter]
+    pursuits.sort(key=lambda x: (GOVCON_CAPTURE_SEVERITY_ORDER[x["status"]], x["pursuit_ref"], x["id"]))
+
+    findings = [f for x in pursuits for f in x["findings"]]
+    n = len(pursuits)
+    ready_n = sum(1 for x in pursuits if x["status"] == "ready")
+    summary = {
+        "total_pursuits": n,
+        "ready_count": ready_n,
+        "at_risk_count": sum(1 for x in pursuits if x["status"] == "at_risk"),
+        "blocked_count": sum(1 for x in pursuits if x["status"] == "blocked"),
+        "total_pipeline_tcv_usd": round(sum(x["total_contract_value_usd"] for x in pursuits), 2),
+        "pwin_weighted_tcv_usd": round(
+            sum(x["total_contract_value_usd"] * x["pwin_pct"] / 100.0 for x in pursuits), 2),
+        "at_risk_or_blocked_tcv_usd": round(
+            sum(x["total_contract_value_usd"] for x in pursuits if x["status"] != "ready"), 2),
+        "total_bnp_budget_usd": round(sum(x["bnp_budget_usd"] for x in pursuits), 2),
+        "total_bnp_spent_usd": round(sum(x["bnp_spent_usd"] for x in pursuits), 2),
+        "bnp_overrun_count": sum(1 for x in pursuits if x["bnp_budget_overrun"]),
+        "avg_pwin_pct": round(sum(x["pwin_pct"] for x in pursuits) / n, 2) if n else 0.0,
+        "avg_red_team_score_pct": round(sum(x["red_team_score_pct"] for x in pursuits) / n, 2) if n else 100.0,
+        "capture_readiness_pct": round(ready_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"capture_gate": gate_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "pursuits": pursuits,
+        "findings": findings,
+        "methodology_refs": list(GOVCON_CAPTURE_METHODOLOGY_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-capture-gate-color-team-audit")
+def api_contracts_govcon_capture_gate_color_team_audit(request: Request):
+    tok = apiq.authenticate(request, "proposals:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_capture_gate_color_team_audit(
+        org_id=org_id, capture_gate=p.get("capture_gate") or "", status=p.get("status") or ""))

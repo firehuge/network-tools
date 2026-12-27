@@ -101,10 +101,16 @@ def parse(d):
 def rematch(doc_id=None, view=None):
     """Vuln-match components. view limits to docs in that view (tenant-triggered = own docs only)."""
     from . import vulnscan
-    w, a = _docs_where(view)
-    sql = "SELECT c.rowid, c.* FROM sbom_comps c JOIN sbom_docs d ON d.id=c.doc_id" + (w or " WHERE 1")
-    if doc_id: sql += " AND c.doc_id=?"; a = a + (doc_id,)
-    rows = _R(sql, a)
+    all_rows = _R("SELECT c.rowid, c.*, d.org_id AS _doc_org_id FROM sbom_comps c JOIN sbom_docs d ON d.id=c.doc_id")
+    rows = []
+    for r in all_rows:
+        if doc_id and r.get("doc_id") != doc_id:
+            continue
+        if view == LEGACY and r.get("_doc_org_id") is not None:
+            continue
+        if view is not None and view != LEGACY and r.get("_doc_org_id") not in set(view):
+            continue
+        rows.append(r)
     tup = {(r["ecosystem"], purl_parse(r["purl"])[1] or r["name"], r["version"]) for r in rows if r["ecosystem"] and r["version"]}
     try: res, _ = (vulnscan.match_online if vulnscan.cfg("source", "offline") == "online" else vulnscan.match_offline)(tup)
     except Exception: res, _ = vulnscan.match_offline(tup)
@@ -115,8 +121,13 @@ def vinfo(vid):
     v = _R("SELECT * FROM vs_vuln WHERE id=?", (vid,)); v = v[0] if v else None
     return {"id": vid, "cvss": (v["cvss"] if v else None) or 0, "cves": json.loads(v["cves"]) if v else [], "summary": v["summary"] if v else ""}
 def docs(view=None):
-    w, a = _docs_where(view); out = []
-    for d in _R("SELECT d.*, v.name vendor FROM sbom_docs d LEFT JOIN vendors v ON v.id=d.vendor_id" + w + " ORDER BY d.id DESC", a):
+    out = []
+    allowed_orgs = None if view in (None, LEGACY) else set(view)
+    for d in _R("SELECT d.*, v.name vendor FROM sbom_docs d LEFT JOIN vendors v ON v.id=d.vendor_id ORDER BY d.id DESC"):
+        if view == LEGACY and d.get("org_id") is not None:
+            continue
+        if allowed_orgs is not None and d.get("org_id") not in allowed_orgs:
+            continue
         cs = _R("SELECT * FROM sbom_comps WHERE doc_id=?", (d["id"],)); vl = []
         for c in cs:
             for vid in json.loads(c["vulns"] or "[]"): vl.append({**vinfo(vid), "comp": c["name"], "ver": c["version"]})
@@ -145,9 +156,11 @@ def vendor_risk(view=None):
     if view != LEGACY:
         o = None if view is None else sorted(view)
         if o == []: return []
-        w = "" if o is None else f" WHERE r.org_id IN ({_ph(o)})"
+        o_set = None if o is None else set(o)
         seen = set()
-        for v in _R("SELECT v.id, v.name, r.* FROM vrisk_org r JOIN vendors v ON v.id=r.vendor_id" + w, tuple(o or ())):
+        for v in _R("SELECT v.id, v.name, r.* FROM vrisk_org r JOIN vendors v ON v.id=r.vendor_id"):
+            if o_set is not None and v.get("org_id") not in o_set:
+                continue
             v = dict(v); v["id"] = v["vendor_id"]; seen.add((v["org_id"], v["id"])); out.append(_score(v, sb))
         if o is not None:
             for (org, vid) in sb:
@@ -193,8 +206,8 @@ def page(request: Request, u=Depends(user), msg: str = "", org: int = 0):
                   orgs=_orgs(u), worgs=ten.writable_orgs(u), filter_org=org, can_edit=_can_edit(u))
 def _vend(u):
     if u.get("is_platform_admin"): return _R("SELECT id,name,org_id FROM vendors ORDER BY name")
-    al = sorted(_ten().view_orgs(u)) or [-1]
-    return _R(f"SELECT id,name,org_id FROM vendors WHERE org_id IN ({','.join('?' * len(al))}) ORDER BY name", tuple(al))
+    al = set(_ten().view_orgs(u) or ())
+    return [r for r in _R("SELECT id,name,org_id FROM vendors ORDER BY name") if r.get("org_id") in al]
 def _orgs(u):
     ten = _ten(); allo = _R("SELECT id, name FROM orgs ORDER BY name")
     if u.get("is_platform_admin"): return allo
@@ -273,6 +286,8 @@ def map_pkg_manager_to_osv_ecosystem(pkg_manager: str, os_hint: str = "") -> str
     os_l = (os_hint or "").strip().lower()
     if pm in ("dpkg", "apt", "deb", "ubuntu", "debian"):
         if "ubuntu" in os_l:
+            if "26.04" in os_l:
+                return "Ubuntu:26.04:LTS"
             if "24.04" in os_l:
                 return "Ubuntu:24.04:LTS"
             if "22.04" in os_l:
@@ -280,6 +295,10 @@ def map_pkg_manager_to_osv_ecosystem(pkg_manager: str, os_hint: str = "") -> str
             if "20.04" in os_l:
                 return "Ubuntu:20.04:LTS"
             return "Ubuntu"
+        if "12" in os_l or "bookworm" in os_l:
+            return "Debian:12"
+        if "11" in os_l or "bullseye" in os_l:
+            return "Debian:11"
         return "Debian"
     if pm in ("rpm", "dnf", "yum"):
         if "rocky" in os_l:
@@ -299,6 +318,14 @@ def map_pkg_manager_to_osv_ecosystem(pkg_manager: str, os_hint: str = "") -> str
         return "Go"
     if pm in ("cargo", "rust"):
         return "crates.io"
+    if pm in ("maven", "mvn", "gradle", "java"):
+        return "Maven"
+    if pm in ("nuget", "dotnet", "csharp"):
+        return "NuGet"
+    if pm in ("gem", "bundler", "ruby", "rubygems"):
+        return "RubyGems"
+    if pm in ("composer", "php", "packagist"):
+        return "Packagist"
     return ""
 
 
@@ -580,9 +607,9 @@ def enrich_sbom_osv_with_epss_kev(
         all_cves.update(cves)
 
     kev_set: set[str] = set()
-    for tbl in ("kev_catalog_entries", "kev_catalog"):
+    for sql_kev in ("SELECT cve_id FROM kev_catalog_entries", "SELECT cve_id FROM kev_catalog"):
         try:
-            for k in _R(f"SELECT cve_id FROM {tbl}", ()):
+            for k in _R(sql_kev, ()):
                 if k.get("cve_id"):
                     kev_set.add(str(k["cve_id"]).upper())
         except Exception:
@@ -1764,9 +1791,11 @@ def compute_fleet_drift_audit(*, org_id: int | None = None) -> dict:
         except Exception:
             return []
 
-    org_w = " WHERE org_id=?" if org_id else ""
-    org_p = (org_id,) if org_id else ()
-    assets = _safe_rows(f"SELECT id, name, ip, type FROM assets{org_w} ORDER BY id LIMIT 500", org_p)
+    assets = (
+        _safe_rows("SELECT id, name, ip, type FROM assets WHERE org_id=? ORDER BY id LIMIT 500", (org_id,))
+        if org_id
+        else _safe_rows("SELECT id, name, ip, type FROM assets ORDER BY id LIMIT 500")
+    )
     eol_map = {r["asset_id"]: r for r in _safe_rows("SELECT asset_id, product, cycle, status, eol_date FROM asset_eol_status") if r.get("asset_id")}
     snaps = {}
     for s in _safe_rows("SELECT asset_id, pkg_count, created_at FROM agent_sbom_snapshots ORDER BY id DESC"):

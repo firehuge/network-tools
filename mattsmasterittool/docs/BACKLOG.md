@@ -14,6 +14,7 @@ Status key: **Done** · **In progress** · **Queued** · **On hold**
 | `27.0.0-beta.1` Ed25519-Signed Landmark | Server `v2590` 1,700 Server / 1,800 Combined Posture landmark, Firewall `v2670` (API contract fixes + FWV157A-FWV157D), Admin `v2540`-`v2560` GovCon auditors; Ed25519-signed GitHub prerelease | **In progress** |
 | `27.5.0-beta.1` Certification Pack v29 | Admin `v2570`: `v29_milestone = 27.5.0-beta.1` with live `v29_los_cpsr_estimating_gsa_sec889_rollups` for `v2520` FAR 52.219-14 limitations on subcontracting, `v2530` DFARS 252.244-7001 CPSR, `v2540` DFARS 252.215-7002 estimating system, `v2550` GSA MAS PRC / IFF / TDR and `v2560` Section 889 / FASCSA, plus this backlog and the 4 Buyer GTM docs refresh | **Done** |
 | `27.6.0-beta.1` Certification Pack v30 | Admin `v2620`: `v30_milestone = 27.6.0-beta.1` with live `v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups` for `v2580` live zero-key federal data feeds, `v2590` DFARS 252.242-7004 MMAS, `v2600` CMMC 2.0 (32 CFR Part 170) SPRS / POA&M and NIST SP 800-171 Rev 3 organization-defined parameters, and `v2610` FedRAMP 20x KSI / ConMon / machine-readable OSCAL, plus this backlog refresh and the 4 Buyer GTM docs refresh | **Done** |
+| `27.7.0-beta.1` Certification Pack v31 | Admin `v2670`: `v31_milestone = 27.7.0-beta.1` with live `v31_samgov_sbom_sca_itar_rollups` for `v2630` SAM.gov UEI registration and FAR 9.405 / FAR 52.209-6 subcontractor exclusion screening (live SAM.gov HTTP 200), `v2640` EO 14028 / OMB M-22-18 / NIST SP 800-218 SSDF and SBOM with NVD 2.0 (live NVD 2.0 HTTP 200), `v2650` SCA / DBA wage determination, H&W fringe and certified payroll, and `v2660` ITAR / EAR DDTC, TCP, deemed export and TAA / MLA export control, plus this backlog refresh and the Buyer GTM and Testing Matrix docs refresh | **Done** |
 
 Public demo: the public MMIT demo host still serves `26.5.0-beta.1`; refresh is planned with the `27.0.0-beta.1` landmark.
 
@@ -30,12 +31,12 @@ Admin `v2580` shipped the GovCon Live Zero-Key Federal Data Feed Sync & Currency
 
 | Source | Use | Status |
 |---|---|---|
-| SAM.gov Exclusions v4 and Entities v3 | FAR 9.4 debarment and SAM registration checks | **Queued** |
+| SAM.gov Exclusions v4 and Entities v3 | FAR 9.4 debarment and SAM registration checks | **Done** (Admin `v2630`, live SAM.gov HTTP 200) |
 | USAspending v2 | Federal award and past-performance intel | **Done** (Admin `v2580`) |
 | eCFR v1 | Clause text currency for FAR / DFARS auditors | **Done** (Admin `v2580`) |
 | Federal Register v1 | Rule change watch for compliance baselines | **Done** (Admin `v2580`) |
 | CISA KEV | Known exploited vulnerability remediation SLAs and EDL feeds | **Done** (Admin `v2580`) |
-| NVD 2.0 | CVE detail enrichment | **Queued** |
+| NVD 2.0 | CVE detail enrichment | **Done** (Admin `v2640`, live NVD 2.0 HTTP 200) |
 | FIRST EPSS v1 | Exploit probability scoring | **Done** (Admin `v2580`) |
 
 ### 2.2 Additional GovCon & enterprise modules
@@ -45,12 +46,15 @@ Admin `v2580` shipped the GovCon Live Zero-Key Federal Data Feed Sync & Currency
   - Admin `v2600` CMMC 2.0 (32 CFR Part 170) SPRS score, POA&M closeout, annual affirmation and NIST SP 800-171 Rev 3 organization-defined parameter auditor. **Done**
   - Admin `v2610` FedRAMP 20x KSI, monthly ConMon, remediation SLAs, significant change requests and machine-readable OSCAL package auditor. **Done**
   - Admin `v2620` Certification Pack v30 (`v30_milestone = 27.6.0-beta.1`) rolling up `v2580`-`v2610`. **Done**
+  - Admin `v2630` SAM.gov UEI registration currency (FAR 52.204-7 / FAR 52.204-13) and subcontractor exclusion / debarment screening (FAR 9.405 / FAR 52.209-6) auditor, with live SAM.gov Entities v3 and Exclusions v4 HTTP 200 proof. **Done**
+  - Admin `v2640` EO 14028 Sec 4 / OMB M-22-18 and M-23-16 / NIST SP 800-218 SSDF secure software self-attestation, SPDX / CycloneDX SBOM minimum elements and NVD 2.0 software supply-chain auditor, with live NVD 2.0 HTTP 200 proof. **Done**
+  - Admin `v2650` SCA (FAR 52.222-41) and DBA (FAR 52.222-6) wage determination, H&W fringe benefit, SF 1444 conformance, WH-347 certified payroll and FAR 52.222-43 price-adjustment auditor. **Done**
+  - Admin `v2660` ITAR (22 CFR Parts 120-130) and EAR (15 CFR Parts 730-774) DDTC registration, Technology Control Plan, foreign-person deemed export, TAA / MLA and BIS license, Part 130 disclosure and Voluntary Self-Disclosure auditor. **Done**
+  - Admin `v2670` Certification Pack v31 (`v31_milestone = 27.7.0-beta.1`) rolling up `v2630`-`v2660`. **Done**
   - Server `v2600` `1.6.0` to `27.x` upgrade migration safety gate (supports GA gate G1). **Done**
 - Remaining free-work swarm candidates:
-  - SAM.gov Exclusions v4 / Entities v3 zero-key feed sync for FAR 9.4 debarment and SAM registration checks. **Queued**
-  - NVD 2.0 CVE detail enrichment feed. **Queued**
-  - Next GovCon auditor wave after Certification Pack v30 (for example SAM.gov responsibility follow-ups, subcontract flowdown checks and clause currency drift from the live federal feeds). **Queued**
-  - Certification Pack v31 rollup once the next GovCon wave lands. **Queued**
+  - Next GovCon auditor wave after Certification Pack v31 (for example SAM.gov responsibility follow-ups, subcontract flowdown checks and clause currency drift from the live federal feeds). **Queued**
+  - Certification Pack v32 rollup once the next GovCon wave lands. **Queued**
 - Server posture waves beyond the 1,700 Server / 1,800 Combined landmark. **Queued**
 - Firewall enterprise protocol suites after FWV157. **Queued**
 - Rich demo seed data for every new module. **In progress**
