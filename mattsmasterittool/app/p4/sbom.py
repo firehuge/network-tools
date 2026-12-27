@@ -6478,3 +6478,159 @@ def audit_linux_server_kernel_currency(
         "grade": grade,
         "findings": findings,
     }
+
+
+_UBUNTU_META_RELEASE_LTS_URL = "https://changelogs.ubuntu.com/meta-release-lts"
+_UBUNTU_META_MAX_BYTES = 128 * 1024  # 128 KiB bounded read
+
+
+def _parse_ubuntu_ver(ver: str) -> tuple[int, int, int]:
+    """Parse an Ubuntu LTS version string (e.g. '24.04.5 LTS' or '26.04') into (year, month, point)."""
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", str(ver or ""))[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_ubuntu_lts_meta_releases(
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch Canonical's official Ubuntu LTS meta-release feed (zero-key, SSRF-locked, 128 KiB)."""
+    url = _UBUNTU_META_RELEASE_LTS_URL
+    if http_get is not None:
+        raw_text = str(http_get(url))
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"User-Agent": "MMIT-UbuntuLtsAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _UBUNTU_META_MAX_BYTES + 1]
+        if len(body) > _UBUNTU_META_MAX_BYTES:
+            raise ValueError("Ubuntu meta-release-lts response exceeded 128 KiB safety cap")
+        raw_text = body.decode("utf-8", errors="replace")
+
+    supported_lts: dict[str, dict] = {}
+    eol_lts: list[str] = []
+    total_stanzas = 0
+
+    for block in raw_text.split("\n\n"):
+        block = block.strip()
+        if not block:
+            continue
+        kv: dict[str, str] = {}
+        for line in block.splitlines():
+            if ":" in line:
+                k, v = line.split(":", 1)
+                kv[k.strip().lower()] = v.strip()
+        ver_raw = kv.get("version") or ""
+        if not ver_raw:
+            continue
+        total_stanzas += 1
+        yr, mo, _ = _parse_ubuntu_ver(ver_raw)
+        series = f"{yr:02d}.{mo:02d}"
+        is_supported = kv.get("supported") == "1"
+        if is_supported:
+            supported_lts[series] = {
+                "series": series,
+                "dist": kv.get("dist") or "",
+                "name": kv.get("name") or "",
+                "version": ver_raw,
+            }
+        else:
+            if series not in eol_lts:
+                eol_lts.append(series)
+
+    if not total_stanzas:
+        raise ValueError("Unexpected Ubuntu meta-release-lts payload")
+
+    supported_series = sorted(supported_lts.keys(), key=_parse_ubuntu_ver, reverse=True)
+    return {
+        "latest_lts_series": supported_series[0] if supported_series else "",
+        "supported_lts_series": supported_series,
+        "supported_lts": supported_lts,
+        "eol_lts_series": sorted(eol_lts, key=_parse_ubuntu_ver, reverse=True),
+        "total_stanzas": total_stanzas,
+        "source_url": url,
+    }
+
+
+def audit_ubuntu_lts_server_fleet_lifecycle(
+    servers: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit Ubuntu server fleets against Canonical's official meta-release-lts support table."""
+    meta = (fetcher or fetch_ubuntu_lts_meta_releases)()
+    supported_map: dict[str, dict] = dict(meta.get("supported_lts") or {})
+    supported_series = list(meta.get("supported_lts_series") or sorted(supported_map.keys(), reverse=True))
+    supported_set = set(supported_series)
+    latest_series = str(meta.get("latest_lts_series") or (supported_series[0] if supported_series else ""))
+    findings: list[dict] = []
+
+    for item in servers or []:
+        host = str(item.get("host") or "unknown-ubuntu-server")
+        ver = str(item.get("version") or "").strip()
+        if not ver:
+            continue
+        yr, mo, pt = _parse_ubuntu_ver(ver)
+        series = f"{yr:02d}.{mo:02d}"
+        if mo != 4 or yr % 2 != 0:
+            findings.append({
+                "severity": "high",
+                "type": "non_lts_ubuntu_release_on_server",
+                "host": host,
+                "installed_version": ver,
+                "series": series,
+            })
+            continue
+        if supported_set and series not in supported_set:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_ubuntu_lts_release_deployed",
+                "host": host,
+                "installed_version": ver,
+                "series": series,
+                "supported_lts_series": supported_series,
+            })
+            continue
+        # Check point release lag within the supported LTS series
+        series_info = supported_map.get(series) or {}
+        target_ver = str(series_info.get("version") or "")
+        if target_ver and _parse_ubuntu_ver(ver) < _parse_ubuntu_ver(target_ver):
+            findings.append({
+                "severity": "medium",
+                "type": "outdated_ubuntu_lts_point_release",
+                "host": host,
+                "installed_version": ver,
+                "latest_point_release": target_ver,
+            })
+        elif latest_series and _parse_ubuntu_ver(series) < _parse_ubuntu_ver(latest_series):
+            findings.append({
+                "severity": "medium",
+                "type": "older_supported_ubuntu_lts_series",
+                "host": host,
+                "installed_version": ver,
+                "latest_lts_series": latest_series,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.ubuntu_lts_metarelease.v1",
+        "servers_audited": len(servers or []),
+        "latest_lts_series": latest_series,
+        "supported_lts_series": supported_series,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

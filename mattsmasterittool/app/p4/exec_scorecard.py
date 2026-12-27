@@ -9083,6 +9083,144 @@ def v57_cti_cui_mesh_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V58_MILESTONE = "33.2.0-beta.1"
+V58_FRAMEWORKS_ADDED = [
+    "NIST SP 800-81-2 and CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience programs: DNSSEC ECDSA P-256 / RSA-SHA256 zone signing with parent DS chain published and NSEC3 opt-out hardened, recursive resolvers enforcing strict DNSSEC signature checks (SERVFAIL on bogus) and QNAME minimization, response policy zones (RPZ) protective DNS sinkholing and restricted TSIG-signed AXFR/IXFR zone transfers, multi-provider anycast authoritative DNS resilience, registrar-lock / registry-lock and DoT/DoH encrypted transport, automated DNSSEC RRSIG expiry, DS-record chain and zone-transfer ACL sweep current, and KSK/ZSK rollover ceremony and secondary-DNS failover drill current",
+    "FIPS 201-3 and NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge programs: FIPS 201-3 identity-proofing (IAL3) and hardware smart-card keypair issuance with PIN-protected private key non-exportability, real-time OCSP/CRL revocation checking and Federal PKI bridge CA path verification at workstation/VPN/PACS login, strict PIV/CAC hardware-credential enforcement for privileged and logical access with zero password-only fallback, automated offboarding / termination credential revocation within 24 hours and physical badge-to-logical-access sync, active PIV/CAC certificate-expiry, CRL/OCSP responder health and orphan-badge sweep current, and Federal PKI bridge cross-certification trust-store and PACS reader compliance review current",
+    "NIST SP 800-189 and MANRS BGP route-origin validation (RPKI/ROA) and autonomous system peering security programs: RPKI route origin authorizations (ROAs) published with exact maxLength across all announced IPv4/IPv6 prefixes, strict RPKI-to-Router (RTR) route origin checks (ROV) dropping Invalid prefixes on all eBGP borders, strict IRR prefix-list filtering, max-prefix session limits, bogon/Martian drops and BCP 38 anti-spoofing uRPF, TCP-AO / GTSM (TTL security) session protection, PeeringDB/IRR contact hygiene and real-time BGP hijack/route-leak alerting, automated RPKI ROA-to-RIB parity, RTR cache health and prefix-filter drift sweep current, and BGP route-leak / hijack response tabletop and upstream transit failover drill current",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V58_TABLES = {
+    "nist80081_dnssec_resilience": "k_govcon_nist80081_dnssec_resilience_audits",
+    "fips201_nist80073_piv_cac": "k_govcon_fips201_nist80073_piv_cac_audits",
+    "nist800189_manrs_bgp_rpki": "k_govcon_nist800189_manrs_bgp_rpki_audits",
+}
+V58_BUILDERS = {
+    "nist80081_dnssec_resilience": "build_govcon_nist80081_dnssec_resilience_audit",
+    "fips201_nist80073_piv_cac": "build_govcon_fips201_nist80073_piv_cac_audit",
+    "nist800189_manrs_bgp_rpki": "build_govcon_nist800189_manrs_bgp_rpki_audit",
+}
+V58_AUDIT_ENDPOINTS = {
+    "nist80081_dnssec_resilience": "/api/v1/contracts/govcon-nist80081-dnssec-resilience-audit",
+    "fips201_nist80073_piv_cac": "/api/v1/contracts/govcon-fips201-nist80073-piv-cac-audit",
+    "nist800189_manrs_bgp_rpki": "/api/v1/contracts/govcon-nist800189-manrs-bgp-rpki-audit",
+}
+# (output key, summary key, kind) per register. The v3770-v3790 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V58_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V58_CONTROL_PREFIXES = {
+    "nist80081_dnssec_resilience": "DNS-",
+    "fips201_nist80073_piv_cac": "PIV-",
+    "nist800189_manrs_bgp_rpki": "BGP-",
+}
+
+
+def _v58_summary(group, org):
+    """Return the auditor summary for one v58 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V58_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V58_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v58_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v58_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v58_dnssec_piv_bgp_rollups(org_id=None):
+    """Live 33.2.0-beta.1 rollups for the caller's organization: NIST SP 800-81-2 and CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; FIPS 201-3 and NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-189 and MANRS BGP route-origin validation (RPKI/ROA) and autonomous system peering security programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v58_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V58_MILESTONE,
+        "cert_pack_tier": "v58",
+    }
+    blocks = {}
+    for group in V58_TABLES:
+        summ = _v58_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V58_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3770-v3790 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v58_control_counts(summ, V58_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V58_TABLES[group]))
+        block["audit_endpoint"] = V58_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V58_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V58_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v58_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V58_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V58_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V58_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V58_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v58_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V58_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V58_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -9153,6 +9291,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v55 = v55_physical_mdm_firmware_rollups(org_id)
     v56 = v56_tls_forensics_keymgmt_rollups(org_id)
     v57 = v57_cti_cui_mesh_rollups(org_id)
+    v58 = v58_dnssec_piv_bgp_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -9246,6 +9385,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v55_milestone": V55_MILESTONE,
         "v56_milestone": V56_MILESTONE,
         "v57_milestone": V57_MILESTONE,
+        "v58_milestone": V58_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -9331,6 +9471,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v55_physical_mdm_firmware_rollups": v55,
         "v56_tls_forensics_keymgmt_rollups": v56,
         "v57_cti_cui_mesh_rollups": v57,
+        "v58_dnssec_piv_bgp_rollups": v58,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -10006,7 +10147,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56 and v57 rollups in the Markdown export (v57 follows v56).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57 and v58 rollups in the Markdown export (v58 follows v57).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -10058,6 +10199,11 @@ def render_certification_pack_markdown(rep):
          (("nist800150_stix_taxii_cti", "NIST SP 800-150 / OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, ISAC exchange and IOC ingestion readiness"),
           ("nist800172_enhanced_cui_apt", "NIST SP 800-172 enhanced security requirements for protecting high-value CUI and APT-resilient enclaves"),
           ("nist800204_servicemesh_mtls", "NIST SP 800-204 microservices, service-mesh mTLS and east-west workload authorization"))),
+        ("v58", "v58_dnssec_piv_bgp_rollups",
+         "NIST SP 800-81-2 / CISA BOD 18-01 DNSSEC, RPZ & Authoritative DNS Resilience, FIPS 201-3 / NIST SP 800-73 PIV/CAC Hardware Credential Lifecycle & NIST SP 800-189 / MANRS BGP RPKI/ROA Peering Security Rollup",
+         (("nist80081_dnssec_resilience", "NIST SP 800-81-2 / CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience"),
+          ("fips201_nist80073_piv_cac", "FIPS 201-3 / NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge"),
+          ("nist800189_manrs_bgp_rpki", "NIST SP 800-189 / MANRS BGP route-origin validation (RPKI/ROA) and autonomous system peering security"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

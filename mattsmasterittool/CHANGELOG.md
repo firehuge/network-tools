@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [33.5.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon BGP RPKI/ROA and peering security auditor:**
+  - Added the NIST SP 800-189 and MANRS BGP route-origin validation (RPKI/ROA) and AS peering security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v58 and buyer docs refresh:**
+  - Added Certification Pack v58 DNSSEC, PIV/CAC and BGP RPKI/ROA rollups and refreshed executive, capture-to-delivery, battlecard and backlog docs.
+- **Server Canonical Ubuntu LTS lifecycle auditing:**
+  - Added live, keyless Canonical Ubuntu `meta-release-lts` server fleet lifecycle auditing flagging non-LTS interim releases, EOL LTS series, point-release lag and older LTS series.
+- **Firewall auditors:**
+  - Added FWV215A-FWV215D: live Cloudflare DoH MX and DNSSEC hygiene, Tanium / Jamf Pro / Kandji MDM relay, Forescout / Armis / Claroty / Nozomi OT-IoT NAC and passive-sensor, and Vectra AI / Darktrace / ExtraHop NDR sensor firewall auditors.
+
 ## [33.4.0-beta.1] - 2026-12-27
 
 ### Highlights

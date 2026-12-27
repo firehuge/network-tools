@@ -742,6 +742,7 @@ def migrate():
         ensure_govcon_nist800204_servicemesh_mtls_audits_table()
         ensure_govcon_nist80081_dnssec_resilience_audits_table()
         ensure_govcon_fips201_nist80073_piv_cac_audits_table()
+        ensure_govcon_nist800189_manrs_bgp_rpki_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -87559,5 +87560,413 @@ def api_contracts_govcon_fips201_nist80073_piv_cac_audit(request: Request):
             render_govcon_fips201_nist80073_piv_cac_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-fips201-nist80073-piv-cac-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v37.90 GovCon / Enterprise NIST SP 800-189 and MANRS BGP route-origin checks (RPKI/ROA) and autonomous system peering security auditor ----------------
+GOVCON_NIST800189_MANRS_BGP_RPKI_TABLE = "k_govcon_nist800189_manrs_bgp_rpki_audits"
+
+
+GOVCON_NIST800189_MANRS_BGP_RPKI_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800189_manrs_bgp_rpki_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    peering_system_name TEXT,
+    peering_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    rpki_roa_published_exact_maxlength_all_announced_ipv4_ipv6_prefixes_enforced INTEGER DEFAULT 1,
+    strict_rpki_to_router_rtr_route_origin_checks_dropping_invalid_prefixes_all_ebgp_borders_enforced INTEGER DEFAULT 1,
+    strict_irr_prefix_list_filtering_max_prefix_session_limits_bogon_martian_drops_bcp38_anti_spoofing_urpf_enforced INTEGER DEFAULT 1,
+    tcp_ao_gtsm_ttl_security_session_protection_peeringdb_irr_contact_hygiene_realtime_bgp_hijack_route_leak_alerting_enforced INTEGER DEFAULT 1,
+    announced_prefix_count REAL NOT NULL DEFAULT 0,
+    open_rpki_roa_gap_count REAL NOT NULL DEFAULT 0,
+    last_automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep_date TEXT,
+    last_bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800189_manrs_bgp_rpki_audits_org_key
+    ON k_govcon_nist800189_manrs_bgp_rpki_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800189_MANRS_BGP_RPKI_TIERS = (
+    "federal_internet_edge_ebgp_border", "ixp_peering_and_route_server_edge",
+    "cloud_direct_connect_and_expressroute_asn", "enterprise_multi_homed_transit_border",
+    "defense_wan_and_dmz_bgp_core",
+)
+
+
+GOVCON_NIST800189_MANRS_BGP_RPKI_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800189_MANRS_BGP_RPKI_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800189_MANRS_BGP_RPKI_PARITY_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800189_MANRS_BGP_RPKI_FAILOVER_DRILL_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800189_MANRS_BGP_RPKI_CONTROLS = (
+    ("BGP-C01", "RPKI Route Origin Authorizations (ROAs) Published with Exact maxLength across All Announced IPv4/IPv6 Prefixes",
+     "NIST SP 800-189 / MANRS"),
+    ("BGP-C02", "Strict RPKI-to-Router (RTR) Route Origin Checks (ROV) Dropping Invalid Prefixes on All eBGP Borders",
+     "NIST SP 800-189 / RFC 6811"),
+    ("BGP-C03", "Strict IRR Prefix-List Filtering, max-prefix Session Limits, Bogon/Martian Drops and BCP 38 Anti-Spoofing uRPF",
+     "MANRS / NIST SP 800-189"),
+    ("BGP-C04", "TCP-AO / GTSM (TTL Security) Session Protection, PeeringDB/IRR Contact Hygiene and Real-Time BGP Hijack/Route-Leak Alerting",
+     "NIST SP 800-189 / MANRS"),
+    ("BGP-C05", "Automated RPKI ROA-to-RIB Parity, RTR Cache Health and Prefix-Filter Drift Sweep Current (30 Days or Less)",
+     "NIST SP 800-189 / MANRS"),
+    ("BGP-C06", "BGP Route-Leak / Hijack Response Tabletop and Upstream Transit Failover Drill Current (90 Days or Less)",
+     "NIST SP 800-189 / MANRS"),
+)
+
+GOVCON_NIST800189_MANRS_BGP_RPKI_CLAUSE_REFS = [
+    "NIST SP 800-189 / MANRS",
+    "NIST SP 800-189 / RFC 6811",
+    "MANRS / NIST SP 800-189",
+]
+
+
+def ensure_govcon_nist800189_manrs_bgp_rpki_audits_table() -> None:
+    """Create k_govcon_nist800189_manrs_bgp_rpki_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800189_MANRS_BGP_RPKI_SCHEMA)
+    except Exception:
+        pass
+
+
+def _bgp3790_norm(v) -> str:
+    """Normalize spellings (Federal-Internet-Edge-eBGP-Border, IXP Peering and Route Server Edge, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _bgp3790_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _bgp3790_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _bgp3790_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, peering_system_name, peering_tier, "
+        "contract_value_usd, rpki_roa_published_exact_maxlength_all_announced_ipv4_ipv6_prefixes_enforced, strict_rpki_to_router_rtr_route_origin_checks_dropping_invalid_prefixes_all_ebgp_borders_enforced, "
+        "strict_irr_prefix_list_filtering_max_prefix_session_limits_bogon_martian_drops_bcp38_anti_spoofing_urpf_enforced, tcp_ao_gtsm_ttl_security_session_protection_peeringdb_irr_contact_hygiene_realtime_bgp_hijack_route_leak_alerting_enforced, "
+        "announced_prefix_count, open_rpki_roa_gap_count, "
+        "last_automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep_date, last_bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill_date, notes, updated_at "
+        "FROM k_govcon_nist800189_manrs_bgp_rpki_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800189_manrs_bgp_rpki_audit(s, org_id, *, peering_tier=None, status=None,
+                                                 as_of=None) -> dict:
+    """Audit GovCon and enterprise BGP peering systems
+    across federal internet edge eBGP border, IXP peering and route server edge,
+    cloud Direct Connect and ExpressRoute ASN, enterprise multi-homed transit border
+    and defense WAN and DMZ BGP core tiers for NIST SP 800-189 and
+    MANRS BGP route-origin checks (RPKI/ROA) and autonomous system peering security
+    (public framework IDs and clause references only):
+    BGP-C01 RPKI Route Origin Authorizations (ROAs) published with exact maxLength across all announced IPv4/IPv6 prefixes;
+    BGP-C02 strict RPKI-to-Router (RTR) route origin checks (ROV) dropping Invalid prefixes on all eBGP borders;
+    BGP-C03 strict IRR prefix-list filtering, max-prefix session limits, bogon/Martian drops and BCP 38 anti-spoofing uRPF;
+    BGP-C04 TCP-AO / GTSM (TTL security) session protection, PeeringDB/IRR contact hygiene and real-time BGP hijack/route-leak alerting;
+    BGP-C05 automated RPKI ROA-to-RIB parity, RTR cache health and prefix-filter drift sweep current (30 days or less);
+    BGP-C06 BGP route-leak / hijack response tabletop and upstream transit failover drill current (90 days or less).
+
+    Non-compliant: RPKI Route Origin Authorizations (ROAs) published with exact maxLength across all announced IPv4/IPv6 prefixes not enforced,
+    strict RPKI-to-Router (RTR) route origin checks (ROV) dropping Invalid prefixes on all eBGP borders not enforced,
+    strict IRR prefix-list filtering, max-prefix session limits, bogon/Martian drops and BCP 38 anti-spoofing uRPF not enforced,
+    or TCP-AO / GTSM (TTL security) session protection, PeeringDB/IRR contact hygiene and real-time BGP hijack/route-leak alerting not enforced.
+    At risk: last automated RPKI ROA-to-RIB parity, RTR cache health and prefix-filter drift sweep missing or more than 30 days old,
+    last BGP route-leak / hijack response tabletop and upstream transit failover drill missing or more than 90 days old,
+    or a peering tier outside federal_internet_edge_ebgp_border/ixp_peering_and_route_server_edge/
+    cloud_direct_connect_and_expressroute_asn/enterprise_multi_homed_transit_border/defense_wan_and_dmz_bgp_core.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _bgp3790_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _bgp3790_norm(peering_tier)
+    if tier_filter not in GOVCON_NIST800189_MANRS_BGP_RPKI_TIERS:
+        tier_filter = ""
+    status_filter = _bgp3790_norm(status)
+    if status_filter not in GOVCON_NIST800189_MANRS_BGP_RPKI_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _bgp3790_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("peering_system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _bgp3790_norm(r.get("peering_tier"))
+        roa_published = _bgp3790_flag(r.get("rpki_roa_published_exact_maxlength_all_announced_ipv4_ipv6_prefixes_enforced"), 1)
+        rov_checks = _bgp3790_flag(r.get("strict_rpki_to_router_rtr_route_origin_checks_dropping_invalid_prefixes_all_ebgp_borders_enforced"), 1)
+        irr_filtering = _bgp3790_flag(r.get("strict_irr_prefix_list_filtering_max_prefix_session_limits_bogon_martian_drops_bcp38_anti_spoofing_urpf_enforced"), 1)
+        session_protection = _bgp3790_flag(r.get("tcp_ao_gtsm_ttl_security_session_protection_peeringdb_irr_contact_hygiene_realtime_bgp_hijack_route_leak_alerting_enforced"), 1)
+        announced_prefixes = round(max(0.0, _lof_float(r.get("announced_prefix_count"))), 2)
+        roa_gaps = round(max(0.0, _lof_float(r.get("open_rpki_roa_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                              or sweep_age > GOVCON_NIST800189_MANRS_BGP_RPKI_PARITY_SWEEP_MAX_AGE_DAYS)
+        drill_date = _lof_date(r.get("last_bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_NIST800189_MANRS_BGP_RPKI_FAILOVER_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "rpki_roa_published_exact_maxlength_all_announced_ipv4_ipv6_prefixes_not_enforced": bool(roa_published == 0),
+            "strict_rpki_to_router_rtr_route_origin_checks_dropping_invalid_prefixes_all_ebgp_borders_not_enforced": bool(rov_checks == 0),
+            "strict_irr_prefix_list_filtering_max_prefix_session_limits_bogon_martian_drops_bcp38_anti_spoofing_urpf_not_enforced": bool(irr_filtering == 0),
+            "tcp_ao_gtsm_ttl_security_session_protection_peeringdb_irr_contact_hygiene_realtime_bgp_hijack_route_leak_alerting_not_enforced": bool(session_protection == 0),
+            "stale_automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep": sweep_stale,
+            "stale_bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill": drill_stale,
+            "invalid_peering_tier": bool(tier not in GOVCON_NIST800189_MANRS_BGP_RPKI_TIERS),
+        }
+        nc_keys = (
+            "rpki_roa_published_exact_maxlength_all_announced_ipv4_ipv6_prefixes_not_enforced",
+            "strict_rpki_to_router_rtr_route_origin_checks_dropping_invalid_prefixes_all_ebgp_borders_not_enforced",
+            "strict_irr_prefix_list_filtering_max_prefix_session_limits_bogon_martian_drops_bcp38_anti_spoofing_urpf_not_enforced",
+            "tcp_ao_gtsm_ttl_security_session_protection_peeringdb_irr_contact_hygiene_realtime_bgp_hijack_route_leak_alerting_not_enforced",
+        )
+        ar_keys = ("stale_automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep",
+                   "stale_bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill",
+                   "invalid_peering_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "BGP-C01": "fail" if flags["rpki_roa_published_exact_maxlength_all_announced_ipv4_ipv6_prefixes_not_enforced"] else "pass",
+            "BGP-C02": "fail" if flags["strict_rpki_to_router_rtr_route_origin_checks_dropping_invalid_prefixes_all_ebgp_borders_not_enforced"] else "pass",
+            "BGP-C03": "fail" if flags["strict_irr_prefix_list_filtering_max_prefix_session_limits_bogon_martian_drops_bcp38_anti_spoofing_urpf_not_enforced"] else "pass",
+            "BGP-C04": "fail" if flags["tcp_ao_gtsm_ttl_security_session_protection_peeringdb_irr_contact_hygiene_realtime_bgp_hijack_route_leak_alerting_not_enforced"] else "pass",
+            "BGP-C05": "at_risk" if flags["stale_automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep"] else "pass",
+            "BGP-C06": ("at_risk" if (flags["stale_bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill"]
+                                      or flags["invalid_peering_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "peering_system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["rpki_roa_published_exact_maxlength_all_announced_ipv4_ipv6_prefixes_not_enforced"]:
+            add_finding("rpki_roa_published_exact_maxlength_all_announced_ipv4_ipv6_prefixes_not_enforced", "high", "BGP-C01",
+                        f"{label}: RPKI Route Origin Authorizations (ROAs) published with exact maxLength across all announced IPv4/IPv6 prefixes "
+                        f"are not enforced (announced prefixes {announced_prefixes}; open RPKI ROA gaps {roa_gaps})",
+                        "NIST SP 800-189 / MANRS",
+                        "Publish RPKI Route Origin Authorizations (ROAs) with an exact maxLength for every announced "
+                        "IPv4 and IPv6 prefix")
+        if flags["strict_rpki_to_router_rtr_route_origin_checks_dropping_invalid_prefixes_all_ebgp_borders_not_enforced"]:
+            add_finding("strict_rpki_to_router_rtr_route_origin_checks_dropping_invalid_prefixes_all_ebgp_borders_not_enforced", "high", "BGP-C02",
+                        f"{label}: strict RPKI-to-Router (RTR) route origin checks (ROV) dropping Invalid prefixes on all eBGP borders "
+                        f"are not enforced",
+                        "NIST SP 800-189 / RFC 6811",
+                        "Enable strict RPKI-to-Router (RTR) route origin checks and drop RPKI Invalid prefixes "
+                        "on every eBGP border session")
+        if flags["strict_irr_prefix_list_filtering_max_prefix_session_limits_bogon_martian_drops_bcp38_anti_spoofing_urpf_not_enforced"]:
+            add_finding("strict_irr_prefix_list_filtering_max_prefix_session_limits_bogon_martian_drops_bcp38_anti_spoofing_urpf_not_enforced", "high", "BGP-C03",
+                        f"{label}: strict IRR prefix-list filtering, max-prefix session limits, bogon/Martian drops and BCP 38 anti-spoofing uRPF "
+                        f"are not enforced",
+                        "MANRS / NIST SP 800-189",
+                        "Apply strict IRR-built prefix-list filters, max-prefix session limits and bogon/Martian drops, "
+                        "and enable BCP 38 anti-spoofing uRPF on every border")
+        if flags["tcp_ao_gtsm_ttl_security_session_protection_peeringdb_irr_contact_hygiene_realtime_bgp_hijack_route_leak_alerting_not_enforced"]:
+            add_finding("tcp_ao_gtsm_ttl_security_session_protection_peeringdb_irr_contact_hygiene_realtime_bgp_hijack_route_leak_alerting_not_enforced", "high", "BGP-C04",
+                        f"{label}: TCP-AO / GTSM (TTL security) session protection, PeeringDB/IRR contact hygiene and real-time BGP hijack/route-leak alerting "
+                        f"are not enforced",
+                        "NIST SP 800-189 / MANRS",
+                        "Protect BGP sessions with TCP-AO or GTSM (TTL security), keep PeeringDB and IRR contacts current, "
+                        "and alert in real time on BGP hijacks and route leaks")
+        if flags["stale_automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("stale_automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep", "medium", "BGP-C05",
+                        f"{label}: last automated RPKI ROA-to-RIB parity, RTR cache health and prefix-filter drift sweep {detail} (limit 30 days)",
+                        "NIST SP 800-189 / MANRS",
+                        "Run and record an automated RPKI ROA-to-RIB parity, RTR cache health and prefix-filter drift sweep at least every 30 days")
+        if flags["stale_bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill", "medium", "BGP-C06",
+                        f"{label}: last BGP route-leak / hijack response tabletop and upstream transit failover drill {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-189 / MANRS",
+                        "Run and record a BGP route-leak / hijack response tabletop and upstream transit failover drill at least every 90 days")
+        if flags["invalid_peering_tier"]:
+            add_finding("invalid_peering_tier", "medium", "BGP-C06",
+                        f"{label}: peering tier is missing or not a recognized peering tier",
+                        "NIST SP 800-189 / MANRS",
+                        "Set the peering tier to federal_internet_edge_ebgp_border, ixp_peering_and_route_server_edge, "
+                        "cloud_direct_connect_and_expressroute_asn, enterprise_multi_homed_transit_border or "
+                        "defense_wan_and_dmz_bgp_core")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "peering_system_name": name,
+            "peering_tier": tier,
+            "contract_value_usd": value,
+            "rpki_roa_published_exact_maxlength_all_announced_ipv4_ipv6_prefixes_enforced": roa_published,
+            "strict_rpki_to_router_rtr_route_origin_checks_dropping_invalid_prefixes_all_ebgp_borders_enforced": rov_checks,
+            "strict_irr_prefix_list_filtering_max_prefix_session_limits_bogon_martian_drops_bcp38_anti_spoofing_urpf_enforced": irr_filtering,
+            "tcp_ao_gtsm_ttl_security_session_protection_peeringdb_irr_contact_hygiene_realtime_bgp_hijack_route_leak_alerting_enforced": session_protection,
+            "announced_prefix_count": announced_prefixes,
+            "open_rpki_roa_gap_count": roa_gaps,
+            "last_automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep_date": r.get("last_automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep_date"),
+            "automated_rpki_roa_to_rib_parity_rtr_cache_health_prefix_filter_drift_sweep_age_days": sweep_age,
+            "last_bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill_date": r.get("last_bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill_date"),
+            "bgp_route_leak_hijack_response_tabletop_upstream_transit_failover_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["peering_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800189_MANRS_BGP_RPKI_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800189_MANRS_BGP_RPKI_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"peering_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800189_MANRS_BGP_RPKI_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800189_manrs_bgp_rpki_markdown(report: dict) -> str:
+    """Render the NIST SP 800-189 and MANRS BGP route-origin checks (RPKI/ROA) and autonomous system peering security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-189 & MANRS BGP Route-Origin Checks (RPKI/ROA) & Autonomous System Peering Security Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Peering system | Peering tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('peering_system_name')} | {x.get('peering_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800189-manrs-bgp-rpki-audit")
+def api_contracts_govcon_nist800189_manrs_bgp_rpki_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800189_manrs_bgp_rpki_audit(
+        None, org_id, peering_tier=p.get("peering_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800189_manrs_bgp_rpki_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800189-manrs-bgp-rpki-audit.md"'},
         )
     return JSONResponse(report)
