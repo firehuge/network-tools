@@ -7282,6 +7282,144 @@ def v44_sec_naic_iso_rollups(org_id=None):
     return out
 
 
+V45_MILESTONE = "30.5.0-beta.1"
+V45_FRAMEWORKS_ADDED = [
+    "BSI C5:2020 (German Federal Cloud) and ACSC ISM / IRAP PROTECTED sovereign cloud programs: current BSI C5 Type 2 attestations, cloud system description scope checks, IRAP endorsed assessor reports, Essential Eight Maturity Level 3 alignment, sovereign data-residency geo-fencing, approved cross-border transfers, customer-managed sovereign encryption keys, foreign-access legal shields, sovereign tenant isolation, sub-processor transparency and closed high or critical assessor findings",
+    "CISA Binding Operational Directive BOD 22-01 Known Exploited Vulnerabilities remediation and BOD 23-01 asset visibility and vulnerability enumeration federal directive programs: automated daily KEV catalog ingestion, zero overdue known-exploited vulnerabilities, complete asset inventories, scheduled vulnerability enumeration, timely remediation of enumerated findings and closed directive exceptions",
+    "ISO/IEC 27017 cloud security, ISO/IEC 27018 public-cloud PII protection and UK Cyber Essentials Plus programs: current shared-responsibility matrices, virtual-network and hypervisor tenant isolation, PII processor purpose limitation, PII return or cryptographic erasure on termination, sub-processor disclosure registers, accredited hands-on endpoint testing, boundary firewall and secure-configuration baselines, 14-day high or critical security updates and annual surveillance re-certification",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V45_TABLES = {
+    "bsi_c5_irap_sovereign_cloud": "k_govcon_bsi_c5_irap_sovereign_cloud_audits",
+    "cisa_bod2201_bod2301_kev": "k_govcon_cisa_bod2201_bod2301_kev_audits",
+    "iso27017_27018_ceplus_cloud": "k_govcon_iso27017_27018_ceplus_cloud_audits",
+}
+V45_BUILDERS = {
+    "bsi_c5_irap_sovereign_cloud": "build_govcon_bsi_c5_irap_sovereign_cloud_audit",
+    "cisa_bod2201_bod2301_kev": "build_govcon_cisa_bod2201_bod2301_kev_audit",
+    "iso27017_27018_ceplus_cloud": "build_govcon_iso27017_27018_ceplus_cloud_audit",
+}
+V45_AUDIT_ENDPOINTS = {
+    "bsi_c5_irap_sovereign_cloud": "/api/v1/contracts/govcon-bsi-c5-irap-sovereign-cloud-audit",
+    "cisa_bod2201_bod2301_kev": "/api/v1/contracts/govcon-cisa-bod2201-bod2301-kev-audit",
+    "iso27017_27018_ceplus_cloud": "/api/v1/contracts/govcon-iso27017-27018-ceplus-cloud-audit",
+}
+# (output key, summary key, kind) per register. The v3250-v3270 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V45_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V45_CONTROL_PREFIXES = {
+    "bsi_c5_irap_sovereign_cloud": "SOV-",
+    "cisa_bod2201_bod2301_kev": "BOD-",
+    "iso27017_27018_ceplus_cloud": "CLD-",
+}
+
+
+def _v45_summary(group, org):
+    """Return the auditor summary for one v45 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V45_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V45_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v45_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v45_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v45_sovereign_cisa_cloud_rollups(org_id=None):
+    """Live 30.5.0-beta.1 rollups for the caller's organization: BSI C5:2020 and ACSC ISM / IRAP PROTECTED sovereign cloud programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; CISA BOD 22-01 KEV remediation and BOD 23-01 asset visibility and vulnerability enumeration federal directive programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and ISO/IEC 27017 / 27018 cloud security and public-cloud PII protection and UK Cyber Essentials Plus programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v45_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V45_MILESTONE,
+        "cert_pack_tier": "v45",
+    }
+    blocks = {}
+    for group in V45_TABLES:
+        summ = _v45_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V45_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3250-v3270 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v45_control_counts(summ, V45_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V45_TABLES[group]))
+        block["audit_endpoint"] = V45_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V45_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V45_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v45_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V45_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V45_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V45_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V45_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v45_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V45_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V45_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -7339,6 +7477,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v42 = v42_cmmc_l3_cms_baa_taa_rollups(org_id)
     v43 = v43_soc1_nrc_fcc_rollups(org_id)
     v44 = v44_sec_naic_iso_rollups(org_id)
+    v45 = v45_sovereign_cisa_cloud_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -7419,6 +7558,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v42_milestone": V42_MILESTONE,
         "v43_milestone": V43_MILESTONE,
         "v44_milestone": V44_MILESTONE,
+        "v45_milestone": V45_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -7491,6 +7631,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v42_cmmc_l3_cms_baa_taa_rollups": v42,
         "v43_soc1_nrc_fcc_rollups": v43,
         "v44_sec_naic_iso_rollups": v44,
+        "v45_sovereign_cisa_cloud_rollups": v45,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

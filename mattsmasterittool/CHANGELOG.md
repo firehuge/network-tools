@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 30.9.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon cloud security and Certification Pack v45:**
+  - Added the ISO/IEC 27017 / 27018 Cloud Security and Public-Cloud PII Protection and UK Cyber Essentials Plus auditor and registered its table in the combined landmark GovCon rollup.
+  - Added Certification Pack v45 rolling up BSI C5:2020 / ACSC ISM-IRAP sovereign cloud, CISA BOD 22-01 KEV / BOD 23-01 asset visibility and vulnerability enumeration, and ISO/IEC 27017 / 27018 / UK Cyber Essentials Plus cloud compliance, plus refreshed the backlog and buyer overview docs.
+- **Server Python release-cycle currency:**
+  - Added live, keyless PSF Python release-cycle server runtime currency auditing, flagging end-of-life runtimes, pre-release Python builds in server fleets, and security-only branches.
+- **Firewall auditors:**
+  - Added FWV189A-FWV189D: live RIPE Stat RIR Allocation-History and bogon-space, Metabase / Redash / Superset / Lightdash BI-analytics, Listmonk / Mautic / Postal / Keila email-campaign and MTA, and Umami / Plausible / Matomo / PostHog web-analytics firewall auditors.
+
 ## 30.8.0-beta.1 (2026-12-27)
 
 ### Highlights

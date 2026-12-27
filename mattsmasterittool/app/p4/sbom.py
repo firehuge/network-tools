@@ -5163,3 +5163,111 @@ def audit_server_go_nodejs_runtime_currency(
         "grade": grade,
         "findings": findings,
     }
+PSF_PYTHON_RELEASE_CYCLE_URL = "https://peps.python.org/api/release-cycle.json"
+_PSF_MAX_BYTES = 256 * 1024
+
+
+def fetch_psf_python_release_cycles(*, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official Python Software Foundation PEP release-cycle metadata (zero-key, SSRF-locked, 256 KiB)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(PSF_PYTHON_RELEASE_CYCLE_URL)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            PSF_PYTHON_RELEASE_CYCLE_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-PythonCycleAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _PSF_MAX_BYTES + 1]
+        if len(body) > _PSF_MAX_BYTES:
+            raise ValueError("PSF Python release-cycle response exceeded 256 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    cycles = {}
+    for branch, meta in (data or {}).items():
+        if not isinstance(meta, dict):
+            continue
+        cycles[str(branch)] = {
+            "status": str(meta.get("status") or ""),
+            "first_release": str(meta.get("first_release") or ""),
+            "end_of_life": str(meta.get("end_of_life") or ""),
+        }
+    active_bugfix = sorted(b for b, m in cycles.items() if m["status"] == "bugfix")
+    active_security = sorted(b for b, m in cycles.items() if m["status"] == "security")
+    return {
+        "source_url": PSF_PYTHON_RELEASE_CYCLE_URL,
+        "cycles": cycles,
+        "active_bugfix": active_bugfix,
+        "active_security": active_security,
+    }
+
+
+def audit_server_python_runtime_currency(
+    python_hosts: list[dict],
+    *,
+    allow_security_only: bool = True,
+    http_get=None,
+) -> dict:
+    """Audit enterprise server Python runtimes against live PSF release-cycle status (bugfix/security/EOL)."""
+    psf = fetch_psf_python_release_cycles(http_get=http_get)
+    cycles = psf["cycles"]
+    findings = []
+
+    for row in python_hosts or []:
+        host = str(row.get("host") or "")
+        raw_ver = str(row.get("python_version") or "").strip()
+        parts = raw_ver.split(".")
+        minor = f"{parts[0]}.{parts[1]}" if len(parts) >= 2 else raw_ver
+        meta = cycles.get(minor)
+        if not meta:
+            findings.append({
+                "severity": "high",
+                "type": "unknown_python_branch",
+                "host": host,
+                "python_version": raw_ver,
+            })
+            continue
+        status = meta["status"]
+        if status == "end-of-life":
+            findings.append({
+                "severity": "critical",
+                "type": "eol_python_runtime",
+                "host": host,
+                "branch": minor,
+                "end_of_life": meta["end_of_life"],
+            })
+        elif status == "prerelease":
+            findings.append({
+                "severity": "high",
+                "type": "prerelease_python_in_server_fleet",
+                "host": host,
+                "branch": minor,
+            })
+        elif status == "security" and not allow_security_only:
+            findings.append({
+                "severity": "medium",
+                "type": "security_only_python_branch",
+                "host": host,
+                "branch": minor,
+                "end_of_life": meta["end_of_life"],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.python_runtime_currency.v1",
+        "active_bugfix": psf["active_bugfix"],
+        "active_security": psf["active_security"],
+        "hosts_audited": len(python_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

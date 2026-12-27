@@ -703,6 +703,7 @@ def migrate():
         ensure_govcon_iso27701_pims_iso22301_bcms_audits_table()
         ensure_govcon_bsi_c5_irap_sovereign_cloud_audits_table()
         ensure_govcon_cisa_bod2201_bod2301_kev_audits_table()
+        ensure_govcon_iso27017_27018_ceplus_cloud_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -71688,3 +71689,426 @@ def api_contracts_govcon_cisa_bod2201_bod2301_kev_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_cisa_bod2201_bod2301_kev_audit(
         org_id=org_id, directive_scope=p.get("directive_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v32.70 GovCon ISO/IEC 27017 / 27018 cloud security and public-cloud PII protection and UK Cyber Essentials Plus auditor ----------------
+GOVCON_ISO27017_27018_CEPLUS_CLOUD_TABLE = "k_govcon_iso27017_27018_ceplus_cloud_audits"
+
+
+GOVCON_ISO27017_27018_CEPLUS_CLOUD_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27017_27018_ceplus_cloud_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    cloud_assurance_scope TEXT NOT NULL,
+    cloud_assurance_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    shared_responsibility_matrix_current INTEGER DEFAULT 1,
+    tenant_isolation_controls_current INTEGER DEFAULT 1,
+    pii_purpose_limitation_current INTEGER DEFAULT 1,
+    zero_unapproved_marketing_profiling_current INTEGER DEFAULT 1,
+    pii_return_crypto_erasure_current INTEGER DEFAULT 1,
+    subprocessor_disclosure_register_current INTEGER DEFAULT 1,
+    ceplus_endpoint_mobile_sample_testing_current INTEGER DEFAULT 1,
+    zero_open_critical_high_cves_current INTEGER DEFAULT 1,
+    boundary_firewall_secure_config_current INTEGER DEFAULT 1,
+    security_update_14day_enforcement_current INTEGER DEFAULT 1,
+    annual_iasme_iso_surveillance_recert_current INTEGER DEFAULT 1,
+    multitenant_cloud_audit_log_retention_current INTEGER DEFAULT 1,
+    open_ceplus_critical_vulns INTEGER NOT NULL DEFAULT 0,
+    unapproved_pii_marketing_uses INTEGER NOT NULL DEFAULT 0,
+    last_iso27017_27018_audit_date TEXT,
+    last_ceplus_sample_test_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso27017_27018_ceplus_cloud_audits_org_key
+    ON k_govcon_iso27017_27018_ceplus_cloud_audits (org_id, program_code);
+"""
+
+
+GOVCON_ISO27017_27018_CEPLUS_CLOUD_SCOPES = (
+    "iso27017_csp_iaas_paas", "iso27018_public_cloud_pii", "uk_ce_plus_public_sector",
+    "iso27017_27018_dual_saas", "uk_crown_commercial_g_cloud",
+)
+
+
+GOVCON_ISO27017_27018_CEPLUS_CLOUD_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO27017_27018_CEPLUS_CLOUD_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO27017_27018_CEPLUS_CLOUD_ISO_AUDIT_MAX_AGE_DAYS = 365
+
+
+GOVCON_ISO27017_27018_CEPLUS_CLOUD_CEPLUS_TEST_MAX_AGE_DAYS = 365
+
+
+GOVCON_ISO27017_27018_CEPLUS_CLOUD_CONTROLS = (
+    ("CLD-01", "ISO/IEC 27017 Shared-Responsibility Matrix Currency & Virtual-Network / Hypervisor Tenant Isolation Controls", "ISO/IEC 27017:2015"),
+    ("CLD-02", "ISO/IEC 27018 Public-Cloud PII Processor Purpose Limitation & Zero Unapproved Marketing / Profiling Uses", "ISO/IEC 27018:2019"),
+    ("CLD-03", "ISO/IEC 27018 Customer PII Return / Cryptographic Erasure on Termination & Sub-Processor Disclosure Register", "ISO/IEC 27018:2019 / NIST SP 800-53"),
+    ("CLD-04", "UK Cyber Essentials Plus Accredited Hands-On Endpoint / Mobile Sample Testing & Zero Open Critical/High Unpatched CVEs", "NCSC UK Cyber Essentials Plus"),
+    ("CLD-05", "UK Cyber Essentials Plus Boundary Firewall / Secure-Config Baseline & 14-Day High/Critical Security-Update Enforcement", "NCSC UK Cyber Essentials Plus / IASME"),
+    ("CLD-06", "Annual Independent IASME / ISO 27017/27018 Surveillance Re-Certification & Multi-Tenant Cloud Audit-Log Retention", "IASME / ISO/IEC 27017:2015 / ISO/IEC 27018:2019"),
+)
+
+
+GOVCON_ISO27017_27018_CEPLUS_CLOUD_CLAUSE_REFS = [
+    "ISO/IEC 27017:2015", "ISO/IEC 27018:2019", "ISO/IEC 27018:2019 / NIST SP 800-53",
+    "NCSC UK Cyber Essentials Plus", "NCSC UK Cyber Essentials Plus / IASME",
+    "IASME / ISO/IEC 27017:2015 / ISO/IEC 27018:2019",
+]
+
+
+def ensure_govcon_iso27017_27018_ceplus_cloud_audits_table() -> None:
+    """Create k_govcon_iso27017_27018_ceplus_cloud_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO27017_27018_CEPLUS_CLOUD_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cld_norm(v) -> str:
+    """Normalize spellings (ISO27017 CSP IaaS PaaS, uk-ce-plus-public-sector, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _cld_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_iso27017_27018_ceplus_cloud_audit(org_id=None, cloud_assurance_scope: str = "", status: str = "") -> dict:
+    """Audit ISO/IEC 27017 CSP IaaS/PaaS programs, ISO/IEC 27018 public-cloud PII
+    programs, UK Cyber Essentials Plus public-sector programs, ISO/IEC
+    27017/27018 dual SaaS programs and UK Crown Commercial G-Cloud programs for
+    cloud security, public-cloud PII protection and UK Cyber Essentials Plus
+    posture (public framework clause IDs and crosswalks only):
+    CLD-01 ISO/IEC 27017 shared-responsibility matrix currency and
+    virtual-network / hypervisor tenant isolation controls; CLD-02 ISO/IEC 27018
+    public-cloud PII processor purpose limitation and zero unapproved marketing /
+    profiling uses; CLD-03 ISO/IEC 27018 customer PII return / cryptographic
+    erasure on termination and sub-processor disclosure register; CLD-04 UK
+    Cyber Essentials Plus accredited hands-on endpoint / mobile sample testing
+    and zero open critical/high unpatched CVEs; CLD-05 UK Cyber Essentials Plus
+    boundary firewall / secure-config baseline and 14-day high/critical
+    security-update enforcement; CLD-06 annual independent IASME / ISO
+    27017/27018 surveillance re-certification and multi-tenant cloud audit-log
+    retention.
+
+    Non-compliant: any CLD-01..CLD-06 control flag failing, open Cyber Essentials
+    Plus critical vulnerabilities, or unapproved PII marketing uses.
+    At risk: last ISO/IEC 27017/27018 audit missing or more than 365 days old,
+    last Cyber Essentials Plus sample test missing or more than 365 days old, or
+    a cloud assurance scope outside iso27017_csp_iaas_paas/
+    iso27018_public_cloud_pii/uk_ce_plus_public_sector/iso27017_27018_dual_saas/
+    uk_crown_commercial_g_cloud.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _cld_norm(cloud_assurance_scope)
+    if scope_filter not in GOVCON_ISO27017_27018_CEPLUS_CLOUD_SCOPES:
+        scope_filter = ""
+    status_filter = _cld_norm(status)
+    if status_filter not in GOVCON_ISO27017_27018_CEPLUS_CLOUD_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, cloud_assurance_scope, "
+            "cloud_assurance_lead, contract_value_usd, shared_responsibility_matrix_current, "
+            "tenant_isolation_controls_current, pii_purpose_limitation_current, "
+            "zero_unapproved_marketing_profiling_current, pii_return_crypto_erasure_current, "
+            "subprocessor_disclosure_register_current, ceplus_endpoint_mobile_sample_testing_current, "
+            "zero_open_critical_high_cves_current, boundary_firewall_secure_config_current, "
+            "security_update_14day_enforcement_current, annual_iasme_iso_surveillance_recert_current, "
+            "multitenant_cloud_audit_log_retention_current, open_ceplus_critical_vulns, "
+            "unapproved_pii_marketing_uses, last_iso27017_27018_audit_date, last_ceplus_sample_test_date, "
+            "notes, updated_at "
+            "FROM k_govcon_iso27017_27018_ceplus_cloud_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _cld_norm(r.get("cloud_assurance_scope"))
+        srm = _cld_flag(r.get("shared_responsibility_matrix_current"), 1)
+        tenant_iso = _cld_flag(r.get("tenant_isolation_controls_current"), 1)
+        purpose_lim = _cld_flag(r.get("pii_purpose_limitation_current"), 1)
+        zero_marketing = _cld_flag(r.get("zero_unapproved_marketing_profiling_current"), 1)
+        pii_return = _cld_flag(r.get("pii_return_crypto_erasure_current"), 1)
+        subproc_reg = _cld_flag(r.get("subprocessor_disclosure_register_current"), 1)
+        sample_testing = _cld_flag(r.get("ceplus_endpoint_mobile_sample_testing_current"), 1)
+        zero_cves = _cld_flag(r.get("zero_open_critical_high_cves_current"), 1)
+        firewall_cfg = _cld_flag(r.get("boundary_firewall_secure_config_current"), 1)
+        update_14day = _cld_flag(r.get("security_update_14day_enforcement_current"), 1)
+        surveillance = _cld_flag(r.get("annual_iasme_iso_surveillance_recert_current"), 1)
+        log_retention = _cld_flag(r.get("multitenant_cloud_audit_log_retention_current"), 1)
+        open_vulns = max(0, _ci_int(r.get("open_ceplus_critical_vulns"), 0))
+        marketing_uses = max(0, _ci_int(r.get("unapproved_pii_marketing_uses"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        iso_date = _lof_date(r.get("last_iso27017_27018_audit_date"))
+        iso_age = (today - iso_date).days if iso_date is not None else None
+        iso_stale = bool(iso_date is None
+                         or iso_age > GOVCON_ISO27017_27018_CEPLUS_CLOUD_ISO_AUDIT_MAX_AGE_DAYS)
+        ce_date = _lof_date(r.get("last_ceplus_sample_test_date"))
+        ce_age = (today - ce_date).days if ce_date is not None else None
+        ce_stale = bool(ce_date is None
+                        or ce_age > GOVCON_ISO27017_27018_CEPLUS_CLOUD_CEPLUS_TEST_MAX_AGE_DAYS)
+
+        flags = {
+            "shared_responsibility_matrix_not_current": bool(srm == 0),
+            "tenant_isolation_controls_not_current": bool(tenant_iso == 0),
+            "pii_purpose_limitation_not_current": bool(purpose_lim == 0),
+            "zero_unapproved_marketing_profiling_not_current": bool(zero_marketing == 0),
+            "unapproved_pii_marketing_uses_present": bool(marketing_uses > 0),
+            "pii_return_crypto_erasure_not_current": bool(pii_return == 0),
+            "subprocessor_disclosure_register_not_current": bool(subproc_reg == 0),
+            "ceplus_endpoint_mobile_sample_testing_not_current": bool(sample_testing == 0),
+            "zero_open_critical_high_cves_not_current": bool(zero_cves == 0),
+            "open_ceplus_critical_vulns_present": bool(open_vulns > 0),
+            "boundary_firewall_secure_config_not_current": bool(firewall_cfg == 0),
+            "security_update_14day_enforcement_not_current": bool(update_14day == 0),
+            "annual_iasme_iso_surveillance_recert_not_current": bool(surveillance == 0),
+            "multitenant_cloud_audit_log_retention_not_current": bool(log_retention == 0),
+            "stale_iso27017_27018_audit": iso_stale,
+            "stale_ceplus_sample_test": ce_stale,
+            "invalid_cloud_assurance_scope": bool(scope not in GOVCON_ISO27017_27018_CEPLUS_CLOUD_SCOPES),
+        }
+        nc_keys = (
+            "shared_responsibility_matrix_not_current", "tenant_isolation_controls_not_current",
+            "pii_purpose_limitation_not_current", "zero_unapproved_marketing_profiling_not_current",
+            "unapproved_pii_marketing_uses_present",
+            "pii_return_crypto_erasure_not_current", "subprocessor_disclosure_register_not_current",
+            "ceplus_endpoint_mobile_sample_testing_not_current", "zero_open_critical_high_cves_not_current",
+            "open_ceplus_critical_vulns_present",
+            "boundary_firewall_secure_config_not_current", "security_update_14day_enforcement_not_current",
+            "annual_iasme_iso_surveillance_recert_not_current", "multitenant_cloud_audit_log_retention_not_current",
+        )
+        ar_keys = ("stale_iso27017_27018_audit", "stale_ceplus_sample_test", "invalid_cloud_assurance_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CLD-01": ("fail" if any(flags[k] for k in nc_keys[0:2])
+                       else "at_risk" if flags["invalid_cloud_assurance_scope"] else "pass"),
+            "CLD-02": "fail" if any(flags[k] for k in nc_keys[2:5]) else "pass",
+            "CLD-03": "fail" if any(flags[k] for k in nc_keys[5:7]) else "pass",
+            "CLD-04": ("fail" if any(flags[k] for k in nc_keys[7:10])
+                       else "at_risk" if flags["stale_ceplus_sample_test"] else "pass"),
+            "CLD-05": "fail" if any(flags[k] for k in nc_keys[10:12]) else "pass",
+            "CLD-06": ("fail" if any(flags[k] for k in nc_keys[12:14])
+                       else "at_risk" if flags["stale_iso27017_27018_audit"] else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["shared_responsibility_matrix_not_current"]:
+            add_finding("shared_responsibility_matrix_not_current", "high", "CLD-01",
+                        f"{label}: ISO/IEC 27017 shared-responsibility matrix is not current",
+                        "ISO/IEC 27017:2015",
+                        "Refresh the ISO/IEC 27017 shared-responsibility matrix for every cloud service")
+        if flags["tenant_isolation_controls_not_current"]:
+            add_finding("tenant_isolation_controls_not_current", "high", "CLD-01",
+                        f"{label}: virtual-network / hypervisor tenant isolation controls are not current",
+                        "ISO/IEC 27017:2015",
+                        "Verify and record virtual-network and hypervisor tenant isolation controls")
+        if flags["pii_purpose_limitation_not_current"]:
+            add_finding("pii_purpose_limitation_not_current", "high", "CLD-02",
+                        f"{label}: ISO/IEC 27018 public-cloud PII processor purpose limitation is not current",
+                        "ISO/IEC 27018:2019",
+                        "Limit public-cloud PII processing to the purposes agreed with the cloud customer")
+        if flags["zero_unapproved_marketing_profiling_not_current"]:
+            add_finding("zero_unapproved_marketing_profiling_not_current", "high", "CLD-02",
+                        f"{label}: zero unapproved marketing / profiling uses control is not current",
+                        "ISO/IEC 27018:2019",
+                        "Block marketing and profiling uses of public-cloud PII unless the customer approved them")
+        if flags["unapproved_pii_marketing_uses_present"]:
+            add_finding("unapproved_pii_marketing_uses_present", "high", "CLD-02",
+                        f"{label}: {marketing_uses} unapproved PII marketing use(s) recorded",
+                        "ISO/IEC 27018:2019",
+                        "Stop every unapproved PII marketing or profiling use and record the closure")
+        if flags["pii_return_crypto_erasure_not_current"]:
+            add_finding("pii_return_crypto_erasure_not_current", "high", "CLD-03",
+                        f"{label}: ISO/IEC 27018 customer PII return / cryptographic erasure on termination is not current",
+                        "ISO/IEC 27018:2019 / NIST SP 800-53",
+                        "Return or cryptographically erase customer PII on termination and record the evidence")
+        if flags["subprocessor_disclosure_register_not_current"]:
+            add_finding("subprocessor_disclosure_register_not_current", "high", "CLD-03",
+                        f"{label}: sub-processor disclosure register is not current",
+                        "ISO/IEC 27018:2019 / NIST SP 800-53",
+                        "Update the sub-processor disclosure register and notify cloud customers of changes")
+        if flags["ceplus_endpoint_mobile_sample_testing_not_current"]:
+            add_finding("ceplus_endpoint_mobile_sample_testing_not_current", "high", "CLD-04",
+                        f"{label}: UK Cyber Essentials Plus accredited hands-on endpoint / mobile sample testing is not current",
+                        "NCSC UK Cyber Essentials Plus",
+                        "Complete the accredited hands-on endpoint and mobile sample testing for Cyber Essentials Plus")
+        if flags["zero_open_critical_high_cves_not_current"]:
+            add_finding("zero_open_critical_high_cves_not_current", "high", "CLD-04",
+                        f"{label}: zero open critical/high unpatched CVEs control is not current",
+                        "NCSC UK Cyber Essentials Plus",
+                        "Patch or mitigate every open critical/high CVE on sampled endpoints and mobile devices")
+        if flags["open_ceplus_critical_vulns_present"]:
+            add_finding("open_ceplus_critical_vulns_present", "high", "CLD-04",
+                        f"{label}: {open_vulns} open Cyber Essentials Plus critical/high vulnerability(ies) recorded",
+                        "NCSC UK Cyber Essentials Plus",
+                        "Remediate every open critical/high vulnerability found in the Cyber Essentials Plus sample")
+        if flags["boundary_firewall_secure_config_not_current"]:
+            add_finding("boundary_firewall_secure_config_not_current", "high", "CLD-05",
+                        f"{label}: UK Cyber Essentials Plus boundary firewall / secure-config baseline is not current",
+                        "NCSC UK Cyber Essentials Plus / IASME",
+                        "Restore the boundary firewall and secure-configuration baseline and record the review")
+        if flags["security_update_14day_enforcement_not_current"]:
+            add_finding("security_update_14day_enforcement_not_current", "high", "CLD-05",
+                        f"{label}: 14-day high/critical security-update enforcement is not current",
+                        "NCSC UK Cyber Essentials Plus / IASME",
+                        "Apply high/critical security updates within 14 days and record the enforcement")
+        if flags["annual_iasme_iso_surveillance_recert_not_current"]:
+            add_finding("annual_iasme_iso_surveillance_recert_not_current", "high", "CLD-06",
+                        f"{label}: annual independent IASME / ISO 27017/27018 surveillance re-certification is not current",
+                        "IASME / ISO/IEC 27017:2015 / ISO/IEC 27018:2019",
+                        "Complete the annual independent IASME / ISO 27017/27018 surveillance re-certification")
+        if flags["multitenant_cloud_audit_log_retention_not_current"]:
+            add_finding("multitenant_cloud_audit_log_retention_not_current", "high", "CLD-06",
+                        f"{label}: multi-tenant cloud audit-log retention is not current",
+                        "IASME / ISO/IEC 27017:2015 / ISO/IEC 27018:2019",
+                        "Retain multi-tenant cloud audit logs for the agreed retention period and record the check")
+        if flags["stale_iso27017_27018_audit"]:
+            detail = "has no recorded date" if iso_age is None else f"was {iso_age} days ago"
+            add_finding("stale_iso27017_27018_audit", "medium", "CLD-06",
+                        f"{label}: last ISO/IEC 27017/27018 audit {detail} (limit 365 days)",
+                        "IASME / ISO/IEC 27017:2015 / ISO/IEC 27018:2019",
+                        "Schedule and record an ISO/IEC 27017/27018 audit at least every 365 days")
+        if flags["stale_ceplus_sample_test"]:
+            detail = "has no recorded date" if ce_age is None else f"was {ce_age} days ago"
+            add_finding("stale_ceplus_sample_test", "medium", "CLD-04",
+                        f"{label}: last Cyber Essentials Plus sample test {detail} (limit 365 days)",
+                        "NCSC UK Cyber Essentials Plus",
+                        "Schedule and record a Cyber Essentials Plus sample test at least every 365 days")
+        if flags["invalid_cloud_assurance_scope"]:
+            add_finding("invalid_cloud_assurance_scope", "medium", "CLD-01",
+                        f"{label}: cloud assurance scope is missing or not a recognized ISO/IEC 27017 / 27018 / UK Cyber Essentials Plus scope",
+                        "ISO/IEC 27017:2015",
+                        "Set the cloud assurance scope to iso27017_csp_iaas_paas, iso27018_public_cloud_pii, "
+                        "uk_ce_plus_public_sector, iso27017_27018_dual_saas or uk_crown_commercial_g_cloud")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "cloud_assurance_scope": scope,
+            "cloud_assurance_lead": str(r.get("cloud_assurance_lead") or "").strip(),
+            "contract_value_usd": value,
+            "shared_responsibility_matrix_current": srm,
+            "tenant_isolation_controls_current": tenant_iso,
+            "pii_purpose_limitation_current": purpose_lim,
+            "zero_unapproved_marketing_profiling_current": zero_marketing,
+            "pii_return_crypto_erasure_current": pii_return,
+            "subprocessor_disclosure_register_current": subproc_reg,
+            "ceplus_endpoint_mobile_sample_testing_current": sample_testing,
+            "zero_open_critical_high_cves_current": zero_cves,
+            "boundary_firewall_secure_config_current": firewall_cfg,
+            "security_update_14day_enforcement_current": update_14day,
+            "annual_iasme_iso_surveillance_recert_current": surveillance,
+            "multitenant_cloud_audit_log_retention_current": log_retention,
+            "open_ceplus_critical_vulns": open_vulns,
+            "unapproved_pii_marketing_uses": marketing_uses,
+            "last_iso27017_27018_audit_date": r.get("last_iso27017_27018_audit_date"),
+            "iso27017_27018_audit_age_days": iso_age,
+            "last_ceplus_sample_test_date": r.get("last_ceplus_sample_test_date"),
+            "ceplus_sample_test_age_days": ce_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["cloud_assurance_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_ISO27017_27018_CEPLUS_CLOUD_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO27017_27018_CEPLUS_CLOUD_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"cloud_assurance_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO27017_27018_CEPLUS_CLOUD_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-iso27017-27018-ceplus-cloud-audit")
+def api_contracts_govcon_iso27017_27018_ceplus_cloud_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_iso27017_27018_ceplus_cloud_audit(
+        org_id=org_id, cloud_assurance_scope=p.get("cloud_assurance_scope") or "", status=p.get("status") or ""))
