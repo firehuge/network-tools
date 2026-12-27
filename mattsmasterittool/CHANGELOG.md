@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 31.8.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon payment and automotive cyber auditors:**
+  - Added the PCI SSF, PCI P2PE and PCI 3DS payment software and hardware cryptographic assurance auditor, and registered its table in the combined landmark GovCon rollup.
+  - Added the ISO/SAE 21434 and UNECE WP.29 R155 automotive and connected-fleet CSMS cyber auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Apache middleware currency auditing:**
+  - Added live, keyless Apache Software Foundation release auditing for Apache httpd, Tomcat, Kafka, ZooKeeper, ActiveMQ, Solr, Cassandra and Guacamole servers, flagging end-of-life or retired branches and outdated middleware patches.
+- **Firewall auditors:**
+  - Added FWV198A-FWV198D: live RIPE Stat Atlas probe visibility and probe-reach, TAK Server / FreeTAKServer / Meshtastic CoT tactical gateway, CiviCRM / GiveWP / OpenCollective donor CRM and payment webhook, and Archivematica / Omeka S / DSpace digital-preservation OAIS firewall auditors.
+
 ## 31.7.0-beta.1 (2026-12-27)
 
 ### Highlights

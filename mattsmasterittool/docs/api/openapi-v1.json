@@ -163318,6 +163318,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-iso21434-unece-r155-csms-audit": {
+      "get": {
+        "description": "Audits k_govcon_iso21434_unece_r155_csms_audits records from the caller organization for ISO/SAE 21434 and UNECE WP.29 R155 / R156 CSMS and SUMS automotive and connected-fleet cyber readiness across defense_tactical_ground_fleet, oem_connected_ev_platform, tier1_ecu_adas_supplier, autonomous_mobility_shuttle and commercial_telematics_ota_hub vehicle tiers: certified CSMS type approval and threat analysis and risk assessment (TARA) per ECU missing (UNECE R155 Sec 7.2, ISO/SAE 21434 Clause 15), cryptographically signed OTA software updates and safe rollback protection missing (UNECE R156 SUMS, ISO/SAE 21434 Clause 10), CAN/Ethernet central gateway firewalling and hardware-backed ECU secure boot missing (ISO/SAE 21434 Clause 9-10), vSOC fleet telemetry monitoring and PSIRT/CVE vulnerability disclosure missing (UNECE R155 Sec 7.2.2.2(g), ISO/SAE 21434 Clause 8), or one or more unpatched critical ECU CVEs past the remediation SLA are non-compliant; last annual UNECE R155 / ISO 21434 CSMS and supplier DIA surveillance audit missing or older than 365 days, last semi-annual ECU/telematics/OTA penetration test and TARA refresh missing or older than 180 days, or a vehicle tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional vehicle_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconIso21434UneceR155CsmsAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise ISO/SAE 21434 & UNECE WP.29 R155 Automotive & Connected-Fleet CSMS Cyber Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-iso27017-27018-ceplus-cloud-audit": {
       "get": {
         "description": "Audits k_govcon_iso27017_27018_ceplus_cloud_audits records from the caller organization for ISO/IEC 27017:2015 cloud security, ISO/IEC 27018:2019 public-cloud PII protection and NCSC UK Cyber Essentials Plus posture across ISO/IEC 27017 CSP IaaS/PaaS, ISO/IEC 27018 public-cloud PII, UK Cyber Essentials Plus public-sector, ISO/IEC 27017/27018 dual SaaS and UK Crown Commercial G-Cloud scopes: CLD-01 ISO/IEC 27017 shared-responsibility matrix currency or virtual-network / hypervisor tenant isolation controls not current; CLD-02 ISO/IEC 27018 public-cloud PII processor purpose limitation or zero unapproved marketing / profiling uses not current, or unapproved PII marketing uses present; CLD-03 ISO/IEC 27018 customer PII return / cryptographic erasure on termination or sub-processor disclosure register not current; CLD-04 UK Cyber Essentials Plus accredited hands-on endpoint / mobile sample testing or zero open critical/high unpatched CVEs not current, or open CE Plus critical vulnerabilities present; CLD-05 UK Cyber Essentials Plus boundary firewall / secure-config baseline or 14-day high/critical security-update enforcement not current; or CLD-06 annual independent IASME / ISO 27017/27018 surveillance re-certification or multi-tenant cloud audit-log retention not current are non-compliant; last ISO/IEC 27017/27018 audit missing or older than 365 days, last Cyber Essentials Plus sample test missing or older than 365 days, or a cloud assurance scope outside iso27017_csp_iaas_paas/iso27018_public_cloud_pii/uk_ce_plus_public_sector/iso27017_27018_dual_saas/uk_crown_commercial_g_cloud is at risk. Read-only; returns empty zeros when the table is absent. Optional cloud_assurance_scope (iso27017_csp_iaas_paas, iso27018_public_cloud_pii, uk_ce_plus_public_sector, iso27017_27018_dual_saas, uk_crown_commercial_g_cloud) and status (compliant, at_risk, non_compliant) filters.",
@@ -164673,6 +164741,74 @@
           }
         ],
         "summary": "GovCon PCI-DSS v4.0.1 & NACHA/ACH Payment Cardholder Data Environment (CDE) & Merchant-Contract Compliance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-pci-ssf-p2pe-3ds-payment-audit": {
+      "get": {
+        "description": "Audits k_govcon_pci_ssf_p2pe_3ds_payment_audits records from the caller organization for PCI Secure Software Standard (SSF) v1.2.1, PCI P2PE v3.1 and PCI 3DS Core Security Standard v1.0.2 payment software and hardware cryptographic assurance across pci_ssf_secure_software, pci_p2pe_hardware_poi, pci_3ds_acs_directory, pci_pin_hsm_key_block and pci_mpoc_softpos_sdk assurance tiers: verified secure payment software lifecycle and delta-change attestation missing (PCI Secure Software Standard v1.2.1, SLC), hardware point-of-interaction encryption and tamper-evident key-injection controls missing (PCI P2PE v3.1 Domain 1-3, PTS POI), ANSI X9.143 / TR-31 key blocks and dual-custody split-knowledge ceremonies missing (PCI PIN v3.1, HSM key management), mTLS between 3DS Server / DS / ACS and real-time transaction anomaly telemetry missing (PCI 3DS Core Security Standard), or one or more deployed payment terminals, HSMs or software versions with expired PCI SSC listings are non-compliant; last annual QSA / SSF / P2PE Assessor listing renewal and attestation missing or older than 365 days, last semi-annual HSM key-custodian and POI inventory reconciliation audit missing or older than 180 days, or an assurance tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional assurance_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconPciSsfP2pe3dsPaymentAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise PCI SSF / PCI P2PE / PCI 3DS Payment Software & Hardware Cryptographic Assurance Auditor",
         "tags": [
           "Contracts"
         ]
@@ -195532,6 +195668,111 @@
         ]
       }
     },
+    "/api/v1/network/archivematica-omeka-dspace-oais-fw-sec/audit": {
+      "post": {
+        "operationId": "auditArchivematicaOmekaDspaceOaisFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Archivematica / Omeka S / DSpace Digital-Preservation OAIS FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/arin-rdap-ip-allocation-ownership/audit": {
       "post": {
         "operationId": "auditArinRdapIpAllocationOwnership",
@@ -206904,6 +207145,111 @@
           }
         ],
         "summary": "Unified multi-vendor Firewall & Network CISO Executive Scorecard across all 6 posture auditors",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/civicrm-givewp-opencollective-donor-fw-sec/audit": {
+      "post": {
+        "operationId": "auditCivicrmGivewpOpencollectiveDonorFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit CiviCRM / GiveWP / OpenCollective Donor-CRM & Fundraising FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -281491,6 +281837,119 @@
         ]
       }
     },
+    "/api/v1/network/ripe-atlas-probes/audit": {
+      "post": {
+        "operationId": "auditRipeAtlasProbes",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "anchor_count": {
+                      "description": "Active RIPE Atlas Anchors",
+                      "type": "integer"
+                    },
+                    "asn": {
+                      "description": "Evaluated Autonomous System Number",
+                      "type": "string"
+                    },
+                    "connected_probes": {
+                      "description": "Currently Connected RIPE Atlas Probes",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Synthetic Visibility & Probe Coverage Findings",
+                      "type": "array"
+                    },
+                    "ipv6_capable_probes": {
+                      "description": "IPv6-Capable Probes Observed",
+                      "type": "integer"
+                    },
+                    "live_queried": {
+                      "description": "Live RIPE Stat Atlas-Probes API Queried",
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_probes": {
+                      "description": "Total Registered RIPE Atlas Probes",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RIPE Stat Atlas-Probes Synthetic Visibility & Dual-Stack Coverage",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ripe-bgp-routing-history/audit": {
       "post": {
         "operationId": "auditRipeBgpRoutingHistory",
@@ -296339,6 +296798,111 @@
           }
         ],
         "summary": "Network Logging & Flow-Telemetry Integrity (Syslog-over-TLS RFC 5425, IPFIX/NetFlow v9 & Tamper-Proof SIEM) Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/tak-server-freetak-meshtastic-cot-fw-sec/audit": {
+      "post": {
+        "operationId": "auditTakServerFreetakMeshtasticCotFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit TAK Server / FreeTAKServer / Meshtastic CoT Tactical-Gateway FW Posture",
         "tags": [
           "Firewall"
         ]

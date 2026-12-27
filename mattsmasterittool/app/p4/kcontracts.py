@@ -716,6 +716,8 @@ def migrate():
         ensure_govcon_nist80088_itad_media_sanitization_audits_table()
         ensure_govcon_iso27035_circia_csirt_incident_audits_table()
         ensure_govcon_pipeda_lgpd_apec_privacy_audits_table()
+        ensure_govcon_pci_ssf_p2pe_3ds_payment_audits_table()
+        ensure_govcon_iso21434_unece_r155_csms_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -77034,5 +77036,810 @@ def api_contracts_govcon_pipeda_lgpd_apec_privacy_audit(request: Request):
             render_govcon_pipeda_lgpd_apec_privacy_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-pipeda-lgpd-apec-privacy-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v34.50 GovCon / Enterprise PCI SSF, PCI P2PE and PCI 3DS payment software and hardware cryptographic assurance auditor ----------------
+GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_TABLE = "k_govcon_pci_ssf_p2pe_3ds_payment_audits"
+
+
+GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_pci_ssf_p2pe_3ds_payment_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    payment_system_name TEXT,
+    assurance_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ssf_secure_sdlc_and_delta_attestation_active INTEGER DEFAULT 1,
+    p2pe_poi_hardware_encryption_and_tamper_verified INTEGER DEFAULT 1,
+    hsm_tr31_key_block_and_split_knowledge_active INTEGER DEFAULT 1,
+    threeds_acs_mtls_and_fraud_telemetry_enforced INTEGER DEFAULT 1,
+    expired_pts_poi_or_ssf_listings_count INTEGER NOT NULL DEFAULT 0,
+    last_qsa_ssf_reassessment_date TEXT,
+    last_key_custodian_ceremony_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_pci_ssf_p2pe_3ds_payment_audits_org_key
+    ON k_govcon_pci_ssf_p2pe_3ds_payment_audits (org_id, record_code);
+"""
+
+
+GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_TIERS = (
+    "pci_ssf_secure_software", "pci_p2pe_hardware_poi", "pci_3ds_acs_directory",
+    "pci_pin_hsm_key_block", "pci_mpoc_softpos_sdk",
+)
+
+
+GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_QSA_MAX_AGE_DAYS = 365
+
+
+GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_CUSTODIAN_AUDIT_MAX_AGE_DAYS = 180
+
+
+GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_CONTROLS = (
+    ("PS-01", "Secure Payment Software Lifecycle (Secure SDLC) & Delta-Change Attestation Active",
+     "PCI Secure Software Standard v1.2.1 & SLC"),
+    ("PS-02", "Hardware POI Encryption & Tamper-Evident Key-Injection Controls Verified",
+     "PCI P2PE v3.1 Domain 1-3 & PTS POI"),
+    ("PS-03", "ANSI X9.143 / TR-31 Key Blocks & Dual-Custody Split-Knowledge Ceremonies Active",
+     "PCI PIN v3.1 & HSM Key Management"),
+    ("PS-04", "mTLS Between 3DS Server / DS / ACS & Real-Time Transaction Anomaly Telemetry Enforced",
+     "PCI 3DS Core Security Standard v1.0.2"),
+    ("PS-05", "No Deployed Payment Terminals, HSMs or Software Versions With Expired PCI SSC Listings",
+     "PCI SSC Approved Listings (PTS POI, HSM, SSF)"),
+    ("PS-06", "Annual QSA / SSF / P2PE Assessor Listing Renewal & Semi-Annual Key-Custodian Audit",
+     "PCI SSF / P2PE v3.1 Assessor Program"),
+)
+
+
+GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_CLAUSE_REFS = [
+    "PCI Secure Software Standard v1.2.1 & SLC",
+    "PCI P2PE v3.1 Domain 1-3 & PTS POI",
+    "PCI PIN v3.1 & HSM Key Management",
+    "PCI 3DS Core Security Standard v1.0.2",
+    "PCI SSC Approved Listings (PTS POI, HSM, SSF)",
+    "PCI SSF / P2PE v3.1 Assessor Program",
+]
+
+
+def ensure_govcon_pci_ssf_p2pe_3ds_payment_audits_table() -> None:
+    """Create k_govcon_pci_ssf_p2pe_3ds_payment_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pay3450_norm(v) -> str:
+    """Normalize spellings (PCI-SSF-Secure-Software, PCI P2PE Hardware POI, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pay3450_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pay3450_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _pay3450_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, payment_system_name, assurance_tier, "
+        "contract_value_usd, ssf_secure_sdlc_and_delta_attestation_active, "
+        "p2pe_poi_hardware_encryption_and_tamper_verified, hsm_tr31_key_block_and_split_knowledge_active, "
+        "threeds_acs_mtls_and_fraud_telemetry_enforced, expired_pts_poi_or_ssf_listings_count, "
+        "last_qsa_ssf_reassessment_date, last_key_custodian_ceremony_audit_date, notes, updated_at "
+        "FROM k_govcon_pci_ssf_p2pe_3ds_payment_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_pci_ssf_p2pe_3ds_payment_audit(s, org_id, *, assurance_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise payment systems
+    across pci ssf secure software, pci p2pe hardware poi, pci 3ds acs directory,
+    pci pin hsm key block and pci mpoc softpos sdk assurance tiers for PCI SSF, PCI P2PE v3.1
+    and PCI 3DS v1.0.2 payment software and hardware cryptographic assurance readiness
+    (public framework IDs and clause references only):
+    PS-01 secure payment software lifecycle (secure SDLC) and delta-change attestation active;
+    PS-02 hardware POI encryption and tamper-evident key-injection controls verified;
+    PS-03 ANSI X9.143 / TR-31 key blocks and dual-custody split-knowledge ceremonies active;
+    PS-04 mTLS between 3DS Server / DS / ACS and real-time transaction anomaly telemetry enforced;
+    PS-05 no deployed payment terminals, HSMs or software versions with expired PCI SSC listings;
+    PS-06 annual QSA / SSF / P2PE Assessor listing renewal and semi-annual key-custodian audit.
+
+    Non-compliant: verified secure payment software lifecycle and delta-change attestation missing,
+    hardware point-of-interaction encryption and tamper-evident key-injection controls missing,
+    ANSI X9.143 / TR-31 key blocks and dual-custody split-knowledge ceremonies missing, mTLS between
+    3DS Server / DS / ACS and real-time transaction anomaly telemetry missing, or one or more deployed
+    payment terminals, HSMs or software versions with expired PCI SSC listings.
+    At risk: last annual QSA / SSF / P2PE Assessor listing renewal and attestation missing or more
+    than 365 days old, last semi-annual HSM key-custodian and POI inventory reconciliation audit
+    missing or more than 180 days old, or an assurance tier outside pci_ssf_secure_software/
+    pci_p2pe_hardware_poi/pci_3ds_acs_directory/pci_pin_hsm_key_block/pci_mpoc_softpos_sdk.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _pay3450_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _pay3450_norm(assurance_tier)
+    if tier_filter not in GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_TIERS:
+        tier_filter = ""
+    status_filter = _pay3450_norm(status)
+    if status_filter not in GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _pay3450_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("payment_system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _pay3450_norm(r.get("assurance_tier"))
+        sdlc = _pay3450_flag(r.get("ssf_secure_sdlc_and_delta_attestation_active"), 1)
+        poi = _pay3450_flag(r.get("p2pe_poi_hardware_encryption_and_tamper_verified"), 1)
+        hsm = _pay3450_flag(r.get("hsm_tr31_key_block_and_split_knowledge_active"), 1)
+        acs = _pay3450_flag(r.get("threeds_acs_mtls_and_fraud_telemetry_enforced"), 1)
+        expired = max(0, _ci_int(r.get("expired_pts_poi_or_ssf_listings_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        qsa_date = _lof_date(r.get("last_qsa_ssf_reassessment_date"))
+        qsa_age = (today - qsa_date).days if qsa_date is not None else None
+        qsa_stale = bool(qsa_date is None
+                         or qsa_age > GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_QSA_MAX_AGE_DAYS)
+        cust_date = _lof_date(r.get("last_key_custodian_ceremony_audit_date"))
+        cust_age = (today - cust_date).days if cust_date is not None else None
+        cust_stale = bool(cust_date is None
+                          or cust_age > GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_CUSTODIAN_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "ssf_secure_sdlc_and_delta_attestation_missing": bool(sdlc == 0),
+            "p2pe_poi_hardware_encryption_and_tamper_missing": bool(poi == 0),
+            "hsm_tr31_key_block_and_split_knowledge_missing": bool(hsm == 0),
+            "threeds_acs_mtls_and_fraud_telemetry_missing": bool(acs == 0),
+            "expired_pts_poi_or_ssf_listings_present": bool(expired > 0),
+            "stale_qsa_ssf_reassessment": qsa_stale,
+            "stale_key_custodian_ceremony_audit": cust_stale,
+            "invalid_assurance_tier": bool(tier not in GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_TIERS),
+        }
+        nc_keys = (
+            "ssf_secure_sdlc_and_delta_attestation_missing", "p2pe_poi_hardware_encryption_and_tamper_missing",
+            "hsm_tr31_key_block_and_split_knowledge_missing", "threeds_acs_mtls_and_fraud_telemetry_missing",
+            "expired_pts_poi_or_ssf_listings_present",
+        )
+        ar_keys = ("stale_qsa_ssf_reassessment", "stale_key_custodian_ceremony_audit", "invalid_assurance_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PS-01": "fail" if flags["ssf_secure_sdlc_and_delta_attestation_missing"] else "pass",
+            "PS-02": "fail" if flags["p2pe_poi_hardware_encryption_and_tamper_missing"] else "pass",
+            "PS-03": "fail" if flags["hsm_tr31_key_block_and_split_knowledge_missing"] else "pass",
+            "PS-04": "fail" if flags["threeds_acs_mtls_and_fraud_telemetry_missing"] else "pass",
+            "PS-05": "fail" if flags["expired_pts_poi_or_ssf_listings_present"] else "pass",
+            "PS-06": ("at_risk" if (flags["stale_qsa_ssf_reassessment"]
+                                     or flags["stale_key_custodian_ceremony_audit"]
+                                     or flags["invalid_assurance_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "payment_system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ssf_secure_sdlc_and_delta_attestation_missing"]:
+            add_finding("ssf_secure_sdlc_and_delta_attestation_missing", "high", "PS-01",
+                        f"{label}: verified secure payment software lifecycle and delta-change attestation is not active",
+                        "PCI Secure Software Standard v1.2.1 & SLC",
+                        "Adopt a verified secure payment software lifecycle and record delta-change attestations")
+        if flags["p2pe_poi_hardware_encryption_and_tamper_missing"]:
+            add_finding("p2pe_poi_hardware_encryption_and_tamper_missing", "high", "PS-02",
+                        f"{label}: hardware point-of-interaction encryption and tamper-evident key-injection controls are not verified",
+                        "PCI P2PE v3.1 Domain 1-3 & PTS POI",
+                        "Verify hardware point-of-interaction encryption and tamper-evident key-injection controls")
+        if flags["hsm_tr31_key_block_and_split_knowledge_missing"]:
+            add_finding("hsm_tr31_key_block_and_split_knowledge_missing", "high", "PS-03",
+                        f"{label}: ANSI X9.143 / TR-31 key blocks and dual-custody split-knowledge ceremonies are not active",
+                        "PCI PIN v3.1 & HSM Key Management",
+                        "Adopt ANSI X9.143 / TR-31 key blocks and dual-custody split-knowledge key ceremonies")
+        if flags["threeds_acs_mtls_and_fraud_telemetry_missing"]:
+            add_finding("threeds_acs_mtls_and_fraud_telemetry_missing", "high", "PS-04",
+                        f"{label}: mTLS between 3DS Server / DS / ACS and real-time transaction anomaly telemetry is not enforced",
+                        "PCI 3DS Core Security Standard v1.0.2",
+                        "Enforce mTLS between 3DS Server / DS / ACS and enable real-time transaction anomaly telemetry")
+        if flags["expired_pts_poi_or_ssf_listings_present"]:
+            add_finding("expired_pts_poi_or_ssf_listings_present", "high", "PS-05",
+                        f"{label}: {expired} deployed payment terminal(s), HSM(s) or software version(s) with expired PCI SSC listings",
+                        "PCI SSC Approved Listings (PTS POI, HSM, SSF)",
+                        "Replace or upgrade every payment terminal, HSM or software version with an expired PCI SSC listing")
+        if flags["stale_qsa_ssf_reassessment"]:
+            detail = "has no recorded date" if qsa_age is None else f"was {qsa_age} days ago"
+            add_finding("stale_qsa_ssf_reassessment", "medium", "PS-06",
+                        f"{label}: last annual QSA / SSF / P2PE Assessor listing renewal and attestation {detail} (limit 365 days)",
+                        "PCI SSF / P2PE v3.1 Assessor Program",
+                        "Renew and record the QSA / SSF / P2PE Assessor listing and attestation at least every 365 days")
+        if flags["stale_key_custodian_ceremony_audit"]:
+            detail = "has no recorded date" if cust_age is None else f"was {cust_age} days ago"
+            add_finding("stale_key_custodian_ceremony_audit", "medium", "PS-06",
+                        f"{label}: last semi-annual HSM key-custodian and POI inventory reconciliation audit {detail} (limit 180 days)",
+                        "PCI SSF / P2PE v3.1 Assessor Program",
+                        "Audit and record HSM key-custodian ceremonies and POI inventory reconciliation at least every 180 days")
+        if flags["invalid_assurance_tier"]:
+            add_finding("invalid_assurance_tier", "medium", "PS-06",
+                        f"{label}: assurance tier is missing or not a recognized payment assurance tier",
+                        "PCI SSF / P2PE v3.1 Assessor Program",
+                        "Set the assurance tier to pci_ssf_secure_software, pci_p2pe_hardware_poi, "
+                        "pci_3ds_acs_directory, pci_pin_hsm_key_block or pci_mpoc_softpos_sdk")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "payment_system_name": name,
+            "assurance_tier": tier,
+            "contract_value_usd": value,
+            "ssf_secure_sdlc_and_delta_attestation_active": sdlc,
+            "p2pe_poi_hardware_encryption_and_tamper_verified": poi,
+            "hsm_tr31_key_block_and_split_knowledge_active": hsm,
+            "threeds_acs_mtls_and_fraud_telemetry_enforced": acs,
+            "expired_pts_poi_or_ssf_listings_count": expired,
+            "last_qsa_ssf_reassessment_date": r.get("last_qsa_ssf_reassessment_date"),
+            "qsa_ssf_reassessment_age_days": qsa_age,
+            "last_key_custodian_ceremony_audit_date": r.get("last_key_custodian_ceremony_audit_date"),
+            "key_custodian_ceremony_audit_age_days": cust_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["assurance_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"assurance_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_PCI_SSF_P2PE_3DS_PAYMENT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_pci_ssf_p2pe_3ds_payment_markdown(report: dict) -> str:
+    """Render the PCI SSF, PCI P2PE and PCI 3DS payment software and hardware cryptographic assurance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# PCI SSF / PCI P2PE / PCI 3DS Payment Software & Hardware Cryptographic Assurance Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Payment system | Assurance tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('payment_system_name')} | {x.get('assurance_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-pci-ssf-p2pe-3ds-payment-audit")
+def api_contracts_govcon_pci_ssf_p2pe_3ds_payment_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_pci_ssf_p2pe_3ds_payment_audit(
+        None, org_id, assurance_tier=p.get("assurance_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_pci_ssf_p2pe_3ds_payment_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-pci-ssf-p2pe-3ds-payment-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v34.60 GovCon / Enterprise ISO/SAE 21434 and UNECE WP.29 R155 automotive and connected-fleet CSMS cyber auditor ----------------
+GOVCON_ISO21434_UNECE_R155_CSMS_TABLE = "k_govcon_iso21434_unece_r155_csms_audits"
+
+
+GOVCON_ISO21434_UNECE_R155_CSMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso21434_unece_r155_csms_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    fleet_program_name TEXT,
+    vehicle_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    csms_type_approval_and_tara_active INTEGER DEFAULT 1,
+    ota_r156_signed_firmware_and_rollback_verified INTEGER DEFAULT 1,
+    can_eth_gateway_and_hsm_secure_boot_enforced INTEGER DEFAULT 1,
+    vsoc_fleet_telemetry_and_vuln_disclosure_active INTEGER DEFAULT 1,
+    unpatched_critical_ecu_cves_count INTEGER NOT NULL DEFAULT 0,
+    last_csms_surveillance_audit_date TEXT,
+    last_vehicle_penetration_test_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso21434_unece_r155_csms_audits_org_key
+    ON k_govcon_iso21434_unece_r155_csms_audits (org_id, record_code);
+"""
+
+
+GOVCON_ISO21434_UNECE_R155_CSMS_TIERS = (
+    "defense_tactical_ground_fleet", "oem_connected_ev_platform", "tier1_ecu_adas_supplier",
+    "autonomous_mobility_shuttle", "commercial_telematics_ota_hub",
+)
+
+
+GOVCON_ISO21434_UNECE_R155_CSMS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO21434_UNECE_R155_CSMS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO21434_UNECE_R155_CSMS_SURVEILLANCE_MAX_AGE_DAYS = 365
+
+
+GOVCON_ISO21434_UNECE_R155_CSMS_PENTEST_MAX_AGE_DAYS = 180
+
+
+GOVCON_ISO21434_UNECE_R155_CSMS_CONTROLS = (
+    ("CS-01", "Certified CSMS Type Approval & Threat Analysis and Risk Assessment (TARA) per ECU Active",
+     "UNECE R155 Sec 7.2 & ISO/SAE 21434 Clause 15"),
+    ("CS-02", "Cryptographically Signed OTA Software Updates & Safe Rollback Protection Verified",
+     "UNECE R156 SUMS & ISO/SAE 21434 Clause 10"),
+    ("CS-03", "CAN/Ethernet Central Gateway Firewalling & Hardware-Backed ECU Secure Boot Enforced",
+     "ISO/SAE 21434 Clause 9-10"),
+    ("CS-04", "Vehicle SOC (vSOC) Fleet Telemetry Monitoring & PSIRT/CVE Vulnerability Disclosure Active",
+     "UNECE R155 Sec 7.2.2.2(g) & ISO/SAE 21434 Clause 8"),
+    ("CS-05", "No Unpatched Critical ECU CVEs Past the Remediation SLA",
+     "ISO/SAE 21434 Clause 8 Critical ECU CVE Remediation"),
+    ("CS-06", "Annual CSMS Surveillance Audit & Semi-Annual Vehicle Penetration Test",
+     "UNECE R155 & ISO/SAE 21434 Annual CSMS Surveillance"),
+)
+
+
+GOVCON_ISO21434_UNECE_R155_CSMS_CLAUSE_REFS = [
+    "UNECE R155 Sec 7.2 & ISO/SAE 21434 Clause 15",
+    "UNECE R156 SUMS & ISO/SAE 21434 Clause 10",
+    "ISO/SAE 21434 Clause 9-10",
+    "UNECE R155 Sec 7.2.2.2(g) & ISO/SAE 21434 Clause 8",
+    "ISO/SAE 21434 Clause 8 Critical ECU CVE Remediation",
+    "UNECE R155 & ISO/SAE 21434 Annual CSMS Surveillance",
+]
+
+
+def ensure_govcon_iso21434_unece_r155_csms_audits_table() -> None:
+    """Create k_govcon_iso21434_unece_r155_csms_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO21434_UNECE_R155_CSMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _csms3460_norm(v) -> str:
+    """Normalize spellings (Defense-Tactical-Ground-Fleet, OEM Connected EV Platform, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _csms3460_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _csms3460_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _csms3460_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, fleet_program_name, vehicle_tier, "
+        "contract_value_usd, csms_type_approval_and_tara_active, "
+        "ota_r156_signed_firmware_and_rollback_verified, can_eth_gateway_and_hsm_secure_boot_enforced, "
+        "vsoc_fleet_telemetry_and_vuln_disclosure_active, unpatched_critical_ecu_cves_count, "
+        "last_csms_surveillance_audit_date, last_vehicle_penetration_test_date, notes, updated_at "
+        "FROM k_govcon_iso21434_unece_r155_csms_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_iso21434_unece_r155_csms_audit(s, org_id, *, vehicle_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise automotive and connected-fleet programs
+    across defense tactical ground fleet, oem connected ev platform, tier1 ecu adas supplier,
+    autonomous mobility shuttle and commercial telematics ota hub vehicle tiers for ISO/SAE 21434
+    and UNECE WP.29 R155 / R156 CSMS and SUMS cyber readiness
+    (public framework IDs and clause references only):
+    CS-01 certified CSMS type approval and threat analysis and risk assessment (TARA) per ECU active;
+    CS-02 cryptographically signed OTA software updates and safe rollback protection verified;
+    CS-03 CAN/Ethernet central gateway firewalling and hardware-backed ECU secure boot enforced;
+    CS-04 vehicle SOC (vSOC) fleet telemetry monitoring and PSIRT/CVE vulnerability disclosure active;
+    CS-05 no unpatched critical ECU CVEs past the remediation SLA;
+    CS-06 annual CSMS surveillance audit and semi-annual vehicle penetration test.
+
+    Non-compliant: certified CSMS and TARA per ECU missing, cryptographically signed OTA software
+    updates and safe rollback protection missing, CAN/Ethernet central gateway firewalling and
+    hardware-backed ECU secure boot missing, vSOC continuous attack monitoring and PSIRT/CVE
+    response missing, or one or more unpatched critical ECU CVEs past the remediation SLA.
+    At risk: last annual UNECE R155 / ISO 21434 CSMS and supplier DIA surveillance audit missing or
+    more than 365 days old, last semi-annual ECU/telematics/OTA penetration test and TARA refresh
+    missing or more than 180 days old, or a vehicle tier outside defense_tactical_ground_fleet/
+    oem_connected_ev_platform/tier1_ecu_adas_supplier/autonomous_mobility_shuttle/commercial_telematics_ota_hub.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _csms3460_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _csms3460_norm(vehicle_tier)
+    if tier_filter not in GOVCON_ISO21434_UNECE_R155_CSMS_TIERS:
+        tier_filter = ""
+    status_filter = _csms3460_norm(status)
+    if status_filter not in GOVCON_ISO21434_UNECE_R155_CSMS_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _csms3460_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("fleet_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _csms3460_norm(r.get("vehicle_tier"))
+        sdlc = _csms3460_flag(r.get("csms_type_approval_and_tara_active"), 1)
+        poi = _csms3460_flag(r.get("ota_r156_signed_firmware_and_rollback_verified"), 1)
+        hsm = _csms3460_flag(r.get("can_eth_gateway_and_hsm_secure_boot_enforced"), 1)
+        acs = _csms3460_flag(r.get("vsoc_fleet_telemetry_and_vuln_disclosure_active"), 1)
+        expired = max(0, _ci_int(r.get("unpatched_critical_ecu_cves_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        qsa_date = _lof_date(r.get("last_csms_surveillance_audit_date"))
+        qsa_age = (today - qsa_date).days if qsa_date is not None else None
+        qsa_stale = bool(qsa_date is None
+                         or qsa_age > GOVCON_ISO21434_UNECE_R155_CSMS_SURVEILLANCE_MAX_AGE_DAYS)
+        cust_date = _lof_date(r.get("last_vehicle_penetration_test_date"))
+        cust_age = (today - cust_date).days if cust_date is not None else None
+        cust_stale = bool(cust_date is None
+                          or cust_age > GOVCON_ISO21434_UNECE_R155_CSMS_PENTEST_MAX_AGE_DAYS)
+
+        flags = {
+            "csms_type_approval_and_tara_missing": bool(sdlc == 0),
+            "ota_r156_signed_firmware_and_rollback_missing": bool(poi == 0),
+            "can_eth_gateway_and_hsm_secure_boot_missing": bool(hsm == 0),
+            "vsoc_fleet_telemetry_and_vuln_disclosure_missing": bool(acs == 0),
+            "unpatched_critical_ecu_cves_present": bool(expired > 0),
+            "stale_csms_surveillance_audit": qsa_stale,
+            "stale_vehicle_penetration_test": cust_stale,
+            "invalid_vehicle_tier": bool(tier not in GOVCON_ISO21434_UNECE_R155_CSMS_TIERS),
+        }
+        nc_keys = (
+            "csms_type_approval_and_tara_missing", "ota_r156_signed_firmware_and_rollback_missing",
+            "can_eth_gateway_and_hsm_secure_boot_missing", "vsoc_fleet_telemetry_and_vuln_disclosure_missing",
+            "unpatched_critical_ecu_cves_present",
+        )
+        ar_keys = ("stale_csms_surveillance_audit", "stale_vehicle_penetration_test", "invalid_vehicle_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CS-01": "fail" if flags["csms_type_approval_and_tara_missing"] else "pass",
+            "CS-02": "fail" if flags["ota_r156_signed_firmware_and_rollback_missing"] else "pass",
+            "CS-03": "fail" if flags["can_eth_gateway_and_hsm_secure_boot_missing"] else "pass",
+            "CS-04": "fail" if flags["vsoc_fleet_telemetry_and_vuln_disclosure_missing"] else "pass",
+            "CS-05": "fail" if flags["unpatched_critical_ecu_cves_present"] else "pass",
+            "CS-06": ("at_risk" if (flags["stale_csms_surveillance_audit"]
+                                     or flags["stale_vehicle_penetration_test"]
+                                     or flags["invalid_vehicle_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "fleet_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["csms_type_approval_and_tara_missing"]:
+            add_finding("csms_type_approval_and_tara_missing", "high", "CS-01",
+                        f"{label}: certified CSMS type approval and threat analysis and risk assessment (TARA) per ECU is not active",
+                        "UNECE R155 Sec 7.2 & ISO/SAE 21434 Clause 15",
+                        "Obtain CSMS certification and type approval and complete a TARA for every ECU module")
+        if flags["ota_r156_signed_firmware_and_rollback_missing"]:
+            add_finding("ota_r156_signed_firmware_and_rollback_missing", "high", "CS-02",
+                        f"{label}: cryptographically signed OTA software updates and safe rollback protection are not verified",
+                        "UNECE R156 SUMS & ISO/SAE 21434 Clause 10",
+                        "Sign every OTA software update cryptographically and verify safe rollback protection under the SUMS")
+        if flags["can_eth_gateway_and_hsm_secure_boot_missing"]:
+            add_finding("can_eth_gateway_and_hsm_secure_boot_missing", "high", "CS-03",
+                        f"{label}: CAN/Ethernet central gateway firewalling and hardware-backed ECU secure boot are not enforced",
+                        "ISO/SAE 21434 Clause 9-10",
+                        "Enforce CAN/Ethernet central gateway firewalling and hardware-backed ECU secure boot")
+        if flags["vsoc_fleet_telemetry_and_vuln_disclosure_missing"]:
+            add_finding("vsoc_fleet_telemetry_and_vuln_disclosure_missing", "high", "CS-04",
+                        f"{label}: vSOC fleet telemetry monitoring and PSIRT/CVE vulnerability disclosure are not active",
+                        "UNECE R155 Sec 7.2.2.2(g) & ISO/SAE 21434 Clause 8",
+                        "Enable vSOC continuous attack monitoring of fleet telemetry and a PSIRT/CVE vulnerability disclosure process")
+        if flags["unpatched_critical_ecu_cves_present"]:
+            add_finding("unpatched_critical_ecu_cves_present", "high", "CS-05",
+                        f"{label}: {expired} unpatched critical ECU CVE(s) past the remediation SLA",
+                        "ISO/SAE 21434 Clause 8 Critical ECU CVE Remediation",
+                        "Patch or mitigate every critical ECU CVE past the remediation SLA on production vehicle and ECU platforms")
+        if flags["stale_csms_surveillance_audit"]:
+            detail = "has no recorded date" if qsa_age is None else f"was {qsa_age} days ago"
+            add_finding("stale_csms_surveillance_audit", "medium", "CS-06",
+                        f"{label}: last annual UNECE R155 / ISO 21434 CSMS and supplier DIA surveillance audit {detail} (limit 365 days)",
+                        "UNECE R155 & ISO/SAE 21434 Annual CSMS Surveillance",
+                        "Complete and record the CSMS and supplier DIA surveillance audit at least every 365 days")
+        if flags["stale_vehicle_penetration_test"]:
+            detail = "has no recorded date" if cust_age is None else f"was {cust_age} days ago"
+            add_finding("stale_vehicle_penetration_test", "medium", "CS-06",
+                        f"{label}: last semi-annual ECU/telematics/OTA penetration test and TARA refresh {detail} (limit 180 days)",
+                        "UNECE R155 & ISO/SAE 21434 Annual CSMS Surveillance",
+                        "Run and record an ECU/telematics/OTA penetration test and TARA refresh at least every 180 days")
+        if flags["invalid_vehicle_tier"]:
+            add_finding("invalid_vehicle_tier", "medium", "CS-06",
+                        f"{label}: vehicle tier is missing or not a recognized automotive or connected-fleet vehicle tier",
+                        "UNECE R155 & ISO/SAE 21434 Annual CSMS Surveillance",
+                        "Set the vehicle tier to defense_tactical_ground_fleet, oem_connected_ev_platform, "
+                        "tier1_ecu_adas_supplier, autonomous_mobility_shuttle or commercial_telematics_ota_hub")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "fleet_program_name": name,
+            "vehicle_tier": tier,
+            "contract_value_usd": value,
+            "csms_type_approval_and_tara_active": sdlc,
+            "ota_r156_signed_firmware_and_rollback_verified": poi,
+            "can_eth_gateway_and_hsm_secure_boot_enforced": hsm,
+            "vsoc_fleet_telemetry_and_vuln_disclosure_active": acs,
+            "unpatched_critical_ecu_cves_count": expired,
+            "last_csms_surveillance_audit_date": r.get("last_csms_surveillance_audit_date"),
+            "csms_surveillance_audit_age_days": qsa_age,
+            "last_vehicle_penetration_test_date": r.get("last_vehicle_penetration_test_date"),
+            "vehicle_penetration_test_age_days": cust_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["vehicle_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_ISO21434_UNECE_R155_CSMS_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO21434_UNECE_R155_CSMS_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"vehicle_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO21434_UNECE_R155_CSMS_CLAUSE_REFS),
+    }
+
+
+def render_govcon_iso21434_unece_r155_csms_markdown(report: dict) -> str:
+    """Render the ISO/SAE 21434 and UNECE WP.29 R155 automotive and connected-fleet CSMS cyber audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/SAE 21434 & UNECE WP.29 R155 Automotive & Connected-Fleet CSMS Cyber Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Fleet program | Vehicle tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('fleet_program_name')} | {x.get('vehicle_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-iso21434-unece-r155-csms-audit")
+def api_contracts_govcon_iso21434_unece_r155_csms_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_iso21434_unece_r155_csms_audit(
+        None, org_id, vehicle_tier=p.get("vehicle_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_iso21434_unece_r155_csms_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso21434-unece-r155-csms-audit.md"'},
         )
     return JSONResponse(report)

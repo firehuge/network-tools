@@ -1459,3 +1459,136 @@ def audit_server_dotnet_runtime_currency(
         "grade": grade,
         "findings": findings,
     }
+APACHE_RELEASES_URL = "https://projects.apache.org/json/foundation/releases.json"
+_APACHE_MAX_BYTES = 4 * 1024 * 1024
+_APACHE_CORE_PROJECTS = frozenset({
+    "httpd", "tomcat", "kafka", "zookeeper", "activemq", "solr", "cassandra", "guacamole",
+})
+
+
+def _extract_semver(label: str) -> tuple[int, int, int] | None:
+    import re as _re
+    m = _re.search(r"(\d+)\.(\d+)\.(\d+)", str(label or ""))
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+
+def fetch_apache_foundation_releases(
+    projects: list[str] | None = None,
+    *,
+    http_get=None,
+    timeout: int = 15,
+) -> dict:
+    """Fetch official Apache Software Foundation releases.json metadata (zero-key, SSRF-locked, 4 MiB)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(APACHE_RELEASES_URL)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            APACHE_RELEASES_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-ASFAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _APACHE_MAX_BYTES + 1]
+        if len(body) > _APACHE_MAX_BYTES:
+            raise ValueError("Apache releases.json response exceeded 4 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    wanted = set(projects) if projects else set(_APACHE_CORE_PROJECTS)
+    by_project = {}
+    for proj in sorted(wanted):
+        rels = data.get(proj)
+        if not isinstance(rels, dict):
+            continue
+        by_branch: dict[str, tuple[tuple[int, int, int], str, str]] = {}
+        for label, rdate in rels.items():
+            sv = _extract_semver(label)
+            if not sv:
+                continue
+            br = f"{sv[0]}.{sv[1]}"
+            prev = by_branch.get(br)
+            if prev is None or sv > prev[0]:
+                by_branch[br] = (sv, f"{sv[0]}.{sv[1]}.{sv[2]}", str(rdate or ""))
+        if by_branch:
+            top_sv = max(v[0] for v in by_branch.values())
+            by_project[proj] = {
+                "latest_overall": f"{top_sv[0]}.{top_sv[1]}.{top_sv[2]}",
+                "by_branch": {br: {"version": v[1], "date": v[2]} for br, v in by_branch.items()},
+            }
+    return {
+        "source_url": APACHE_RELEASES_URL,
+        "total_asf_projects": len(data or {}),
+        "by_project": by_project,
+    }
+
+
+def audit_apache_server_middleware_currency(
+    apache_hosts: list[dict],
+    *,
+    http_get=None,
+) -> dict:
+    """Audit enterprise Apache httpd/Tomcat/Kafka/ZooKeeper server middleware against live ASF releases.json."""
+    wanted = sorted({str(r.get("project") or "").strip().lower() for r in (apache_hosts or []) if r.get("project")})
+    asf = fetch_apache_foundation_releases(wanted or None, http_get=http_get)
+    by_proj = asf["by_project"]
+    findings = []
+
+    for row in apache_hosts or []:
+        host = str(row.get("host") or "")
+        proj = str(row.get("project") or "").strip().lower()
+        ver = str(row.get("version") or "").strip()
+        sv = _extract_semver(ver)
+        pinfo = by_proj.get(proj)
+        if not sv or not pinfo:
+            findings.append({
+                "severity": "medium",
+                "type": "unknown_apache_project_or_version",
+                "host": host,
+                "project": proj,
+                "version": ver,
+            })
+            continue
+        br = f"{sv[0]}.{sv[1]}"
+        binfo = pinfo["by_branch"].get(br)
+        if not binfo:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_or_retired_apache_branch",
+                "host": host,
+                "project": proj,
+                "installed_version": ver,
+                "latest_overall": pinfo["latest_overall"],
+            })
+        else:
+            latest_sv = _extract_semver(binfo["version"])
+            if latest_sv and sv < latest_sv:
+                sev = "critical" if (latest_sv[2] - sv[2]) >= 5 else "high"
+                findings.append({
+                    "severity": sev,
+                    "type": "outdated_apache_middleware_patch",
+                    "host": host,
+                    "project": proj,
+                    "branch": br,
+                    "installed_version": ver,
+                    "latest_branch_version": binfo["version"],
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.apache_asf_currency.v1",
+        "hosts_audited": len(apache_hosts or []),
+        "projects_checked": sorted(by_proj.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
