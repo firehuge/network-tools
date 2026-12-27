@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 29.5.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Ed25519-Signed Landmark Release:**
+  - Published the signed `mmit-v29.5.0-beta.1` Public Beta prerelease with Ed25519-verified `SHA256SUMS` and CycloneDX SBOM signatures.
+- **GovCon higher-ed, financial-services, and AI governance compliance:**
+  - Added the FERPA (34 CFR Part 99) and GLBA Safeguards Rule (16 CFR Part 314) data-protection compliance auditor.
+  - Added the NIST AI RMF 1.0 (AI 100-1) and OMB M-24-10 federal and enterprise AI governance and high-impact system auditor.
+  - Registered both new compliance audit tables in the combined landmark GovCon rollup.
+- **Linux fleet vendor advisories:**
+  - Added live, keyless Ubuntu Security Notices (USN) and Red Hat CSAF/RHSA advisory sync and CVE correlation for Ubuntu and RHEL/Rocky/AlmaLinux servers.
+- **Firewall auditors:**
+  - Added FWV175A-FWV175D: live RIPE Stat network-info egress-IP and transit-ASN verification, Zot / Spegel P2P / Trow / CNCF Distribution OCI image-mirror, Matrix Synapse / Mattermost / RocketChat / Element-Call federation, and Backstage / OpsLevel / Port-Ocean / Cortex IDP plugin-proxy firewall auditors.
+
 ## 29.4.0-beta.1 (2026-12-27)
 
 ### Highlights

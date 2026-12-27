@@ -678,6 +678,8 @@ def migrate():
         ensure_govcon_fda_part11_iec62304_medtech_audits_table()
         ensure_govcon_tsa_pipeline_rail_ot_cyber_audits_table()
         ensure_govcon_pci_dss_v4_nacha_cde_audits_table()
+        ensure_govcon_ferpa_glba_safeguards_audits_table()
+        ensure_govcon_nist_ai_rmf_omb_m2410_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -62465,3 +62467,525 @@ def api_contracts_govcon_pci_dss_v4_nacha_cde_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_pci_dss_v4_nacha_cde_audit(
         org_id=org_id, merchant_tier=p.get("merchant_tier") or "", status=p.get("status") or ""))
+
+
+# ---------------- v29.40 GovCon FERPA (34 CFR Part 99) and GLBA Safeguards Rule (16 CFR Part 314) higher-ed and financial-services data-protection auditor ----------------
+GOVCON_FERPA_GLBA_SAFEGUARDS_TABLE = "k_govcon_ferpa_glba_safeguards_audits"
+
+
+GOVCON_FERPA_GLBA_SAFEGUARDS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_ferpa_glba_safeguards_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    program_key TEXT NOT NULL,
+    contract_id INTEGER,
+    program_name TEXT NOT NULL,
+    sector_type TEXT NOT NULL,
+    qualified_individual_named INTEGER DEFAULT 1,
+    data_encrypted_transit_rest INTEGER DEFAULT 1,
+    mfa_enforced_all_access INTEGER DEFAULT 1,
+    ferpa_school_official_dpa INTEGER DEFAULT 1,
+    last_annual_board_report_date TEXT,
+    last_semiannual_vuln_scan_date TEXT,
+    unreported_ftc_30d_breaches INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_ferpa_glba_safeguards_audits_org_key
+    ON k_govcon_ferpa_glba_safeguards_audits (org_id, program_key);
+"""
+
+
+GOVCON_FERPA_GLBA_SAFEGUARDS_SECTORS = (
+    "higher_ed_sis", "title_iv_financial_aid", "non_bank_lender", "fintech_servicer", "edtech_school_official",
+)
+
+
+GOVCON_FERPA_GLBA_SAFEGUARDS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FERPA_GLBA_SAFEGUARDS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FERPA_GLBA_SAFEGUARDS_BOARD_MAX_AGE_DAYS = 365
+
+
+GOVCON_FERPA_GLBA_SAFEGUARDS_SCAN_MAX_AGE_DAYS = 180
+
+
+GOVCON_FERPA_GLBA_SAFEGUARDS_CLAUSE_REFS = [
+    "16 CFR 314.4(a)", "16 CFR 314.4(c)(3)", "16 CFR 314.4(c)(5)", "16 CFR 314.4(d)(2)",
+    "16 CFR 314.4(i)", "16 CFR 314.4(j)", "34 CFR 99.31(a)(1)",
+]
+
+
+def ensure_govcon_ferpa_glba_safeguards_audits_table() -> None:
+    """Create k_govcon_ferpa_glba_safeguards_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FERPA_GLBA_SAFEGUARDS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ferpa_glba_norm(v) -> str:
+    """Normalize spellings (Higher Ed SIS, higher-ed-sis, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _ferpa_glba_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_ferpa_glba_safeguards_audit(org_id=None, sector_type: str = "", status: str = "") -> dict:
+    """Audit higher-ed and financial-services data-protection programs on GovCon contracts against FERPA
+    (34 CFR Part 99) and the GLBA Safeguards Rule (16 CFR Part 314): Qualified Individual designated
+    (16 CFR 314.4(a)), encryption of customer and student NPI in transit and at rest (16 CFR 314.4(c)(3)),
+    multi-factor authentication for any user accessing customer or student records (16 CFR 314.4(c)(5)),
+    FERPA school-official data-protection agreement and redisclosure limits (34 CFR 99.31(a)(1)), semi-annual
+    vulnerability assessment (16 CFR 314.4(d)(2)), annual written report to the board (16 CFR 314.4(i)), and
+    FTC 30-day notice for breaches affecting 500 or more consumers (16 CFR 314.4(j)).
+
+    Non-compliant: no Qualified Individual named, data not encrypted in transit and at rest, MFA not enforced
+    for all access, FERPA school-official DPA missing, or one or more FTC 30-day breach notices not filed.
+    At risk: last annual board report missing or more than 365 days old, last semi-annual vulnerability scan
+    missing or more than 180 days old, or a sector type outside
+    higher_ed_sis/title_iv_financial_aid/non_bank_lender/fintech_servicer/edtech_school_official.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    sector_filter = _ferpa_glba_norm(sector_type)
+    if sector_filter not in GOVCON_FERPA_GLBA_SAFEGUARDS_SECTORS:
+        sector_filter = ""
+    status_filter = _ferpa_glba_norm(status)
+    if status_filter not in GOVCON_FERPA_GLBA_SAFEGUARDS_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, program_key, contract_id, program_name, sector_type, "
+            "qualified_individual_named, data_encrypted_transit_rest, mfa_enforced_all_access, ferpa_school_official_dpa, "
+            "last_annual_board_report_date, last_semiannual_vuln_scan_date, unreported_ftc_30d_breaches, "
+            "contract_value_usd, notes, updated_at "
+            "FROM k_govcon_ferpa_glba_safeguards_audits WHERE org_id = ? ORDER BY program_key, id",
+            (org_filter,),
+        )
+
+    programs: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_key") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        sector = _ferpa_glba_norm(r.get("sector_type"))
+        qi = _ferpa_glba_flag(r.get("qualified_individual_named"), 1)
+        enc = _ferpa_glba_flag(r.get("data_encrypted_transit_rest"), 1)
+        mfa = _ferpa_glba_flag(r.get("mfa_enforced_all_access"), 1)
+        dpa = _ferpa_glba_flag(r.get("ferpa_school_official_dpa"), 1)
+        breaches = max(0, _ci_int(r.get("unreported_ftc_30d_breaches"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        board = _lof_date(r.get("last_annual_board_report_date"))
+        board_age = (today - board).days if board is not None else None
+        board_stale = bool(board is None or board_age > GOVCON_FERPA_GLBA_SAFEGUARDS_BOARD_MAX_AGE_DAYS)
+        scan = _lof_date(r.get("last_semiannual_vuln_scan_date"))
+        scan_age = (today - scan).days if scan is not None else None
+        scan_stale = bool(scan is None or scan_age > GOVCON_FERPA_GLBA_SAFEGUARDS_SCAN_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_qualified_individual": bool(qi == 0),
+            "unencrypted_data": bool(enc == 0),
+            "missing_mfa": bool(mfa == 0),
+            "missing_ferpa_dpa": bool(dpa == 0),
+            "unreported_ftc_30d_breaches_flag": bool(breaches > 0),
+            "stale_board_report": board_stale,
+            "stale_vuln_scan": scan_stale,
+            "invalid_sector_type": bool(sector not in GOVCON_FERPA_GLBA_SAFEGUARDS_SECTORS),
+        }
+        nc = bool(flags["missing_qualified_individual"] or flags["unencrypted_data"] or flags["missing_mfa"]
+                  or flags["missing_ferpa_dpa"] or flags["unreported_ftc_30d_breaches_flag"])
+        ar = bool(flags["stale_board_report"] or flags["stale_vuln_scan"] or flags["invalid_sector_type"])
+
+        found: list[dict] = []
+
+        def add(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "program_key": key, "program_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_qualified_individual"]:
+            add("missing_qualified_individual", "high",
+                f"{label}: no Qualified Individual is designated to oversee the information security program",
+                "16 CFR 314.4(a)")
+        if flags["unencrypted_data"]:
+            add("unencrypted_data", "high",
+                f"{label}: customer or student NPI is not encrypted in transit and at rest",
+                "16 CFR 314.4(c)(3)")
+        if flags["missing_mfa"]:
+            add("missing_mfa", "high",
+                f"{label}: multi-factor authentication is not enforced for every user accessing customer or student records",
+                "16 CFR 314.4(c)(5)")
+        if flags["missing_ferpa_dpa"]:
+            add("missing_ferpa_dpa", "high",
+                f"{label}: FERPA school-official data-protection agreement with redisclosure limits is not in place",
+                "34 CFR 99.31(a)(1)")
+        if flags["unreported_ftc_30d_breaches_flag"]:
+            add("unreported_ftc_30d_breaches", "high",
+                f"{label}: {breaches} breach notice(s) to the FTC not filed within 30 days of finding the event",
+                "16 CFR 314.4(j)")
+        if flags["stale_board_report"]:
+            detail = "has no recorded date" if board_age is None else f"was {board_age} days ago"
+            add("stale_board_report", "medium",
+                f"{label}: last annual written report to the board {detail} (annual limit 365 days)",
+                "16 CFR 314.4(i)")
+        if flags["stale_vuln_scan"]:
+            detail = "has no recorded date" if scan_age is None else f"was {scan_age} days ago"
+            add("stale_vuln_scan", "medium",
+                f"{label}: last semi-annual vulnerability assessment {detail} (semi-annual limit 180 days)",
+                "16 CFR 314.4(d)(2)")
+        if flags["invalid_sector_type"]:
+            add("invalid_sector_type", "medium",
+                f"{label}: sector type is missing or not a recognized higher-ed, student aid or financial-services sector",
+                "16 CFR 314.4(a)")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "program_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_name": name,
+            "sector_type": sector,
+            "qualified_individual_named": qi,
+            "data_encrypted_transit_rest": enc,
+            "mfa_enforced_all_access": mfa,
+            "ferpa_school_official_dpa": dpa,
+            "last_annual_board_report_date": r.get("last_annual_board_report_date"),
+            "board_report_age_days": board_age,
+            "last_semiannual_vuln_scan_date": r.get("last_semiannual_vuln_scan_date"),
+            "vuln_scan_age_days": scan_age,
+            "unreported_ftc_30d_breaches": breaches,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        programs.append(item)
+
+    if sector_filter:
+        programs = [x for x in programs if x["sector_type"] == sector_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    programs.sort(key=lambda x: (GOVCON_FERPA_GLBA_SAFEGUARDS_SEVERITY_ORDER[x["status"]], x["program_key"], x["id"]))
+
+    findings = [f for x in programs for f in x["findings"]]
+    n = len(programs)
+    compliant_n = sum(1 for x in programs if x["status"] == "compliant")
+    summary = {
+        "total_programs": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in programs if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in programs if x["status"] == "non_compliant"),
+        "missing_qualified_individual_count": sum(1 for x in programs if x["missing_qualified_individual"]),
+        "unencrypted_data_count": sum(1 for x in programs if x["unencrypted_data"]),
+        "missing_mfa_count": sum(1 for x in programs if x["missing_mfa"]),
+        "missing_ferpa_dpa_count": sum(1 for x in programs if x["missing_ferpa_dpa"]),
+        "stale_board_report_count": sum(1 for x in programs if x["stale_board_report"]),
+        "stale_vuln_scan_count": sum(1 for x in programs if x["stale_vuln_scan"]),
+        "total_unreported_ftc_breaches": sum(x["unreported_ftc_30d_breaches"] for x in programs),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in programs), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in programs if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"sector_type": sector_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "programs": programs,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FERPA_GLBA_SAFEGUARDS_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-ferpa-glba-safeguards-audit")
+def api_contracts_govcon_ferpa_glba_safeguards_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_ferpa_glba_safeguards_audit(
+        org_id=org_id, sector_type=p.get("sector_type") or "", status=p.get("status") or ""))
+
+
+# ---------------- v29.50 GovCon NIST AI RMF 1.0 (AI 100-1) and OMB M-24-10 federal and enterprise AI governance and high-impact system auditor ----------------
+GOVCON_NIST_AI_RMF_OMB_M2410_TABLE = "k_govcon_nist_ai_rmf_omb_m2410_audits"
+
+
+GOVCON_NIST_AI_RMF_OMB_M2410_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist_ai_rmf_omb_m2410_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    system_key TEXT NOT NULL,
+    contract_id INTEGER,
+    system_name TEXT NOT NULL,
+    impact_class TEXT NOT NULL,
+    ai_impact_assessment_complete INTEGER DEFAULT 1,
+    independent_red_team_eval INTEGER DEFAULT 1,
+    human_oversight_fallback INTEGER DEFAULT 1,
+    model_card_and_inventory_listed INTEGER DEFAULT 1,
+    last_bias_drift_review_date TEXT,
+    last_rmf_govern_review_date TEXT,
+    unmitigated_high_ai_risks INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist_ai_rmf_omb_m2410_audits_org_key
+    ON k_govcon_nist_ai_rmf_omb_m2410_audits (org_id, system_key);
+"""
+
+
+GOVCON_NIST_AI_RMF_OMB_M2410_IMPACT_CLASSES = (
+    "rights_impacting", "safety_impacting", "mission_support", "genai_assistant", "enterprise_analytics",
+)
+
+
+GOVCON_NIST_AI_RMF_OMB_M2410_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST_AI_RMF_OMB_M2410_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST_AI_RMF_OMB_M2410_DRIFT_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST_AI_RMF_OMB_M2410_GOVERN_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST_AI_RMF_OMB_M2410_CLAUSE_REFS = [
+    "OMB M-24-10 \u00a75(c)(iv)(A)", "OMB M-24-10 \u00a75(c)(iv)(B)", "OMB M-24-10 \u00a75(c)(v)(E)",
+    "OMB M-24-10 \u00a73(a)(iv)", "NIST AI RMF MEASURE 2.11", "NIST AI RMF GOVERN 1.5", "NIST AI RMF MANAGE 2.4",
+]
+
+
+def ensure_govcon_nist_ai_rmf_omb_m2410_audits_table() -> None:
+    """Create k_govcon_nist_ai_rmf_omb_m2410_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST_AI_RMF_OMB_M2410_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ai_rmf_m2410_norm(v) -> str:
+    """Normalize spellings (Rights Impacting, rights-impacting, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _ai_rmf_m2410_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_nist_ai_rmf_omb_m2410_audit(org_id=None, impact_class: str = "", status: str = "") -> dict:
+    """Audit federal and enterprise AI systems on GovCon contracts against NIST AI RMF 1.0 (AI 100-1) and
+    OMB M-24-10: AI impact assessment complete (OMB M-24-10 \u00a75(c)(iv)(A), NIST MAP 1.1), pre-deployment
+    independent red-team testing (OMB M-24-10 \u00a75(c)(iv)(B), NIST MEASURE 2.6), human-in-the-loop oversight
+    and fallback (OMB M-24-10 \u00a75(c)(v)(E), NIST GOVERN 1.4), model card and public AI use-case inventory
+    listing (OMB M-24-10 \u00a73(a)(iv), NIST MAP 2.3), ongoing bias and drift monitoring (OMB M-24-10
+    \u00a75(c)(v)(A), NIST MEASURE 2.11), annual AI RMF governance review (NIST GOVERN 1.5), and open
+    high or critical AI risks (NIST MANAGE 2.4).
+
+    Non-compliant: AI impact assessment incomplete, no independent red-team testing, no human oversight
+    fallback, model card or inventory listing missing, or one or more unmitigated high AI risks.
+    At risk: last bias and drift review missing or more than 180 days old, last AI RMF governance review
+    missing or more than 365 days old, or an impact class outside
+    rights_impacting/safety_impacting/mission_support/genai_assistant/enterprise_analytics.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    class_filter = _ai_rmf_m2410_norm(impact_class)
+    if class_filter not in GOVCON_NIST_AI_RMF_OMB_M2410_IMPACT_CLASSES:
+        class_filter = ""
+    status_filter = _ai_rmf_m2410_norm(status)
+    if status_filter not in GOVCON_NIST_AI_RMF_OMB_M2410_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, system_key, contract_id, system_name, impact_class, "
+            "ai_impact_assessment_complete, independent_red_team_eval, human_oversight_fallback, "
+            "model_card_and_inventory_listed, last_bias_drift_review_date, last_rmf_govern_review_date, "
+            "unmitigated_high_ai_risks, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_nist_ai_rmf_omb_m2410_audits WHERE org_id = ? ORDER BY system_key, id",
+            (org_filter,),
+        )
+
+    systems: list[dict] = []
+    for r in rows:
+        key = str(r.get("system_key") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        icls = _ai_rmf_m2410_norm(r.get("impact_class"))
+        aia = _ai_rmf_m2410_flag(r.get("ai_impact_assessment_complete"), 1)
+        rt = _ai_rmf_m2410_flag(r.get("independent_red_team_eval"), 1)
+        hitl = _ai_rmf_m2410_flag(r.get("human_oversight_fallback"), 1)
+        inv = _ai_rmf_m2410_flag(r.get("model_card_and_inventory_listed"), 1)
+        risks = max(0, _ci_int(r.get("unmitigated_high_ai_risks"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        drift = _lof_date(r.get("last_bias_drift_review_date"))
+        drift_age = (today - drift).days if drift is not None else None
+        drift_stale = bool(drift is None or drift_age > GOVCON_NIST_AI_RMF_OMB_M2410_DRIFT_MAX_AGE_DAYS)
+        gov = _lof_date(r.get("last_rmf_govern_review_date"))
+        gov_age = (today - gov).days if gov is not None else None
+        gov_stale = bool(gov is None or gov_age > GOVCON_NIST_AI_RMF_OMB_M2410_GOVERN_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_impact_assessment": bool(aia == 0),
+            "missing_red_team_eval": bool(rt == 0),
+            "missing_human_oversight": bool(hitl == 0),
+            "missing_inventory": bool(inv == 0),
+            "unmitigated_high_ai_risks_flag": bool(risks > 0),
+            "stale_bias_drift_review": drift_stale,
+            "stale_rmf_govern_review": gov_stale,
+            "invalid_impact_class": bool(icls not in GOVCON_NIST_AI_RMF_OMB_M2410_IMPACT_CLASSES),
+        }
+        nc = bool(flags["missing_impact_assessment"] or flags["missing_red_team_eval"]
+                  or flags["missing_human_oversight"] or flags["missing_inventory"]
+                  or flags["unmitigated_high_ai_risks_flag"])
+        ar = bool(flags["stale_bias_drift_review"] or flags["stale_rmf_govern_review"]
+                  or flags["invalid_impact_class"])
+
+        found: list[dict] = []
+
+        def add(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "system_key": key, "system_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_impact_assessment"]:
+            add("missing_impact_assessment", "high",
+                f"{label}: AI impact assessment is not complete for this AI use case",
+                "OMB M-24-10 \u00a75(c)(iv)(A)")
+        if flags["missing_red_team_eval"]:
+            add("missing_red_team_eval", "high",
+                f"{label}: pre-deployment independent red-team testing has not been completed",
+                "OMB M-24-10 \u00a75(c)(iv)(B)")
+        if flags["missing_human_oversight"]:
+            add("missing_human_oversight", "high",
+                f"{label}: no human-in-the-loop oversight or fallback is in place",
+                "OMB M-24-10 \u00a75(c)(v)(E)")
+        if flags["missing_inventory"]:
+            add("missing_inventory", "high",
+                f"{label}: model card is missing or the AI use case is not listed in the public AI use-case inventory",
+                "OMB M-24-10 \u00a73(a)(iv)")
+        if flags["unmitigated_high_ai_risks_flag"]:
+            add("unmitigated_high_ai_risks", "high",
+                f"{label}: {risks} unmitigated high or critical AI risk(s) remain open",
+                "NIST AI RMF MANAGE 2.4")
+        if flags["stale_bias_drift_review"]:
+            detail = "has no recorded date" if drift_age is None else f"was {drift_age} days ago"
+            add("stale_bias_drift_review", "medium",
+                f"{label}: last ongoing bias and drift review {detail} (limit 180 days)",
+                "NIST AI RMF MEASURE 2.11")
+        if flags["stale_rmf_govern_review"]:
+            detail = "has no recorded date" if gov_age is None else f"was {gov_age} days ago"
+            add("stale_rmf_govern_review", "medium",
+                f"{label}: last annual AI RMF governance review {detail} (annual limit 365 days)",
+                "NIST AI RMF GOVERN 1.5")
+        if flags["invalid_impact_class"]:
+            add("invalid_impact_class", "medium",
+                f"{label}: impact class is missing or not a recognized AI impact class",
+                "OMB M-24-10 \u00a75(c)(iv)(A)")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "system_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "system_name": name,
+            "impact_class": icls,
+            "ai_impact_assessment_complete": aia,
+            "independent_red_team_eval": rt,
+            "human_oversight_fallback": hitl,
+            "model_card_and_inventory_listed": inv,
+            "last_bias_drift_review_date": r.get("last_bias_drift_review_date"),
+            "bias_drift_review_age_days": drift_age,
+            "last_rmf_govern_review_date": r.get("last_rmf_govern_review_date"),
+            "rmf_govern_review_age_days": gov_age,
+            "unmitigated_high_ai_risks": risks,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        systems.append(item)
+
+    if class_filter:
+        systems = [x for x in systems if x["impact_class"] == class_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    systems.sort(key=lambda x: (GOVCON_NIST_AI_RMF_OMB_M2410_SEVERITY_ORDER[x["status"]], x["system_key"], x["id"]))
+
+    findings = [f for x in systems for f in x["findings"]]
+    n = len(systems)
+    compliant_n = sum(1 for x in systems if x["status"] == "compliant")
+    summary = {
+        "total_systems": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in systems if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in systems if x["status"] == "non_compliant"),
+        "missing_impact_assessment_count": sum(1 for x in systems if x["missing_impact_assessment"]),
+        "missing_red_team_eval_count": sum(1 for x in systems if x["missing_red_team_eval"]),
+        "missing_human_oversight_count": sum(1 for x in systems if x["missing_human_oversight"]),
+        "missing_inventory_count": sum(1 for x in systems if x["missing_inventory"]),
+        "stale_bias_drift_review_count": sum(1 for x in systems if x["stale_bias_drift_review"]),
+        "stale_rmf_govern_review_count": sum(1 for x in systems if x["stale_rmf_govern_review"]),
+        "total_unmitigated_high_ai_risks": sum(x["unmitigated_high_ai_risks"] for x in systems),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in systems), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in systems if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"impact_class": class_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "systems": systems,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST_AI_RMF_OMB_M2410_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-nist-ai-rmf-omb-m2410-audit")
+def api_contracts_govcon_nist_ai_rmf_omb_m2410_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_nist_ai_rmf_omb_m2410_audit(
+        org_id=org_id, impact_class=p.get("impact_class") or "", status=p.get("status") or ""))

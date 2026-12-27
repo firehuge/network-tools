@@ -685,3 +685,146 @@ def api_vulnscan_fleet_hygiene_audit(request: Request, format: str = "json"):
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_vulnscan_fleet_md(res), media_type="text/markdown")
     return JSONResponse(res)
+UBUNTU_USN_API_URL = "https://ubuntu.com/security/notices.json"
+REDHAT_CSAF_API_URL = "https://access.redhat.com/hydra/rest/securitydata/csaf.json"
+_ADVISORY_MAX_BYTES = 2 * 1024 * 1024
+
+
+def fetch_ubuntu_usn_notices(*, limit: int = 20, release: str = "", http_get=None, timeout: int = 12) -> dict:
+    """Fetch official Ubuntu Security Notices (USN) JSON feed (zero-key, SSRF-locked, bounded 2 MiB)."""
+    import json as _json
+    import urllib.parse as _up
+
+    lim = max(1, min(int(limit), 50))
+    params = {"limit": str(lim)}
+    if release:
+        params["release"] = re.sub(r"[^a-z0-9._-]", "", release.lower())[:32]
+    url = f"{UBUNTU_USN_API_URL}?{_up.urlencode(params)}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-LinuxAdvisory/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _ADVISORY_MAX_BYTES + 1]
+        if len(body) > _ADVISORY_MAX_BYTES:
+            raise ValueError("Ubuntu USN feed exceeded 2 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    notices = []
+    for n in data.get("notices") or []:
+        notices.append({
+            "id": str(n.get("id") or ""),
+            "title": str(n.get("title") or ""),
+            "published": str(n.get("published") or ""),
+            "cves": [str(c) for c in (n.get("cves_ids") or [])],
+            "releases": [str(rk) for rk in (n.get("release_packages") or {}).keys()],
+        })
+    return {"vendor": "ubuntu", "source_url": url, "count": len(notices), "notices": notices}
+
+
+def fetch_redhat_csaf_advisories(*, per_page: int = 20, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official Red Hat Security Data CSAF/RHSA advisories JSON (zero-key, SSRF-locked, bounded 2 MiB)."""
+    import json as _json
+
+    lim = max(1, min(int(per_page), 50))
+    url = f"{REDHAT_CSAF_API_URL}?per_page={lim}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, list) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-LinuxAdvisory/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _ADVISORY_MAX_BYTES + 1]
+        if len(body) > _ADVISORY_MAX_BYTES:
+            raise ValueError("Red Hat CSAF feed exceeded 2 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    advisories = []
+    for a in data or []:
+        advisories.append({
+            "id": str(a.get("RHSA") or ""),
+            "severity": str(a.get("severity") or "").lower(),
+            "released_on": str(a.get("released_on") or ""),
+            "cves": [str(c).upper() for c in (a.get("CVEs") or [])],
+            "packages": [str(pk) for pk in (a.get("released_packages") or [])[:25]],
+        })
+    return {"vendor": "redhat", "source_url": url, "count": len(advisories), "advisories": advisories}
+
+
+def correlate_linux_fleet_vendor_advisories(
+    fleet_hosts: list[dict],
+    *,
+    ubuntu_http_get=None,
+    redhat_http_get=None,
+) -> dict:
+    """Correlate Ubuntu & RHEL/Rocky/Alma server CVE exposure against live USN & RHSA CSAF advisories."""
+    usn = fetch_ubuntu_usn_notices(limit=25, http_get=ubuntu_http_get)
+    rhsa = fetch_redhat_csaf_advisories(per_page=25, http_get=redhat_http_get)
+
+    usn_by_cve: dict[str, list[str]] = {}
+    for n in usn["notices"]:
+        for c in n["cves"]:
+            usn_by_cve.setdefault(c.upper(), []).append(n["id"])
+
+    rhsa_by_cve: dict[str, list[dict]] = {}
+    for a in rhsa["advisories"]:
+        for c in a["cves"]:
+            rhsa_by_cve.setdefault(c.upper(), []).append({"id": a["id"], "severity": a["severity"]})
+
+    matched = []
+    for h in fleet_hosts or []:
+        host = str(h.get("host") or "")
+        distro = str(h.get("distro") or "").lower()
+        cves = [str(c).strip().upper() for c in (h.get("cves") or []) if str(c).strip()]
+        for cve in cves:
+            if "ubuntu" in distro and cve in usn_by_cve:
+                matched.append({
+                    "severity": "high",
+                    "host": host,
+                    "distro": distro,
+                    "cve": cve,
+                    "vendor_advisories": usn_by_cve[cve],
+                    "source": "ubuntu-usn",
+                })
+            elif any(k in distro for k in ("rhel", "redhat", "rocky", "alma", "centos", "oracle")) and cve in rhsa_by_cve:
+                hits = rhsa_by_cve[cve]
+                sev = "critical" if any(x["severity"] == "critical" for x in hits) else "high"
+                matched.append({
+                    "severity": sev,
+                    "host": host,
+                    "distro": distro,
+                    "cve": cve,
+                    "vendor_advisories": [x["id"] for x in hits],
+                    "source": "redhat-csaf",
+                })
+
+    crit = sum(1 for m in matched if m["severity"] == "critical")
+    high = sum(1 for m in matched if m["severity"] == "high")
+    score = max(0, 100 - crit * 20 - high * 10)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.linux_vendor_advisories.v1",
+        "ubuntu_usn_fetched": usn["count"],
+        "redhat_rhsa_fetched": rhsa["count"],
+        "matched_count": len(matched),
+        "critical_count": crit,
+        "high_count": high,
+        "score": score,
+        "grade": grade,
+        "findings": matched,
+    }
