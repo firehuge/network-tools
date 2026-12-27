@@ -695,6 +695,8 @@ def migrate():
         ensure_govcon_nist_800_172_cmmc_l3_audits_table()
         ensure_govcon_cms_marse_ars_health_audits_table()
         ensure_govcon_far52225_baa_taa_sourcing_audits_table()
+        ensure_govcon_soc1_ssae18_csa_star_audits_table()
+        ensure_govcon_nrc_10cfr7354_doe205_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -68333,3 +68335,848 @@ def api_contracts_govcon_far52225_baa_taa_sourcing_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_far52225_baa_taa_sourcing_audit(
         org_id=org_id, sourcing_scope=p.get("sourcing_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v31.70 GovCon SOC 1 Type II (SSAE 18 / AT-C 320) ICFR and CSA STAR Level 2 cloud assurance auditor ----------------
+GOVCON_SOC1_SSAE18_CSA_STAR_TABLE = "k_govcon_soc1_ssae18_csa_star_audits"
+
+
+GOVCON_SOC1_SSAE18_CSA_STAR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_soc1_ssae18_csa_star_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    assurance_scope TEXT NOT NULL,
+    assurance_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    soc1_type2_unqualified_cpa_opinion_current INTEGER DEFAULT 1,
+    soc1_type2_audit_window_current INTEGER DEFAULT 1,
+    icfr_financial_reporting_itgcs_current INTEGER DEFAULT 1,
+    change_control_approvals_current INTEGER DEFAULT 1,
+    billing_ledger_interface_reconciliation_current INTEGER DEFAULT 1,
+    cuec_mapping_current INTEGER DEFAULT 1,
+    subservice_org_monitoring_current INTEGER DEFAULT 1,
+    csa_star_l2_registry_listing_current INTEGER DEFAULT 1,
+    ccm_v4_control_matrix_mapping_current INTEGER DEFAULT 1,
+    caiq_v4_questionnaire_published INTEGER DEFAULT 1,
+    soc1_bridge_letter_issuance_current INTEGER DEFAULT 1,
+    control_deviation_remediation_closure_evidenced INTEGER DEFAULT 1,
+    cpa_firm_peer_review_verified INTEGER DEFAULT 1,
+    icfr_control_owner_self_testing_current INTEGER DEFAULT 1,
+    open_soc1_exceptions INTEGER NOT NULL DEFAULT 0,
+    overdue_cuec_reviews INTEGER NOT NULL DEFAULT 0,
+    last_soc1_report_date TEXT,
+    last_csa_star_listing_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_soc1_ssae18_csa_star_audits_org_key
+    ON k_govcon_soc1_ssae18_csa_star_audits (org_id, program_code);
+"""
+
+
+GOVCON_SOC1_SSAE18_CSA_STAR_SCOPES = (
+    "soc1_type2_payroll_icfr", "soc1_type2_billing_saas", "soc1_type2_claims_clearing",
+    "csa_star_l2_cloud_iaas", "csa_star_l2_managed_erp",
+)
+
+
+GOVCON_SOC1_SSAE18_CSA_STAR_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_SOC1_SSAE18_CSA_STAR_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_SOC1_SSAE18_CSA_STAR_SOC1_REPORT_MAX_AGE_DAYS = 365
+
+
+GOVCON_SOC1_SSAE18_CSA_STAR_CSA_STAR_LISTING_MAX_AGE_DAYS = 365
+
+
+GOVCON_SOC1_SSAE18_CSA_STAR_CONTROLS = (
+    ("SC1-01", "SSAE 18 / AT-C 320 SOC 1 Type II Unqualified CPA Opinion & 12-Month Audit Window Currency", "SSAE 18 AT-C 320"),
+    ("SC1-02", "ICFR Financial-Reporting ITGCs, Change-Control Approvals & Automated Billing/Ledger Interface Reconciliation", "SOC 1 Type II"),
+    ("SC1-03", "Complementary User Entity Controls (CUEC) Mapping & Subservice-Org Carve-Out / Inclusive Monitoring", "ICFR"),
+    ("SC1-04", "CSA STAR Level 2 Registry Listing, CCM v4 Control Matrix Mapping & CAIQ v4 Questionnaire Publication", "CSA STAR Level 2"),
+    ("SC1-05", "SOC 1 Bridge-Letter Issuance for Gap Periods & Control-Deviation Remediation Closure Evidence", "SOC 1 Type II"),
+    ("SC1-06", "Independent CPA Firm Peer-Review Verification & Semi-Annual ICFR Control-Owner Self-Testing", "ICFR"),
+)
+
+
+GOVCON_SOC1_SSAE18_CSA_STAR_CLAUSE_REFS = [
+    "SSAE 18 AT-C 320", "SOC 1 Type II", "ICFR", "CSA STAR Level 2", "CCM v4", "CAIQ v4",
+]
+
+
+def ensure_govcon_soc1_ssae18_csa_star_audits_table() -> None:
+    """Create k_govcon_soc1_ssae18_csa_star_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SOC1_SSAE18_CSA_STAR_SCHEMA)
+    except Exception:
+        pass
+
+
+def _soc1_star_norm(v) -> str:
+    """Normalize spellings (SOC1 Type II Payroll ICFR, csa-star-l2-cloud-iaas, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _soc1_star_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_soc1_ssae18_csa_star_audit(org_id=None, assurance_scope: str = "", status: str = "") -> dict:
+    """Audit enterprise SaaS, FinTech and cloud assurance programs against SSAE 18 AT-C 320,
+    SOC 1 Type II, ICFR, CSA STAR Level 2, CCM v4 and CAIQ v4 (public standard IDs only):
+    SC1-01 SSAE 18 / AT-C 320 SOC 1 Type II unqualified CPA opinion and 12-month audit window
+    currency (zero open SOC 1 exceptions); SC1-02 ICFR financial-reporting ITGCs, change-control
+    approvals and automated billing/ledger interface reconciliation; SC1-03 complementary user
+    entity controls (CUEC) mapping and subservice-org carve-out / inclusive monitoring (zero
+    overdue CUEC reviews); SC1-04 CSA STAR Level 2 registry listing, CCM v4 control matrix mapping
+    and CAIQ v4 questionnaire publication; SC1-05 SOC 1 bridge-letter issuance for gap periods and
+    control-deviation remediation closure evidence; SC1-06 independent CPA firm peer-review
+    verification and semi-annual ICFR control-owner self-testing.
+
+    Non-compliant: any SC1-01..SC1-06 control flag failing, open SOC 1 exceptions, or overdue CUEC
+    reviews.
+    At risk: last SOC 1 report missing or more than 365 days old, last CSA STAR listing missing or
+    more than 365 days old, or an assurance scope outside soc1_type2_payroll_icfr/
+    soc1_type2_billing_saas/soc1_type2_claims_clearing/csa_star_l2_cloud_iaas/csa_star_l2_managed_erp.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _soc1_star_norm(assurance_scope)
+    if scope_filter not in GOVCON_SOC1_SSAE18_CSA_STAR_SCOPES:
+        scope_filter = ""
+    status_filter = _soc1_star_norm(status)
+    if status_filter not in GOVCON_SOC1_SSAE18_CSA_STAR_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, assurance_scope, "
+            "assurance_lead, contract_value_usd, soc1_type2_unqualified_cpa_opinion_current, "
+            "soc1_type2_audit_window_current, icfr_financial_reporting_itgcs_current, "
+            "change_control_approvals_current, billing_ledger_interface_reconciliation_current, "
+            "cuec_mapping_current, subservice_org_monitoring_current, csa_star_l2_registry_listing_current, "
+            "ccm_v4_control_matrix_mapping_current, caiq_v4_questionnaire_published, "
+            "soc1_bridge_letter_issuance_current, control_deviation_remediation_closure_evidenced, "
+            "cpa_firm_peer_review_verified, icfr_control_owner_self_testing_current, "
+            "open_soc1_exceptions, overdue_cuec_reviews, last_soc1_report_date, "
+            "last_csa_star_listing_date, notes, updated_at "
+            "FROM k_govcon_soc1_ssae18_csa_star_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _soc1_star_norm(r.get("assurance_scope"))
+        opinion = _soc1_star_flag(r.get("soc1_type2_unqualified_cpa_opinion_current"), 1)
+        window = _soc1_star_flag(r.get("soc1_type2_audit_window_current"), 1)
+        itgc = _soc1_star_flag(r.get("icfr_financial_reporting_itgcs_current"), 1)
+        change_ctl = _soc1_star_flag(r.get("change_control_approvals_current"), 1)
+        recon = _soc1_star_flag(r.get("billing_ledger_interface_reconciliation_current"), 1)
+        cuec_map = _soc1_star_flag(r.get("cuec_mapping_current"), 1)
+        subservice = _soc1_star_flag(r.get("subservice_org_monitoring_current"), 1)
+        star_listing = _soc1_star_flag(r.get("csa_star_l2_registry_listing_current"), 1)
+        ccm = _soc1_star_flag(r.get("ccm_v4_control_matrix_mapping_current"), 1)
+        caiq = _soc1_star_flag(r.get("caiq_v4_questionnaire_published"), 1)
+        bridge = _soc1_star_flag(r.get("soc1_bridge_letter_issuance_current"), 1)
+        deviation = _soc1_star_flag(r.get("control_deviation_remediation_closure_evidenced"), 1)
+        peer = _soc1_star_flag(r.get("cpa_firm_peer_review_verified"), 1)
+        self_test = _soc1_star_flag(r.get("icfr_control_owner_self_testing_current"), 1)
+        exceptions = max(0, _ci_int(r.get("open_soc1_exceptions"), 0))
+        overdue_cuec = max(0, _ci_int(r.get("overdue_cuec_reviews"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        soc1_report = _lof_date(r.get("last_soc1_report_date"))
+        soc1_report_age = (today - soc1_report).days if soc1_report is not None else None
+        soc1_report_stale = bool(soc1_report is None
+                                 or soc1_report_age > GOVCON_SOC1_SSAE18_CSA_STAR_SOC1_REPORT_MAX_AGE_DAYS)
+        star_date = _lof_date(r.get("last_csa_star_listing_date"))
+        star_age = (today - star_date).days if star_date is not None else None
+        star_stale = bool(star_date is None
+                          or star_age > GOVCON_SOC1_SSAE18_CSA_STAR_CSA_STAR_LISTING_MAX_AGE_DAYS)
+
+        flags = {
+            "soc1_type2_unqualified_cpa_opinion_not_current": bool(opinion == 0),
+            "soc1_type2_audit_window_not_current": bool(window == 0),
+            "open_soc1_exceptions_present": bool(exceptions > 0),
+            "icfr_financial_reporting_itgcs_not_current": bool(itgc == 0),
+            "change_control_approvals_not_current": bool(change_ctl == 0),
+            "billing_ledger_interface_reconciliation_not_current": bool(recon == 0),
+            "cuec_mapping_not_current": bool(cuec_map == 0),
+            "subservice_org_monitoring_not_current": bool(subservice == 0),
+            "overdue_cuec_reviews_present": bool(overdue_cuec > 0),
+            "csa_star_l2_registry_listing_not_current": bool(star_listing == 0),
+            "ccm_v4_control_matrix_mapping_not_current": bool(ccm == 0),
+            "caiq_v4_questionnaire_not_published": bool(caiq == 0),
+            "soc1_bridge_letter_issuance_not_current": bool(bridge == 0),
+            "control_deviation_remediation_closure_not_evidenced": bool(deviation == 0),
+            "cpa_firm_peer_review_not_verified": bool(peer == 0),
+            "icfr_control_owner_self_testing_not_current": bool(self_test == 0),
+            "stale_soc1_report": soc1_report_stale,
+            "stale_csa_star_listing": star_stale,
+            "invalid_assurance_scope": bool(scope not in GOVCON_SOC1_SSAE18_CSA_STAR_SCOPES),
+        }
+        nc_keys = (
+            "soc1_type2_unqualified_cpa_opinion_not_current", "soc1_type2_audit_window_not_current",
+            "open_soc1_exceptions_present",
+            "icfr_financial_reporting_itgcs_not_current", "change_control_approvals_not_current",
+            "billing_ledger_interface_reconciliation_not_current",
+            "cuec_mapping_not_current", "subservice_org_monitoring_not_current", "overdue_cuec_reviews_present",
+            "csa_star_l2_registry_listing_not_current", "ccm_v4_control_matrix_mapping_not_current",
+            "caiq_v4_questionnaire_not_published",
+            "soc1_bridge_letter_issuance_not_current", "control_deviation_remediation_closure_not_evidenced",
+            "cpa_firm_peer_review_not_verified", "icfr_control_owner_self_testing_not_current",
+        )
+        ar_keys = ("stale_soc1_report", "stale_csa_star_listing", "invalid_assurance_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SC1-01": ("fail" if any(flags[k] for k in nc_keys[0:3])
+                       else "at_risk" if (flags["stale_soc1_report"] or flags["invalid_assurance_scope"])
+                       else "pass"),
+            "SC1-02": "fail" if any(flags[k] for k in nc_keys[3:6]) else "pass",
+            "SC1-03": "fail" if any(flags[k] for k in nc_keys[6:9]) else "pass",
+            "SC1-04": ("fail" if any(flags[k] for k in nc_keys[9:12])
+                       else "at_risk" if flags["stale_csa_star_listing"] else "pass"),
+            "SC1-05": "fail" if any(flags[k] for k in nc_keys[12:14]) else "pass",
+            "SC1-06": "fail" if any(flags[k] for k in nc_keys[14:16]) else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["soc1_type2_unqualified_cpa_opinion_not_current"]:
+            add_finding("soc1_type2_unqualified_cpa_opinion_not_current", "high", "SC1-01",
+                        f"{label}: SSAE 18 / AT-C 320 SOC 1 Type II unqualified CPA opinion is not current",
+                        "SSAE 18 AT-C 320",
+                        "Obtain a current SSAE 18 / AT-C 320 SOC 1 Type II unqualified CPA opinion")
+        if flags["soc1_type2_audit_window_not_current"]:
+            add_finding("soc1_type2_audit_window_not_current", "high", "SC1-01",
+                        f"{label}: SOC 1 Type II 12-month audit window is not current",
+                        "SOC 1 Type II",
+                        "Renew the SOC 1 Type II examination so the 12-month audit window stays current")
+        if flags["open_soc1_exceptions_present"]:
+            add_finding("open_soc1_exceptions_present", "high", "SC1-01",
+                        f"{label}: {exceptions} open SOC 1 exception(s) in the latest SOC 1 Type II report",
+                        "SOC 1 Type II",
+                        "Remediate and close every open SOC 1 exception with evidence")
+        if flags["icfr_financial_reporting_itgcs_not_current"]:
+            add_finding("icfr_financial_reporting_itgcs_not_current", "high", "SC1-02",
+                        f"{label}: ICFR financial-reporting IT general controls (ITGCs) are not current",
+                        "ICFR",
+                        "Bring ICFR financial-reporting IT general controls (ITGCs) current")
+        if flags["change_control_approvals_not_current"]:
+            add_finding("change_control_approvals_not_current", "high", "SC1-02",
+                        f"{label}: change-control approvals for financial-reporting systems are not current",
+                        "ICFR",
+                        "Record change-control approvals for every financial-reporting system change")
+        if flags["billing_ledger_interface_reconciliation_not_current"]:
+            add_finding("billing_ledger_interface_reconciliation_not_current", "high", "SC1-02",
+                        f"{label}: automated billing/ledger interface reconciliation is not current",
+                        "ICFR",
+                        "Complete the automated billing/ledger interface reconciliation")
+        if flags["cuec_mapping_not_current"]:
+            add_finding("cuec_mapping_not_current", "high", "SC1-03",
+                        f"{label}: complementary user entity controls (CUEC) mapping is not current",
+                        "SOC 1 Type II",
+                        "Update the complementary user entity controls (CUEC) mapping")
+        if flags["subservice_org_monitoring_not_current"]:
+            add_finding("subservice_org_monitoring_not_current", "high", "SC1-03",
+                        f"{label}: subservice-org carve-out / inclusive monitoring is not current",
+                        "SSAE 18 AT-C 320",
+                        "Refresh subservice-org carve-out / inclusive monitoring evidence")
+        if flags["overdue_cuec_reviews_present"]:
+            add_finding("overdue_cuec_reviews_present", "high", "SC1-03",
+                        f"{label}: {overdue_cuec} overdue complementary user entity controls (CUEC) review(s)",
+                        "SOC 1 Type II",
+                        "Complete every overdue complementary user entity controls (CUEC) review")
+        if flags["csa_star_l2_registry_listing_not_current"]:
+            add_finding("csa_star_l2_registry_listing_not_current", "high", "SC1-04",
+                        f"{label}: CSA STAR Level 2 registry listing is not current",
+                        "CSA STAR Level 2",
+                        "Renew the CSA STAR Level 2 registry listing")
+        if flags["ccm_v4_control_matrix_mapping_not_current"]:
+            add_finding("ccm_v4_control_matrix_mapping_not_current", "high", "SC1-04",
+                        f"{label}: CCM v4 control matrix mapping is not current",
+                        "CCM v4",
+                        "Update the CCM v4 control matrix mapping")
+        if flags["caiq_v4_questionnaire_not_published"]:
+            add_finding("caiq_v4_questionnaire_not_published", "high", "SC1-04",
+                        f"{label}: CAIQ v4 questionnaire is not published",
+                        "CAIQ v4",
+                        "Publish the CAIQ v4 questionnaire to the CSA STAR registry")
+        if flags["soc1_bridge_letter_issuance_not_current"]:
+            add_finding("soc1_bridge_letter_issuance_not_current", "high", "SC1-05",
+                        f"{label}: SOC 1 bridge-letter issuance for gap periods is not current",
+                        "SOC 1 Type II",
+                        "Issue the SOC 1 bridge letter for the gap period since the last report")
+        if flags["control_deviation_remediation_closure_not_evidenced"]:
+            add_finding("control_deviation_remediation_closure_not_evidenced", "high", "SC1-05",
+                        f"{label}: control-deviation remediation closure evidence is missing",
+                        "ICFR",
+                        "Collect closure evidence for every remediated control deviation")
+        if flags["cpa_firm_peer_review_not_verified"]:
+            add_finding("cpa_firm_peer_review_not_verified", "high", "SC1-06",
+                        f"{label}: independent CPA firm peer-review verification is missing",
+                        "SSAE 18 AT-C 320",
+                        "Verify the independent CPA firm's peer-review report")
+        if flags["icfr_control_owner_self_testing_not_current"]:
+            add_finding("icfr_control_owner_self_testing_not_current", "high", "SC1-06",
+                        f"{label}: semi-annual ICFR control-owner self-testing is not current",
+                        "ICFR",
+                        "Complete the semi-annual ICFR control-owner self-testing")
+        if flags["stale_soc1_report"]:
+            detail = "has no recorded date" if soc1_report_age is None else f"was {soc1_report_age} days ago"
+            add_finding("stale_soc1_report", "medium", "SC1-01",
+                        f"{label}: last SOC 1 Type II report {detail} (limit 365 days)",
+                        "SOC 1 Type II",
+                        "Obtain and record a new SOC 1 Type II report at least every 365 days")
+        if flags["stale_csa_star_listing"]:
+            detail = "has no recorded date" if star_age is None else f"was {star_age} days ago"
+            add_finding("stale_csa_star_listing", "medium", "SC1-04",
+                        f"{label}: last CSA STAR Level 2 listing {detail} (limit 365 days)",
+                        "CSA STAR Level 2",
+                        "Renew and record the CSA STAR Level 2 registry listing at least every 365 days")
+        if flags["invalid_assurance_scope"]:
+            add_finding("invalid_assurance_scope", "medium", "SC1-01",
+                        f"{label}: assurance scope is missing or not a recognized SOC 1 / CSA STAR assurance scope",
+                        "SSAE 18 AT-C 320",
+                        "Set the assurance scope to soc1_type2_payroll_icfr, soc1_type2_billing_saas, "
+                        "soc1_type2_claims_clearing, csa_star_l2_cloud_iaas or csa_star_l2_managed_erp")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "assurance_scope": scope,
+            "assurance_lead": str(r.get("assurance_lead") or "").strip(),
+            "contract_value_usd": value,
+            "soc1_type2_unqualified_cpa_opinion_current": opinion,
+            "soc1_type2_audit_window_current": window,
+            "icfr_financial_reporting_itgcs_current": itgc,
+            "change_control_approvals_current": change_ctl,
+            "billing_ledger_interface_reconciliation_current": recon,
+            "cuec_mapping_current": cuec_map,
+            "subservice_org_monitoring_current": subservice,
+            "csa_star_l2_registry_listing_current": star_listing,
+            "ccm_v4_control_matrix_mapping_current": ccm,
+            "caiq_v4_questionnaire_published": caiq,
+            "soc1_bridge_letter_issuance_current": bridge,
+            "control_deviation_remediation_closure_evidenced": deviation,
+            "cpa_firm_peer_review_verified": peer,
+            "icfr_control_owner_self_testing_current": self_test,
+            "open_soc1_exceptions": exceptions,
+            "overdue_cuec_reviews": overdue_cuec,
+            "last_soc1_report_date": r.get("last_soc1_report_date"),
+            "soc1_report_age_days": soc1_report_age,
+            "last_csa_star_listing_date": r.get("last_csa_star_listing_date"),
+            "csa_star_listing_age_days": star_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["assurance_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_SOC1_SSAE18_CSA_STAR_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_SOC1_SSAE18_CSA_STAR_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"assurance_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_SOC1_SSAE18_CSA_STAR_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-soc1-ssae18-csa-star-audit")
+def api_contracts_govcon_soc1_ssae18_csa_star_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_soc1_ssae18_csa_star_audit(
+        org_id=org_id, assurance_scope=p.get("assurance_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v31.80 GovCon NRC 10 CFR 73.54 nuclear cyber protection and DOE O 205.1D national-lab / critical-energy security auditor ----------------
+GOVCON_NRC_10CFR7354_DOE205_TABLE = "k_govcon_nrc_10cfr7354_doe205_audits"
+
+
+GOVCON_NRC_10CFR7354_DOE205_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nrc_10cfr7354_doe205_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    energy_scope TEXT NOT NULL,
+    cyber_site_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    nrc_csp_currency_current INTEGER DEFAULT 1,
+    cda_inventory_completeness_current INTEGER DEFAULT 1,
+    defensive_architecture_level4_isolation_current INTEGER DEFAULT 1,
+    unidirectional_data_diode_isolation_current INTEGER DEFAULT 1,
+    portable_media_kiosk_scanning_current INTEGER DEFAULT 1,
+    removable_media_port_lock_enforced INTEGER DEFAULT 1,
+    doe_enclave_authority_current INTEGER DEFAULT 1,
+    annual_security_control_assessment_current INTEGER DEFAULT 1,
+    nrc_cyber_event_notification_ready INTEGER DEFAULT 1,
+    doe_jc3_incident_reporting_ready INTEGER DEFAULT 1,
+    cda_configuration_baseline_locked INTEGER DEFAULT 1,
+    tamper_evident_cabinet_seal_inspection_current INTEGER DEFAULT 1,
+    unclassified_cda_gaps INTEGER NOT NULL DEFAULT 0,
+    unscanned_media_incidents INTEGER NOT NULL DEFAULT 0,
+    last_cda_inspection_date TEXT,
+    last_nrc_jc3_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nrc_10cfr7354_doe205_audits_org_key
+    ON k_govcon_nrc_10cfr7354_doe205_audits (org_id, program_code);
+"""
+
+
+GOVCON_NRC_10CFR7354_DOE205_SCOPES = (
+    "nrc_nuclear_power_cda", "nrc_fuel_cycle_facility", "doe_national_lab_enclave",
+    "doe_nnsa_weapons_complex", "doe_grid_research_site",
+)
+
+
+GOVCON_NRC_10CFR7354_DOE205_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NRC_10CFR7354_DOE205_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NRC_10CFR7354_DOE205_CDA_INSPECTION_MAX_AGE_DAYS = 180
+
+
+GOVCON_NRC_10CFR7354_DOE205_NRC_JC3_DRILL_MAX_AGE_DAYS = 365
+
+
+GOVCON_NRC_10CFR7354_DOE205_CONTROLS = (
+    ("NRC-01", "NRC 10 CFR 73.54 Cyber Security Plan (CSP) Currency & Critical Digital Asset (CDA) Inventory Completeness", "NRC 10 CFR 73.54"),
+    ("NRC-02", "NEI 08-09 / RG 5.71 Defensive-Architecture Level 4/3 Deterministic Unidirectional Data-Diode Isolation", "NEI 08-09"),
+    ("NRC-03", "Portable-Media Kiosk Multi-Engine Scanning & Physical USB/Removable-Media Port Lock Enforcement", "RG 5.71"),
+    ("NRC-04", "DOE O 205.1D National-Lab / Critical-Energy Enclave Authority Currency & Annual Security Control Assessment", "DOE O 205.1D"),
+    ("NRC-05", "NRC 10 CFR 73.77 1-Hour/4-Hour Cyber-Event Notification & DOE JC3 Incident-Reporting Readiness", "NRC 10 CFR 73.77"),
+    ("NRC-06", "CDA Configuration-Management Baseline Lock & Physical Tamper-Evident Cabinet Seal Inspection", "NEI 08-09"),
+)
+
+
+GOVCON_NRC_10CFR7354_DOE205_CLAUSE_REFS = [
+    "NRC 10 CFR 73.54", "NRC 10 CFR 73.77", "RG 5.71", "NEI 08-09", "DOE O 205.1D", "DOE JC3",
+]
+
+
+def ensure_govcon_nrc_10cfr7354_doe205_audits_table() -> None:
+    """Create k_govcon_nrc_10cfr7354_doe205_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NRC_10CFR7354_DOE205_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nrc_doe_norm(v) -> str:
+    """Normalize spellings (NRC Nuclear Power CDA, doe-national-lab-enclave, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _nrc_doe_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_nrc_10cfr7354_doe205_audit(org_id=None, energy_scope: str = "", status: str = "") -> dict:
+    """Audit nuclear power, fuel cycle, national-lab and critical-energy contractor programs against
+    NRC 10 CFR 73.54, NRC 10 CFR 73.77, RG 5.71, NEI 08-09, DOE O 205.1D and DOE JC3 (public IDs only):
+    NRC-01 NRC 10 CFR 73.54 cyber security plan (CSP) currency and critical digital asset (CDA)
+    inventory completeness (zero unclassified CDA gaps); NRC-02 NEI 08-09 / RG 5.71
+    defensive-architecture Level 4/3 deterministic unidirectional data-diode isolation; NRC-03
+    portable-media kiosk multi-engine scanning and physical USB/removable-media port lock
+    enforcement (zero unscanned media incidents); NRC-04 DOE O 205.1D national-lab / critical-energy
+    enclave authority currency and annual security control assessment; NRC-05 NRC 10 CFR 73.77
+    1-hour/4-hour cyber-event notification and DOE JC3 incident-reporting readiness; NRC-06 CDA
+    configuration-management baseline lock and physical tamper-evident cabinet seal inspection.
+
+    Non-compliant: any NRC-01..NRC-06 control flag failing, unclassified CDA gaps, or unscanned
+    media incidents.
+    At risk: last CDA inspection missing or more than 180 days old, last NRC / JC3 drill missing or
+    more than 365 days old, or an energy scope outside nrc_nuclear_power_cda/nrc_fuel_cycle_facility/
+    doe_national_lab_enclave/doe_nnsa_weapons_complex/doe_grid_research_site.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _nrc_doe_norm(energy_scope)
+    if scope_filter not in GOVCON_NRC_10CFR7354_DOE205_SCOPES:
+        scope_filter = ""
+    status_filter = _nrc_doe_norm(status)
+    if status_filter not in GOVCON_NRC_10CFR7354_DOE205_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, energy_scope, "
+            "cyber_site_lead, contract_value_usd, nrc_csp_currency_current, "
+            "cda_inventory_completeness_current, defensive_architecture_level4_isolation_current, "
+            "unidirectional_data_diode_isolation_current, portable_media_kiosk_scanning_current, "
+            "removable_media_port_lock_enforced, doe_enclave_authority_current, "
+            "annual_security_control_assessment_current, nrc_cyber_event_notification_ready, "
+            "doe_jc3_incident_reporting_ready, cda_configuration_baseline_locked, "
+            "tamper_evident_cabinet_seal_inspection_current, unclassified_cda_gaps, "
+            "unscanned_media_incidents, last_cda_inspection_date, last_nrc_jc3_drill_date, notes, updated_at "
+            "FROM k_govcon_nrc_10cfr7354_doe205_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _nrc_doe_norm(r.get("energy_scope"))
+        csp = _nrc_doe_flag(r.get("nrc_csp_currency_current"), 1)
+        inventory = _nrc_doe_flag(r.get("cda_inventory_completeness_current"), 1)
+        level4 = _nrc_doe_flag(r.get("defensive_architecture_level4_isolation_current"), 1)
+        diode = _nrc_doe_flag(r.get("unidirectional_data_diode_isolation_current"), 1)
+        kiosk = _nrc_doe_flag(r.get("portable_media_kiosk_scanning_current"), 1)
+        port_lock = _nrc_doe_flag(r.get("removable_media_port_lock_enforced"), 1)
+        enclave = _nrc_doe_flag(r.get("doe_enclave_authority_current"), 1)
+        annual_sca = _nrc_doe_flag(r.get("annual_security_control_assessment_current"), 1)
+        notification = _nrc_doe_flag(r.get("nrc_cyber_event_notification_ready"), 1)
+        jc3 = _nrc_doe_flag(r.get("doe_jc3_incident_reporting_ready"), 1)
+        baseline = _nrc_doe_flag(r.get("cda_configuration_baseline_locked"), 1)
+        seal = _nrc_doe_flag(r.get("tamper_evident_cabinet_seal_inspection_current"), 1)
+        cda_gaps = max(0, _ci_int(r.get("unclassified_cda_gaps"), 0))
+        media_incidents = max(0, _ci_int(r.get("unscanned_media_incidents"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        inspection = _lof_date(r.get("last_cda_inspection_date"))
+        inspection_age = (today - inspection).days if inspection is not None else None
+        inspection_stale = bool(inspection is None
+                                or inspection_age > GOVCON_NRC_10CFR7354_DOE205_CDA_INSPECTION_MAX_AGE_DAYS)
+        drill = _lof_date(r.get("last_nrc_jc3_drill_date"))
+        drill_age = (today - drill).days if drill is not None else None
+        drill_stale = bool(drill is None
+                           or drill_age > GOVCON_NRC_10CFR7354_DOE205_NRC_JC3_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "nrc_csp_currency_not_current": bool(csp == 0),
+            "cda_inventory_completeness_not_current": bool(inventory == 0),
+            "unclassified_cda_gaps_present": bool(cda_gaps > 0),
+            "defensive_architecture_level4_isolation_not_current": bool(level4 == 0),
+            "unidirectional_data_diode_isolation_not_current": bool(diode == 0),
+            "portable_media_kiosk_scanning_not_current": bool(kiosk == 0),
+            "removable_media_port_lock_not_enforced": bool(port_lock == 0),
+            "unscanned_media_incidents_present": bool(media_incidents > 0),
+            "doe_enclave_authority_not_current": bool(enclave == 0),
+            "annual_security_control_assessment_not_current": bool(annual_sca == 0),
+            "nrc_cyber_event_notification_not_ready": bool(notification == 0),
+            "doe_jc3_incident_reporting_not_ready": bool(jc3 == 0),
+            "cda_configuration_baseline_not_locked": bool(baseline == 0),
+            "tamper_evident_cabinet_seal_inspection_not_current": bool(seal == 0),
+            "stale_cda_inspection": inspection_stale,
+            "stale_nrc_jc3_drill": drill_stale,
+            "invalid_energy_scope": bool(scope not in GOVCON_NRC_10CFR7354_DOE205_SCOPES),
+        }
+        nc_keys = (
+            "nrc_csp_currency_not_current", "cda_inventory_completeness_not_current",
+            "unclassified_cda_gaps_present",
+            "defensive_architecture_level4_isolation_not_current",
+            "unidirectional_data_diode_isolation_not_current",
+            "portable_media_kiosk_scanning_not_current", "removable_media_port_lock_not_enforced",
+            "unscanned_media_incidents_present",
+            "doe_enclave_authority_not_current", "annual_security_control_assessment_not_current",
+            "nrc_cyber_event_notification_not_ready", "doe_jc3_incident_reporting_not_ready",
+            "cda_configuration_baseline_not_locked", "tamper_evident_cabinet_seal_inspection_not_current",
+        )
+        ar_keys = ("stale_cda_inspection", "stale_nrc_jc3_drill", "invalid_energy_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "NRC-01": ("fail" if any(flags[k] for k in nc_keys[0:3])
+                       else "at_risk" if (flags["stale_cda_inspection"] or flags["invalid_energy_scope"])
+                       else "pass"),
+            "NRC-02": "fail" if any(flags[k] for k in nc_keys[3:5]) else "pass",
+            "NRC-03": "fail" if any(flags[k] for k in nc_keys[5:8]) else "pass",
+            "NRC-04": "fail" if any(flags[k] for k in nc_keys[8:10]) else "pass",
+            "NRC-05": ("fail" if any(flags[k] for k in nc_keys[10:12])
+                       else "at_risk" if flags["stale_nrc_jc3_drill"] else "pass"),
+            "NRC-06": "fail" if any(flags[k] for k in nc_keys[12:14]) else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["nrc_csp_currency_not_current"]:
+            add_finding("nrc_csp_currency_not_current", "high", "NRC-01",
+                        f"{label}: NRC 10 CFR 73.54 cyber security plan (CSP) is not current",
+                        "NRC 10 CFR 73.54",
+                        "Update and approve the NRC 10 CFR 73.54 cyber security plan (CSP)")
+        if flags["cda_inventory_completeness_not_current"]:
+            add_finding("cda_inventory_completeness_not_current", "high", "NRC-01",
+                        f"{label}: critical digital asset (CDA) inventory completeness is not current",
+                        "NRC 10 CFR 73.54",
+                        "Complete the critical digital asset (CDA) inventory")
+        if flags["unclassified_cda_gaps_present"]:
+            add_finding("unclassified_cda_gaps_present", "high", "NRC-01",
+                        f"{label}: {cda_gaps} unclassified critical digital asset (CDA) gap(s) in the CDA inventory",
+                        "NEI 08-09",
+                        "Classify and close every unclassified critical digital asset (CDA) gap")
+        if flags["defensive_architecture_level4_isolation_not_current"]:
+            add_finding("defensive_architecture_level4_isolation_not_current", "high", "NRC-02",
+                        f"{label}: NEI 08-09 / RG 5.71 defensive-architecture Level 4/3 isolation is not current",
+                        "NEI 08-09",
+                        "Restore the NEI 08-09 / RG 5.71 defensive-architecture Level 4/3 isolation")
+        if flags["unidirectional_data_diode_isolation_not_current"]:
+            add_finding("unidirectional_data_diode_isolation_not_current", "high", "NRC-02",
+                        f"{label}: deterministic unidirectional data-diode isolation is not current",
+                        "RG 5.71",
+                        "Restore deterministic unidirectional data-diode isolation between Level 4 and Level 3")
+        if flags["portable_media_kiosk_scanning_not_current"]:
+            add_finding("portable_media_kiosk_scanning_not_current", "high", "NRC-03",
+                        f"{label}: portable-media kiosk multi-engine scanning is not current",
+                        "RG 5.71",
+                        "Restore portable-media kiosk multi-engine scanning before media enters a CDA")
+        if flags["removable_media_port_lock_not_enforced"]:
+            add_finding("removable_media_port_lock_not_enforced", "high", "NRC-03",
+                        f"{label}: physical USB/removable-media port lock enforcement is missing",
+                        "NEI 08-09",
+                        "Enforce physical USB/removable-media port locks on every CDA")
+        if flags["unscanned_media_incidents_present"]:
+            add_finding("unscanned_media_incidents_present", "high", "NRC-03",
+                        f"{label}: {media_incidents} unscanned portable-media incident(s) recorded",
+                        "RG 5.71",
+                        "Investigate and close every unscanned portable-media incident")
+        if flags["doe_enclave_authority_not_current"]:
+            add_finding("doe_enclave_authority_not_current", "high", "NRC-04",
+                        f"{label}: DOE O 205.1D national-lab / critical-energy enclave authority is not current",
+                        "DOE O 205.1D",
+                        "Renew the DOE O 205.1D national-lab / critical-energy enclave authority")
+        if flags["annual_security_control_assessment_not_current"]:
+            add_finding("annual_security_control_assessment_not_current", "high", "NRC-04",
+                        f"{label}: DOE O 205.1D annual security control assessment is not current",
+                        "DOE O 205.1D",
+                        "Complete the DOE O 205.1D annual security control assessment")
+        if flags["nrc_cyber_event_notification_not_ready"]:
+            add_finding("nrc_cyber_event_notification_not_ready", "high", "NRC-05",
+                        f"{label}: NRC 10 CFR 73.77 1-hour/4-hour cyber-event notification readiness is missing",
+                        "NRC 10 CFR 73.77",
+                        "Restore NRC 10 CFR 73.77 1-hour/4-hour cyber-event notification readiness")
+        if flags["doe_jc3_incident_reporting_not_ready"]:
+            add_finding("doe_jc3_incident_reporting_not_ready", "high", "NRC-05",
+                        f"{label}: DOE JC3 incident-reporting readiness is missing",
+                        "DOE JC3",
+                        "Restore DOE JC3 incident-reporting readiness")
+        if flags["cda_configuration_baseline_not_locked"]:
+            add_finding("cda_configuration_baseline_not_locked", "high", "NRC-06",
+                        f"{label}: CDA configuration-management baseline lock is missing",
+                        "NEI 08-09",
+                        "Lock the CDA configuration-management baseline")
+        if flags["tamper_evident_cabinet_seal_inspection_not_current"]:
+            add_finding("tamper_evident_cabinet_seal_inspection_not_current", "high", "NRC-06",
+                        f"{label}: physical tamper-evident cabinet seal inspection is not current",
+                        "RG 5.71",
+                        "Complete the physical tamper-evident cabinet seal inspection")
+        if flags["stale_cda_inspection"]:
+            detail = "has no recorded date" if inspection_age is None else f"was {inspection_age} days ago"
+            add_finding("stale_cda_inspection", "medium", "NRC-01",
+                        f"{label}: last CDA inspection {detail} (limit 180 days)",
+                        "NRC 10 CFR 73.54",
+                        "Perform and record a CDA inspection at least every 180 days")
+        if flags["stale_nrc_jc3_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_nrc_jc3_drill", "medium", "NRC-05",
+                        f"{label}: last NRC 10 CFR 73.77 / DOE JC3 incident-reporting drill {detail} (limit 365 days)",
+                        "DOE JC3",
+                        "Run and record an NRC 10 CFR 73.77 / DOE JC3 incident-reporting drill at least every 365 days")
+        if flags["invalid_energy_scope"]:
+            add_finding("invalid_energy_scope", "medium", "NRC-01",
+                        f"{label}: energy scope is missing or not a recognized nuclear / DOE critical-energy scope",
+                        "NRC 10 CFR 73.54",
+                        "Set the energy scope to nrc_nuclear_power_cda, nrc_fuel_cycle_facility, "
+                        "doe_national_lab_enclave, doe_nnsa_weapons_complex or doe_grid_research_site")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "energy_scope": scope,
+            "cyber_site_lead": str(r.get("cyber_site_lead") or "").strip(),
+            "contract_value_usd": value,
+            "nrc_csp_currency_current": csp,
+            "cda_inventory_completeness_current": inventory,
+            "defensive_architecture_level4_isolation_current": level4,
+            "unidirectional_data_diode_isolation_current": diode,
+            "portable_media_kiosk_scanning_current": kiosk,
+            "removable_media_port_lock_enforced": port_lock,
+            "doe_enclave_authority_current": enclave,
+            "annual_security_control_assessment_current": annual_sca,
+            "nrc_cyber_event_notification_ready": notification,
+            "doe_jc3_incident_reporting_ready": jc3,
+            "cda_configuration_baseline_locked": baseline,
+            "tamper_evident_cabinet_seal_inspection_current": seal,
+            "unclassified_cda_gaps": cda_gaps,
+            "unscanned_media_incidents": media_incidents,
+            "last_cda_inspection_date": r.get("last_cda_inspection_date"),
+            "cda_inspection_age_days": inspection_age,
+            "last_nrc_jc3_drill_date": r.get("last_nrc_jc3_drill_date"),
+            "nrc_jc3_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["energy_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NRC_10CFR7354_DOE205_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NRC_10CFR7354_DOE205_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"energy_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NRC_10CFR7354_DOE205_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-nrc-10cfr7354-doe205-audit")
+def api_contracts_govcon_nrc_10cfr7354_doe205_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_nrc_10cfr7354_doe205_audit(
+        org_id=org_id, energy_scope=p.get("energy_scope") or "", status=p.get("status") or ""))

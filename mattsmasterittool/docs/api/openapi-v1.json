@@ -163250,6 +163250,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nrc-10cfr7354-doe205-audit": {
+      "get": {
+        "description": "Audits k_govcon_nrc_10cfr7354_doe205_audits records from the caller organization for NRC 10 CFR 73.54, NRC 10 CFR 73.77, RG 5.71, NEI 08-09, DOE O 205.1D and DOE JC3 nuclear power, fuel cycle, national-lab and critical-energy contractor cyber security posture: NRC-01 NRC 10 CFR 73.54 cyber security plan (CSP) or critical digital asset (CDA) inventory completeness not current, or unclassified CDA gaps present; NRC-02 NEI 08-09 / RG 5.71 defensive-architecture Level 4/3 deterministic unidirectional data-diode isolation not current; NRC-03 portable-media kiosk multi-engine scanning or physical USB/removable-media port lock enforcement missing, or unscanned media incidents present; NRC-04 DOE O 205.1D national-lab / critical-energy enclave authority or annual security control assessment not current; NRC-05 NRC 10 CFR 73.77 1-hour/4-hour cyber-event notification or DOE JC3 incident-reporting readiness missing; or NRC-06 CDA configuration-management baseline lock or physical tamper-evident cabinet seal inspection missing are non-compliant; last CDA inspection missing or older than 180 days, last NRC / JC3 drill missing or older than 365 days, or an energy scope outside nrc_nuclear_power_cda/nrc_fuel_cycle_facility/doe_national_lab_enclave/doe_nnsa_weapons_complex/doe_grid_research_site is at risk. Read-only; returns empty zeros when the table is absent. Optional energy_scope (nrc_nuclear_power_cda, nrc_fuel_cycle_facility, doe_national_lab_enclave, doe_nnsa_weapons_complex, doe_grid_research_site) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconNrc10cfr7354Doe205Audit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NRC 10 CFR 73.54 Nuclear Cyber Protection & DOE O 205.1D National-Lab / Critical-Energy Security Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nydfs-part500-finserv-audit": {
       "get": {
         "description": "Audits k_govcon_nydfs_part500_finserv_audits records from the caller organization for NYDFS 23 NYCRR Part 500 (Second Amendment) cybersecurity requirements across financial-services and insurer entities: no designated CISO with annual board reporting (23 NYCRR section 500.4), multi-factor authentication not enforced for all individuals accessing any information system (23 NYCRR section 500.12), privileged account limits, PAM vaulting and automatic session lock not enforced (23 NYCRR section 500.7), endpoint detection and response with centralized SIEM alerting not active (23 NYCRR section 500.14(b)), or one or more cyber events not reported to DFS within 72 hours or extortion payments not reported within 24 hours (23 NYCRR section 500.17(a) and section 500.17(c)) are non-compliant; last annual written compliance certification filing to DFS missing or older than 365 days (23 NYCRR section 500.17(b)), last annual penetration test of information systems missing or older than 365 days (23 NYCRR section 500.5(a)(1)), or an entity tier outside class_a_company/standard_bank/licensed_insurer/virtual_currency_bitlicense/mortgage_servicer is at risk. Read-only; returns empty zeros when the table is absent. Optional entity_tier (class_a_company, standard_bank, licensed_insurer, virtual_currency_bitlicense, mortgage_servicer) and status (compliant, at_risk, non_compliant) filters.",
@@ -164197,6 +164265,74 @@
           }
         ],
         "summary": "Enterprise GovCon Capture-to-Win & Shipley Color-Team Proposal Readiness (Gate 1-4 Reviews, Pink/Red/Gold Team Scores, Price-to-Win, OCI Mitigation & Section L/M Compliance) auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-soc1-ssae18-csa-star-audit": {
+      "get": {
+        "description": "Audits k_govcon_soc1_ssae18_csa_star_audits records from the caller organization for SSAE 18 AT-C 320 SOC 1 Type II internal control over financial reporting (ICFR) and CSA STAR Level 2 cloud assurance (CCM v4, CAIQ v4): SC1-01 SSAE 18 / AT-C 320 SOC 1 Type II unqualified CPA opinion or 12-month audit window not current, or open SOC 1 exceptions present; SC1-02 ICFR financial-reporting ITGCs, change-control approvals or automated billing/ledger interface reconciliation not current; SC1-03 complementary user entity controls (CUEC) mapping or subservice-org carve-out / inclusive monitoring not current, or overdue CUEC reviews present; SC1-04 CSA STAR Level 2 registry listing, CCM v4 control matrix mapping or CAIQ v4 questionnaire publication not current; SC1-05 SOC 1 bridge-letter issuance for gap periods not current or control-deviation remediation closure evidence missing; or SC1-06 independent CPA firm peer-review verification missing or semi-annual ICFR control-owner self-testing not current are non-compliant; last SOC 1 report missing or older than 365 days, last CSA STAR listing missing or older than 365 days, or an assurance scope outside soc1_type2_payroll_icfr/soc1_type2_billing_saas/soc1_type2_claims_clearing/csa_star_l2_cloud_iaas/csa_star_l2_managed_erp is at risk. Read-only; returns empty zeros when the table is absent. Optional assurance_scope (soc1_type2_payroll_icfr, soc1_type2_billing_saas, soc1_type2_claims_clearing, csa_star_l2_cloud_iaas, csa_star_l2_managed_erp) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconSoc1Ssae18CsaStarAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SOC 1 Type II (SSAE 18 / AT-C 320) ICFR & CSA STAR Level 2 Cloud Assurance Auditor",
         "tags": [
           "Contracts"
         ]
@@ -226434,6 +226570,111 @@
         ]
       }
     },
+    "/api/v1/network/homeassistant-openhab-zigbee2mqtt-frigate-iot-fw-sec/audit": {
+      "post": {
+        "operationId": "auditHomeassistantOpenhabZigbee2mqttFrigateIotFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Home-Assistant / OpenHAB / Zigbee2MQTT / Frigate IoT-NVR FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/host-microseg-illumio-ringfence-sec/audit": {
       "post": {
         "description": "Evaluates workload-level zero-trust microsegmentation against NIST SP 800-207 and CISA Microsegmentation Guidance.",
@@ -265161,6 +265402,111 @@
         ]
       }
     },
+    "/api/v1/network/openproject-plane-taiga-vikunja-pm-tracker-fw-sec/audit": {
+      "post": {
+        "operationId": "auditOpenprojectPlaneTaigaVikunjaPmTrackerFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OpenProject / Plane-so / Taiga / Vikunja PM-Tracker FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/opentofu-spacelift-env0-pulumi-iac-fw-sec/audit": {
       "post": {
         "operationId": "auditOpentofuSpaceliftEnv0PulumiIacFwSec",
@@ -267575,6 +267921,111 @@
           }
         ],
         "summary": "Audit Tier-0 firewall-management planes for Palo Alto Panorama TCP 3978/28443, FortiManager FGFM 541, Cisco FMC sftunnel 8305, and Check Point SmartCenter 18190-18210 OOB isolation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/paperless-bookstack-outline-karakeep-wiki-dms-fw-sec/audit": {
+      "post": {
+        "operationId": "auditPaperlessBookstackOutlineKarakeepWikiDmsFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Paperless-ngx / BookStack / Outline / Karakeep Wiki-DMS FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -276580,6 +277031,123 @@
           }
         ],
         "summary": "Audit RIPE Stat BGP Update-Activity & Route-Flap Instability",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ripe-bgp-visibility-rrc/audit": {
+      "post": {
+        "operationId": "auditRipeBgpVisibilityRrc",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "blind_peers": {
+                      "description": "Full-Table Peers Not Seeing Prefix",
+                      "type": "integer"
+                    },
+                    "blind_rrcs": {
+                      "description": "RRCs with Missing Peer Visibility",
+                      "type": "array"
+                    },
+                    "findings": {
+                      "description": "BGP Visibility & Blackhole Findings",
+                      "type": "array"
+                    },
+                    "full_table_peers": {
+                      "description": "Total Full-Table RIS Peers",
+                      "type": "integer"
+                    },
+                    "live_queried": {
+                      "description": "Live RIPE Stat Visibility API Queried",
+                      "type": "boolean"
+                    },
+                    "prefix": {
+                      "description": "Evaluated BGP Prefix",
+                      "type": "string"
+                    },
+                    "rrc_count": {
+                      "description": "Total RIS Collectors Evaluated",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "visibility_pct": {
+                      "description": "Global Full-Table Visibility (%)",
+                      "type": "number"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RIPE Stat Global RIS RRC Visibility & BGP Blackhole",
         "tags": [
           "Firewall"
         ]

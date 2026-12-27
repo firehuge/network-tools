@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 30.4.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon assurance & nuclear/energy security compliance:**
+  - Added the SOC 1 Type II (SSAE 18 / AT-C 320) ICFR and CSA STAR Level 2 cloud assurance auditor, and registered its table in the combined landmark GovCon rollup.
+  - Added the NRC 10 CFR 73.54 nuclear cyber security and DOE O 205.1D national-lab / critical-energy security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server release drift compliance:**
+  - Added live, keyless HashiCorp Releases v1 fleet drift auditing for Vault, Terraform, Consul, Nomad, Packer, Boundary, and Vagrant server binaries, flagging prerelease builds, major-version drift, and minor/patch lag.
+- **Firewall auditors:**
+  - Added FWV184A-FWV184D: live RIPE Stat global RIS RRC visibility and BGP blackhole, Paperless-ngx / BookStack / Outline / Karakeep wiki-DMS, Home-Assistant / OpenHAB / Zigbee2MQTT / Frigate IoT-NVR, and OpenProject / Plane / Taiga / Vikunja project-tracker firewall auditors.
+
 ## 30.3.0-beta.1 (2026-12-27)
 
 ### Highlights

@@ -864,3 +864,138 @@ def audit_windows_server_patch_tuesday_currency(
         "grade": grade,
         "findings": findings,
     }
+HASHICORP_RELEASES_BASE = "https://api.releases.hashicorp.com/v1/releases"
+_HASHICORP_PRODUCTS = frozenset({"vault", "terraform", "consul", "nomad", "packer", "boundary", "vagrant"})
+_HASHICORP_MAX_BYTES = 1024 * 1024
+
+
+def _parse_semver_core(ver: str) -> tuple[int, int, int] | None:
+    import re as _sv_re
+    m = _sv_re.match(r"^v?(\d+)\.(\d+)\.(\d+)", str(ver or "").strip())
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+
+def fetch_hashicorp_releases(product: str, *, limit: int = 10, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official HashiCorp Releases v1 API feed for an infra product (zero-key, SSRF-locked, 1 MiB max)."""
+    import json as _json
+
+    prod = (product or "").strip().lower()
+    if prod not in _HASHICORP_PRODUCTS:
+        raise ValueError(f"Unsupported HashiCorp product: {product!r}")
+    lim = max(1, min(int(limit), 30))
+    url = f"{HASHICORP_RELEASES_BASE}/{prod}?limit={lim}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, list) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-HashiCorpDrift/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _HASHICORP_MAX_BYTES + 1]
+        if len(body) > _HASHICORP_MAX_BYTES:
+            raise ValueError("HashiCorp Releases response exceeded 1 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    releases = []
+    latest_stable = ""
+    for row in data or []:
+        ver = str(row.get("version") or "").strip()
+        is_pre = bool(row.get("is_prerelease", False))
+        if ver:
+            releases.append({
+                "version": ver,
+                "is_prerelease": is_pre,
+                "timestamp_created": str(row.get("timestamp_created") or ""),
+            })
+            if not is_pre and not latest_stable:
+                latest_stable = ver
+    return {
+        "source_url": url,
+        "product": prod,
+        "latest_stable": latest_stable,
+        "count": len(releases),
+        "releases": releases,
+    }
+
+
+def audit_hashicorp_server_fleet_drift(deployments: list[dict], *, http_get=None) -> dict:
+    """Audit deployed Vault/Terraform/Consul/Nomad/Packer/Boundary server versions against live HashiCorp Releases v1."""
+    by_prod: dict[str, list[dict]] = {}
+    for row in deployments or []:
+        prod = str(row.get("product") or "").strip().lower()
+        if prod in _HASHICORP_PRODUCTS:
+            by_prod.setdefault(prod, []).append(row)
+
+    latest_by_prod: dict[str, str] = {}
+    findings = []
+
+    for prod, nodes in sorted(by_prod.items()):
+        feed = fetch_hashicorp_releases(prod, limit=15, http_get=http_get)
+        latest = feed["latest_stable"]
+        latest_by_prod[prod] = latest
+        lat_t = _parse_semver_core(latest)
+        for n in nodes:
+            host = str(n.get("host") or "")
+            inst = str(n.get("version") or "").strip()
+            inst_t = _parse_semver_core(inst)
+            if not lat_t or not inst_t:
+                continue
+            if "-" in inst:
+                findings.append({
+                    "severity": "high",
+                    "type": "prerelease_binary_in_production",
+                    "host": host,
+                    "product": prod,
+                    "installed_version": inst,
+                    "latest_stable": latest,
+                })
+            elif inst_t[0] < lat_t[0]:
+                findings.append({
+                    "severity": "critical",
+                    "type": "major_version_drift",
+                    "host": host,
+                    "product": prod,
+                    "installed_version": inst,
+                    "latest_stable": latest,
+                })
+            elif inst_t[1] + 2 <= lat_t[1]:
+                findings.append({
+                    "severity": "high",
+                    "type": "minor_version_lag",
+                    "host": host,
+                    "product": prod,
+                    "installed_version": inst,
+                    "latest_stable": latest,
+                })
+            elif inst_t < lat_t:
+                findings.append({
+                    "severity": "medium",
+                    "type": "patch_version_lag",
+                    "host": host,
+                    "product": prod,
+                    "installed_version": inst,
+                    "latest_stable": latest,
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 6)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.hashicorp_release_drift.v1",
+        "products_checked": sorted(by_prod.keys()),
+        "latest_by_product": latest_by_prod,
+        "nodes_audited": sum(len(v) for v in by_prod.values()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
