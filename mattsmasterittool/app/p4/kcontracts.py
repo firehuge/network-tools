@@ -736,6 +736,7 @@ def migrate():
         ensure_govcon_nist800193_tpm2_firmware_rot_audits_table()
         ensure_govcon_nist80052_bod1801_tls_email_audits_table()
         ensure_govcon_nist80086_iso27037_forensics_custody_audits_table()
+        ensure_govcon_nist80057_kmip_hsm_keymgmt_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -85102,5 +85103,413 @@ def api_contracts_govcon_nist80086_iso27037_forensics_custody_audit(request: Req
             render_govcon_nist80086_iso27037_forensics_custody_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80086-iso27037-forensics-custody-audit.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v37.10 GovCon / Enterprise NIST SP 800-57 and KMIP 2.1 cryptographic key-management, HSM quorum and dual-control escrow auditor ----------------
+GOVCON_NIST80057_KMIP_HSM_KEYMGMT_TABLE = "k_govcon_nist80057_kmip_hsm_keymgmt_audits"
+
+
+GOVCON_NIST80057_KMIP_HSM_KEYMGMT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80057_kmip_hsm_keymgmt_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    key_domain_name TEXT,
+    keymgmt_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    fips140_l3_hsm_boundary_non_exportable_master_keys_enforced INTEGER DEFAULT 1,
+    m_of_n_quorum_dual_control_split_knowledge_custody_enforced INTEGER DEFAULT 1,
+    kmip21_mtls_key_lifecycle_telemetry_cryptoperiod_expiry_enforced INTEGER DEFAULT 1,
+    tamper_evident_zeroization_offline_dual_custodian_escrow_vault_enforced INTEGER DEFAULT 1,
+    managed_key_count REAL NOT NULL DEFAULT 0,
+    expired_cryptoperiod_key_count REAL NOT NULL DEFAULT 0,
+    last_automated_cryptoperiod_key_rotation_sweep_date TEXT,
+    last_offline_hsm_quorum_restoration_split_key_escrow_ceremony_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80057_kmip_hsm_keymgmt_audits_org_key
+    ON k_govcon_nist80057_kmip_hsm_keymgmt_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80057_KMIP_HSM_KEYMGMT_TIERS = (
+    "fips140_level3_hsm_root_cluster", "kmip21_enterprise_key_broker",
+    "byok_hyok_cloud_kms_enclave", "database_tde_and_storage_kek_vault",
+    "pki_ca_and_code_signing_hsm_tier",
+)
+
+
+GOVCON_NIST80057_KMIP_HSM_KEYMGMT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80057_KMIP_HSM_KEYMGMT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80057_KMIP_HSM_KEYMGMT_CRYPTOPERIOD_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80057_KMIP_HSM_KEYMGMT_QUORUM_CEREMONY_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80057_KMIP_HSM_KEYMGMT_CONTROLS = (
+    ("KMS-C01", "FIPS 140-3 Level 3 HSM Boundary Enforcement with Non-Exportable Master Keys",
+     "NIST SP 800-57"),
+    ("KMS-C02", "M-of-N Cryptographic Quorum and Dual-Control Split-Knowledge Custody for Root/KEK Actions",
+     "NIST SP 800-57"),
+    ("KMS-C03", "KMIP 2.1 Mutual-TLS Key-Lifecycle Telemetry and Cryptoperiod Expiry Enforcement",
+     "KMIP 2.1 / NIST SP 800-57"),
+    ("KMS-C04", "Tamper-Evident Key-Destruction Zeroization and Offline Dual-Custodian Escrow Vault",
+     "NIST SP 800-57"),
+    ("KMS-C05", "Automated Cryptoperiod and Key-Rotation Compliance Sweep Current (30 Days or Less)",
+     "NIST SP 800-57 / KMIP 2.1"),
+    ("KMS-C06", "Offline HSM Quorum Restoration and Split-Key Escrow Ceremony Current (90 Days or Less)",
+     "NIST SP 800-57"),
+)
+
+GOVCON_NIST80057_KMIP_HSM_KEYMGMT_CLAUSE_REFS = [
+    "NIST SP 800-57",
+    "KMIP 2.1 / NIST SP 800-57",
+    "NIST SP 800-57 / KMIP 2.1",
+]
+
+
+def ensure_govcon_nist80057_kmip_hsm_keymgmt_audits_table() -> None:
+    """Create k_govcon_nist80057_kmip_hsm_keymgmt_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80057_KMIP_HSM_KEYMGMT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _kms3710_norm(v) -> str:
+    """Normalize spellings (BYOK-HYOK-Cloud-KMS-Enclave, KMIP 2.1 Enterprise Key Broker, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _kms3710_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _kms3710_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _kms3710_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, key_domain_name, keymgmt_tier, "
+        "contract_value_usd, fips140_l3_hsm_boundary_non_exportable_master_keys_enforced, m_of_n_quorum_dual_control_split_knowledge_custody_enforced, "
+        "kmip21_mtls_key_lifecycle_telemetry_cryptoperiod_expiry_enforced, tamper_evident_zeroization_offline_dual_custodian_escrow_vault_enforced, "
+        "managed_key_count, expired_cryptoperiod_key_count, "
+        "last_automated_cryptoperiod_key_rotation_sweep_date, last_offline_hsm_quorum_restoration_split_key_escrow_ceremony_date, notes, updated_at "
+        "FROM k_govcon_nist80057_kmip_hsm_keymgmt_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80057_kmip_hsm_keymgmt_audit(s, org_id, *, keymgmt_tier=None, status=None,
+                                                 as_of=None) -> dict:
+    """Audit GovCon and enterprise cryptographic key-management domains
+    across FIPS 140-3 Level 3 HSM root cluster, KMIP 2.1 enterprise key broker,
+    BYOK/HYOK cloud KMS enclave, database TDE and storage KEK vault
+    and PKI CA and code-signing HSM key-management tiers for NIST SP 800-57 and
+    KMIP 2.1 cryptographic key-management, HSM quorum and dual-control escrow readiness
+    (public framework IDs and clause references only):
+    KMS-C01 FIPS 140-3 Level 3 HSM boundary enforcement with non-exportable master keys;
+    KMS-C02 M-of-N cryptographic quorum and dual-control split-knowledge custody for root/KEK actions;
+    KMS-C03 KMIP 2.1 mutual-TLS key-lifecycle telemetry and cryptoperiod expiry enforcement;
+    KMS-C04 tamper-evident key-destruction zeroization and offline dual-custodian escrow vault;
+    KMS-C05 automated cryptoperiod and key-rotation compliance sweep current (30 days or less);
+    KMS-C06 offline HSM quorum restoration and split-key escrow ceremony current (90 days or less).
+
+    Non-compliant: FIPS 140-3 Level 3 HSM boundary enforcement with non-exportable master keys not enforced,
+    M-of-N cryptographic quorum and dual-control split-knowledge custody for root/KEK actions not enforced,
+    KMIP 2.1 mutual-TLS key-lifecycle telemetry and cryptoperiod expiry enforcement not enforced,
+    or tamper-evident key-destruction zeroization and offline dual-custodian escrow vault not enforced.
+    At risk: last automated cryptoperiod and key-rotation compliance sweep missing or more than 30 days old,
+    last offline HSM quorum restoration and split-key escrow ceremony missing or more than 90 days old,
+    or a key-management tier outside fips140_level3_hsm_root_cluster/kmip21_enterprise_key_broker/
+    byok_hyok_cloud_kms_enclave/database_tde_and_storage_kek_vault/pki_ca_and_code_signing_hsm_tier.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _kms3710_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _kms3710_norm(keymgmt_tier)
+    if tier_filter not in GOVCON_NIST80057_KMIP_HSM_KEYMGMT_TIERS:
+        tier_filter = ""
+    status_filter = _kms3710_norm(status)
+    if status_filter not in GOVCON_NIST80057_KMIP_HSM_KEYMGMT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _kms3710_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("key_domain_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _kms3710_norm(r.get("keymgmt_tier"))
+        hsm_boundary = _kms3710_flag(r.get("fips140_l3_hsm_boundary_non_exportable_master_keys_enforced"), 1)
+        quorum_custody = _kms3710_flag(r.get("m_of_n_quorum_dual_control_split_knowledge_custody_enforced"), 1)
+        kmip_telemetry = _kms3710_flag(r.get("kmip21_mtls_key_lifecycle_telemetry_cryptoperiod_expiry_enforced"), 1)
+        escrow_vault = _kms3710_flag(r.get("tamper_evident_zeroization_offline_dual_custodian_escrow_vault_enforced"), 1)
+        managed_keys = round(max(0.0, _lof_float(r.get("managed_key_count"))), 2)
+        expired_keys = round(max(0.0, _lof_float(r.get("expired_cryptoperiod_key_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_automated_cryptoperiod_key_rotation_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST80057_KMIP_HSM_KEYMGMT_CRYPTOPERIOD_SWEEP_MAX_AGE_DAYS)
+        ceremony_date = _lof_date(r.get("last_offline_hsm_quorum_restoration_split_key_escrow_ceremony_date"))
+        ceremony_age = (today - ceremony_date).days if ceremony_date is not None else None
+        ceremony_stale = bool(ceremony_date is None
+                              or ceremony_age > GOVCON_NIST80057_KMIP_HSM_KEYMGMT_QUORUM_CEREMONY_MAX_AGE_DAYS)
+
+        flags = {
+            "fips140_l3_hsm_boundary_non_exportable_master_keys_not_enforced": bool(hsm_boundary == 0),
+            "m_of_n_quorum_dual_control_split_knowledge_custody_not_enforced": bool(quorum_custody == 0),
+            "kmip21_mtls_key_lifecycle_telemetry_cryptoperiod_expiry_not_enforced": bool(kmip_telemetry == 0),
+            "tamper_evident_zeroization_offline_dual_custodian_escrow_vault_not_enforced": bool(escrow_vault == 0),
+            "stale_automated_cryptoperiod_key_rotation_sweep": sweep_stale,
+            "stale_offline_hsm_quorum_restoration_split_key_escrow_ceremony": ceremony_stale,
+            "invalid_keymgmt_tier": bool(tier not in GOVCON_NIST80057_KMIP_HSM_KEYMGMT_TIERS),
+        }
+        nc_keys = (
+            "fips140_l3_hsm_boundary_non_exportable_master_keys_not_enforced",
+            "m_of_n_quorum_dual_control_split_knowledge_custody_not_enforced",
+            "kmip21_mtls_key_lifecycle_telemetry_cryptoperiod_expiry_not_enforced",
+            "tamper_evident_zeroization_offline_dual_custodian_escrow_vault_not_enforced",
+        )
+        ar_keys = ("stale_automated_cryptoperiod_key_rotation_sweep",
+                   "stale_offline_hsm_quorum_restoration_split_key_escrow_ceremony",
+                   "invalid_keymgmt_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "KMS-C01": "fail" if flags["fips140_l3_hsm_boundary_non_exportable_master_keys_not_enforced"] else "pass",
+            "KMS-C02": "fail" if flags["m_of_n_quorum_dual_control_split_knowledge_custody_not_enforced"] else "pass",
+            "KMS-C03": "fail" if flags["kmip21_mtls_key_lifecycle_telemetry_cryptoperiod_expiry_not_enforced"] else "pass",
+            "KMS-C04": "fail" if flags["tamper_evident_zeroization_offline_dual_custodian_escrow_vault_not_enforced"] else "pass",
+            "KMS-C05": "at_risk" if flags["stale_automated_cryptoperiod_key_rotation_sweep"] else "pass",
+            "KMS-C06": ("at_risk" if (flags["stale_offline_hsm_quorum_restoration_split_key_escrow_ceremony"]
+                                      or flags["invalid_keymgmt_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "key_domain_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["fips140_l3_hsm_boundary_non_exportable_master_keys_not_enforced"]:
+            add_finding("fips140_l3_hsm_boundary_non_exportable_master_keys_not_enforced", "high", "KMS-C01",
+                        f"{label}: FIPS 140-3 Level 3 HSM boundary enforcement with non-exportable master keys "
+                        f"is not enforced (managed keys {managed_keys}; expired-cryptoperiod keys {expired_keys})",
+                        "NIST SP 800-57",
+                        "Keep root and master keys inside a FIPS 140-3 Level 3 HSM boundary and mark them non-exportable")
+        if flags["m_of_n_quorum_dual_control_split_knowledge_custody_not_enforced"]:
+            add_finding("m_of_n_quorum_dual_control_split_knowledge_custody_not_enforced", "high", "KMS-C02",
+                        f"{label}: M-of-N cryptographic quorum and dual-control split-knowledge custody for root/KEK actions "
+                        f"is not enforced",
+                        "NIST SP 800-57",
+                        "Require an M-of-N cryptographic quorum and dual-control split-knowledge custody for every root key "
+                        "and KEK action")
+        if flags["kmip21_mtls_key_lifecycle_telemetry_cryptoperiod_expiry_not_enforced"]:
+            add_finding("kmip21_mtls_key_lifecycle_telemetry_cryptoperiod_expiry_not_enforced", "high", "KMS-C03",
+                        f"{label}: KMIP 2.1 mutual-TLS key-lifecycle telemetry and cryptoperiod expiry enforcement "
+                        f"is not enforced",
+                        "KMIP 2.1 / NIST SP 800-57",
+                        "Collect KMIP 2.1 key-lifecycle telemetry over mutual TLS and enforce cryptoperiod expiry "
+                        "on every managed key")
+        if flags["tamper_evident_zeroization_offline_dual_custodian_escrow_vault_not_enforced"]:
+            add_finding("tamper_evident_zeroization_offline_dual_custodian_escrow_vault_not_enforced", "high", "KMS-C04",
+                        f"{label}: tamper-evident key-destruction zeroization and offline dual-custodian escrow vault "
+                        f"is not enforced",
+                        "NIST SP 800-57",
+                        "Record tamper-evident zeroization for every destroyed key and hold escrowed split keys in an "
+                        "offline vault under dual-custodian control")
+        if flags["stale_automated_cryptoperiod_key_rotation_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("stale_automated_cryptoperiod_key_rotation_sweep", "medium", "KMS-C05",
+                        f"{label}: last automated cryptoperiod and key-rotation compliance sweep {detail} (limit 30 days)",
+                        "NIST SP 800-57 / KMIP 2.1",
+                        "Run and record an automated cryptoperiod and key-rotation compliance sweep at least every 30 days")
+        if flags["stale_offline_hsm_quorum_restoration_split_key_escrow_ceremony"]:
+            detail = "has no recorded date" if ceremony_age is None else f"was {ceremony_age} days ago"
+            add_finding("stale_offline_hsm_quorum_restoration_split_key_escrow_ceremony", "medium", "KMS-C06",
+                        f"{label}: last offline HSM quorum restoration and split-key escrow ceremony {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-57",
+                        "Run and record an offline HSM quorum restoration and split-key escrow ceremony at least every 90 days")
+        if flags["invalid_keymgmt_tier"]:
+            add_finding("invalid_keymgmt_tier", "medium", "KMS-C06",
+                        f"{label}: key-management tier is missing or not a recognized cryptographic key-management tier",
+                        "NIST SP 800-57",
+                        "Set the key-management tier to fips140_level3_hsm_root_cluster, kmip21_enterprise_key_broker, "
+                        "byok_hyok_cloud_kms_enclave, database_tde_and_storage_kek_vault or "
+                        "pki_ca_and_code_signing_hsm_tier")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "key_domain_name": name,
+            "keymgmt_tier": tier,
+            "contract_value_usd": value,
+            "fips140_l3_hsm_boundary_non_exportable_master_keys_enforced": hsm_boundary,
+            "m_of_n_quorum_dual_control_split_knowledge_custody_enforced": quorum_custody,
+            "kmip21_mtls_key_lifecycle_telemetry_cryptoperiod_expiry_enforced": kmip_telemetry,
+            "tamper_evident_zeroization_offline_dual_custodian_escrow_vault_enforced": escrow_vault,
+            "managed_key_count": managed_keys,
+            "expired_cryptoperiod_key_count": expired_keys,
+            "last_automated_cryptoperiod_key_rotation_sweep_date": r.get("last_automated_cryptoperiod_key_rotation_sweep_date"),
+            "automated_cryptoperiod_key_rotation_sweep_age_days": sweep_age,
+            "last_offline_hsm_quorum_restoration_split_key_escrow_ceremony_date": r.get("last_offline_hsm_quorum_restoration_split_key_escrow_ceremony_date"),
+            "offline_hsm_quorum_restoration_split_key_escrow_ceremony_age_days": ceremony_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["keymgmt_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80057_KMIP_HSM_KEYMGMT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80057_KMIP_HSM_KEYMGMT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"keymgmt_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80057_KMIP_HSM_KEYMGMT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80057_kmip_hsm_keymgmt_markdown(report: dict) -> str:
+    """Render the NIST SP 800-57 and KMIP 2.1 cryptographic key-management, HSM quorum and dual-control escrow audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-57 & KMIP 2.1 Cryptographic Key-Management, HSM Quorum & Dual-Control Escrow Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Key-management domain | Key-management tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('key_domain_name')} | {x.get('keymgmt_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80057-kmip-hsm-keymgmt-audit")
+def api_contracts_govcon_nist80057_kmip_hsm_keymgmt_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80057_kmip_hsm_keymgmt_audit(
+        None, org_id, keymgmt_tier=p.get("keymgmt_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80057_kmip_hsm_keymgmt_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80057-kmip-hsm-keymgmt-audit.md"'},
         )
     return JSONResponse(report)

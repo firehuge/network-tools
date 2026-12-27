@@ -8807,6 +8807,144 @@ def v55_physical_mdm_firmware_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V56_MILESTONE = "32.9.0-beta.1"
+V56_FRAMEWORKS_ADDED = [
+    "NIST SP 800-52 Rev 2 and CISA BOD 18-01 enterprise TLS 1.3, email DMARC/STARTTLS and cipher-suite compliance programs: TLS 1.2/1.3 enforcement and legacy SSLv3/TLS 1.0/1.1 disablement, FIPS-approved AEAD cipher-suite enforcement, HTTPS HSTS preload enforcement, DMARC p=reject with SPF/DKIM alignment and SMTP STARTTLS enforcement, automated external TLS and certificate-expiry scan current, and DMARC/MTA-STS aggregate report review current",
+    "NIST SP 800-86 and ISO/IEC 27037 digital forensics, chain-of-custody and e-evidence preservation programs: write-blocked bit-stream forensic imaging and SHA-256 hash verification at collection, tamper-evident chain-of-custody ledger with dual-witness handoff signatures, WORM / immutable legal-hold evidence vault with synchronized NTP/RFC 3161 trusted timestamps, trained forensic analyst role separation and clean-room acquisition kit inventory, and evidence-locker integrity and tabletop chain-of-custody drill currency",
+    "NIST SP 800-57 and KMIP 2.1 cryptographic key-management, HSM quorum and dual-control escrow programs: FIPS 140-3 Level 3 HSM boundary enforcement with non-exportable master keys, M-of-N cryptographic quorum and dual-control split-knowledge custody for root/KEK actions, KMIP 2.1 mutual-TLS key-lifecycle telemetry and cryptoperiod expiry enforcement, tamper-evident key-destruction zeroization and offline dual-custodian escrow vault, and cryptoperiod sweep and offline HSM quorum restoration ceremony currency",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V56_TABLES = {
+    "nist80052_bod1801_tls_email": "k_govcon_nist80052_bod1801_tls_email_audits",
+    "nist80086_iso27037_forensics_custody": "k_govcon_nist80086_iso27037_forensics_custody_audits",
+    "nist80057_kmip_hsm_keymgmt": "k_govcon_nist80057_kmip_hsm_keymgmt_audits",
+}
+V56_BUILDERS = {
+    "nist80052_bod1801_tls_email": "build_govcon_nist80052_bod1801_tls_email_audit",
+    "nist80086_iso27037_forensics_custody": "build_govcon_nist80086_iso27037_forensics_custody_audit",
+    "nist80057_kmip_hsm_keymgmt": "build_govcon_nist80057_kmip_hsm_keymgmt_audit",
+}
+V56_AUDIT_ENDPOINTS = {
+    "nist80052_bod1801_tls_email": "/api/v1/contracts/govcon-nist80052-bod1801-tls-email-audit",
+    "nist80086_iso27037_forensics_custody": "/api/v1/contracts/govcon-nist80086-iso27037-forensics-custody-audit",
+    "nist80057_kmip_hsm_keymgmt": "/api/v1/contracts/govcon-nist80057-kmip-hsm-keymgmt-audit",
+}
+# (output key, summary key, kind) per register. The v3690-v3710 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V56_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V56_CONTROL_PREFIXES = {
+    "nist80052_bod1801_tls_email": "TLS-",
+    "nist80086_iso27037_forensics_custody": "DFC-",
+    "nist80057_kmip_hsm_keymgmt": "KMS-",
+}
+
+
+def _v56_summary(group, org):
+    """Return the auditor summary for one v56 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V56_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3710 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V56_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v56_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v56_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v56_tls_forensics_keymgmt_rollups(org_id=None):
+    """Live 32.9.0-beta.1 rollups for the caller's organization: NIST SP 800-52 Rev 2 and CISA BOD 18-01 enterprise TLS 1.3, email DMARC/STARTTLS and cipher-suite compliance programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-86 and ISO/IEC 27037 digital forensics, chain-of-custody and e-evidence preservation programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-57 and KMIP 2.1 cryptographic key-management, HSM quorum and dual-control escrow programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v56_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V56_MILESTONE,
+        "cert_pack_tier": "v56",
+    }
+    blocks = {}
+    for group in V56_TABLES:
+        summ = _v56_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V56_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3690-v3710 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v56_control_counts(summ, V56_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V56_TABLES[group]))
+        block["audit_endpoint"] = V56_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V56_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V56_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v56_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V56_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V56_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V56_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V56_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v56_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V56_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V56_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -8875,6 +9013,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v53 = v53_llm_workforce_pentest_rollups(org_id)
     v54 = v54_iscm_continuity_patch_rollups(org_id)
     v55 = v55_physical_mdm_firmware_rollups(org_id)
+    v56 = v56_tls_forensics_keymgmt_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -8966,6 +9105,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v53_milestone": V53_MILESTONE,
         "v54_milestone": V54_MILESTONE,
         "v55_milestone": V55_MILESTONE,
+        "v56_milestone": V56_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -9049,6 +9189,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v53_llm_workforce_pentest_rollups": v53,
         "v54_iscm_continuity_patch_rollups": v54,
         "v55_physical_mdm_firmware_rollups": v55,
+        "v56_tls_forensics_keymgmt_rollups": v56,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -9724,7 +9865,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54 and v55 rollups in the Markdown export (v55 follows v54).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55 and v56 rollups in the Markdown export (v56 follows v55).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -9766,6 +9907,11 @@ def render_certification_pack_markdown(rep):
          (("nist80053_tia942_datacenter_physical", "NIST SP 800-53 (PE) / TIA-942 physical data-center and environmental security"),
           ("nist800124_cisa_mdm_endpoint", "NIST SP 800-124 Rev 2 / CISA mobile device MDM, BYOD and zero-trust endpoint compliance"),
           ("nist800193_tpm2_firmware_rot", "NIST SP 800-193 / TCG TPM 2.0 platform firmware resiliency, secure boot and hardware root-of-trust"))),
+        ("v56", "v56_tls_forensics_keymgmt_rollups",
+         "NIST SP 800-52 Rev 2 / CISA BOD 18-01 TLS & Email DMARC/STARTTLS Compliance, NIST SP 800-86 / ISO/IEC 27037 Digital Forensics & Chain-of-Custody & NIST SP 800-57 / KMIP 2.1 Cryptographic Key-Management & HSM Quorum Rollup",
+         (("nist80052_bod1801_tls_email", "NIST SP 800-52 Rev 2 / CISA BOD 18-01 enterprise TLS 1.3, email DMARC/STARTTLS and cipher-suite compliance"),
+          ("nist80086_iso27037_forensics_custody", "NIST SP 800-86 / ISO/IEC 27037 digital forensics, chain-of-custody and e-evidence preservation"),
+          ("nist80057_kmip_hsm_keymgmt", "NIST SP 800-57 / KMIP 2.1 cryptographic key-management, HSM quorum and dual-control escrow"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

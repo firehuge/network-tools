@@ -6171,3 +6171,164 @@ def audit_server_metacpan_dependencies_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+_PUBDEV_PKG_RE = r"^[a-z_][a-z0-9_]{0,63}$"
+_PUBDEV_PRERELEASE_RE = r"(?:^|[.-])(?:alpha|beta|rc|dev|pre)(?:[0-9.-]|$)"
+_PUBDEV_MAX_BYTES = 2 * 1024 * 1024  # 2 MiB bounded read
+
+
+def _parse_pubdev_semver(ver: str) -> tuple[int, int, int]:
+    """Parse a Dart pub.dev version string into a comparable (major, minor, patch) tuple."""
+    import re as _re
+    cleaned = str(ver or "").strip().split("+")[0].lstrip("vV")
+    nums = [int(x) for x in _re.findall(r"\d+", cleaned)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_pubdev_package_metadata(
+    package_name: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Dart/Flutter pub.dev package metadata & retractions (zero-key, SSRF-locked, 2 MiB)."""
+    import json as _json
+    import re as _re
+
+    pkg = str(package_name or "").strip().lower()
+    if not pkg or ".." in pkg or not _re.match(_PUBDEV_PKG_RE, pkg):
+        raise ValueError(f"Invalid pub.dev package name: {package_name!r}")
+    url = f"https://pub.dev/api/packages/{pkg}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-PubDevAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _PUBDEV_MAX_BYTES + 1]
+        if len(body) > _PUBDEV_MAX_BYTES:
+            raise ValueError("pub.dev metadata response exceeded 2 MiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    latest_obj = payload.get("latest") if isinstance(payload, dict) else None
+    latest_ver = str((latest_obj or {}).get("version") or "") if isinstance(latest_obj, dict) else ""
+    if not isinstance(payload, dict) or not latest_ver:
+        raise ValueError(f"Unexpected pub.dev response for {pkg!r}")
+
+    versions = payload.get("versions") if isinstance(payload.get("versions"), list) else []
+    retracted_versions = sorted(
+        str(v.get("version") or "")
+        for v in versions
+        if isinstance(v, dict) and v.get("retracted") and v.get("version")
+    )
+    return {
+        "package": str(payload.get("name") or pkg),
+        "latest_version": latest_ver,
+        "latest_published": str((latest_obj or {}).get("published") or ""),
+        "total_versions": len(versions),
+        "is_discontinued": bool(payload.get("isDiscontinued", False)),
+        "replaced_by": str(payload.get("replacedBy") or ""),
+        "retracted_versions": retracted_versions,
+        "source_url": url,
+    }
+
+
+def audit_server_pubdev_dependencies_drift(
+    deps: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit Dart/Flutter server & CLI pub.dev dependencies for retracted, discontinued, prerelease & drift."""
+    import re as _re
+
+    _fetch = fetcher or fetch_pubdev_package_metadata
+    cache: dict[str, dict] = {}
+    findings: list[dict] = []
+
+    for item in deps or []:
+        host = str(item.get("host") or "unknown-server")
+        pkg = str(item.get("package") or "").strip().lower()
+        ver = str(item.get("version") or "").strip()
+        if not pkg or not ver:
+            continue
+        if pkg not in cache:
+            cache[pkg] = _fetch(pkg)
+        meta = cache[pkg]
+        latest = str(meta.get("latest_version") or "")
+        retracted = set(meta.get("retracted_versions") or [])
+        if ver in retracted:
+            findings.append({
+                "severity": "critical",
+                "type": "retracted_pubdev_version_deployed",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+            continue
+        if meta.get("is_discontinued"):
+            findings.append({
+                "severity": "high",
+                "type": "discontinued_pubdev_package_deployed",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_version": latest,
+                "replaced_by": str(meta.get("replaced_by") or ""),
+            })
+        if "-" in ver or _re.search(_PUBDEV_PRERELEASE_RE, ver.lstrip("vV"), _re.IGNORECASE):
+            findings.append({
+                "severity": "high",
+                "type": "prerelease_pubdev_version_deployed",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+            continue
+        if not latest:
+            continue
+        iv = _parse_pubdev_semver(ver)
+        lv = _parse_pubdev_semver(latest)
+        if iv[0] < lv[0]:
+            findings.append({
+                "severity": "critical",
+                "type": "major_pubdev_version_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+        elif iv < lv:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_pubdev_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.pubdev_dart_drift.v1",
+        "dependencies_audited": len(deps or []),
+        "packages_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

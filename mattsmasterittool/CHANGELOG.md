@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [33.1.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon cryptographic key-management and HSM quorum auditor:**
+  - Added the NIST SP 800-57 and KMIP 2.1 enterprise cryptographic key-management, HSM quorum and dual-control escrow auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v56:**
+  - Added Certification Pack v56 rollups for NIST SP 800-52 Rev 2 / CISA BOD 18-01 TLS and email DMARC / STARTTLS compliance, NIST SP 800-86 / ISO/IEC 27037 digital forensics and chain-of-custody, and NIST SP 800-57 / KMIP 2.1 cryptographic key-management and HSM quorum, with refreshed backlog and buyer docs.
+- **Server Dart and Flutter package auditing:**
+  - Added live, keyless official pub.dev auditing of Dart and Flutter server package dependencies, flagging outdated, discontinued and retracted packages.
+- **Firewall auditors:**
+  - Added FWV211A-FWV211D: live IANA RDAP IPv6 bootstrap RIR allocation, PaperCut / Printix / CUPS / IPP print-server, Niagara / Tridium / BACnet SC / Metasys building-management, and OpenPLC / CODESYS / Beckhoff TwinCAT PLC operational-technology firewall auditors.
+
 ## [33.0.0-beta.1] - 2026-12-27
 
 ### Highlights
