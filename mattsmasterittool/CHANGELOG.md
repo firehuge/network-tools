@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 28.7.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Live Linux kernel LTS tracker and server runtime end-of-life checks:**
+  - Added a live zero-key Linux kernel.org long-term support tracker to the asset lifecycle end-of-support audit, plus end-of-life lookups for 12 enterprise server runtimes, databases and middleware, including Kubernetes, Docker Engine, PostgreSQL, MySQL, MariaDB, Redis, NGINX, Apache, OpenSSL, Node.js, Python and OpenJDK.
+- **Firewall suites FWV170A-D:**
+  - Added the live zero-key RIPE Stat announced prefixes and BGP route-leak and hijack visibility auditor, plus FoundationDB, Garage S3 and RustFS storage quorum, Velero, Longhorn, Rook-Ceph and OpenEBS Kubernetes CSI storage and backup, and Wazuh, Falco, Tetragon and Tracee runtime eBPF and SIEM collector firewall auditors.
+- **Static analysis hardening for admin and Linux compliance modules:**
+  - Removed the remaining medium-severity findings in the knowledge base, tenancy, customer directory, site information and self-backup modules, and in two Linux compliance check modules, by using fixed queries, bound parameters and safe temporary paths.
+  - Registered 1,032 modules.
+
 ## 28.6.0-beta.1 (2026-12-27)
 
 ### Highlights

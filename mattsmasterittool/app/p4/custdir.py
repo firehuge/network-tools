@@ -4,7 +4,7 @@ Reference data only: contact emails and phones are stored for display and
 export. This module never sends email, SMS, or notifications.
 """
 from __future__ import annotations
-import csv, io, re
+import csv, io, json, re
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
 from ..db import q, ex, now, conn
@@ -69,7 +69,8 @@ def migrate():
             cols = "id, org_id, name, title, email, phone, phone2, notes, active, ts, updated_ts, updated_by"
             c.execute("ALTER TABLE customer_contacts RENAME TO customer_contacts_old")
             c.executescript(SCHEMA)
-            c.execute(f"INSERT INTO customer_contacts({cols}) SELECT {cols} FROM customer_contacts_old")
+            c.execute("INSERT INTO customer_contacts(id, org_id, name, title, email, phone, phone2, notes, active, ts, updated_ts, updated_by)"
+                      " SELECT id, org_id, name, title, email, phone, phone2, notes, active, ts, updated_ts, updated_by FROM customer_contacts_old")
             c.execute("DROP TABLE customer_contacts_old")
         for tbl, col in (("tickets", "charge_code_id"), ("projects", "charge_code_id"),
                          ("contracts", "charge_code_id"), ("budgets", "charge_code_id")):
@@ -156,6 +157,35 @@ def contact_row(c, with_roles=True):
     c["org_name"] = _org_name(c["org_id"])
     return c
 
+# Allowlisted static query templates for list_contacts(): every optional filter combination is spelled out in full,
+# so no SQL text is assembled at runtime. Keys are the tuple of WHERE fragments selected by the request filters.
+_CONTACT_LIST_SQL = {
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))',):
+        'SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) ORDER BY c.name, c.id',
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', 'c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?)'):
+        'SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?) ORDER BY c.name, c.id',
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', 'COALESCE(c.active,1)=1'):
+        'SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND COALESCE(c.active,1)=1 ORDER BY c.name, c.id',
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', 'COALESCE(c.active,1)=1', 'c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?)'):
+        'SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND COALESCE(c.active,1)=1 AND c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?) ORDER BY c.name, c.id',
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', 'COALESCE(c.active,1)=0'):
+        'SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND COALESCE(c.active,1)=0 ORDER BY c.name, c.id',
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', 'COALESCE(c.active,1)=0', 'c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?)'):
+        'SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND COALESCE(c.active,1)=0 AND c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?) ORDER BY c.name, c.id',
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', "(c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?)"):
+        "SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND (c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?) ORDER BY c.name, c.id",
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', "(c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?)", 'c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?)'):
+        "SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND (c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?) AND c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?) ORDER BY c.name, c.id",
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', "(c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?)", 'COALESCE(c.active,1)=1'):
+        "SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND (c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?) AND COALESCE(c.active,1)=1 ORDER BY c.name, c.id",
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', "(c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?)", 'COALESCE(c.active,1)=1', 'c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?)'):
+        "SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND (c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?) AND COALESCE(c.active,1)=1 AND c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?) ORDER BY c.name, c.id",
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', "(c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?)", 'COALESCE(c.active,1)=0'):
+        "SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND (c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?) AND COALESCE(c.active,1)=0 ORDER BY c.name, c.id",
+    ('(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))', "(c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?)", 'COALESCE(c.active,1)=0', 'c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?)'):
+        "SELECT c.* FROM customer_contacts c WHERE (c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL)) AND (c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?) AND COALESCE(c.active,1)=0 AND c.id IN (SELECT cr.contact_id FROM customer_contact_roles cr\n                         JOIN contact_role_defs r ON r.id=cr.role_id\n                         WHERE r.name=?) ORDER BY c.name, c.id",
+}
+
 def list_contacts(u, org=0, qtext="", role="", active=""):
     ten = _ten()
     orgs = _orgs_view(u)
@@ -173,9 +203,9 @@ def list_contacts(u, org=0, qtext="", role="", active=""):
         oids, with_global = sorted(allowed), plat
     if not oids and not with_global:
         return []
-    parts = ([f"c.org_id IN ({','.join('?' * len(oids))})"] if oids else []) + (["c.org_id IS NULL"] if with_global else [])
-    where = ["(" + " OR ".join(parts) + ")"]
-    args = list(oids)
+    # Static parameterized scope: org ids arrive as one JSON array via json_each; flags toggle the optional predicates.
+    where = ["(c.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) OR (?=1 AND c.org_id IS NULL))"]
+    args = [json.dumps([int(o) for o in oids]), 1 if with_global else 0]
     if qtext.strip():
         like = f"%{qtext.strip()}%"
         where.append("(c.name LIKE ? OR IFNULL(c.title,'') LIKE ? OR IFNULL(c.email,'') LIKE ? OR IFNULL(c.phone,'') LIKE ? OR IFNULL(c.phone2,'') LIKE ?)")
@@ -189,10 +219,10 @@ def list_contacts(u, org=0, qtext="", role="", active=""):
                          JOIN contact_role_defs r ON r.id=cr.role_id
                          WHERE r.name=?)""")
         args.append(role.strip())
-    rows = ten.q_raw(
-        f"SELECT c.* FROM customer_contacts c WHERE {' AND '.join(where)} ORDER BY c.name, c.id",
-        tuple(args),
-    )
+    sql = _CONTACT_LIST_SQL.get(tuple(where))
+    if sql is None:  # defensive: every combination above is enumerated
+        raise RuntimeError("unexpected contact filter combination")
+    rows = ten.q_raw(sql, tuple(args))
     return [contact_row(r) for r in rows]
 
 def _parse_role_ids(form_role_ids):

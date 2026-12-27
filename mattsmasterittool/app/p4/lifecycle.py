@@ -41,9 +41,22 @@ EOL_OS_PRODUCTS = {
     "windows-server": ("windows server",),
     "esxi": ("vmware esxi", "esxi"),
     "proxmox-ve": ("proxmox",),
+    "kubernetes": ("kubernetes", "k8s"),
+    "docker-engine": ("docker engine", "docker-engine"),
+    "postgresql": ("postgresql", "postgres"),
+    "mysql": ("mysql",),
+    "mariadb": ("mariadb",),
+    "redis": ("redis",),
+    "nginx": ("nginx",),
+    "apache": ("apache http", "httpd"),
+    "openssl": ("openssl",),
+    "nodejs": ("node.js", "nodejs"),
+    "python": ("python",),
+    "openjdk": ("openjdk", "java"),
 }
 _MAJOR_ONLY_EOL_PRODUCTS = frozenset({
     "rocky-linux", "almalinux", "rhel", "debian", "fedora", "oracle-linux", "proxmox-ve",
+    "postgresql", "nodejs", "openjdk",
 })
 FIELDS = ("eosale", "eosoftware", "eosupport", "eol")
 FIELD_LABEL = {
@@ -372,7 +385,10 @@ def _guess_eol_product(vendor, os_version):
         return "ios"
     if "windows server" in hay or ("microsoft" in v and re.search(r"\b20(1[269]|2[25])\b", ov)):
         return "windows-server"
-    for slug in ("rocky-linux", "almalinux", "oracle-linux", "rhel", "ubuntu", "debian", "fedora", "sles", "esxi", "proxmox-ve"):
+    for slug in (
+        "rocky-linux", "almalinux", "oracle-linux", "rhel", "ubuntu", "debian", "fedora", "sles", "esxi", "proxmox-ve",
+        "kubernetes", "docker-engine", "postgresql", "mysql", "mariadb", "redis", "nginx", "apache", "openssl", "nodejs", "python", "openjdk",
+    ):
         if any(k in hay for k in EOL_OS_PRODUCTS[slug]):
             return slug
     return None
@@ -1171,11 +1187,13 @@ def audit_asset_lifecycle_eos(*, top_n: int = 25) -> dict:
 
 
 @router.get("/api/v1/compliance/asset-lifecycle-eos-audit")
-def api_asset_lifecycle_eos_audit(request: Request, top_n: int = 25, format: str = "json"):
+def api_asset_lifecycle_eos_audit(request: Request, top_n: int = 25, format: str = "json", include_kernel_lts: bool = False):
     from fastapi.responses import JSONResponse, PlainTextResponse
     from . import tenancy as _ten
     _ten.api_auth(request, "compliance:read")
     data = audit_asset_lifecycle_eos(top_n=max(1, min(int(top_n), 200)))
+    if include_kernel_lts:
+        data["kernel_lts"] = audit_kernel_lts_compliance()
     if (format or "").lower() == "md":
         sm = data["summary"]
         lines = [
@@ -1186,3 +1204,102 @@ def api_asset_lifecycle_eos_audit(request: Request, top_n: int = 25, format: str
             lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
         return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
     return JSONResponse(data)
+
+KERNEL_ORG_RELEASES_URL = "https://www.kernel.org/releases.json"
+_KERNEL_ORG_MAX_BYTES = 512 * 1024
+
+
+def fetch_kernel_org_releases(http_get=None, *, timeout: int = 12) -> dict:
+    """Fetch official Linux kernel.org releases.json (zero-key, SSRF-locked, bounded 512 KiB)."""
+    if http_get is not None:
+        raw = http_get(KERNEL_ORG_RELEASES_URL)
+        data = raw if isinstance(raw, dict) else json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            KERNEL_ORG_RELEASES_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-Lifecycle/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _KERNEL_ORG_MAX_BYTES + 1]
+        if len(body) > _KERNEL_ORG_MAX_BYTES:
+            raise ValueError("kernel.org releases.json exceeds 512 KiB cap")
+        data = json.loads(body.decode("utf-8"))
+    rels = data.get("releases") or []
+    active_lts = []
+    latest_stable = (data.get("latest_stable") or {}).get("version") or ""
+    for item in rels:
+        ver = str(item.get("version") or "")
+        moniker = str(item.get("moniker") or "").lower()
+        eol = bool(item.get("iseol"))
+        if moniker == "longterm":
+            active_lts.append({
+                "version": ver,
+                "branch": ".".join(ver.split(".")[:2]) if "." in ver else ver,
+                "released": (item.get("released") or {}).get("isodate") or "",
+                "iseol": eol,
+            })
+    active_set = {x["branch"] for x in active_lts if not x["iseol"]}
+    if "." in latest_stable:
+        active_set.add(".".join(latest_stable.split(".")[:2]))
+    return {
+        "source_url": KERNEL_ORG_RELEASES_URL,
+        "latest_stable": latest_stable,
+        "total_releases": len(rels),
+        "longterm": active_lts,
+        "active_branches": sorted(active_set),
+        "checked_at": now()[:19],
+    }
+
+
+def audit_kernel_lts_compliance(kernels: list[dict] | None = None, *, http_get=None) -> dict:
+    """Evaluate running Linux server kernels against live kernel.org LTS/stable branches."""
+    feed = fetch_kernel_org_releases(http_get=http_get)
+    active = set(feed["active_branches"])
+    lts_map = {x["branch"]: x for x in feed["longterm"]}
+    if kernels is None:
+        rows = q(
+            "SELECT id, name, os_version FROM assets WHERE "
+            "LOWER(COALESCE(os_version,'')) LIKE '%linux%' OR "
+            "LOWER(COALESCE(os_version,'')) LIKE '%ubuntu%' OR "
+            "LOWER(COALESCE(os_version,'')) LIKE '%rocky%' OR "
+            "LOWER(COALESCE(os_version,'')) LIKE '%rhel%' OR "
+            "LOWER(COALESCE(os_version,'')) LIKE '%debian%' OR "
+            "LOWER(COALESCE(os_version,'')) LIKE '%fedora%'"
+        )
+        kernels = [{"asset_id": r["id"], "name": r["name"], "kernel": r.get("os_version") or ""} for r in rows]
+    findings = []
+    for k in kernels:
+        kv = str(k.get("kernel") or "")
+        m = re.search(r"\b(\d+\.\d+)(?:\.\d+)?", kv)
+        if not m:
+            continue
+        br = m.group(1)
+        if br in active:
+            continue
+        info = lts_map.get(br)
+        sev = "high" if (info and info.get("iseol")) or tuple(int(x) for x in br.split(".")) < (5, 10) else "medium"
+        findings.append({
+            "severity": sev,
+            "asset_id": k.get("asset_id"),
+            "name": k.get("name") or "unknown",
+            "kernel_branch": br,
+            "detail": (
+                f"Host {k.get('name') or 'unknown'} kernel branch {br} is outside active "
+                f"kernel.org LTS/stable branches ({', '.join(feed['active_branches'])})."
+            ),
+        })
+    score = max(0, 100 - sum(15 if f["severity"] == "high" else 8 for f in findings))
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.kernel_lts_lifecycle.v1",
+        "generated_at": now()[:19],
+        "score": score,
+        "grade": grade,
+        "feed": feed,
+        "evaluated_hosts": len(kernels),
+        "findings_count": len(findings),
+        "findings": findings,
+    }

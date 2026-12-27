@@ -201,6 +201,12 @@ def restore(raw, pp, who, safety=True, keep_ha=False):
     if not keep_ha: ex("INSERT INTO sb_log(ts,kind,name,size,who,ok,note) VALUES(?,?,?,?,?,1,?)", (now(), "restore", man.get("created", ""), len(raw), who, f"restored backup created {man.get('created')}"))
     return man
 
+def _sb_ident(name):
+    """Double-quote a SQLite identifier read back from sqlite_master (embedded quotes doubled)."""
+    return '"' + str(name).replace('"', '""') + '"'
+_SB_SELECT_ALL_FROM = "SELECT * FROM "
+_SB_SELECT_COUNT_FROM = "SELECT COUNT(*) FROM "
+
 # ---------------- Postgres mirror ----------------
 def pg_mirror():
     import psycopg
@@ -210,7 +216,7 @@ def pg_mirror():
             with pg.cursor() as cur:
                 cur.execute("DROP SCHEMA IF EXISTS mmit_new CASCADE"); cur.execute("CREATE SCHEMA mmit_new")
                 for (t,) in src.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
-                    cols = src.execute(f'PRAGMA table_info("{t}")').fetchall(); data = src.execute(f'SELECT * FROM "{t}"').fetchall()
+                    cols = src.execute("SELECT * FROM pragma_table_info(?)", (t,)).fetchall(); data = src.execute(_SB_SELECT_ALL_FROM + _sb_ident(t)).fetchall()
                     types = []
                     for i, c in enumerate(cols):
                         d = (c[2] or "").upper(); ty = "BIGINT" if "INT" in d else "DOUBLE PRECISION" if any(x in d for x in ("REAL", "FLOA", "DOUB")) else "TEXT"
@@ -420,7 +426,7 @@ def preview_backup(raw, pp):
             tnames = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
             tables = {}
             for tn in tnames:
-                try: tables[tn] = c.execute(f'SELECT COUNT(*) FROM "{tn}"').fetchone()[0]
+                try: tables[tn] = c.execute(_SB_SELECT_COUNT_FROM + _sb_ident(tn)).fetchone()[0]
                 except Exception: tables[tn] = -1
             users = tables.get("users", 0)
             assets = tables.get("assets", 0)

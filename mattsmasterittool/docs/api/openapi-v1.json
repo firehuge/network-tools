@@ -11673,6 +11673,15 @@
               "default": "json",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_kernel_lts",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -218580,6 +218589,127 @@
         ]
       }
     },
+    "/api/v1/network/foundationdb4500-garages3-rustfs-quorum-fw-sec/audit": {
+      "post": {
+        "operationId": "auditFoundationdb4500Garages3RustfsQuorumFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "admin_port_exposed": {
+                      "description": "Whether control/enrollment port is exposed outside management allowlist",
+                      "type": "boolean"
+                    },
+                    "backend_isolated": {
+                      "description": "Whether storage, backup, or telemetry sink tier is firewall-segmented",
+                      "type": "boolean"
+                    },
+                    "cluster": {
+                      "description": "Target service cluster or collector FQDN",
+                      "type": "string"
+                    },
+                    "engine": {
+                      "description": "Storage, CSI, or runtime-security engine audited",
+                      "type": "string"
+                    },
+                    "finding": {
+                      "description": "Concise technical finding and firewall remediation guidance",
+                      "type": "string"
+                    },
+                    "interbroker_mtls": {
+                      "description": "Whether mTLS is enforced across peer/agent channels",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or VIP endpoint address",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed firewall risk score from 0 (hardened) to 100 (critical)",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Normalized severity bucket (PASS, LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    },
+                    "strong_auth_enforced": {
+                      "description": "Whether strong certificate/token authentication is mandatory",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit FoundationDB 4500 / Garage S3 3903 / RustFS Distributed Storage Quorum Firewall Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/freeipa-samba-ad-openldap-kdc-dir-fw-sec/audit": {
       "post": {
         "operationId": "auditFreeipaSambaAdOpenldapKdcDirFwSec",
@@ -244771,6 +244901,123 @@
           }
         ],
         "summary": "Audit IXP and eBGP perimeter firewalls for IRR AS-SET prefix-list filtering, PeeringDB-calibrated max-prefix limits, and bogon/management isolation with live zero-key PeeringDB ASN verification",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/live-ripe-announced-prefixes-bgp-hijack-fw-sec/audit": {
+      "post": {
+        "operationId": "auditLiveRipeAnnouncedPrefixesBgpHijackFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asn": {
+                      "description": "Autonomous System Number audited (e.g. AS64512 or AS13335)",
+                      "type": "string"
+                    },
+                    "finding": {
+                      "description": "Concise technical finding and BGP firewall remediation summary",
+                      "type": "string"
+                    },
+                    "live_http_status": {
+                      "description": "HTTP status code from live RIPE Stat lookup (0 when offline)",
+                      "type": "integer"
+                    },
+                    "max_prefix_limit": {
+                      "description": "Configured eBGP firewall max-prefix threshold",
+                      "type": "integer"
+                    },
+                    "more_specific_guard": {
+                      "description": "Whether unexpected /24 or /48 sub-prefix leak detection is enabled",
+                      "type": "boolean"
+                    },
+                    "observed_prefixes": {
+                      "description": "Number of announced prefixes observed via RIPE Stat or fixture",
+                      "type": "integer"
+                    },
+                    "risk_score": {
+                      "description": "Computed BGP prefix exposure risk score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Normalized severity bucket (PASS, LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    },
+                    "strict_prefix_list": {
+                      "description": "Whether strict egress/ingress BGP prefix-list filtering is enforced",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Live RIPE Stat Announced Prefixes & BGP Route-Leak/Hijack Visibility Firewall Posture",
         "tags": [
           "Firewall"
         ]
@@ -286975,6 +287222,127 @@
         ]
       }
     },
+    "/api/v1/network/velero-longhorn-rookceph-openebs-csi-fw-sec/audit": {
+      "post": {
+        "operationId": "auditVeleroLonghornRookcephOpenebsCsiFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "admin_port_exposed": {
+                      "description": "Whether control/enrollment port is exposed outside management allowlist",
+                      "type": "boolean"
+                    },
+                    "backend_isolated": {
+                      "description": "Whether storage, backup, or telemetry sink tier is firewall-segmented",
+                      "type": "boolean"
+                    },
+                    "cluster": {
+                      "description": "Target service cluster or collector FQDN",
+                      "type": "string"
+                    },
+                    "engine": {
+                      "description": "Storage, CSI, or runtime-security engine audited",
+                      "type": "string"
+                    },
+                    "finding": {
+                      "description": "Concise technical finding and firewall remediation guidance",
+                      "type": "string"
+                    },
+                    "interbroker_mtls": {
+                      "description": "Whether mTLS is enforced across peer/agent channels",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or VIP endpoint address",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed firewall risk score from 0 (hardened) to 100 (critical)",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Normalized severity bucket (PASS, LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    },
+                    "strong_auth_enforced": {
+                      "description": "Whether strong certificate/token authentication is mandatory",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Velero / Longhorn / Rook-Ceph / OpenEBS Kubernetes CSI Storage & Backup Plane Firewall Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/vendor-migration-readiness/assess": {
       "post": {
         "description": "Evaluates migrating firewall policies across PAN-OS, FortiOS, FTD, BIG-IP, IOS-XE, pfSense, Junos, and VyOS with effort estimation and phased cutover guidance.",
@@ -289856,6 +290224,127 @@
           }
         ],
         "summary": "Audit carrier WAN & DWDM circuits for L1 OTN AES-256 / MACsec encryption, KMZ-verified physical path diversity, sub-second BFD & BGP auth",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/wazuh1515-falco2801-tetragon-tracee-ebpf-fw-sec/audit": {
+      "post": {
+        "operationId": "auditWazuh1515Falco2801TetragonTraceeEbpfFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "admin_port_exposed": {
+                      "description": "Whether control/enrollment port is exposed outside management allowlist",
+                      "type": "boolean"
+                    },
+                    "backend_isolated": {
+                      "description": "Whether storage, backup, or telemetry sink tier is firewall-segmented",
+                      "type": "boolean"
+                    },
+                    "cluster": {
+                      "description": "Target service cluster or collector FQDN",
+                      "type": "string"
+                    },
+                    "engine": {
+                      "description": "Storage, CSI, or runtime-security engine audited",
+                      "type": "string"
+                    },
+                    "finding": {
+                      "description": "Concise technical finding and firewall remediation guidance",
+                      "type": "string"
+                    },
+                    "interbroker_mtls": {
+                      "description": "Whether mTLS is enforced across peer/agent channels",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or VIP endpoint address",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed firewall risk score from 0 (hardened) to 100 (critical)",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Normalized severity bucket (PASS, LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    },
+                    "strong_auth_enforced": {
+                      "description": "Whether strong certificate/token authentication is mandatory",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Wazuh 1515 / Falco Sidekick 2801 / Tetragon / Tracee Runtime eBPF-SIEM Collector Firewall Posture",
         "tags": [
           "Firewall"
         ]

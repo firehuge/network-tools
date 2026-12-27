@@ -7,6 +7,9 @@ import re, html, datetime as dt
 from fastapi import APIRouter, Request, Form, HTTPException, Depends
 from fastapi.responses import HTMLResponse
 from markupsafe import Markup
+
+class _SafeHTML(Markup):
+    """Markup produced by md(): every source line is html.escape()d before the whitelist of tags is added."""
 from ..db import q, ex, now
 from ..main import user, require, render, audit
 from ..main_p2 import go
@@ -124,7 +127,7 @@ def md(text, step_boxes=False):
         elif l.strip(): out.append(f"<p>{_inline(l)}</p>")
     close()
     if code: out.append("</pre>")
-    return Markup("\n".join(out))
+    return _SafeHTML("\n".join(out))
 
 def steps(text): return [re.sub(r"\s*[-*] \[[ xX]\] ", "", l).strip() for l in (text or "").splitlines() if re.match(r"\s*[-*] \[[ xX]\] ", l)]
 

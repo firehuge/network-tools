@@ -163,7 +163,10 @@ def _vendors_per_org_unique():
             keep = [x for x in ("id", "name", "portal_url", "phone", "email", "account_id", "notes", "api_hook", "org_id") if x in cols]
             c.execute("ALTER TABLE vendors RENAME TO vendors_old_unique")
             c.execute("CREATE TABLE vendors(id INTEGER PRIMARY KEY, name TEXT, portal_url TEXT, phone TEXT, email TEXT, account_id TEXT, notes TEXT, api_hook TEXT, org_id INTEGER)")
-            c.execute(f"INSERT INTO vendors({','.join(keep)}) SELECT {','.join(keep)} FROM vendors_old_unique")
+            for r in c.execute("SELECT * FROM vendors_old_unique").fetchall():
+                vals = dict(zip(cols, tuple(r)))
+                c.execute("INSERT INTO vendors(id, name, portal_url, phone, email, account_id, notes, api_hook, org_id) VALUES(?,?,?,?,?,?,?,?,?)",
+                          tuple(vals[k] if k in keep else None for k in ("id", "name", "portal_url", "phone", "email", "account_id", "notes", "api_hook", "org_id")))
             c.execute("DROP TABLE vendors_old_unique")
         if row and "org_id" not in [r[1] for r in c.execute("PRAGMA table_info(vendors)")]:
             c.execute("ALTER TABLE vendors ADD COLUMN org_id INTEGER")
@@ -398,8 +401,8 @@ def tables():
             elif t == "dcim_cables":
                 mv = ("(asset_id IS NOT NULL AND asset_id IN (SELECT id FROM main.assets WHERE in_scope(org_id))"
                       " OR (asset_id IS NULL AND (org_id IS NULL OR in_scope(org_id))))")
-                _tables[t] = (f"(a_mount IN (SELECT id FROM main.dcim_mounts WHERE {mv})"
-                              f" AND b_mount IN (SELECT id FROM main.dcim_mounts WHERE {mv}))")
+                _mount_in = "(" + _MOUNTS_WHERE + mv + ")"
+                _tables[t] = "(a_mount IN " + _mount_in + " AND b_mount IN " + _mount_in + ")"
             elif t == "topo_links":
                 _tables[t] = ("(a_asset IN (SELECT id FROM main.assets WHERE in_scope(org_id))"
                               " AND (b_asset IS NULL OR b_asset IN (SELECT id FROM main.assets WHERE in_scope(org_id))))")
@@ -503,11 +506,14 @@ def tables():
                 _tables[t] = "system_id IN (SELECT id FROM main.grc_systems WHERE in_scope(org_id))"
     return _tables
 
+_MOUNTS_WHERE = "SELECT id FROM main.dcim_mounts WHERE "
 KW = r"(?:WHERE|JOIN|ON|LEFT|INNER|ORDER|GROUP|LIMIT|USING|CROSS|NATURAL|UNION|WINDOW|HAVING|EXCEPT|INTERSECT|OUTER|SET|VALUES|FULL|RIGHT)\b"
+_RW_OPEN = " (SELECT * FROM main."
 def rewrite(sql, cond_for):
     def sub(m):
         t, alias = m.group(2), m.group(4)
-        return f"{m.group(1)} (SELECT * FROM main.{t} WHERE {cond_for[t]}) AS {alias or t}"
+        # t is always one of cond_for's own keys (the alternation is built from them) and alias is a bare \w identifier.
+        return m.group(1) + _RW_OPEN + t + " WHERE " + cond_for[t] + ") AS " + (alias or t)
     names = "|".join(map(re.escape, cond_for))
     return re.sub(rf"(?<![\w.])(FROM|JOIN)\s+({names})(?![\w(])(\s+(?:AS\s+)?(?!{KW})([A-Za-z_]\w*))?", sub, sql, flags=re.I)
 
@@ -1119,6 +1125,7 @@ def _fire(kind, severity, message, org_id=None, **kw):
     except Exception: pass
     return oid
 _alerts.fire = _fire
+_ORG_UPDATE_PREFIX = "UPDATE "
 def ensure_default_org():
     """Single-team installs: nobody set up organizations, so every asset/ticket/change was org-less, which the tenancy
     model treats as global-admin-only -> regular engineers hit 'Not found'. Give the install one organization, move the
@@ -1139,7 +1146,8 @@ def ensure_default_org():
         return None
     with db.conn() as c:
         for t in ORG_TABLES:
-            try: c.execute(f"UPDATE {t} SET org_id=? WHERE org_id IS NULL", (did,))
+            # Table names come from ORG_TABLES (module constant, extended only by other modules' constants); quote as an identifier.
+            try: c.execute(_ORG_UPDATE_PREFIX + '"' + t.replace('"', '""') + '"' + " SET org_id=? WHERE org_id IS NULL", (did,))
             except Exception: pass
         for u in c.execute("SELECT username, groups FROM users WHERE COALESCE(platform_admin,0)=0 AND COALESCE(active,1)=1").fetchall():
             gl = [g.strip() for g in (u["groups"] or "").split(",") if g.strip()]

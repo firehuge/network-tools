@@ -278,12 +278,17 @@ def _mask_settings() -> dict:
             out[k] = v
     return out
 
+def _si_ident(name) -> str:
+    """Double-quote a SQLite identifier read back from sqlite_master (embedded quotes doubled)."""
+    return '"' + str(name).replace('"', '""') + '"'
+_SI_SELECT_COUNT_FROM = "SELECT COUNT(*) FROM "
+
 def _table_counts() -> dict:
     counts = {}
     with conn() as c:
         tables = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
         for t in tables:
-            try: counts[t] = c.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
+            try: counts[t] = c.execute(_SI_SELECT_COUNT_FROM + _si_ident(t)).fetchone()[0]
             except Exception: counts[t] = -1
     return counts
 

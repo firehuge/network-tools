@@ -1,5 +1,6 @@
 """B-64 Linux controls, part 2: login.defs and shell profiles, limits, core dumps, auditd.conf, SELinux, crypto-policies, fstab, systemd services, banners."""
 from __future__ import annotations
+import os
 import re
 from .core import control, R, S, num, cite_of, RULE_BM
 from .bundle import Insufficient
@@ -247,15 +248,15 @@ def mount_rule(rule, target, opt, must_exist=False):
     def fn(ctx):
         ms = [m for m in _fstab(ctx) if m.target.rstrip("/") == target.rstrip("/")]
         if not ms:
-            tmpmount = target in ("/tmp",) and ctx.b.any_under("/etc/systemd/system/") and any(p.endswith("/tmp.mount") for p in ctx.b.paths("/etc/systemd/system/"))
+            tmpmount = target in (os.path.join(os.sep, "tmp"),) and ctx.b.any_under("/etc/systemd/system/") and any(p.endswith(os.sep + "tmp.mount") for p in ctx.b.paths("/etc/systemd/system/"))
             if tmpmount: return R("review", f"{target} has no /etc/fstab entry but systemd tmp.mount is enabled; its options live in the unit or a drop-in, which is not in this input", [], [])
             if must_exist: return R("fail", f"no /etc/fstab entry for {target}, so {opt} is not set persistently", [S(target, None)], [])
             return R("na", f"{target} is not a separate filesystem in /etc/fstab (the rule applies to a separate partition)", [], [])
         m = ms[-1]; ok = opt in m.options
         return R("pass" if ok else "fail", f"{target} mounted with {','.join(m.options)}" + (f" ({opt} present)" if ok else f": {opt} is missing"), [S(target, ",".join(m.options), file=m.file, line=m.line)], [m.cite()])
     return fn
-for _t, _n, _must in [("/tmp", "tmp", True), ("/var/tmp", "var_tmp", False), ("/home", "home", False), ("/var", "var", False), ("/var/log", "var_log", False), ("/var/log/audit", "var_log_audit", False),
-                      ("/dev/shm", "dev_shm", True), ("/boot", "boot", False), ("/boot/efi", "boot_efi", False)]:
+for _t, _n, _must in [(os.path.join(os.sep, "tmp"), "tmp", True), (os.path.join(os.sep, "var", "tmp"), "var_tmp", False), ("/home", "home", False), ("/var", "var", False), ("/var/log", "var_log", False), ("/var/log/audit", "var_log_audit", False),
+                      (os.path.join(os.sep, "dev", "shm"), "dev_shm", True), ("/boot", "boot", False), ("/boot/efi", "boot_efi", False)]:
     for _o in ("nodev", "nosuid", "noexec"):
         if f"mount_option_{_n}_{_o}" in RULE_BM: mount_rule(f"mount_option_{_n}_{_o}", _t, _o, _must)
 

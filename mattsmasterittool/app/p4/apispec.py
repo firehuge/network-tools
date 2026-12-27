@@ -865,6 +865,10 @@ from . import fw_enterprise_live_google_dns_caa_tlsa_perimeter_auditor as FWV169
 from . import fw_enterprise_redpanda_9644_pulsar_6650_bookkeeper_fw_auditor as FWV169B
 from . import fw_enterprise_livekit_7880_mediasoup_coturn_3478_webrtc_fw_auditor as FWV169C
 from . import fw_enterprise_pomerium_oauth2proxy_authelia_iap_fw_auditor as FWV169D
+from . import fw_enterprise_live_ripe_announced_prefixes_bgp_hijack_fw_auditor as FWV170A
+from . import fw_enterprise_foundationdb_4500_garage_s3_3903_rustfs_quorum_fw_auditor as FWV170B
+from . import fw_enterprise_velero_longhorn_rook_ceph_openebs_csi_fw_auditor as FWV170C
+from . import fw_enterprise_wazuh_1515_falco_2801_tetragon_tracee_ebpf_fw_auditor as FWV170D
 from . import fw_public_dns_caa_bimi_mta_sts_tls_rpt_perimeter_auditor as FWV13D
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
@@ -3790,6 +3794,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/redpanda9644-pulsar6650-bookkeeper3181-fw-sec/audit"): _I("auditRedpanda9644Pulsar6650Bookkeeper3181FwSec", "Audit Redpanda 9644 / Apache Pulsar 6650 / BookKeeper 3181 Streaming Broker Firewall Posture", "compliance:read", "Firewall", FWV169B.COLS_REDPANDA9644_PULSAR6650_BOOKKEEPER3181_FW_SEC),
     ("POST", "/api/v1/network/livekit7880-mediasoup-coturn3478-webrtc-fw-sec/audit"): _I("auditLivekit7880MediasoupCoturn3478WebrtcFwSec", "Audit LiveKit 7880 / Mediasoup / Jitsi / coturn 3478 WebRTC SFU & TURN Relay Firewall Posture", "compliance:read", "Firewall", FWV169C.COLS_LIVEKIT7880_MEDIASOUP_COTURN3478_WEBRTC_FW_SEC),
     ("POST", "/api/v1/network/pomerium-oauth2proxy-authelia-iap-fw-sec/audit"): _I("auditPomeriumOauth2proxyAutheliaIapFwSec", "Audit Pomerium / OAuth2-Proxy / Authelia Identity-Aware Reverse-Proxy Firewall Posture", "compliance:read", "Firewall", FWV169D.COLS_POMERIUM_OAUTH2PROXY_AUTHELIA_IAP_FW_SEC),
+    ("POST", "/api/v1/network/live-ripe-announced-prefixes-bgp-hijack-fw-sec/audit"): _I("auditLiveRipeAnnouncedPrefixesBgpHijackFwSec", "Audit Live RIPE Stat Announced Prefixes & BGP Route-Leak/Hijack Visibility Firewall Posture", "compliance:read", "Firewall", FWV170A.COLS_LIVE_RIPE_ANNOUNCED_PREFIXES_BGP_HIJACK_FW_SEC),
+    ("POST", "/api/v1/network/foundationdb4500-garages3-rustfs-quorum-fw-sec/audit"): _I("auditFoundationdb4500Garages3RustfsQuorumFwSec", "Audit FoundationDB 4500 / Garage S3 3903 / RustFS Distributed Storage Quorum Firewall Posture", "compliance:read", "Firewall", FWV170B.COLS_FOUNDATIONDB4500_GARAGES3_RUSTFS_QUORUM_FW_SEC),
+    ("POST", "/api/v1/network/velero-longhorn-rookceph-openebs-csi-fw-sec/audit"): _I("auditVeleroLonghornRookcephOpenebsCsiFwSec", "Audit Velero / Longhorn / Rook-Ceph / OpenEBS Kubernetes CSI Storage & Backup Plane Firewall Posture", "compliance:read", "Firewall", FWV170C.COLS_VELERO_LONGHORN_ROOKCEPH_OPENEBS_CSI_FW_SEC),
+    ("POST", "/api/v1/network/wazuh1515-falco2801-tetragon-tracee-ebpf-fw-sec/audit"): _I("auditWazuh1515Falco2801TetragonTraceeEbpfFwSec", "Audit Wazuh 1515 / Falco Sidekick 2801 / Tetragon / Tracee Runtime eBPF-SIEM Collector Firewall Posture", "compliance:read", "Firewall", FWV170D.COLS_WAZUH1515_FALCO2801_TETRAGON_TRACEE_EBPF_FW_SEC),
     ("GET", "/api/v1/compliance/server-ops-nispom-fcl-cv-sva-or-reinvest-audit"): _O("serverOpsNispomFclCvSvaOrReinvestAudit", "Live Server NISPOM FCL Continuous Vetting, Overdue Reinvestigations, DCSA SVA Rating & FSO Cert Audit.", "compliance:read", "Compliance"),
     ("GET", "/api/v1/compliance/server-ops-nispom-insider-kmp-scif-travel-audit"): _O("serverOpsNispomInsiderKmpScifTravelAudit", "Live Server NISPOM Insider Threat, KMP Currency, SCIF Accreditation, Foreign Travel & Self-Inspection Audit.", "compliance:read", "Compliance"),
     ("GET", "/api/v1/compliance/server-ops-oci-co-disclosure-firewall-nda-audit"): _O("serverOpsOciCoDisclosureFirewallNdaAudit", "Live Server FAR 9.5 OCI CO Disclosure, Plan Approval, Enclave Firewall & NDA Attestations Audit.", "compliance:read", "Compliance"),
@@ -6999,6 +7007,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/redpanda9644-pulsar6650-bookkeeper3181-fw-sec/audit"): {c[0]: True for c in FWV169B.COLS_REDPANDA9644_PULSAR6650_BOOKKEEPER3181_FW_SEC},
     ("POST", "/api/v1/network/livekit7880-mediasoup-coturn3478-webrtc-fw-sec/audit"): {c[0]: True for c in FWV169C.COLS_LIVEKIT7880_MEDIASOUP_COTURN3478_WEBRTC_FW_SEC},
     ("POST", "/api/v1/network/pomerium-oauth2proxy-authelia-iap-fw-sec/audit"): {c[0]: True for c in FWV169D.COLS_POMERIUM_OAUTH2PROXY_AUTHELIA_IAP_FW_SEC},
+    ("POST", "/api/v1/network/live-ripe-announced-prefixes-bgp-hijack-fw-sec/audit"): {c[0]: True for c in FWV170A.COLS_LIVE_RIPE_ANNOUNCED_PREFIXES_BGP_HIJACK_FW_SEC},
+    ("POST", "/api/v1/network/foundationdb4500-garages3-rustfs-quorum-fw-sec/audit"): {c[0]: True for c in FWV170B.COLS_FOUNDATIONDB4500_GARAGES3_RUSTFS_QUORUM_FW_SEC},
+    ("POST", "/api/v1/network/velero-longhorn-rookceph-openebs-csi-fw-sec/audit"): {c[0]: True for c in FWV170C.COLS_VELERO_LONGHORN_ROOKCEPH_OPENEBS_CSI_FW_SEC},
+    ("POST", "/api/v1/network/wazuh1515-falco2801-tetragon-tracee-ebpf-fw-sec/audit"): {c[0]: True for c in FWV170D.COLS_WAZUH1515_FALCO2801_TETRAGON_TRACEE_EBPF_FW_SEC},
     ("GET", "/api/v1/compliance/server-ops-nispom-fcl-cv-sva-or-reinvest-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},
     ("GET", "/api/v1/compliance/server-ops-nispom-insider-kmp-scif-travel-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},
     ("GET", "/api/v1/compliance/server-ops-oci-co-disclosure-firewall-nda-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},

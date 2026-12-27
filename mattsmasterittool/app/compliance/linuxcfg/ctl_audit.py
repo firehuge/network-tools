@@ -37,7 +37,7 @@ def find_watch(rules, paths, need_perms):
             if set(need_perms) <= set(perms): return r
     return None
 
-def find_syscall(rules, name, arch, uid_min, need_auid, exit_=None, extra=None):
+def find_syscall(rules, name, arch, uid_min, need_auid, exit_=None, predicate=None):
     for r in rules:
         if r.kind != "syscall" or r.action == "never" or r.path: continue
         if r.listname not in ("exit", "entry", "always"): continue
@@ -45,7 +45,7 @@ def find_syscall(rules, name, arch, uid_min, need_auid, exit_=None, extra=None):
         if name not in r.syscalls and "all" not in r.syscalls: continue
         if not _auid_ok(r, uid_min, need_auid): continue
         if exit_ and not any(f == "exit" and op == "=" and v == exit_ for f, op, v in r.fields): continue
-        if extra and not extra(r): continue
+        if predicate and not predicate(r): continue
         return r
     return None
 
