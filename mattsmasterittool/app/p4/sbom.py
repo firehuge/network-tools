@@ -4778,3 +4778,103 @@ def api_sbom_supply_chain_provenance_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_sbom_supply_chain_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+OPENSSF_SCORECARD_BASE = "https://api.securityscorecards.dev/projects/github.com"
+import re as _ossf_re
+_GH_SLUG_RE = _ossf_re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,38}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+_OPENSSF_MAX_BYTES = 512 * 1024
+
+
+def fetch_openssf_scorecard(repo_slug: str, *, http_get=None, timeout: int = 12) -> dict:
+    """Fetch live OpenSSF Scorecard v2 security posture for a GitHub repo (zero-key, SSRF-locked, 512 KiB max)."""
+    import json as _json
+
+    slug = (repo_slug or "").strip().removeprefix("https://github.com/").removeprefix("github.com/").strip("/")
+    if not _GH_SLUG_RE.match(slug) or ".." in slug:
+        raise ValueError(f"Invalid GitHub repository slug: {repo_slug!r}")
+    url = f"{OPENSSF_SCORECARD_BASE}/{slug}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-OpenSSF/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _OPENSSF_MAX_BYTES + 1]
+        if len(body) > _OPENSSF_MAX_BYTES:
+            raise ValueError("OpenSSF Scorecard response exceeded 512 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    checks = {}
+    for c in data.get("checks") or []:
+        name = str(c.get("name") or "")
+        if name:
+            checks[name] = {
+                "score": int(c.get("score")) if c.get("score") is not None else -1,
+                "reason": str(c.get("reason") or ""),
+            }
+    return {
+        "repo": f"github.com/{slug}",
+        "source_url": url,
+        "date": str(data.get("date") or ""),
+        "score": float(data.get("score") or 0.0),
+        "checks": checks,
+    }
+
+
+def audit_server_dependencies_openssf_scorecard(
+    repo_slugs: list[str],
+    *,
+    min_score: float = 6.0,
+    http_get=None,
+) -> dict:
+    """Audit open-source server/runtime dependencies against live OpenSSF Scorecard v2 security checks."""
+    results = []
+    findings = []
+    for slug in repo_slugs or []:
+        sc = fetch_openssf_scorecard(slug, http_get=http_get)
+        results.append({"repo": sc["repo"], "score": sc["score"], "date": sc["date"]})
+        if sc["score"] < float(min_score):
+            findings.append({
+                "severity": "high" if sc["score"] < 4.5 else "medium",
+                "type": "openssf_score_below_threshold",
+                "repo": sc["repo"],
+                "score": sc["score"],
+                "min_score": float(min_score),
+            })
+        maint = (sc["checks"].get("Maintained") or {}).get("score", -1)
+        if maint == 0:
+            findings.append({
+                "severity": "high",
+                "type": "unmaintained_upstream_dependency",
+                "repo": sc["repo"],
+                "check_score": 0,
+            })
+        vulns = (sc["checks"].get("Vulnerabilities") or {}).get("score", -1)
+        if 0 <= vulns < 5:
+            findings.append({
+                "severity": "critical" if vulns == 0 else "high",
+                "type": "upstream_unfixed_vulnerabilities",
+                "repo": sc["repo"],
+                "check_score": vulns,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    posture_score = max(0, 100 - crit * 25 - high * 15 - med * 8)
+    grade = "A" if posture_score >= 90 else ("B" if posture_score >= 80 else ("C" if posture_score >= 70 else ("D" if posture_score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.openssf_scorecard_audit.v1",
+        "repos_audited": len(results),
+        "min_score": float(min_score),
+        "score": posture_score,
+        "grade": grade,
+        "repos": results,
+        "findings": findings,
+    }

@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 29.7.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v38:**
+  - Rolled the FBI CJIS Security Policy v5.9.5 justice, IRS Publication 1075 federal tax information safeguards and NYDFS 23 NYCRR Part 500 financial-services auditors into Certification Pack v38, and refreshed the backlog and buyer overview docs.
+- **GovCon financial-services, disclosure, resilience and supply-chain compliance:**
+  - Added the NYDFS 23 NYCRR Part 500 (Second Amendment) financial-services and insurer cybersecurity auditor.
+  - Added the SEC cyber disclosure auditor for 17 CFR 229.106 Form 8-K Item 1.05 incident disclosure and Form 10-K Item 1C governance.
+  - Added the EU NIS2 Directive (2022/2555) and DORA (2022/2554) multinational enterprise and ICT-provider resilience auditor.
+  - Added the NIST SP 800-161 Rev. 1 cyber supply chain risk management and EO 14028 / OMB M-22-18 federal software supply-chain and SBOM attestation auditor.
+  - Registered the four new compliance audit tables in the combined landmark GovCon rollup.
+- **Server dependency supply chain:**
+  - Added a live, keyless OpenSSF Scorecard v2 audit of server dependencies that flags low-scoring projects, unmaintained upstream repositories and unfixed vulnerabilities.
+- **Firewall auditors:**
+  - Added FWV177A-FWV177D: live RIPE Stat MaxMind GeoIP country lookup and perimeter geo-fence policy, Inngest / Hatchet / BullMQ Board / Trigger.dev background-job queue, Supabase Studio / Hasura / PostgREST / Appwrite backend-as-a-service gateway, and KubeVirt / Harvester / Talos machine API / Omni bare-metal Kubernetes API firewall auditors.
+
 ## 29.6.0-beta.1 (2026-12-27)
 
 ### Highlights

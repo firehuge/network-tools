@@ -682,6 +682,10 @@ def migrate():
         ensure_govcon_nist_ai_rmf_omb_m2410_audits_table()
         ensure_govcon_fbi_cjis_v595_justice_audits_table()
         ensure_govcon_irs_pub1075_fti_safeguards_audits_table()
+        ensure_govcon_nydfs_part500_finserv_audits_table()
+        ensure_govcon_sec_cyber_8k_10k_disclosure_audits_table()
+        ensure_govcon_eu_nis2_dora_ict_resilience_audits_table()
+        ensure_govcon_nist_800_161_eo14028_sbom_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -63511,3 +63515,1052 @@ def api_contracts_govcon_irs_pub1075_fti_safeguards_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_irs_pub1075_fti_safeguards_audit(
         org_id=org_id, agency_function=p.get("agency_function") or "", status=p.get("status") or ""))
+
+
+# ---------------- v29.90 GovCon NYDFS 23 NYCRR Part 500 (Second Amendment) financial-services and insurer cyber compliance auditor ----------------
+GOVCON_NYDFS_PART500_TABLE = "k_govcon_nydfs_part500_finserv_audits"
+
+
+GOVCON_NYDFS_PART500_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nydfs_part500_finserv_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    entity_key TEXT NOT NULL,
+    contract_id INTEGER,
+    entity_name TEXT NOT NULL,
+    entity_tier TEXT NOT NULL,
+    ciso_board_reporting_active INTEGER DEFAULT 1,
+    mfa_all_accounts_enforced INTEGER DEFAULT 1,
+    privileged_access_pam_enforced INTEGER DEFAULT 1,
+    edr_siem_monitoring_active INTEGER DEFAULT 1,
+    last_annual_cert_filing_date TEXT,
+    last_annual_pentest_date TEXT,
+    unreported_72h_cyber_events INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nydfs_part500_finserv_audits_org_key
+    ON k_govcon_nydfs_part500_finserv_audits (org_id, entity_key);
+"""
+
+
+GOVCON_NYDFS_PART500_TIERS = (
+    "class_a_company", "standard_bank", "licensed_insurer",
+    "virtual_currency_bitlicense", "mortgage_servicer",
+)
+
+
+GOVCON_NYDFS_PART500_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NYDFS_PART500_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NYDFS_PART500_ANNUAL_MAX_AGE_DAYS = 365
+
+
+GOVCON_NYDFS_PART500_CLAUSE_REFS = [
+    "23 NYCRR \u00a7500.4", "23 NYCRR \u00a7500.12", "23 NYCRR \u00a7500.7", "23 NYCRR \u00a7500.14(b)",
+    "23 NYCRR \u00a7500.17(b)", "23 NYCRR \u00a7500.5(a)(1)", "23 NYCRR \u00a7500.17(a)",
+]
+
+
+def ensure_govcon_nydfs_part500_finserv_audits_table() -> None:
+    """Create k_govcon_nydfs_part500_finserv_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NYDFS_PART500_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nydfs500_norm(v) -> str:
+    """Normalize spellings (Class A Company, class-a-company, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _nydfs500_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_nydfs_part500_finserv_audit(org_id=None, entity_tier: str = "", status: str = "") -> dict:
+    """Audit financial-services and insurer entities on GovCon contracts against NYDFS 23 NYCRR Part 500
+    (Second Amendment): designated CISO with annual board reporting (23 NYCRR \u00a7500.4), multi-factor
+    authentication for all individuals accessing any information system (23 NYCRR \u00a7500.12), privileged
+    account limits, PAM vaulting and automatic session lock (23 NYCRR \u00a7500.7), endpoint detection and
+    response with centralized SIEM alerting (23 NYCRR \u00a7500.14(b)), annual written compliance
+    certification to DFS (23 NYCRR \u00a7500.17(b)), annual penetration testing of information systems
+    (23 NYCRR \u00a7500.5(a)(1)), and 72-hour cyber-event notice plus 24-hour extortion-payment notice to
+    DFS (23 NYCRR \u00a7500.17(a) / \u00a7500.17(c)).
+
+    Non-compliant: no designated CISO with annual board reporting, MFA not enforced for all accounts,
+    privileged access / PAM not enforced, EDR / SIEM monitoring not active, or one or more cyber events
+    not reported to DFS within 72 hours.
+    At risk: last annual compliance certification filing missing or more than 365 days old, last annual
+    penetration test missing or more than 365 days old, or an entity tier outside
+    class_a_company/standard_bank/licensed_insurer/virtual_currency_bitlicense/mortgage_servicer.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _nydfs500_norm(entity_tier)
+    if tier_filter not in GOVCON_NYDFS_PART500_TIERS:
+        tier_filter = ""
+    status_filter = _nydfs500_norm(status)
+    if status_filter not in GOVCON_NYDFS_PART500_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, entity_key, contract_id, entity_name, entity_tier, "
+            "ciso_board_reporting_active, mfa_all_accounts_enforced, privileged_access_pam_enforced, "
+            "edr_siem_monitoring_active, last_annual_cert_filing_date, last_annual_pentest_date, "
+            "unreported_72h_cyber_events, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_nydfs_part500_finserv_audits WHERE org_id = ? ORDER BY entity_key, id",
+            (org_filter,),
+        )
+
+    refs = GOVCON_NYDFS_PART500_CLAUSE_REFS
+    entities: list[dict] = []
+    for r in rows:
+        key = str(r.get("entity_key") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _nydfs500_norm(r.get("entity_tier"))
+        ciso = _nydfs500_flag(r.get("ciso_board_reporting_active"), 1)
+        mfa = _nydfs500_flag(r.get("mfa_all_accounts_enforced"), 1)
+        pam = _nydfs500_flag(r.get("privileged_access_pam_enforced"), 1)
+        edr = _nydfs500_flag(r.get("edr_siem_monitoring_active"), 1)
+        events = max(0, _ci_int(r.get("unreported_72h_cyber_events"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        cert = _lof_date(r.get("last_annual_cert_filing_date"))
+        cert_age = (today - cert).days if cert is not None else None
+        cert_stale = bool(cert is None or cert_age > GOVCON_NYDFS_PART500_ANNUAL_MAX_AGE_DAYS)
+        pen = _lof_date(r.get("last_annual_pentest_date"))
+        pen_age = (today - pen).days if pen is not None else None
+        pen_stale = bool(pen is None or pen_age > GOVCON_NYDFS_PART500_ANNUAL_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_ciso_board": bool(ciso == 0),
+            "missing_mfa": bool(mfa == 0),
+            "missing_pam": bool(pam == 0),
+            "missing_edr_siem": bool(edr == 0),
+            "unreported_cyber_events_flag": bool(events > 0),
+            "stale_annual_cert": cert_stale,
+            "stale_pentest": pen_stale,
+            "invalid_entity_tier": bool(tier not in GOVCON_NYDFS_PART500_TIERS),
+        }
+        nc = bool(flags["missing_ciso_board"] or flags["missing_mfa"] or flags["missing_pam"]
+                  or flags["missing_edr_siem"] or flags["unreported_cyber_events_flag"])
+        ar = bool(flags["stale_annual_cert"] or flags["stale_pentest"] or flags["invalid_entity_tier"])
+
+        found: list[dict] = []
+
+        def add_finding(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "entity_key": key, "entity_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_ciso_board"]:
+            add_finding("missing_ciso_board", "high",
+                        f"{label}: no designated CISO with annual reporting to the board or senior governing body",
+                        refs[0])
+        if flags["missing_mfa"]:
+            add_finding("missing_mfa", "high",
+                        f"{label}: multi-factor authentication is not enforced for all individuals accessing any information system",
+                        refs[1])
+        if flags["missing_pam"]:
+            add_finding("missing_pam", "high",
+                        f"{label}: privileged account limits, PAM vaulting and automatic session lock are not enforced",
+                        refs[2])
+        if flags["missing_edr_siem"]:
+            add_finding("missing_edr_siem", "high",
+                        f"{label}: endpoint detection and response with centralized SIEM alerting is not active",
+                        refs[3])
+        if flags["unreported_cyber_events_flag"]:
+            add_finding("unreported_cyber_events", "high",
+                        f"{label}: {events} cyber event(s) not reported to DFS within 72 hours (or extortion payment not reported within 24 hours)",
+                        refs[6])
+        if flags["stale_annual_cert"]:
+            detail = "has no recorded date" if cert_age is None else f"was {cert_age} days ago"
+            add_finding("stale_annual_cert", "medium",
+                        f"{label}: last annual written compliance certification filing to DFS {detail} (limit 365 days)",
+                        refs[4])
+        if flags["stale_pentest"]:
+            detail = "has no recorded date" if pen_age is None else f"was {pen_age} days ago"
+            add_finding("stale_pentest", "medium",
+                        f"{label}: last annual penetration test of information systems {detail} (limit 365 days)",
+                        refs[5])
+        if flags["invalid_entity_tier"]:
+            add_finding("invalid_entity_tier", "medium",
+                        f"{label}: entity tier is missing or not a recognized NYDFS Part 500 entity tier",
+                        refs[0])
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "entity_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "entity_name": name,
+            "entity_tier": tier,
+            "ciso_board_reporting_active": ciso,
+            "mfa_all_accounts_enforced": mfa,
+            "privileged_access_pam_enforced": pam,
+            "edr_siem_monitoring_active": edr,
+            "last_annual_cert_filing_date": r.get("last_annual_cert_filing_date"),
+            "annual_cert_age_days": cert_age,
+            "last_annual_pentest_date": r.get("last_annual_pentest_date"),
+            "annual_pentest_age_days": pen_age,
+            "unreported_72h_cyber_events": events,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        entities.append(item)
+
+    if tier_filter:
+        entities = [x for x in entities if x["entity_tier"] == tier_filter]
+    if status_filter:
+        entities = [x for x in entities if x["status"] == status_filter]
+    entities.sort(key=lambda x: (GOVCON_NYDFS_PART500_SEVERITY_ORDER[x["status"]], x["entity_key"], x["id"]))
+
+    findings = [f for x in entities for f in x["findings"]]
+    n = len(entities)
+    compliant_n = sum(1 for x in entities if x["status"] == "compliant")
+    summary = {
+        "total_entities": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in entities if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in entities if x["status"] == "non_compliant"),
+        "missing_ciso_board_count": sum(1 for x in entities if x["missing_ciso_board"]),
+        "missing_mfa_count": sum(1 for x in entities if x["missing_mfa"]),
+        "missing_pam_count": sum(1 for x in entities if x["missing_pam"]),
+        "missing_edr_siem_count": sum(1 for x in entities if x["missing_edr_siem"]),
+        "stale_annual_cert_count": sum(1 for x in entities if x["stale_annual_cert"]),
+        "stale_pentest_count": sum(1 for x in entities if x["stale_pentest"]),
+        "total_unreported_cyber_events": sum(x["unreported_72h_cyber_events"] for x in entities),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in entities), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in entities if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"entity_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "entities": entities,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NYDFS_PART500_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-nydfs-part500-finserv-audit")
+def api_contracts_govcon_nydfs_part500_finserv_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_nydfs_part500_finserv_audit(
+        org_id=org_id, entity_tier=p.get("entity_tier") or "", status=p.get("status") or ""))
+
+
+# ---------------- v30.10 GovCon SEC cyber disclosure (17 CFR 229.106 Form 8-K Item 1.05 and 10-K Item 1C governance) public-company enterprise auditor ----------------
+GOVCON_SEC_CYBER_DISCLOSURE_TABLE = "k_govcon_sec_cyber_8k_10k_disclosure_audits"
+
+
+GOVCON_SEC_CYBER_DISCLOSURE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_sec_cyber_8k_10k_disclosure_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    issuer_key TEXT NOT NULL,
+    contract_id INTEGER,
+    issuer_name TEXT NOT NULL,
+    filer_tier TEXT NOT NULL,
+    materiality_committee_active INTEGER DEFAULT 1,
+    board_cyber_oversight_charter INTEGER DEFAULT 1,
+    ciso_expertise_disclosed INTEGER DEFAULT 1,
+    third_party_vendor_risk_process INTEGER DEFAULT 1,
+    last_10k_item1c_filing_date TEXT,
+    last_8k_tabletop_drill_date TEXT,
+    overdue_4bd_8k_item105_filings INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_sec_cyber_8k_10k_disclosure_audits_org_key
+    ON k_govcon_sec_cyber_8k_10k_disclosure_audits (org_id, issuer_key);
+"""
+
+
+GOVCON_SEC_CYBER_DISCLOSURE_TIERS = (
+    "large_accelerated", "accelerated", "non_accelerated", "foreign_private_20f", "smaller_reporting",
+)
+
+
+GOVCON_SEC_CYBER_DISCLOSURE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_SEC_CYBER_DISCLOSURE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_SEC_CYBER_DISCLOSURE_10K_MAX_AGE_DAYS = 365
+
+
+GOVCON_SEC_CYBER_DISCLOSURE_DRILL_MAX_AGE_DAYS = 180
+
+
+GOVCON_SEC_CYBER_DISCLOSURE_CLAUSE_REFS = [
+    "Form 8-K Item 1.05", "17 CFR \u00a7229.106(c)(1)", "17 CFR \u00a7229.106(c)(2)",
+    "17 CFR \u00a7229.106(b)(1)(iii)", "17 CFR \u00a7229.106(b)",
+]
+
+
+def ensure_govcon_sec_cyber_8k_10k_disclosure_audits_table() -> None:
+    """Create k_govcon_sec_cyber_8k_10k_disclosure_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SEC_CYBER_DISCLOSURE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _seccyber_norm(v) -> str:
+    """Normalize spellings (Large Accelerated, large-accelerated, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _seccyber_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_sec_cyber_8k_10k_disclosure_audit(org_id=None, filer_tier: str = "", status: str = "") -> dict:
+    """Audit public-company issuers on GovCon contracts against SEC cyber disclosure rules: Form 8-K
+    Item 1.05 disclosure committee and materiality escalation playbook for material cyber incidents
+    (four business days after materiality determination), 17 CFR 229.106(c)(1) board committee
+    oversight charter for cyber risk, 17 CFR 229.106(c)(2) management and CISO cyber expertise
+    disclosure in 10-K Item 1C, 17 CFR 229.106(b)(1)(iii) third-party service-provider cyber incident
+    and risk oversight, and 17 CFR 229.106(b) annual Form 10-K Item 1C / 20-F Item 16K filing.
+
+    Non-compliant: no materiality committee, no board cyber oversight charter, CISO expertise not
+    disclosed, no third-party vendor risk process, or one or more material cyber incidents past the
+    four-business-day Form 8-K Item 1.05 filing deadline.
+    At risk: last 10-K Item 1C filing missing or more than 365 days old, last 8-K Item 1.05 materiality
+    tabletop drill missing or more than 180 days old, or a filer tier outside
+    large_accelerated/accelerated/non_accelerated/foreign_private_20f/smaller_reporting.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _seccyber_norm(filer_tier)
+    if tier_filter not in GOVCON_SEC_CYBER_DISCLOSURE_TIERS:
+        tier_filter = ""
+    status_filter = _seccyber_norm(status)
+    if status_filter not in GOVCON_SEC_CYBER_DISCLOSURE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, issuer_key, contract_id, issuer_name, filer_tier, "
+            "materiality_committee_active, board_cyber_oversight_charter, ciso_expertise_disclosed, "
+            "third_party_vendor_risk_process, last_10k_item1c_filing_date, last_8k_tabletop_drill_date, "
+            "overdue_4bd_8k_item105_filings, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_sec_cyber_8k_10k_disclosure_audits WHERE org_id = ? ORDER BY issuer_key, id",
+            (org_filter,),
+        )
+
+    refs = GOVCON_SEC_CYBER_DISCLOSURE_CLAUSE_REFS
+    issuers: list[dict] = []
+    for r in rows:
+        key = str(r.get("issuer_key") or "").strip()
+        name = str(r.get("issuer_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _seccyber_norm(r.get("filer_tier"))
+        mc = _seccyber_flag(r.get("materiality_committee_active"), 1)
+        bd = _seccyber_flag(r.get("board_cyber_oversight_charter"), 1)
+        ciso = _seccyber_flag(r.get("ciso_expertise_disclosed"), 1)
+        tp = _seccyber_flag(r.get("third_party_vendor_risk_process"), 1)
+        late = max(0, _ci_int(r.get("overdue_4bd_8k_item105_filings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        f10k = _lof_date(r.get("last_10k_item1c_filing_date"))
+        f10k_age = (today - f10k).days if f10k is not None else None
+        f10k_stale = bool(f10k is None or f10k_age > GOVCON_SEC_CYBER_DISCLOSURE_10K_MAX_AGE_DAYS)
+        drill = _lof_date(r.get("last_8k_tabletop_drill_date"))
+        drill_age = (today - drill).days if drill is not None else None
+        drill_stale = bool(drill is None or drill_age > GOVCON_SEC_CYBER_DISCLOSURE_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_materiality_committee": bool(mc == 0),
+            "missing_board_oversight": bool(bd == 0),
+            "missing_ciso_disclosure": bool(ciso == 0),
+            "missing_third_party_risk": bool(tp == 0),
+            "overdue_8k_filings_flag": bool(late > 0),
+            "stale_10k_item1c": f10k_stale,
+            "stale_8k_drill": drill_stale,
+            "invalid_filer_tier": bool(tier not in GOVCON_SEC_CYBER_DISCLOSURE_TIERS),
+        }
+        nc = bool(flags["missing_materiality_committee"] or flags["missing_board_oversight"]
+                  or flags["missing_ciso_disclosure"] or flags["missing_third_party_risk"]
+                  or flags["overdue_8k_filings_flag"])
+        ar = bool(flags["stale_10k_item1c"] or flags["stale_8k_drill"] or flags["invalid_filer_tier"])
+
+        found: list[dict] = []
+
+        def add_finding(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "issuer_key": key, "issuer_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_materiality_committee"]:
+            add_finding("missing_materiality_committee", "high",
+                        f"{label}: no Form 8-K Item 1.05 disclosure committee and materiality escalation playbook is active",
+                        refs[0])
+        if flags["missing_board_oversight"]:
+            add_finding("missing_board_oversight", "high",
+                        f"{label}: no board committee oversight charter for cybersecurity risk",
+                        refs[1])
+        if flags["missing_ciso_disclosure"]:
+            add_finding("missing_ciso_disclosure", "high",
+                        f"{label}: management and CISO cybersecurity expertise is not disclosed in 10-K Item 1C",
+                        refs[2])
+        if flags["missing_third_party_risk"]:
+            add_finding("missing_third_party_risk", "high",
+                        f"{label}: no process for oversight of third-party service-provider cybersecurity incidents and risks",
+                        refs[3])
+        if flags["overdue_8k_filings_flag"]:
+            add_finding("overdue_8k_filings", "high",
+                        f"{label}: {late} material cyber incident(s) past the four-business-day Form 8-K Item 1.05 filing deadline",
+                        refs[0])
+        if flags["stale_10k_item1c"]:
+            detail = "has no recorded date" if f10k_age is None else f"was {f10k_age} days ago"
+            add_finding("stale_10k_item1c", "medium",
+                        f"{label}: last annual Form 10-K Item 1C / 20-F Item 16K cyber disclosure filing {detail} (limit 365 days)",
+                        refs[4])
+        if flags["stale_8k_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_8k_drill", "medium",
+                        f"{label}: last four-business-day Form 8-K Item 1.05 materiality tabletop drill {detail} (limit 180 days)",
+                        refs[0])
+        if flags["invalid_filer_tier"]:
+            add_finding("invalid_filer_tier", "medium",
+                        f"{label}: filer tier is missing or not a recognized SEC filer tier",
+                        refs[4])
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "issuer_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "issuer_name": name,
+            "filer_tier": tier,
+            "materiality_committee_active": mc,
+            "board_cyber_oversight_charter": bd,
+            "ciso_expertise_disclosed": ciso,
+            "third_party_vendor_risk_process": tp,
+            "last_10k_item1c_filing_date": r.get("last_10k_item1c_filing_date"),
+            "item1c_filing_age_days": f10k_age,
+            "last_8k_tabletop_drill_date": r.get("last_8k_tabletop_drill_date"),
+            "tabletop_drill_age_days": drill_age,
+            "overdue_4bd_8k_item105_filings": late,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        issuers.append(item)
+
+    if tier_filter:
+        issuers = [x for x in issuers if x["filer_tier"] == tier_filter]
+    if status_filter:
+        issuers = [x for x in issuers if x["status"] == status_filter]
+    issuers.sort(key=lambda x: (GOVCON_SEC_CYBER_DISCLOSURE_SEVERITY_ORDER[x["status"]], x["issuer_key"], x["id"]))
+
+    findings = [f for x in issuers for f in x["findings"]]
+    n = len(issuers)
+    compliant_n = sum(1 for x in issuers if x["status"] == "compliant")
+    summary = {
+        "total_issuers": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in issuers if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in issuers if x["status"] == "non_compliant"),
+        "missing_materiality_committee_count": sum(1 for x in issuers if x["missing_materiality_committee"]),
+        "missing_board_oversight_count": sum(1 for x in issuers if x["missing_board_oversight"]),
+        "missing_ciso_disclosure_count": sum(1 for x in issuers if x["missing_ciso_disclosure"]),
+        "missing_third_party_risk_count": sum(1 for x in issuers if x["missing_third_party_risk"]),
+        "stale_10k_item1c_count": sum(1 for x in issuers if x["stale_10k_item1c"]),
+        "stale_8k_drill_count": sum(1 for x in issuers if x["stale_8k_drill"]),
+        "total_overdue_8k_filings": sum(x["overdue_4bd_8k_item105_filings"] for x in issuers),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in issuers), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in issuers if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"filer_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "issuers": issuers,
+        "findings": findings,
+        "clause_refs": list(GOVCON_SEC_CYBER_DISCLOSURE_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-sec-cyber-8k-10k-disclosure-audit")
+def api_contracts_govcon_sec_cyber_8k_10k_disclosure_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_sec_cyber_8k_10k_disclosure_audit(
+        org_id=org_id, filer_tier=p.get("filer_tier") or "", status=p.get("status") or ""))
+
+
+# ---------------- v30.20 GovCon EU NIS2 Directive (2022/2555) and DORA (2022/2554) multinational enterprise and ICT-provider resilience auditor ----------------
+GOVCON_EU_NIS2_DORA_TABLE = "k_govcon_eu_nis2_dora_ict_resilience_audits"
+
+
+GOVCON_EU_NIS2_DORA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_eu_nis2_dora_ict_resilience_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    entity_key TEXT NOT NULL,
+    contract_id INTEGER,
+    entity_name TEXT NOT NULL,
+    entity_class TEXT NOT NULL,
+    ict_third_party_register_current INTEGER DEFAULT 1,
+    supply_chain_clauses_enforced INTEGER DEFAULT 1,
+    management_body_training_done INTEGER DEFAULT 1,
+    continuity_failover_plan_verified INTEGER DEFAULT 1,
+    last_tlpt_resilience_test_date TEXT,
+    last_ict_risk_framework_review_date TEXT,
+    overdue_24h_early_warning_incidents INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_eu_nis2_dora_ict_resilience_audits_org_key
+    ON k_govcon_eu_nis2_dora_ict_resilience_audits (org_id, entity_key);
+"""
+
+
+GOVCON_EU_NIS2_DORA_CLASSES = (
+    "essential_entity", "important_entity", "dora_financial_entity", "critical_ict_third_party", "managed_cloud_msp",
+)
+
+
+GOVCON_EU_NIS2_DORA_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_EU_NIS2_DORA_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_EU_NIS2_DORA_TLPT_MAX_AGE_DAYS = 1095
+
+
+GOVCON_EU_NIS2_DORA_FRAMEWORK_MAX_AGE_DAYS = 365
+
+
+GOVCON_EU_NIS2_DORA_CLAUSE_REFS = [
+    "DORA Art. 28(3)", "NIS2 Art. 21(2)(d)", "NIS2 Art. 20(2)", "DORA Art. 11",
+    "DORA Art. 26", "DORA Art. 6(5)", "NIS2 Art. 23(4)(a)",
+]
+
+
+def ensure_govcon_eu_nis2_dora_ict_resilience_audits_table() -> None:
+    """Create k_govcon_eu_nis2_dora_ict_resilience_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_EU_NIS2_DORA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nis2dora_norm(v) -> str:
+    """Normalize spellings (Essential Entity, essential-entity, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _nis2dora_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_eu_nis2_dora_ict_resilience_audit(org_id=None, entity_class: str = "", status: str = "") -> dict:
+    """Audit multinational enterprises and ICT providers on GovCon contracts against the EU NIS2
+    Directive (2022/2555) and the Digital Operational Resilience Act, DORA (2022/2554): DORA
+    Art. 28(3) Register of Information for ICT third-party service contracts, NIS2 Art. 21(2)(d) and
+    DORA Art. 30 supply-chain security clauses (exit, audit and subcontracting terms), NIS2
+    Art. 20(2) and DORA Art. 5(4) management-body cyber governance and training, NIS2 Art. 21(2)(c)
+    and DORA Art. 11 ICT business continuity and failover verification, DORA Art. 26 threat-led
+    penetration testing (TLPT) resilience exercise, DORA Art. 6(5) annual ICT risk-management
+    framework review, and NIS2 Art. 23(4)(a) / DORA Art. 19 24-hour early-warning incident notice.
+
+    Non-compliant: ICT third-party register not current, supply-chain clauses not enforced,
+    management-body training not done, continuity and failover plan not verified, or one or more
+    incidents past the 24-hour early-warning deadline.
+    At risk: last TLPT resilience test missing or more than 1095 days old, last ICT risk-management
+    framework review missing or more than 365 days old, or an entity class outside
+    essential_entity/important_entity/dora_financial_entity/critical_ict_third_party/managed_cloud_msp.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    class_filter = _nis2dora_norm(entity_class)
+    if class_filter not in GOVCON_EU_NIS2_DORA_CLASSES:
+        class_filter = ""
+    status_filter = _nis2dora_norm(status)
+    if status_filter not in GOVCON_EU_NIS2_DORA_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, entity_key, contract_id, entity_name, entity_class, "
+            "ict_third_party_register_current, supply_chain_clauses_enforced, management_body_training_done, "
+            "continuity_failover_plan_verified, last_tlpt_resilience_test_date, last_ict_risk_framework_review_date, "
+            "overdue_24h_early_warning_incidents, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_eu_nis2_dora_ict_resilience_audits WHERE org_id = ? ORDER BY entity_key, id",
+            (org_filter,),
+        )
+
+    refs = GOVCON_EU_NIS2_DORA_CLAUSE_REFS
+    entities: list[dict] = []
+    for r in rows:
+        key = str(r.get("entity_key") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        eclass = _nis2dora_norm(r.get("entity_class"))
+        reg = _nis2dora_flag(r.get("ict_third_party_register_current"), 1)
+        sc = _nis2dora_flag(r.get("supply_chain_clauses_enforced"), 1)
+        mgmt = _nis2dora_flag(r.get("management_body_training_done"), 1)
+        cont = _nis2dora_flag(r.get("continuity_failover_plan_verified"), 1)
+        late = max(0, _ci_int(r.get("overdue_24h_early_warning_incidents"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        tlpt = _lof_date(r.get("last_tlpt_resilience_test_date"))
+        tlpt_age = (today - tlpt).days if tlpt is not None else None
+        tlpt_stale = bool(tlpt is None or tlpt_age > GOVCON_EU_NIS2_DORA_TLPT_MAX_AGE_DAYS)
+        fw = _lof_date(r.get("last_ict_risk_framework_review_date"))
+        fw_age = (today - fw).days if fw is not None else None
+        fw_stale = bool(fw is None or fw_age > GOVCON_EU_NIS2_DORA_FRAMEWORK_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_ict_register": bool(reg == 0),
+            "missing_supply_chain_clauses": bool(sc == 0),
+            "missing_mgmt_training": bool(mgmt == 0),
+            "missing_continuity_plan": bool(cont == 0),
+            "overdue_early_warnings_flag": bool(late > 0),
+            "stale_tlpt_test": tlpt_stale,
+            "stale_ict_framework": fw_stale,
+            "invalid_entity_class": bool(eclass not in GOVCON_EU_NIS2_DORA_CLASSES),
+        }
+        nc = bool(flags["missing_ict_register"] or flags["missing_supply_chain_clauses"]
+                  or flags["missing_mgmt_training"] or flags["missing_continuity_plan"]
+                  or flags["overdue_early_warnings_flag"])
+        ar = bool(flags["stale_tlpt_test"] or flags["stale_ict_framework"] or flags["invalid_entity_class"])
+
+        found: list[dict] = []
+
+        def add_finding(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "entity_key": key, "entity_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_ict_register"]:
+            add_finding("missing_ict_register", "high",
+                        f"{label}: Register of Information for ICT third-party service contracts is not current",
+                        refs[0])
+        if flags["missing_supply_chain_clauses"]:
+            add_finding("missing_supply_chain_clauses", "high",
+                        f"{label}: supply-chain security clauses (exit, audit and subcontracting terms) are not enforced in ICT contracts",
+                        refs[1])
+        if flags["missing_mgmt_training"]:
+            add_finding("missing_mgmt_training", "high",
+                        f"{label}: management-body cyber governance training has not been completed",
+                        refs[2])
+        if flags["missing_continuity_plan"]:
+            add_finding("missing_continuity_plan", "high",
+                        f"{label}: ICT business continuity and failover plan has not been verified",
+                        refs[3])
+        if flags["overdue_early_warnings_flag"]:
+            add_finding("overdue_early_warnings", "high",
+                        f"{label}: {late} significant incident(s) past the 24-hour CSIRT early-warning notification deadline",
+                        refs[6])
+        if flags["stale_tlpt_test"]:
+            detail = "has no recorded date" if tlpt_age is None else f"was {tlpt_age} days ago"
+            add_finding("stale_tlpt_test", "medium",
+                        f"{label}: last threat-led penetration test (TLPT) resilience exercise {detail} (limit 1095 days)",
+                        refs[4])
+        if flags["stale_ict_framework"]:
+            detail = "has no recorded date" if fw_age is None else f"was {fw_age} days ago"
+            add_finding("stale_ict_framework", "medium",
+                        f"{label}: last annual ICT risk-management framework review {detail} (limit 365 days)",
+                        refs[5])
+        if flags["invalid_entity_class"]:
+            add_finding("invalid_entity_class", "medium",
+                        f"{label}: entity class is missing or not a recognized NIS2 or DORA entity class",
+                        refs[5])
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "entity_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "entity_name": name,
+            "entity_class": eclass,
+            "ict_third_party_register_current": reg,
+            "supply_chain_clauses_enforced": sc,
+            "management_body_training_done": mgmt,
+            "continuity_failover_plan_verified": cont,
+            "last_tlpt_resilience_test_date": r.get("last_tlpt_resilience_test_date"),
+            "tlpt_test_age_days": tlpt_age,
+            "last_ict_risk_framework_review_date": r.get("last_ict_risk_framework_review_date"),
+            "ict_framework_review_age_days": fw_age,
+            "overdue_24h_early_warning_incidents": late,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        entities.append(item)
+
+    if class_filter:
+        entities = [x for x in entities if x["entity_class"] == class_filter]
+    if status_filter:
+        entities = [x for x in entities if x["status"] == status_filter]
+    entities.sort(key=lambda x: (GOVCON_EU_NIS2_DORA_SEVERITY_ORDER[x["status"]], x["entity_key"], x["id"]))
+
+    findings = [f for x in entities for f in x["findings"]]
+    n = len(entities)
+    compliant_n = sum(1 for x in entities if x["status"] == "compliant")
+    summary = {
+        "total_entities": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in entities if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in entities if x["status"] == "non_compliant"),
+        "missing_ict_register_count": sum(1 for x in entities if x["missing_ict_register"]),
+        "missing_supply_chain_clauses_count": sum(1 for x in entities if x["missing_supply_chain_clauses"]),
+        "missing_mgmt_training_count": sum(1 for x in entities if x["missing_mgmt_training"]),
+        "missing_continuity_plan_count": sum(1 for x in entities if x["missing_continuity_plan"]),
+        "stale_tlpt_test_count": sum(1 for x in entities if x["stale_tlpt_test"]),
+        "stale_ict_framework_count": sum(1 for x in entities if x["stale_ict_framework"]),
+        "total_overdue_early_warnings": sum(x["overdue_24h_early_warning_incidents"] for x in entities),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in entities), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in entities if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"entity_class": class_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "entities": entities,
+        "findings": findings,
+        "clause_refs": list(GOVCON_EU_NIS2_DORA_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-eu-nis2-dora-ict-resilience-audit")
+def api_contracts_govcon_eu_nis2_dora_ict_resilience_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_eu_nis2_dora_ict_resilience_audit(
+        org_id=org_id, entity_class=p.get("entity_class") or "", status=p.get("status") or ""))
+
+
+# ---------------- v30.30 GovCon NIST SP 800-161 Rev. 1 (C-SCRM) and EO 14028 / OMB M-22-18 federal software supply-chain and SBOM attestation auditor ----------------
+GOVCON_NIST_800_161_SBOM_TABLE = "k_govcon_nist_800_161_eo14028_sbom_audits"
+
+
+GOVCON_NIST_800_161_SBOM_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist_800_161_eo14028_sbom_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    product_key TEXT NOT NULL,
+    contract_id INTEGER,
+    product_name TEXT NOT NULL,
+    software_tier TEXT NOT NULL,
+    cisa_self_attestation_signed INTEGER DEFAULT 1,
+    sbom_cyclonedx_spdx_delivered INTEGER DEFAULT 1,
+    provenance_builds_signed INTEGER DEFAULT 1,
+    cscrm_supplier_risk_tiered INTEGER DEFAULT 1,
+    last_sbom_refresh_date TEXT,
+    last_cscrm_plan_review_date TEXT,
+    open_critical_sbom_cves INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist_800_161_eo14028_sbom_audits_org_key
+    ON k_govcon_nist_800_161_eo14028_sbom_audits (org_id, product_key);
+"""
+
+
+GOVCON_NIST_800_161_SBOM_TIERS = (
+    "eo14028_critical", "agency_mission_saas", "cots_firmware", "custom_dev_app", "open_source_bundle",
+)
+
+
+GOVCON_NIST_800_161_SBOM_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST_800_161_SBOM_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST_800_161_SBOM_REFRESH_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST_800_161_SBOM_CSCRM_REVIEW_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST_800_161_SBOM_CLAUSE_REFS = [
+    "OMB M-22-18", "EO 14028 §4(e)(vii)", "NIST SSDF PO.3", "NIST SP 800-161 SR-6",
+    "EO 14028 §4(e)", "NIST SP 800-161 SR-2", "NIST SSDF RV.1",
+]
+
+
+def ensure_govcon_nist_800_161_eo14028_sbom_audits_table() -> None:
+    """Create k_govcon_nist_800_161_eo14028_sbom_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST_800_161_SBOM_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sbom161_norm(v) -> str:
+    """Normalize spellings (EO14028 Critical, eo14028-critical, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _sbom161_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_nist_800_161_eo14028_sbom_audit(org_id=None, software_tier: str = "", status: str = "") -> dict:
+    """Audit software products delivered on GovCon contracts against NIST SP 800-161 Rev. 1
+    Cybersecurity Supply Chain Risk Management (C-SCRM), Executive Order 14028 section 4(e) and
+    OMB M-22-18 / M-23-16: CISA Secure Software Development Self-Attestation signed (OMB M-22-18),
+    machine-readable CycloneDX or SPDX SBOM delivered (EO 14028 section 4(e)(vii)), cryptographically
+    signed builds and provenance (NIST SSDF PO.3, SLSA), supplier criticality and C-SCRM risk
+    tiering (NIST SP 800-161 SR-6), SBOM refresh per release (EO 14028 section 4(e)), annual C-SCRM
+    plan review (NIST SP 800-161 SR-2), and unresolved critical CVEs in delivered SBOM components
+    (OMB M-22-18, NIST SSDF RV.1).
+
+    Non-compliant: CISA self-attestation not signed, SBOM not delivered, builds and provenance not
+    signed, supplier C-SCRM risk tiering missing, or one or more open critical SBOM CVEs.
+    At risk: last SBOM refresh missing or more than 90 days old, last C-SCRM plan review missing or
+    more than 365 days old, or a software tier outside
+    eo14028_critical/agency_mission_saas/cots_firmware/custom_dev_app/open_source_bundle.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _sbom161_norm(software_tier)
+    if tier_filter not in GOVCON_NIST_800_161_SBOM_TIERS:
+        tier_filter = ""
+    status_filter = _sbom161_norm(status)
+    if status_filter not in GOVCON_NIST_800_161_SBOM_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, product_key, contract_id, product_name, software_tier, "
+            "cisa_self_attestation_signed, sbom_cyclonedx_spdx_delivered, provenance_builds_signed, "
+            "cscrm_supplier_risk_tiered, last_sbom_refresh_date, last_cscrm_plan_review_date, "
+            "open_critical_sbom_cves, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_nist_800_161_eo14028_sbom_audits WHERE org_id = ? ORDER BY product_key, id",
+            (org_filter,),
+        )
+
+    refs = GOVCON_NIST_800_161_SBOM_CLAUSE_REFS
+    products: list[dict] = []
+    for r in rows:
+        key = str(r.get("product_key") or "").strip()
+        name = str(r.get("product_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _sbom161_norm(r.get("software_tier"))
+        att = _sbom161_flag(r.get("cisa_self_attestation_signed"), 1)
+        sbom = _sbom161_flag(r.get("sbom_cyclonedx_spdx_delivered"), 1)
+        sig = _sbom161_flag(r.get("provenance_builds_signed"), 1)
+        scrm = _sbom161_flag(r.get("cscrm_supplier_risk_tiered"), 1)
+        cves = max(0, _ci_int(r.get("open_critical_sbom_cves"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        ref = _lof_date(r.get("last_sbom_refresh_date"))
+        ref_age = (today - ref).days if ref is not None else None
+        ref_stale = bool(ref is None or ref_age > GOVCON_NIST_800_161_SBOM_REFRESH_MAX_AGE_DAYS)
+        rev = _lof_date(r.get("last_cscrm_plan_review_date"))
+        rev_age = (today - rev).days if rev is not None else None
+        rev_stale = bool(rev is None or rev_age > GOVCON_NIST_800_161_SBOM_CSCRM_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_cisa_attestation": bool(att == 0),
+            "missing_sbom": bool(sbom == 0),
+            "missing_signed_builds": bool(sig == 0),
+            "missing_cscrm_tiering": bool(scrm == 0),
+            "open_critical_sbom_cves_flag": bool(cves > 0),
+            "stale_sbom_refresh": ref_stale,
+            "stale_cscrm_review": rev_stale,
+            "invalid_software_tier": bool(tier not in GOVCON_NIST_800_161_SBOM_TIERS),
+        }
+        nc = bool(flags["missing_cisa_attestation"] or flags["missing_sbom"] or flags["missing_signed_builds"]
+                  or flags["missing_cscrm_tiering"] or flags["open_critical_sbom_cves_flag"])
+        ar = bool(flags["stale_sbom_refresh"] or flags["stale_cscrm_review"] or flags["invalid_software_tier"])
+
+        found: list[dict] = []
+
+        def add_finding(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "product_key": key, "product_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_cisa_attestation"]:
+            add_finding("missing_cisa_attestation", "high",
+                        f"{label}: CISA Secure Software Development Self-Attestation is not signed",
+                        refs[0])
+        if flags["missing_sbom"]:
+            add_finding("missing_sbom", "high",
+                        f"{label}: machine-readable CycloneDX or SPDX SBOM has not been delivered",
+                        refs[1])
+        if flags["missing_signed_builds"]:
+            add_finding("missing_signed_builds", "high",
+                        f"{label}: builds and provenance are not cryptographically signed",
+                        refs[2])
+        if flags["missing_cscrm_tiering"]:
+            add_finding("missing_cscrm_tiering", "high",
+                        f"{label}: supplier criticality and C-SCRM risk tiering has not been performed",
+                        refs[3])
+        if flags["open_critical_sbom_cves_flag"]:
+            add_finding("open_critical_sbom_cves", "high",
+                        f"{label}: {cves} unresolved critical CVE(s) in delivered SBOM components",
+                        refs[6])
+        if flags["stale_sbom_refresh"]:
+            detail = "has no recorded date" if ref_age is None else f"was {ref_age} days ago"
+            add_finding("stale_sbom_refresh", "medium",
+                        f"{label}: last per-release SBOM refresh {detail} (limit 90 days)",
+                        refs[4])
+        if flags["stale_cscrm_review"]:
+            detail = "has no recorded date" if rev_age is None else f"was {rev_age} days ago"
+            add_finding("stale_cscrm_review", "medium",
+                        f"{label}: last annual C-SCRM plan review {detail} (limit 365 days)",
+                        refs[5])
+        if flags["invalid_software_tier"]:
+            add_finding("invalid_software_tier", "medium",
+                        f"{label}: software tier is missing or not a recognized federal software supply-chain tier",
+                        refs[3])
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "product_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "product_name": name,
+            "software_tier": tier,
+            "cisa_self_attestation_signed": att,
+            "sbom_cyclonedx_spdx_delivered": sbom,
+            "provenance_builds_signed": sig,
+            "cscrm_supplier_risk_tiered": scrm,
+            "last_sbom_refresh_date": r.get("last_sbom_refresh_date"),
+            "sbom_refresh_age_days": ref_age,
+            "last_cscrm_plan_review_date": r.get("last_cscrm_plan_review_date"),
+            "cscrm_plan_review_age_days": rev_age,
+            "open_critical_sbom_cves": cves,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        products.append(item)
+
+    if tier_filter:
+        products = [x for x in products if x["software_tier"] == tier_filter]
+    if status_filter:
+        products = [x for x in products if x["status"] == status_filter]
+    products.sort(key=lambda x: (GOVCON_NIST_800_161_SBOM_SEVERITY_ORDER[x["status"]], x["product_key"], x["id"]))
+
+    findings = [f for x in products for f in x["findings"]]
+    n = len(products)
+    compliant_n = sum(1 for x in products if x["status"] == "compliant")
+    summary = {
+        "total_products": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in products if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in products if x["status"] == "non_compliant"),
+        "missing_cisa_attestation_count": sum(1 for x in products if x["missing_cisa_attestation"]),
+        "missing_sbom_count": sum(1 for x in products if x["missing_sbom"]),
+        "missing_signed_builds_count": sum(1 for x in products if x["missing_signed_builds"]),
+        "missing_cscrm_tiering_count": sum(1 for x in products if x["missing_cscrm_tiering"]),
+        "stale_sbom_refresh_count": sum(1 for x in products if x["stale_sbom_refresh"]),
+        "stale_cscrm_review_count": sum(1 for x in products if x["stale_cscrm_review"]),
+        "total_open_critical_sbom_cves": sum(x["open_critical_sbom_cves"] for x in products),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in products), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in products if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"software_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "products": products,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST_800_161_SBOM_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-nist-800-161-eo14028-sbom-audit")
+def api_contracts_govcon_nist_800_161_eo14028_sbom_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_nist_800_161_eo14028_sbom_audit(
+        org_id=org_id, software_tier=p.get("software_tier") or "", status=p.get("status") or ""))

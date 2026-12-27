@@ -6254,6 +6254,174 @@ def v37_payments_privacy_ai_rollups(org_id=None):
     return out
 
 
+V38_MILESTONE = "29.6.0-beta.1"
+V38_FRAMEWORKS_ADDED = [
+    "FBI CJIS Security Policy v5.9.5 law-enforcement and state / local justice contractor compliance: signed CJIS Security Addendum, FIPS 140 encryption of CJI, advanced authentication MFA, fingerprint background checks, annual security awareness training, triennial CSA audit and 1-hour CJI incident reporting",
+    "IRS Publication 1075 federal tax information (FTI) safeguards for state revenue and benefits contractor programs: signed Exhibit 7 contract language, FTI encryption in transit and at rest, 10-year background investigations, US-only FTI access, annual Safeguard Security Report filing, IRS safeguard inspections and 24-hour FTI disclosure reporting",
+    "NYDFS 23 NYCRR Part 500 (Second Amendment) financial-services and insurer cyber compliance: designated CISO with annual board reporting, MFA for all accounts, privileged access limits and PAM vaulting, endpoint detection and SIEM monitoring, annual certification of compliance, annual penetration testing and 72-hour cyber event notice",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V38_TABLES = {
+    "fbi_cjis_v595_justice": "k_govcon_fbi_cjis_v595_justice_audits",
+    "irs_pub1075_fti_safeguards": "k_govcon_irs_pub1075_fti_safeguards_audits",
+    "nydfs_part500_finserv": "k_govcon_nydfs_part500_finserv_audits",
+}
+V38_BUILDERS = {
+    "fbi_cjis_v595_justice": "build_govcon_fbi_cjis_v595_justice_audit",
+    "irs_pub1075_fti_safeguards": "build_govcon_irs_pub1075_fti_safeguards_audit",
+    "nydfs_part500_finserv": "build_govcon_nydfs_part500_finserv_audit",
+}
+V38_AUDIT_ENDPOINTS = {
+    "fbi_cjis_v595_justice": "/api/v1/contracts/govcon-fbi-cjis-v595-justice-audit",
+    "irs_pub1075_fti_safeguards": "/api/v1/contracts/govcon-irs-pub1075-fti-safeguards-audit",
+    "nydfs_part500_finserv": "/api/v1/contracts/govcon-nydfs-part500-finserv-audit",
+}
+# (output key, summary key, kind) per register. The v2970-v2990 auditors report compliant / at_risk / non_compliant
+# without the _count suffix; they are reported as *_count so all three domains share one status vocabulary.
+V38_FIELDS = {
+    "fbi_cjis_v595_justice": (
+        ("total_systems", "total_systems", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("missing_addendum_count", "missing_addendum_count", "int"),
+        ("missing_fips_encryption_count", "missing_fips_encryption_count", "int"),
+        ("missing_mfa_count", "missing_mfa_count", "int"),
+        ("missing_fingerprint_bg_count", "missing_fingerprint_bg_count", "int"),
+        ("stale_awareness_training_count", "stale_awareness_training_count", "int"),
+        ("stale_triennial_audit_count", "stale_triennial_audit_count", "int"),
+        ("total_unreported_cji_incidents", "total_unreported_cji_incidents", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("justice_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "irs_pub1075_fti_safeguards": (
+        ("total_programs", "total_programs", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("missing_exhibit_7_count", "missing_exhibit_7_count", "int"),
+        ("missing_fti_encryption_count", "missing_fti_encryption_count", "int"),
+        ("missing_10yr_bg_count", "missing_10yr_bg_count", "int"),
+        ("offshore_violation_count", "offshore_violation_count", "int"),
+        ("stale_ssr_filing_count", "stale_ssr_filing_count", "int"),
+        ("stale_inspection_count", "stale_inspection_count", "int"),
+        ("total_unreported_fti_disclosures", "total_unreported_fti_disclosures", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("fti_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "nydfs_part500_finserv": (
+        ("total_entities", "total_entities", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("missing_ciso_board_count", "missing_ciso_board_count", "int"),
+        ("missing_mfa_count", "missing_mfa_count", "int"),
+        ("missing_pam_count", "missing_pam_count", "int"),
+        ("missing_edr_siem_count", "missing_edr_siem_count", "int"),
+        ("stale_annual_cert_count", "stale_annual_cert_count", "int"),
+        ("stale_pentest_count", "stale_pentest_count", "int"),
+        ("total_unreported_cyber_events", "total_unreported_cyber_events", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("finserv_readiness_pct", "readiness_pct", "pct"),
+    ),
+}
+V38_TOTAL_KEYS = {
+    "fbi_cjis_v595_justice": "total_systems",
+    "irs_pub1075_fti_safeguards": "total_programs",
+    "nydfs_part500_finserv": "total_entities",
+}
+V38_PORTFOLIO_USD_KEYS = {
+    "fbi_cjis_v595_justice": "total_contract_value_usd",
+    "irs_pub1075_fti_safeguards": "total_contract_value_usd",
+    "nydfs_part500_finserv": "total_contract_value_usd",
+}
+V38_READINESS_KEYS = {
+    "fbi_cjis_v595_justice": "justice_readiness_pct",
+    "irs_pub1075_fti_safeguards": "fti_readiness_pct",
+    "nydfs_part500_finserv": "finserv_readiness_pct",
+}
+
+
+def _v38_summary(group, org):
+    """Return the auditor summary for one v38 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V38_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V38_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v38_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v38_justice_fti_nydfs_rollups(org_id=None):
+    """Live 29.6.0-beta.1 rollups for the caller's organization: FBI CJIS Security Policy v5.9.5 law-enforcement and state / local justice contractor systems with status counts, missing CJIS Security Addenda, missing FIPS 140 CJI encryption, missing advanced authentication MFA, missing fingerprint background checks, stale security awareness training, stale triennial CSA audits, unreported 1-hour CJI incidents, contract value, at-risk or non-compliant value and justice readiness; IRS Publication 1075 FTI safeguards for state revenue and benefits contractor programs with status counts, missing Exhibit 7 contract language, missing FTI encryption, missing 10-year background investigations, offshore FTI access violations, stale Safeguard Security Report filings, stale IRS safeguard inspections, unreported 24-hour FTI disclosures, contract value, at-risk or non-compliant value and FTI readiness; and NYDFS 23 NYCRR Part 500 (Second Amendment) financial-services and insurer entities with status counts, missing designated CISO board reporting, missing MFA for all accounts, missing PAM vaulting, missing endpoint detection and SIEM monitoring, stale annual certifications, stale penetration tests, unreported 72-hour cyber events, contract value, at-risk or non-compliant value and financial-services readiness; plus a combined v38_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V38_MILESTONE,
+        "cert_pack_tier": "v38",
+    }
+    blocks = {}
+    for group, fields in V38_FIELDS.items():
+        summ = _v38_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in fields:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v2970-v2990 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V38_TABLES[group]))
+        block["audit_endpoint"] = V38_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g][k] for g, k in V38_TOTAL_KEYS.items())
+    compliant = sum(blocks[g]["compliant_count"] for g in V38_TOTAL_KEYS)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v38_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V38_TOTAL_KEYS),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V38_TOTAL_KEYS),
+        "total_portfolio_usd": round(sum(blocks[g][k] for g, k in V38_PORTFOLIO_USD_KEYS.items()), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_or_non_compliant_usd"] for g in V38_TOTAL_KEYS), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v38_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g][V38_TOTAL_KEYS[g]],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g][V38_PORTFOLIO_USD_KEYS[g]],
+                "at_risk_usd": blocks[g]["at_risk_or_non_compliant_usd"],
+                "readiness_pct": blocks[g][V38_READINESS_KEYS[g]],
+            }
+            for g in V38_TOTAL_KEYS
+        },
+    }
+    out["frameworks_added"] = list(V38_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -6304,6 +6472,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v35 = v35_gsa_aviation_maritime_rollups(org_id)
     v36 = v36_energy_medtech_transport_rollups(org_id)
     v37 = v37_payments_privacy_ai_rollups(org_id)
+    v38 = v38_justice_fti_nydfs_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -6377,6 +6546,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v35_milestone": V35_MILESTONE,
         "v36_milestone": V36_MILESTONE,
         "v37_milestone": V37_MILESTONE,
+        "v38_milestone": V38_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -6442,6 +6612,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v35_gsa_aviation_maritime_rollups": v35,
         "v36_energy_medtech_transport_rollups": v36,
         "v37_payments_privacy_ai_rollups": v37,
+        "v38_justice_fti_nydfs_rollups": v38,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
