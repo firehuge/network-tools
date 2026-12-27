@@ -725,6 +725,8 @@ def migrate():
         ensure_govcon_omb_m2131_nist80092_logging_siem_audits_table()
         ensure_govcon_nist80082_cisa_ics_ot_purdue_audits_table()
         ensure_govcon_nist800207_dod_zt_pillar_audits_table()
+        ensure_govcon_nist800218a_owasp_llm_ai_audits_table()
+        ensure_govcon_dod8140_nist800181_cyber_workforce_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -80670,5 +80672,814 @@ def api_contracts_govcon_nist800207_dod_zt_pillar_audit(request: Request):
             render_govcon_nist800207_dod_zt_pillar_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800207-dod-zt-pillar-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v35.70 GovCon / Enterprise NIST SP 800-218A (SSDF for GenAI) and OWASP Top 10 for LLM Applications enterprise AI/model security auditor ----------------
+GOVCON_NIST800218A_OWASP_LLM_AI_TABLE = "k_govcon_nist800218a_owasp_llm_ai_audits"
+
+
+GOVCON_NIST800218A_OWASP_LLM_AI_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800218a_owasp_llm_ai_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    ai_system_name TEXT,
+    ai_deployment_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    prompt_injection_guardrails_and_output_sanitization_active INTEGER DEFAULT 1,
+    training_data_provenance_and_model_sbom_signed INTEGER DEFAULT 1,
+    rag_tenant_acl_isolation_and_pii_dlp_redaction_enforced INTEGER DEFAULT 1,
+    agentic_tool_least_privilege_and_human_approval_enforced INTEGER DEFAULT 1,
+    unvetted_shadow_models_or_critical_jailbreaks_count INTEGER NOT NULL DEFAULT 0,
+    last_llm_redteam_and_adversarial_eval_date TEXT,
+    last_model_supply_chain_and_weights_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800218a_owasp_llm_ai_audits_org_key
+    ON k_govcon_nist800218a_owasp_llm_ai_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800218A_OWASP_LLM_AI_TIERS = (
+    "fedramp_high_rag_copilot", "airgapped_defense_llm_enclave", "enterprise_agentic_tool_runtime",
+    "customer_facing_llm_gateway", "fine_tuned_domain_model_pipeline",
+)
+
+
+GOVCON_NIST800218A_OWASP_LLM_AI_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800218A_OWASP_LLM_AI_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800218A_OWASP_LLM_AI_REDTEAM_EVAL_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800218A_OWASP_LLM_AI_SUPPLY_CHAIN_AUDIT_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST800218A_OWASP_LLM_AI_CONTROLS = (
+    ("AI-01", "Prompt-Injection Defense, System-Prompt Isolation & Structured Output Encoding/Sanitization Active",
+     "OWASP LLM Top 10 LLM01 & LLM02"),
+    ("AI-02", "Signed Model Weights/Safetensors, Training-Corpus Provenance & AI-BOM Verification Signed",
+     "NIST SP 800-218A PW.3 & PS.3"),
+    ("AI-03", "Vector-Store Per-Tenant ACL Isolation & PII/CUI Prompt/Response DLP Redaction Enforced",
+     "OWASP LLM Top 10 LLM06"),
+    ("AI-04", "Least-Privilege Agentic Tool Sandboxing & Human-in-the-Loop Approval for Consequential Actions Enforced",
+     "OWASP LLM Top 10 LLM07 & LLM08"),
+    ("AI-05", "No Unapproved Shadow LLM Endpoints or Unresolved Critical Jailbreak/Data-Exfil Findings",
+     "OWASP LLM Top 10 LLM03 & LLM05"),
+    ("AI-06", "Quarterly NIST SP 800-218A Adversarial Red-Team & Prompt-Injection Benchmark & Semi-Annual AI-BOM, "
+     "Weights-Signing & RAG Corpus Poisoning Review",
+     "NIST SP 800-218A Periodic Review"),
+)
+
+GOVCON_NIST800218A_OWASP_LLM_AI_CLAUSE_REFS = [
+    "OWASP LLM Top 10 LLM01 & LLM02",
+    "NIST SP 800-218A PW.3 & PS.3",
+    "OWASP LLM Top 10 LLM03 & LLM05",
+    "OWASP LLM Top 10 LLM06",
+    "OWASP LLM Top 10 LLM07 & LLM08",
+    "NIST SP 800-218A Periodic Review",
+]
+
+
+def ensure_govcon_nist800218a_owasp_llm_ai_audits_table() -> None:
+    """Create k_govcon_nist800218a_owasp_llm_ai_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800218A_OWASP_LLM_AI_SCHEMA)
+    except Exception:
+        pass
+
+
+def _llm3570_norm(v) -> str:
+    """Normalize spellings (FedRAMP-High-RAG-Copilot, Customer Facing LLM Gateway, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _llm3570_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _llm3570_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _llm3570_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, ai_system_name, ai_deployment_tier, "
+        "contract_value_usd, prompt_injection_guardrails_and_output_sanitization_active, "
+        "training_data_provenance_and_model_sbom_signed, rag_tenant_acl_isolation_and_pii_dlp_redaction_enforced, "
+        "agentic_tool_least_privilege_and_human_approval_enforced, unvetted_shadow_models_or_critical_jailbreaks_count, "
+        "last_llm_redteam_and_adversarial_eval_date, last_model_supply_chain_and_weights_audit_date, notes, updated_at "
+        "FROM k_govcon_nist800218a_owasp_llm_ai_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800218a_owasp_llm_ai_audit(s, org_id, *, ai_deployment_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise GenAI and LLM systems
+    across fedramp high rag copilot, airgapped defense llm enclave, enterprise agentic tool runtime,
+    customer facing llm gateway and fine tuned domain model pipeline tiers for NIST SP 800-218A
+    (SSDF for GenAI) and OWASP Top 10 for LLM Applications enterprise AI/model security readiness
+    (public framework IDs and clause references only):
+    AI-01 prompt-injection defense, system-prompt isolation and structured output encoding/sanitization active;
+    AI-02 signed model weights/safetensors, training-corpus provenance and AI-BOM verification signed;
+    AI-03 vector-store per-tenant ACL isolation and PII/CUI prompt/response DLP redaction enforced;
+    AI-04 least-privilege agentic tool sandboxing and human-in-the-loop approval for consequential actions enforced;
+    AI-05 no unapproved shadow LLM endpoints or unresolved critical jailbreak/data-exfil findings;
+    AI-06 quarterly NIST SP 800-218A adversarial red-team and prompt-injection benchmark and semi-annual AI-BOM,
+    weights-signing and RAG corpus poisoning review.
+
+    Non-compliant: prompt-injection guardrails and output sanitization missing, training-data provenance and model
+    SBOM signing missing, RAG tenant ACL isolation and PII DLP redaction missing, agentic tool least privilege and
+    human approval missing, or one or more unvetted shadow models or critical jailbreaks.
+    At risk: last quarterly LLM red-team and adversarial eval missing or more than 90 days old, last semi-annual
+    model supply-chain and weights audit missing or more than 180 days old, or an AI deployment tier outside
+    fedramp_high_rag_copilot/airgapped_defense_llm_enclave/enterprise_agentic_tool_runtime/
+    customer_facing_llm_gateway/fine_tuned_domain_model_pipeline.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _llm3570_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _llm3570_norm(ai_deployment_tier)
+    if tier_filter not in GOVCON_NIST800218A_OWASP_LLM_AI_TIERS:
+        tier_filter = ""
+    status_filter = _llm3570_norm(status)
+    if status_filter not in GOVCON_NIST800218A_OWASP_LLM_AI_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _llm3570_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("ai_system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _llm3570_norm(r.get("ai_deployment_tier"))
+        prompt = _llm3570_flag(r.get("prompt_injection_guardrails_and_output_sanitization_active"), 1)
+        provenance = _llm3570_flag(r.get("training_data_provenance_and_model_sbom_signed"), 1)
+        rag = _llm3570_flag(r.get("rag_tenant_acl_isolation_and_pii_dlp_redaction_enforced"), 1)
+        agentic = _llm3570_flag(r.get("agentic_tool_least_privilege_and_human_approval_enforced"), 1)
+        shadow = max(0, _ci_int(r.get("unvetted_shadow_models_or_critical_jailbreaks_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        redteam_date = _lof_date(r.get("last_llm_redteam_and_adversarial_eval_date"))
+        redteam_age = (today - redteam_date).days if redteam_date is not None else None
+        redteam_stale = bool(redteam_date is None
+                             or redteam_age > GOVCON_NIST800218A_OWASP_LLM_AI_REDTEAM_EVAL_MAX_AGE_DAYS)
+        supply_date = _lof_date(r.get("last_model_supply_chain_and_weights_audit_date"))
+        supply_age = (today - supply_date).days if supply_date is not None else None
+        supply_stale = bool(supply_date is None
+                            or supply_age > GOVCON_NIST800218A_OWASP_LLM_AI_SUPPLY_CHAIN_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "prompt_injection_guardrails_and_output_sanitization_missing": bool(prompt == 0),
+            "training_data_provenance_and_model_sbom_unsigned": bool(provenance == 0),
+            "rag_tenant_acl_isolation_and_pii_dlp_redaction_missing": bool(rag == 0),
+            "agentic_tool_least_privilege_and_human_approval_missing": bool(agentic == 0),
+            "unvetted_shadow_models_or_critical_jailbreaks_present": bool(shadow > 0),
+            "stale_llm_redteam_and_adversarial_eval": redteam_stale,
+            "stale_model_supply_chain_and_weights_audit": supply_stale,
+            "invalid_ai_deployment_tier": bool(tier not in GOVCON_NIST800218A_OWASP_LLM_AI_TIERS),
+        }
+        nc_keys = (
+            "prompt_injection_guardrails_and_output_sanitization_missing",
+            "training_data_provenance_and_model_sbom_unsigned",
+            "rag_tenant_acl_isolation_and_pii_dlp_redaction_missing",
+            "agentic_tool_least_privilege_and_human_approval_missing",
+            "unvetted_shadow_models_or_critical_jailbreaks_present",
+        )
+        ar_keys = ("stale_llm_redteam_and_adversarial_eval", "stale_model_supply_chain_and_weights_audit",
+                   "invalid_ai_deployment_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "AI-01": "fail" if flags["prompt_injection_guardrails_and_output_sanitization_missing"] else "pass",
+            "AI-02": "fail" if flags["training_data_provenance_and_model_sbom_unsigned"] else "pass",
+            "AI-03": "fail" if flags["rag_tenant_acl_isolation_and_pii_dlp_redaction_missing"] else "pass",
+            "AI-04": "fail" if flags["agentic_tool_least_privilege_and_human_approval_missing"] else "pass",
+            "AI-05": "fail" if flags["unvetted_shadow_models_or_critical_jailbreaks_present"] else "pass",
+            "AI-06": ("at_risk" if (flags["stale_llm_redteam_and_adversarial_eval"]
+                                     or flags["stale_model_supply_chain_and_weights_audit"]
+                                     or flags["invalid_ai_deployment_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "ai_system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["prompt_injection_guardrails_and_output_sanitization_missing"]:
+            add_finding("prompt_injection_guardrails_and_output_sanitization_missing", "high", "AI-01",
+                        f"{label}: prompt-injection defense, system-prompt isolation and structured output encoding/sanitization are not active",
+                        "OWASP LLM Top 10 LLM01 & LLM02",
+                        "Enable prompt-injection defense, isolate the system prompt and encode/sanitize structured model output")
+        if flags["training_data_provenance_and_model_sbom_unsigned"]:
+            add_finding("training_data_provenance_and_model_sbom_unsigned", "high", "AI-02",
+                        f"{label}: signed model weights/safetensors, training-corpus provenance and AI-BOM verification are not signed",
+                        "NIST SP 800-218A PW.3 & PS.3",
+                        "Sign model weights/safetensors, record training-corpus provenance and verify the AI-BOM")
+        if flags["rag_tenant_acl_isolation_and_pii_dlp_redaction_missing"]:
+            add_finding("rag_tenant_acl_isolation_and_pii_dlp_redaction_missing", "high", "AI-03",
+                        f"{label}: vector-store per-tenant ACL isolation and PII/CUI prompt/response DLP redaction are not enforced",
+                        "OWASP LLM Top 10 LLM06",
+                        "Enforce vector-store per-tenant ACL isolation and PII/CUI prompt/response DLP redaction")
+        if flags["agentic_tool_least_privilege_and_human_approval_missing"]:
+            add_finding("agentic_tool_least_privilege_and_human_approval_missing", "high", "AI-04",
+                        f"{label}: least-privilege agentic tool sandboxing and human-in-the-loop approval for consequential actions are not enforced",
+                        "OWASP LLM Top 10 LLM07 & LLM08",
+                        "Sandbox agentic tools with least privilege and require human-in-the-loop approval for consequential actions")
+        if flags["unvetted_shadow_models_or_critical_jailbreaks_present"]:
+            add_finding("unvetted_shadow_models_or_critical_jailbreaks_present", "high", "AI-05",
+                        f"{label}: {shadow} unapproved shadow LLM endpoint(s) or unresolved critical jailbreak/data-exfil finding(s)",
+                        "OWASP LLM Top 10 LLM03 & LLM05",
+                        "Retire every unapproved shadow LLM endpoint and close every unresolved critical jailbreak/data-exfil finding")
+        if flags["stale_llm_redteam_and_adversarial_eval"]:
+            detail = "has no recorded date" if redteam_age is None else f"was {redteam_age} days ago"
+            add_finding("stale_llm_redteam_and_adversarial_eval", "medium", "AI-06",
+                        f"{label}: last quarterly NIST SP 800-218A adversarial red-team and prompt-injection benchmark {detail} (limit 90 days)",
+                        "NIST SP 800-218A Periodic Review",
+                        "Run and record the NIST SP 800-218A adversarial red-team and prompt-injection benchmark at least every 90 days")
+        if flags["stale_model_supply_chain_and_weights_audit"]:
+            detail = "has no recorded date" if supply_age is None else f"was {supply_age} days ago"
+            add_finding("stale_model_supply_chain_and_weights_audit", "medium", "AI-06",
+                        f"{label}: last semi-annual AI-BOM, weights-signing and RAG corpus poisoning review {detail} (limit 180 days)",
+                        "NIST SP 800-218A PW.3 & PS.3",
+                        "Complete and record the AI-BOM, weights-signing and RAG corpus poisoning review at least every 180 days")
+        if flags["invalid_ai_deployment_tier"]:
+            add_finding("invalid_ai_deployment_tier", "medium", "AI-06",
+                        f"{label}: AI deployment tier is missing or not a recognized AI deployment tier",
+                        "NIST SP 800-218A Periodic Review",
+                        "Set the AI deployment tier to fedramp_high_rag_copilot, airgapped_defense_llm_enclave, "
+                        "enterprise_agentic_tool_runtime, customer_facing_llm_gateway or fine_tuned_domain_model_pipeline")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "ai_system_name": name,
+            "ai_deployment_tier": tier,
+            "contract_value_usd": value,
+            "prompt_injection_guardrails_and_output_sanitization_active": prompt,
+            "training_data_provenance_and_model_sbom_signed": provenance,
+            "rag_tenant_acl_isolation_and_pii_dlp_redaction_enforced": rag,
+            "agentic_tool_least_privilege_and_human_approval_enforced": agentic,
+            "unvetted_shadow_models_or_critical_jailbreaks_count": shadow,
+            "last_llm_redteam_and_adversarial_eval_date": r.get("last_llm_redteam_and_adversarial_eval_date"),
+            "llm_redteam_and_adversarial_eval_age_days": redteam_age,
+            "last_model_supply_chain_and_weights_audit_date": r.get("last_model_supply_chain_and_weights_audit_date"),
+            "model_supply_chain_and_weights_audit_age_days": supply_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["ai_deployment_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800218A_OWASP_LLM_AI_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800218A_OWASP_LLM_AI_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"ai_deployment_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800218A_OWASP_LLM_AI_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800218a_owasp_llm_ai_markdown(report: dict) -> str:
+    """Render the NIST SP 800-218A and OWASP Top 10 for LLM Applications enterprise AI/model security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-218A & OWASP Top 10 for LLM Applications Enterprise AI/Model Security Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | AI system | AI deployment tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('ai_system_name')} | {x.get('ai_deployment_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800218a-owasp-llm-ai-audit")
+def api_contracts_govcon_nist800218a_owasp_llm_ai_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800218a_owasp_llm_ai_audit(
+        None, org_id, ai_deployment_tier=p.get("ai_deployment_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800218a_owasp_llm_ai_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800218a-owasp-llm-ai-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v35.80 GovCon / Enterprise DoD 8140 and NIST SP 800-181 (NICE) cyber workforce qualification and privileged-access readiness auditor ----------------
+GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_TABLE = "k_govcon_dod8140_nist800181_cyber_workforce_audits"
+
+
+GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_dod8140_nist800181_cyber_workforce_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    workforce_program_name TEXT,
+    dcwf_workrole_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    dod8140_workrole_qualification_and_baseline_met INTEGER DEFAULT 1,
+    privileged_user_agreement_and_annual_role_training_current INTEGER DEFAULT 1,
+    hands_on_range_skills_validation_and_ce_hours_tracked INTEGER DEFAULT 1,
+    insider_threat_and_phishing_simulation_program_active INTEGER DEFAULT 1,
+    unqualified_privileged_personnel_count INTEGER NOT NULL DEFAULT 0,
+    last_dcwf_roster_and_qualification_audit_date TEXT,
+    last_tabletop_and_cyber_range_exercise_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_dod8140_nist800181_cyber_workforce_audits_org_key
+    ON k_govcon_dod8140_nist800181_cyber_workforce_audits (org_id, record_code);
+"""
+
+
+GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_TIERS = (
+    "cyber_defense_analyst_cssp", "privileged_sysadmin_iam_ops", "cloud_sec_architect_engineering",
+    "issm_isso_risk_governance", "redteam_exploit_dev_specialist",
+)
+
+
+GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_ROSTER_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_TABLETOP_EXERCISE_MAX_AGE_DAYS = 180
+
+
+GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_CONTROLS = (
+    ("CW-01", "DCWF Work-Role Coding & Baseline Credential/Education/Foundational Qualification Met",
+     "DoD 8140.03M"),
+    ("CW-02", "Signed Privileged-User Agreement & Annual Role-Specific Cyber Training Current",
+     "NIST SP 800-53 AT-3 & PS-6"),
+    ("CW-03", "Hands-On Cyber-Range Skills Assessment & 20-Hour Annual Continuous-Learning Tracking",
+     "DoD 8140 Continuous Learning & NICE TKS"),
+    ("CW-04", "Insider-Threat Awareness & Recurring Phishing-Simulation Resilience Program Active",
+     "NIST SP 800-53 AT-2(2)"),
+    ("CW-05", "No Privileged-Access Accounts Held by Personnel with Expired or Missing DoD 8140 Work-Role Qualifications",
+     "DoD 8140.03 & NIST SP 800-181"),
+    ("CW-06", "Quarterly DCWF Work-Role Roster & Privileged-Access Qualification Audit & Semi-Annual NICE Role-Based "
+     "Incident Tabletop & Cyber-Range Readiness Exercise",
+     "NIST SP 800-181 Periodic Review"),
+)
+
+GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_CLAUSE_REFS = [
+    "DoD 8140.03M",
+    "NIST SP 800-53 AT-3 & PS-6",
+    "DoD 8140 Continuous Learning & NICE TKS",
+    "NIST SP 800-53 AT-2(2)",
+    "DoD 8140.03 & NIST SP 800-181",
+    "NIST SP 800-181 Periodic Review",
+]
+
+
+def ensure_govcon_dod8140_nist800181_cyber_workforce_audits_table() -> None:
+    """Create k_govcon_dod8140_nist800181_cyber_workforce_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cwf3580_norm(v) -> str:
+    """Normalize spellings (Cyber-Defense-Analyst-CSSP, Privileged Sysadmin IAM Ops, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _cwf3580_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _cwf3580_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _cwf3580_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, workforce_program_name, dcwf_workrole_tier, "
+        "contract_value_usd, dod8140_workrole_qualification_and_baseline_met, "
+        "privileged_user_agreement_and_annual_role_training_current, hands_on_range_skills_validation_and_ce_hours_tracked, "
+        "insider_threat_and_phishing_simulation_program_active, unqualified_privileged_personnel_count, "
+        "last_dcwf_roster_and_qualification_audit_date, last_tabletop_and_cyber_range_exercise_date, notes, updated_at "
+        "FROM k_govcon_dod8140_nist800181_cyber_workforce_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_dod8140_nist800181_cyber_workforce_audit(s, org_id, *, dcwf_workrole_tier=None, status=None,
+                                                          as_of=None) -> dict:
+    """Audit GovCon and enterprise cyber workforce programs
+    across cyber defense analyst cssp, privileged sysadmin iam ops, cloud sec architect engineering,
+    issm isso risk governance and redteam exploit dev specialist DCWF work-role tiers for DoD 8140
+    and NIST SP 800-181 (NICE) cyber workforce qualification and privileged-access readiness
+    (public framework IDs and clause references only):
+    CW-01 DCWF work-role coding and baseline credential/education/foundational qualification met;
+    CW-02 signed privileged-user agreement and annual role-specific cyber training current;
+    CW-03 hands-on cyber-range skills assessment and 20-hour annual continuous-learning tracking;
+    CW-04 insider-threat awareness and recurring phishing-simulation resilience program active;
+    CW-05 no privileged-access accounts held by personnel with expired or missing DoD 8140 work-role qualifications;
+    CW-06 quarterly DCWF work-role roster and privileged-access qualification audit and semi-annual NICE role-based
+    incident tabletop and cyber-range readiness exercise.
+
+    Non-compliant: DCWF work-role qualification and baseline missing, privileged-user agreement and annual
+    role-specific training missing, hands-on range skills validation and continuous-learning hours missing,
+    insider-threat and phishing-simulation program missing, or one or more unqualified privileged personnel.
+    At risk: last quarterly DCWF roster and qualification audit missing or more than 90 days old, last semi-annual
+    tabletop and cyber-range exercise missing or more than 180 days old, or a DCWF work-role tier outside
+    cyber_defense_analyst_cssp/privileged_sysadmin_iam_ops/cloud_sec_architect_engineering/
+    issm_isso_risk_governance/redteam_exploit_dev_specialist.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _cwf3580_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _cwf3580_norm(dcwf_workrole_tier)
+    if tier_filter not in GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_TIERS:
+        tier_filter = ""
+    status_filter = _cwf3580_norm(status)
+    if status_filter not in GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _cwf3580_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("workforce_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _cwf3580_norm(r.get("dcwf_workrole_tier"))
+        baseline = _cwf3580_flag(r.get("dod8140_workrole_qualification_and_baseline_met"), 1)
+        agreement = _cwf3580_flag(r.get("privileged_user_agreement_and_annual_role_training_current"), 1)
+        hands_on = _cwf3580_flag(r.get("hands_on_range_skills_validation_and_ce_hours_tracked"), 1)
+        insider = _cwf3580_flag(r.get("insider_threat_and_phishing_simulation_program_active"), 1)
+        unqualified = max(0, _ci_int(r.get("unqualified_privileged_personnel_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        roster_date = _lof_date(r.get("last_dcwf_roster_and_qualification_audit_date"))
+        roster_age = (today - roster_date).days if roster_date is not None else None
+        roster_stale = bool(roster_date is None
+                            or roster_age > GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_ROSTER_AUDIT_MAX_AGE_DAYS)
+        tabletop_date = _lof_date(r.get("last_tabletop_and_cyber_range_exercise_date"))
+        tabletop_age = (today - tabletop_date).days if tabletop_date is not None else None
+        tabletop_stale = bool(tabletop_date is None
+                              or tabletop_age > GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_TABLETOP_EXERCISE_MAX_AGE_DAYS)
+
+        flags = {
+            "dod8140_workrole_qualification_and_baseline_missing": bool(baseline == 0),
+            "privileged_user_agreement_and_annual_role_training_missing": bool(agreement == 0),
+            "hands_on_range_skills_validation_and_ce_hours_missing": bool(hands_on == 0),
+            "insider_threat_and_phishing_simulation_program_missing": bool(insider == 0),
+            "unqualified_privileged_personnel_present": bool(unqualified > 0),
+            "stale_dcwf_roster_and_qualification_audit": roster_stale,
+            "stale_tabletop_and_cyber_range_exercise": tabletop_stale,
+            "invalid_dcwf_workrole_tier": bool(tier not in GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_TIERS),
+        }
+        nc_keys = (
+            "dod8140_workrole_qualification_and_baseline_missing",
+            "privileged_user_agreement_and_annual_role_training_missing",
+            "hands_on_range_skills_validation_and_ce_hours_missing",
+            "insider_threat_and_phishing_simulation_program_missing",
+            "unqualified_privileged_personnel_present",
+        )
+        ar_keys = ("stale_dcwf_roster_and_qualification_audit", "stale_tabletop_and_cyber_range_exercise",
+                   "invalid_dcwf_workrole_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CW-01": "fail" if flags["dod8140_workrole_qualification_and_baseline_missing"] else "pass",
+            "CW-02": "fail" if flags["privileged_user_agreement_and_annual_role_training_missing"] else "pass",
+            "CW-03": "fail" if flags["hands_on_range_skills_validation_and_ce_hours_missing"] else "pass",
+            "CW-04": "fail" if flags["insider_threat_and_phishing_simulation_program_missing"] else "pass",
+            "CW-05": "fail" if flags["unqualified_privileged_personnel_present"] else "pass",
+            "CW-06": ("at_risk" if (flags["stale_dcwf_roster_and_qualification_audit"]
+                                     or flags["stale_tabletop_and_cyber_range_exercise"]
+                                     or flags["invalid_dcwf_workrole_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "workforce_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["dod8140_workrole_qualification_and_baseline_missing"]:
+            add_finding("dod8140_workrole_qualification_and_baseline_missing", "high", "CW-01",
+                        f"{label}: DCWF work-role coding and baseline credential/education/foundational qualification are not met",
+                        "DoD 8140.03M",
+                        "Code every cyber position to its DCWF work role and record the baseline credential, education or foundational qualification")
+        if flags["privileged_user_agreement_and_annual_role_training_missing"]:
+            add_finding("privileged_user_agreement_and_annual_role_training_missing", "high", "CW-02",
+                        f"{label}: signed privileged-user agreement and annual role-specific cyber training are not current",
+                        "NIST SP 800-53 AT-3 & PS-6",
+                        "Collect signed privileged-user agreements and complete annual role-specific cyber training")
+        if flags["hands_on_range_skills_validation_and_ce_hours_missing"]:
+            add_finding("hands_on_range_skills_validation_and_ce_hours_missing", "high", "CW-03",
+                        f"{label}: hands-on cyber-range skills assessment and 20-hour annual continuous-learning tracking are not in place",
+                        "DoD 8140 Continuous Learning & NICE TKS",
+                        "Run hands-on cyber-range skills assessments and track the 20-hour annual continuous-learning requirement")
+        if flags["insider_threat_and_phishing_simulation_program_missing"]:
+            add_finding("insider_threat_and_phishing_simulation_program_missing", "high", "CW-04",
+                        f"{label}: insider-threat awareness and recurring phishing-simulation resilience program are not active",
+                        "NIST SP 800-53 AT-2(2)",
+                        "Activate insider-threat awareness and a recurring phishing-simulation resilience program")
+        if flags["unqualified_privileged_personnel_present"]:
+            add_finding("unqualified_privileged_personnel_present", "high", "CW-05",
+                        f"{label}: {unqualified} privileged-access account(s) held by personnel with expired or missing DoD 8140 work-role qualifications",
+                        "DoD 8140.03 & NIST SP 800-181",
+                        "Suspend or requalify every privileged-access account held by personnel with expired or missing DoD 8140 work-role qualifications")
+        if flags["stale_dcwf_roster_and_qualification_audit"]:
+            detail = "has no recorded date" if roster_age is None else f"was {roster_age} days ago"
+            add_finding("stale_dcwf_roster_and_qualification_audit", "medium", "CW-06",
+                        f"{label}: last quarterly DCWF work-role roster and privileged-access qualification audit {detail} (limit 90 days)",
+                        "NIST SP 800-181 Periodic Review",
+                        "Complete and record the DCWF work-role roster and privileged-access qualification audit at least every 90 days")
+        if flags["stale_tabletop_and_cyber_range_exercise"]:
+            detail = "has no recorded date" if tabletop_age is None else f"was {tabletop_age} days ago"
+            add_finding("stale_tabletop_and_cyber_range_exercise", "medium", "CW-06",
+                        f"{label}: last semi-annual NICE role-based incident tabletop and cyber-range readiness exercise {detail} (limit 180 days)",
+                        "DoD 8140 Continuous Learning & NICE TKS",
+                        "Run and record the NICE role-based incident tabletop and cyber-range readiness exercise at least every 180 days")
+        if flags["invalid_dcwf_workrole_tier"]:
+            add_finding("invalid_dcwf_workrole_tier", "medium", "CW-06",
+                        f"{label}: DCWF work-role tier is missing or not a recognized DCWF work-role tier",
+                        "NIST SP 800-181 Periodic Review",
+                        "Set the DCWF work-role tier to cyber_defense_analyst_cssp, privileged_sysadmin_iam_ops, "
+                        "cloud_sec_architect_engineering, issm_isso_risk_governance or redteam_exploit_dev_specialist")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "workforce_program_name": name,
+            "dcwf_workrole_tier": tier,
+            "contract_value_usd": value,
+            "dod8140_workrole_qualification_and_baseline_met": baseline,
+            "privileged_user_agreement_and_annual_role_training_current": agreement,
+            "hands_on_range_skills_validation_and_ce_hours_tracked": hands_on,
+            "insider_threat_and_phishing_simulation_program_active": insider,
+            "unqualified_privileged_personnel_count": unqualified,
+            "last_dcwf_roster_and_qualification_audit_date": r.get("last_dcwf_roster_and_qualification_audit_date"),
+            "dcwf_roster_and_qualification_audit_age_days": roster_age,
+            "last_tabletop_and_cyber_range_exercise_date": r.get("last_tabletop_and_cyber_range_exercise_date"),
+            "tabletop_and_cyber_range_exercise_age_days": tabletop_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["dcwf_workrole_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"dcwf_workrole_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_DOD8140_NIST800181_CYBER_WORKFORCE_CLAUSE_REFS),
+    }
+
+
+def render_govcon_dod8140_nist800181_cyber_workforce_markdown(report: dict) -> str:
+    """Render the DoD 8140 and NIST SP 800-181 (NICE) cyber workforce qualification and privileged-access readiness audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# DoD 8140 & NIST SP 800-181 (NICE) Cyber Workforce Qualification & Privileged-Access Readiness Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Workforce program | DCWF work-role tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('workforce_program_name')} | {x.get('dcwf_workrole_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-dod8140-nist800181-cyber-workforce-audit")
+def api_contracts_govcon_dod8140_nist800181_cyber_workforce_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_dod8140_nist800181_cyber_workforce_audit(
+        None, org_id, dcwf_workrole_tier=p.get("dcwf_workrole_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_dod8140_nist800181_cyber_workforce_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-dod8140-nist800181-cyber-workforce-audit.md"'},
         )
     return JSONResponse(report)

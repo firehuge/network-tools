@@ -161211,6 +161211,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-dod8140-nist800181-cyber-workforce-audit": {
+      "get": {
+        "description": "Audits k_govcon_dod8140_nist800181_cyber_workforce_audits records from the caller organization for DoD 8140 and NIST SP 800-181 (NICE) cyber workforce qualification and privileged-access readiness across cyber_defense_analyst_cssp, privileged_sysadmin_iam_ops, cloud_sec_architect_engineering, issm_isso_risk_governance and redteam_exploit_dev_specialist DCWF work-role tiers: DCWF work-role coding and baseline credential/education/foundational qualification missing (DoD 8140.03M), signed privileged-user agreement and annual role-specific cyber training missing (NIST SP 800-53 AT-3 & PS-6), hands-on cyber-range skills assessment and 20-hour annual continuous-learning tracking missing (DoD 8140 Continuous Learning & NICE TKS), insider-threat awareness and recurring phishing-simulation resilience program missing (NIST SP 800-53 AT-2(2)), or one or more privileged-access accounts held by personnel with expired or missing DoD 8140 work-role qualifications are non-compliant; last quarterly DCWF work-role roster and privileged-access qualification audit missing or older than 90 days, last semi-annual NICE role-based incident tabletop and cyber-range readiness exercise missing or older than 180 days, or a DCWF work-role tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional dcwf_workrole_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconDod8140Nist800181CyberWorkforceAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise DoD 8140 & NIST SP 800-181 (NICE) Cyber Workforce Qualification & Privileged-Access Readiness Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-eia748-evm-audit": {
       "get": {
         "description": "Audits k_govcon_eia748_evm_programs records from the caller organization for earned value management: CPI or SPI below 0.90 (critical) or below 0.95 (watch), estimate at completion overrun above 10 percent of budget at completion, missing DCMA EVMS system verification on programs with budget at completion of 100M USD or more, integrated baseline review not completed, missed monthly IPMDAR (DI-MGMT-81861) submission, over-target baseline implemented without written Contracting Officer approval, and management reserve below 5 percent (EIA-748, DFARS 252.234-7002, FAR 52.234-4, DoD EVMIG). Optional contract_type (cpaf, cpif, fpif, cpff) and status (compliant, at_risk, non_compliant) filters.",
@@ -164605,6 +164673,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-207 & DoD Zero Trust Reference Architecture v2.0 Enterprise Pillar Maturity Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist800218a-owasp-llm-ai-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800218a_owasp_llm_ai_audits records from the caller organization for NIST SP 800-218A (SSDF for GenAI) and OWASP Top 10 for LLM Applications enterprise AI/model security readiness across fedramp_high_rag_copilot, airgapped_defense_llm_enclave, enterprise_agentic_tool_runtime, customer_facing_llm_gateway and fine_tuned_domain_model_pipeline AI deployment tiers: prompt-injection defense, system-prompt isolation and structured output encoding/sanitization missing (OWASP LLM Top 10 LLM01 & LLM02), signed model weights/safetensors, training-corpus provenance and AI-BOM verification missing (NIST SP 800-218A PW.3 & PS.3, OWASP LLM03 & LLM05), vector-store per-tenant ACL isolation and PII/CUI prompt/response DLP redaction missing (OWASP LLM06), least-privilege agentic tool sandboxing and human-in-the-loop approval for consequential actions missing (OWASP LLM07 & LLM08), or one or more unapproved shadow LLM endpoints or unresolved critical jailbreak/data-exfil findings are non-compliant; last quarterly NIST SP 800-218A adversarial red-team and prompt-injection benchmark missing or older than 90 days, last semi-annual AI-BOM, weights-signing and RAG corpus poisoning review missing or older than 180 days, or an AI deployment tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional ai_deployment_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist800218aOwaspLlmAiAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-218A (SSDF for GenAI) & OWASP Top 10 for LLM Applications Enterprise AI/Model Security Auditor",
         "tags": [
           "Contracts"
         ]
@@ -226116,6 +226252,123 @@
         ]
       }
     },
+    "/api/v1/network/fw-baikal-radicale-cgit-kallithea-dav-scm/audit": {
+      "post": {
+        "operationId": "auditFwBaikalRadicaleCgitKallitheaDavScm",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "deployment_name": {
+                      "description": "Audited platform deployment name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passing firewall controls",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total evaluated firewall controls",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Baikal Radicale CalDAV cgit Kallithea Git-Web FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-bigbluebutton-jitsi-meet-webrtc-classroom/audit": {
       "post": {
         "operationId": "auditFwBigbluebuttonJitsiMeetWebrtcClassroom",
@@ -226345,6 +226598,123 @@
           }
         ],
         "summary": "Audit ChirpStack LoRaWAN ThingsBoard ZoneMinder VMS FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-drupal-joomla-typo3-concretecms-enterprise-cms/audit": {
+      "post": {
+        "operationId": "auditFwDrupalJoomlaTypo3ConcretecmsEnterpriseCms",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "deployment_name": {
+                      "description": "Audited platform deployment name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passing firewall controls",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total evaluated firewall controls",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Drupal Joomla TYPO3 ConcreteCMS Enterprise CMS FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -228008,6 +228378,135 @@
         ]
       }
     },
+    "/api/v1/network/fw-peeringdb-facility-interconnect/audit": {
+      "post": {
+        "operationId": "auditFwPeeringdbFacilityInterconnect",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "city": {
+                      "description": "Facility city",
+                      "type": "string"
+                    },
+                    "country_code": {
+                      "description": "Facility ISO country code",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "facility_id": {
+                      "description": "PeeringDB numeric facility ID",
+                      "type": "integer"
+                    },
+                    "facility_name": {
+                      "description": "Colocation facility display name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "ix_count": {
+                      "description": "Number of IXPs present in facility",
+                      "type": "integer"
+                    },
+                    "net_count": {
+                      "description": "Number of peering networks present in facility",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Live PeeringDB Colocation Facility Interconnect FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-ripe-address-space-usage/audit": {
       "post": {
         "operationId": "auditFwRipeAddressSpaceUsage",
@@ -229229,6 +229728,123 @@
           }
         ],
         "summary": "Audit firewall logging pipelines for RFC 5425 Syslog-over-mTLS, persistent disk-spool buffers, <100ms NTP sync & <15m SIEM silence alerts",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-wekan-planka-kanboard-focalboard-kanban/audit": {
+      "post": {
+        "operationId": "auditFwWekanPlankaKanboardFocalboardKanban",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "deployment_name": {
+                      "description": "Audited platform deployment name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passing firewall controls",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total evaluated firewall controls",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Wekan Planka Kanboard Focalboard Kanban FW Posture",
         "tags": [
           "Firewall"
         ]

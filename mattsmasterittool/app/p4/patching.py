@@ -1826,3 +1826,143 @@ def audit_server_go_modules_proxy_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+_RUBYGEMS_NAME_RE = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+_RUBYGEMS_PRERELEASE_RE = r"(?:^|[.-])(?:alpha|beta|rc|pre|preview|dev)(?:[0-9.-]|$)"
+_RUBYGEMS_MAX_BYTES = 512 * 1024  # 512 KiB bounded read
+
+
+def _parse_rubygem_semver(ver: str) -> tuple[int, int, int]:
+    """Parse a RubyGems version string into a comparable (major, minor, patch) tuple."""
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", str(ver or ""))[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_rubygems_gem_metadata(
+    gem_name: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official RubyGems v1 gem metadata from rubygems.org (zero-key, SSRF-locked, 512 KiB)."""
+    import json as _json
+    import re as _re
+
+    name = str(gem_name or "").strip()
+    if not name or ".." in name or not _re.match(_RUBYGEMS_NAME_RE, name):
+        raise ValueError(f"Invalid RubyGems package name: {gem_name!r}")
+    url = f"https://rubygems.org/api/v1/gems/{name}.json"
+
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-RubyGemsAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _RUBYGEMS_MAX_BYTES + 1]
+        if len(body) > _RUBYGEMS_MAX_BYTES:
+            raise ValueError("RubyGems metadata response exceeded 512 KiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    if not isinstance(payload, dict) or not payload.get("version"):
+        raise ValueError(f"Unexpected RubyGems response for {name!r}")
+    return {
+        "name": str(payload.get("name") or name),
+        "latest_version": str(payload.get("version") or ""),
+        "version_created_at": str(payload.get("version_created_at") or ""),
+        "yanked": bool(payload.get("yanked", False)),
+        "licenses": list(payload.get("licenses") or []),
+        "downloads": int(payload.get("downloads") or 0),
+        "sha": str(payload.get("sha") or ""),
+        "source_url": url,
+    }
+
+
+def audit_server_rubygems_dependencies_drift(
+    deps: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit Ruby/Rails/Chef/Puppet server gem dependencies for yanked, prerelease, and version drift."""
+    import re as _re
+
+    _fetch = fetcher or fetch_rubygems_gem_metadata
+    cache: dict[str, dict] = {}
+    findings: list[dict] = []
+
+    for item in deps or []:
+        host = str(item.get("host") or "unknown-server")
+        gem = str(item.get("gem") or item.get("package") or "").strip()
+        ver = str(item.get("version") or "").strip()
+        if not gem or not ver:
+            continue
+        if gem not in cache:
+            cache[gem] = _fetch(gem)
+        meta = cache[gem]
+        latest = str(meta.get("latest_version") or "")
+        if meta.get("yanked"):
+            findings.append({
+                "severity": "critical",
+                "type": "yanked_rubygem_deployed",
+                "host": host,
+                "gem": gem,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+            continue
+        if "-" in ver or _re.search(_RUBYGEMS_PRERELEASE_RE, ver, _re.IGNORECASE):
+            findings.append({
+                "severity": "high",
+                "type": "prerelease_rubygem_deployed",
+                "host": host,
+                "gem": gem,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+            continue
+        if not latest:
+            continue
+        iv = _parse_rubygem_semver(ver)
+        lv = _parse_rubygem_semver(latest)
+        if iv[0] < lv[0]:
+            findings.append({
+                "severity": "critical",
+                "type": "major_rubygem_version_drift",
+                "host": host,
+                "gem": gem,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+        elif iv < lv:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_rubygem_drift",
+                "host": host,
+                "gem": gem,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.rubygems_drift.v1",
+        "dependencies_audited": len(deps or []),
+        "gems_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 32.4.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon AI and model security auditor:**
+  - Added the NIST SP 800-218A (SSDF for GenAI) and OWASP Top 10 for LLM Applications AI and model security auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon cyber workforce readiness auditor:**
+  - Added the DoD 8140 and NIST SP 800-181 (NICE) cyber workforce qualification and privileged-access readiness auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server RubyGems dependency auditing:**
+  - Added live, keyless official RubyGems v1 auditing of deployed Ruby, Rails, Chef and Puppet server gems, flagging yanked, prerelease and version-drifted gems.
+- **Firewall auditors:**
+  - Added FWV204A-FWV204D: live PeeringDB colocation facility and cross-connect interconnect, Wekan / Planka / Kanboard / Focalboard self-hosted kanban board, Drupal / Joomla / TYPO3 / ConcreteCMS enterprise CMS and admin path, and Baikal / Radicale CalDAV-CardDAV and cgit / Kallithea Git web firewall auditors.
+
 ## 32.3.0-beta.1 (2026-12-27)
 
 ### Highlights
