@@ -7420,6 +7420,145 @@ def v45_sovereign_cisa_cloud_rollups(org_id=None):
     return out
 
 
+
+V46_MILESTONE = "30.9.0-beta.1"
+V46_FRAMEWORKS_ADDED = [
+    "CSA CCM v4.0 and CAIQ v4 multi-cloud vendor assurance and shared-responsibility matrix programs: complete CAIQ v4 questionnaires, current CSA STAR Registry public listings, clear Shared Security Responsibility Matrix ownership with zero unowned control gaps, multi-cloud identity federation, customer key-management and tenant boundary isolation, supply-chain and fourth-party sub-processor risk registers with contractual breach-notice SLAs, cloud logging and telemetry export, joint incident-response runbooks and annual CCM v4.0 independent re-assessment cadence",
+    "CIS Critical Security Controls v8.1 (IG1 / IG2 / IG3) and NIST CSF 2.0 enterprise implementation programs: NIST CSF 2.0 Govern organizational cyber-risk strategy and supply-chain policy alignment, IG1 foundational cyber-hygiene safeguards, IG2 continuous vulnerability management, audit-log collection and network defense hardening, IG3 application security, penetration testing and incident-response automation, current-vs-target organizational profile gap remediation with executive board scorecards and semi-annual CIS v8.1 control-maturity scoring",
+    "FIPS 140-3 CMVP cryptographic-module validation and PKI / X.509 short-lived certificate lifecycle programs: active CMVP certificate verification with zero historical or sunset FIPS 140-2 modules, CA/B Forum 47-day short-lived public TLS certificates with automated ACME renewal, HSM FIPS 140-3 Level 3 root and issuing CA key custody with dual-control key ceremonies, certificate transparency monitoring, fresh OCSP / CRL revocation, TLS 1.3 / mTLS minimum-cipher enforcement and quarterly CMVP cryptographic-inventory reconciliation",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V46_TABLES = {
+    "csa_ccm_v4_caiq_vendor": "k_govcon_csa_ccm_v4_caiq_vendor_audits",
+    "cis_v81_nist_csf20": "k_govcon_cis_v81_nist_csf20_audits",
+    "fips1403_cmvp_pki_lifecycle": "k_govcon_fips1403_cmvp_pki_lifecycle_audits",
+}
+V46_BUILDERS = {
+    "csa_ccm_v4_caiq_vendor": "build_govcon_csa_ccm_v4_caiq_vendor_audit",
+    "cis_v81_nist_csf20": "build_govcon_cis_v81_nist_csf20_audit",
+    "fips1403_cmvp_pki_lifecycle": "build_govcon_fips1403_cmvp_pki_lifecycle_audit",
+}
+V46_AUDIT_ENDPOINTS = {
+    "csa_ccm_v4_caiq_vendor": "/api/v1/contracts/govcon-csa-ccm-v4-caiq-vendor-audit",
+    "cis_v81_nist_csf20": "/api/v1/contracts/govcon-cis-v81-nist-csf20-audit",
+    "fips1403_cmvp_pki_lifecycle": "/api/v1/contracts/govcon-fips1403-cmvp-pki-lifecycle-audit",
+}
+# (output key, summary key, kind) per register. The v3290-v3310 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V46_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V46_CONTROL_PREFIXES = {
+    "csa_ccm_v4_caiq_vendor": "CCM-",
+    "cis_v81_nist_csf20": "CIS-",
+    "fips1403_cmvp_pki_lifecycle": "PKI-",
+}
+
+
+def _v46_summary(group, org):
+    """Return the auditor summary for one v46 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V46_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V46_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v46_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v46_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v46_ccm_cis_fips_rollups(org_id=None):
+    """Live 30.9.0-beta.1 rollups for the caller's organization: CSA CCM v4.0 / CAIQ v4 multi-cloud vendor assurance and shared-responsibility matrix programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; CIS Critical Security Controls v8.1 (IG1 / IG2 / IG3) and NIST CSF 2.0 enterprise implementation programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and FIPS 140-3 CMVP cryptographic-module validation and PKI / X.509 short-lived certificate lifecycle programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v46_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V46_MILESTONE,
+        "cert_pack_tier": "v46",
+    }
+    blocks = {}
+    for group in V46_TABLES:
+        summ = _v46_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V46_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3290-v3310 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v46_control_counts(summ, V46_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V46_TABLES[group]))
+        block["audit_endpoint"] = V46_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V46_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V46_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v46_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V46_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V46_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V46_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V46_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v46_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V46_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V46_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -7478,6 +7617,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v43 = v43_soc1_nrc_fcc_rollups(org_id)
     v44 = v44_sec_naic_iso_rollups(org_id)
     v45 = v45_sovereign_cisa_cloud_rollups(org_id)
+    v46 = v46_ccm_cis_fips_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -7559,6 +7699,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v43_milestone": V43_MILESTONE,
         "v44_milestone": V44_MILESTONE,
         "v45_milestone": V45_MILESTONE,
+        "v46_milestone": V46_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -7632,6 +7773,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v43_soc1_nrc_fcc_rollups": v43,
         "v44_sec_naic_iso_rollups": v44,
         "v45_sovereign_cisa_cloud_rollups": v45,
+        "v46_ccm_cis_fips_rollups": v46,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

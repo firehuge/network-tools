@@ -1213,3 +1213,115 @@ def audit_server_openjdk_lts_currency(
         "grade": grade,
         "findings": findings,
     }
+POSTGRESQL_VERSIONS_URL = "https://www.postgresql.org/versions.json"
+_PG_MAX_BYTES = 256 * 1024
+
+
+def fetch_postgresql_official_versions(*, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official PostgreSQL release support & minor-patch currency metadata (zero-key, SSRF-locked, 256 KiB)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(POSTGRESQL_VERSIONS_URL)
+        rows = raw if isinstance(raw, list) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            POSTGRESQL_VERSIONS_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-PostgreSQLAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _PG_MAX_BYTES + 1]
+        if len(body) > _PG_MAX_BYTES:
+            raise ValueError("PostgreSQL versions.json response exceeded 256 KiB safety limit")
+        rows = _json.loads(body.decode("utf-8"))
+
+    by_major = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        maj = str(row.get("major") or "").strip()
+        if not maj:
+            continue
+        by_major[maj] = {
+            "major": maj,
+            "supported": bool(row.get("supported")),
+            "current": bool(row.get("current")),
+            "latest_minor": str(row.get("latestMinor") or ""),
+            "eol_date": str(row.get("eolDate") or ""),
+        }
+    supported_majors = sorted(
+        (m for m, info in by_major.items() if info["supported"]),
+        key=lambda x: [int(p) if p.isdigit() else 0 for p in x.split(".")],
+        reverse=True,
+    )
+    return {
+        "source_url": POSTGRESQL_VERSIONS_URL,
+        "by_major": by_major,
+        "supported_majors": supported_majors,
+    }
+
+
+def audit_postgresql_server_fleet_currency(
+    pg_hosts: list[dict],
+    *,
+    http_get=None,
+) -> dict:
+    """Audit enterprise PostgreSQL database servers against live postgresql.org support & minor-patch currency."""
+    pg = fetch_postgresql_official_versions(http_get=http_get)
+    by_major = pg["by_major"]
+    findings = []
+
+    for row in pg_hosts or []:
+        host = str(row.get("host") or "")
+        raw_ver = str(row.get("pg_version") or "").strip()
+        parts = raw_ver.split(".")
+        maj = parts[0] if parts and parts[0].isdigit() and int(parts[0]) >= 10 else (
+            f"{parts[0]}.{parts[1]}" if len(parts) >= 2 else raw_ver
+        )
+        installed_minor = parts[1] if (parts and parts[0].isdigit() and int(parts[0]) >= 10 and len(parts) >= 2) else (
+            parts[2] if len(parts) >= 3 else ""
+        )
+        info = by_major.get(maj)
+        if not info:
+            findings.append({
+                "severity": "high",
+                "type": "unknown_postgresql_major",
+                "host": host,
+                "pg_version": raw_ver,
+            })
+            continue
+        if not info["supported"]:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_postgresql_major",
+                "host": host,
+                "major": maj,
+                "pg_version": raw_ver,
+                "eol_date": info["eol_date"],
+            })
+        elif installed_minor and info["latest_minor"].isdigit() and installed_minor.isdigit():
+            if int(installed_minor) < int(info["latest_minor"]):
+                findings.append({
+                    "severity": "high",
+                    "type": "outdated_postgresql_minor_patch",
+                    "host": host,
+                    "major": maj,
+                    "installed_version": raw_ver,
+                    "latest_version": f"{maj}.{info['latest_minor']}",
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    score = max(0, 100 - crit * 30 - high * 15)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.postgresql_currency.v1",
+        "supported_majors": pg["supported_majors"],
+        "hosts_audited": len(pg_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 31.1.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon cryptographic module and PKI lifecycle compliance:**
+  - Added the FIPS 140-3 / CMVP Cryptographic-Module and PKI / X.509 Short-Lived Certificate Lifecycle Governance auditor, and registered its table in the combined landmark GovCon rollup.
+  - Added Executive Certification Pack v46 rolling up CSA CCM v4.0 / CAIQ v4, CIS Controls v8.1 / NIST CSF 2.0, and FIPS 140-3 CMVP / PKI short-lived certificate lifecycle records alongside refreshed buyer and backlog docs.
+- **Server PostgreSQL release and minor-patch currency:**
+  - Added live, keyless official PostgreSQL support-window and minor security-patch currency auditing against postgresql.org, flagging end-of-life major releases and outdated minor patches across database server fleets.
+- **Firewall auditors:**
+  - Added FWV191A-FWV191D: live RIPE Stat RIS-Prefixes origination and stub-AS transit-leak, DocuSeal / OpenSign / SignWell / Bento-PDF eSignature, Shlink / YOURLS / Kutt / Dub URL-shortener, and Pretix / Alf.io / Mobilizon / Hi.Events event-ticketing firewall auditors.
+
 ## 31.0.0-beta.1 (2026-12-27)
 
 ### Highlights

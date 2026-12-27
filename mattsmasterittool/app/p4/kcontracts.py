@@ -706,6 +706,7 @@ def migrate():
         ensure_govcon_iso27017_27018_ceplus_cloud_audits_table()
         ensure_govcon_csa_ccm_v4_caiq_vendor_audits_table()
         ensure_govcon_cis_v81_nist_csf20_audits_table()
+        ensure_govcon_fips1403_cmvp_pki_lifecycle_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -72952,3 +72953,426 @@ def api_contracts_govcon_cis_v81_nist_csf20_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_cis_v81_nist_csf20_audit(
         org_id=org_id, implementation_group=p.get("implementation_group") or "", status=p.get("status") or ""))
+
+
+# ---------------- v33.10 GovCon FIPS 140-3 / CMVP cryptographic-module validation and PKI / X.509 short-lived certificate lifecycle governance auditor ----------------
+GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_TABLE = "k_govcon_fips1403_cmvp_pki_lifecycle_audits"
+
+
+GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_fips1403_cmvp_pki_lifecycle_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    crypto_tier TEXT NOT NULL,
+    pki_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    fips1403_active_cmvp_cert_check_current INTEGER DEFAULT 1,
+    zero_sunset_fips1402_modules_current INTEGER DEFAULT 1,
+    cab_forum_47day_public_tls_current INTEGER DEFAULT 1,
+    acme_rfc8555_renewal_enforcement_current INTEGER DEFAULT 1,
+    hsm_l3_root_issuing_ca_key_custody_current INTEGER DEFAULT 1,
+    dual_control_key_ceremony_trail_current INTEGER DEFAULT 1,
+    ct_monitoring_ocsp_crl_freshness_current INTEGER DEFAULT 1,
+    zero_unmanaged_wildcard_self_signed_current INTEGER DEFAULT 1,
+    tls13_mtls_minimum_cipher_enforcement_current INTEGER DEFAULT 1,
+    expiry_alerting_14day_floor_current INTEGER DEFAULT 1,
+    quarterly_cmvp_inventory_reconciliation_current INTEGER DEFAULT 1,
+    annual_root_ca_key_ceremony_audit_current INTEGER DEFAULT 1,
+    expired_or_unvalidated_modules INTEGER NOT NULL DEFAULT 0,
+    certs_over_47day_limit INTEGER NOT NULL DEFAULT 0,
+    last_cmvp_inventory_date TEXT,
+    last_ca_key_ceremony_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_fips1403_cmvp_pki_lifecycle_audits_org_key
+    ON k_govcon_fips1403_cmvp_pki_lifecycle_audits (org_id, program_code);
+"""
+
+
+GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_TIERS = (
+    "fips1403_l3_hsm_root_ca", "fips1403_l1_kernel_tls", "acme_47day_public_pki",
+    "internal_mtls_mesh_pki", "gov_cnsa2_hybrid_pki",
+)
+
+
+GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_INVENTORY_MAX_AGE_DAYS = 90
+
+
+GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_CEREMONY_MAX_AGE_DAYS = 365
+
+
+GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_CONTROLS = (
+    ("PKI-01", "FIPS 140-3 Active CMVP Certificate Verification & Zero Historical / Sunset FIPS 140-2 Modules in Production", "FIPS 140-3 / NIST CMVP"),
+    ("PKI-02", "CA/B Forum 47-Day Short-Lived Public TLS Certificate Compliance & Automated ACME (RFC 8555) Renewal Enforcement", "CA/B Forum SC-081 47-Day Max Validity"),
+    ("PKI-03", "Hardware Security Module (HSM FIPS 140-3 Level 3) Root / Issuing CA Key Custody & Dual-Control Key-Ceremony Audit Trail", "FIPS 140-3 Level 3 / NIST SP 800-57"),
+    ("PKI-04", "Certificate Transparency (CT) Monitoring, Automated OCSP / CRL Revocation Freshness & Zero Unmanaged Wildcard / Self-Signed Production Certs", "NIST SP 800-57"),
+    ("PKI-05", "TLS 1.3 / mTLS Minimum-Cipher Enforcement (Zero SHA-1, RSA-1024, 3DES, TLS 1.0/1.1) & Automated Expiry Alerting (<= 14 Day Floor)", "CNSA 2.0"),
+    ("PKI-06", "Quarterly CMVP Cryptographic-Inventory Reconciliation & Annual Root-CA Key-Ceremony Independent Audit Cadence", "NIST CMVP / NIST SP 800-57"),
+)
+
+
+GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_CLAUSE_REFS = [
+    "FIPS 140-3 / NIST CMVP", "CA/B Forum SC-081 47-Day Max Validity", "FIPS 140-3 Level 3 / NIST SP 800-57",
+    "NIST SP 800-57", "CNSA 2.0", "NIST CMVP / NIST SP 800-57",
+]
+
+
+def ensure_govcon_fips1403_cmvp_pki_lifecycle_audits_table() -> None:
+    """Create k_govcon_fips1403_cmvp_pki_lifecycle_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pki3310_norm(v) -> str:
+    """Normalize spellings (FIPS1403 L3 HSM Root CA, acme-47day-public-pki, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pki3310_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_fips1403_cmvp_pki_lifecycle_audit(org_id=None, crypto_tier: str = "", status: str = "") -> dict:
+    """Audit FIPS 140-3 Level 3 HSM root CA, FIPS 140-3 Level 1 kernel TLS,
+    ACME 47-day public PKI, internal mTLS mesh PKI and government CNSA 2.0
+    hybrid PKI programs for FIPS 140-3 / NIST CMVP cryptographic-module
+    validation and PKI / X.509 short-lived certificate lifecycle governance
+    (public framework IDs and crosswalks only):
+    PKI-01 FIPS 140-3 active CMVP certificate verification and zero historical
+    or sunset FIPS 140-2 modules in production, with zero expired or
+    unvalidated modules; PKI-02 CA/B Forum 47-day short-lived public TLS
+    certificate compliance, with zero certs over the 47-day limit, and
+    automated ACME (RFC 8555) renewal enforcement; PKI-03 hardware security
+    module (HSM FIPS 140-3 Level 3) root / issuing CA key custody and
+    dual-control key-ceremony audit trail; PKI-04 certificate transparency
+    (CT) monitoring, automated OCSP / CRL revocation freshness and zero
+    unmanaged wildcard / self-signed production certs; PKI-05 TLS 1.3 / mTLS
+    minimum-cipher enforcement (zero SHA-1, RSA-1024, 3DES, TLS 1.0/1.1) and
+    automated expiry alerting (14 day floor or less); PKI-06 quarterly CMVP
+    cryptographic-inventory reconciliation and annual root-CA key-ceremony
+    independent audit cadence.
+
+    Non-compliant: any PKI-01..PKI-06 control flag failing, expired or
+    unvalidated modules, or certs over the 47-day limit.
+    At risk: last CMVP inventory missing or more than 90 days old, last CA
+    key-ceremony audit missing or more than 365 days old, or a crypto tier
+    outside fips1403_l3_hsm_root_ca/fips1403_l1_kernel_tls/
+    acme_47day_public_pki/internal_mtls_mesh_pki/gov_cnsa2_hybrid_pki.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _pki3310_norm(crypto_tier)
+    if tier_filter not in GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_TIERS:
+        tier_filter = ""
+    status_filter = _pki3310_norm(status)
+    if status_filter not in GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, crypto_tier, "
+            "pki_lead, contract_value_usd, fips1403_active_cmvp_cert_check_current, "
+            "zero_sunset_fips1402_modules_current, cab_forum_47day_public_tls_current, "
+            "acme_rfc8555_renewal_enforcement_current, hsm_l3_root_issuing_ca_key_custody_current, "
+            "dual_control_key_ceremony_trail_current, ct_monitoring_ocsp_crl_freshness_current, "
+            "zero_unmanaged_wildcard_self_signed_current, tls13_mtls_minimum_cipher_enforcement_current, "
+            "expiry_alerting_14day_floor_current, quarterly_cmvp_inventory_reconciliation_current, "
+            "annual_root_ca_key_ceremony_audit_current, expired_or_unvalidated_modules, "
+            "certs_over_47day_limit, last_cmvp_inventory_date, last_ca_key_ceremony_audit_date, "
+            "notes, updated_at "
+            "FROM k_govcon_fips1403_cmvp_pki_lifecycle_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _pki3310_norm(r.get("crypto_tier"))
+        cmvp_check = _pki3310_flag(r.get("fips1403_active_cmvp_cert_check_current"), 1)
+        sunset_1402 = _pki3310_flag(r.get("zero_sunset_fips1402_modules_current"), 1)
+        cab_47day = _pki3310_flag(r.get("cab_forum_47day_public_tls_current"), 1)
+        acme_renewal = _pki3310_flag(r.get("acme_rfc8555_renewal_enforcement_current"), 1)
+        hsm_custody = _pki3310_flag(r.get("hsm_l3_root_issuing_ca_key_custody_current"), 1)
+        dual_control = _pki3310_flag(r.get("dual_control_key_ceremony_trail_current"), 1)
+        ct_revocation = _pki3310_flag(r.get("ct_monitoring_ocsp_crl_freshness_current"), 1)
+        wildcard_self = _pki3310_flag(r.get("zero_unmanaged_wildcard_self_signed_current"), 1)
+        min_cipher = _pki3310_flag(r.get("tls13_mtls_minimum_cipher_enforcement_current"), 1)
+        expiry_alert = _pki3310_flag(r.get("expiry_alerting_14day_floor_current"), 1)
+        inventory_recon = _pki3310_flag(r.get("quarterly_cmvp_inventory_reconciliation_current"), 1)
+        ceremony_audit = _pki3310_flag(r.get("annual_root_ca_key_ceremony_audit_current"), 1)
+        bad_modules = max(0, _ci_int(r.get("expired_or_unvalidated_modules"), 0))
+        long_certs = max(0, _ci_int(r.get("certs_over_47day_limit"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        inventory_date = _lof_date(r.get("last_cmvp_inventory_date"))
+        inventory_age = (today - inventory_date).days if inventory_date is not None else None
+        inventory_stale = bool(inventory_date is None
+                               or inventory_age > GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_INVENTORY_MAX_AGE_DAYS)
+        ceremony_date = _lof_date(r.get("last_ca_key_ceremony_audit_date"))
+        ceremony_age = (today - ceremony_date).days if ceremony_date is not None else None
+        ceremony_stale = bool(ceremony_date is None
+                              or ceremony_age > GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_CEREMONY_MAX_AGE_DAYS)
+
+        flags = {
+            "fips1403_active_cmvp_cert_check_not_current": bool(cmvp_check == 0),
+            "zero_sunset_fips1402_modules_not_current": bool(sunset_1402 == 0),
+            "expired_or_unvalidated_modules_present": bool(bad_modules > 0),
+            "cab_forum_47day_public_tls_not_current": bool(cab_47day == 0),
+            "acme_rfc8555_renewal_enforcement_not_current": bool(acme_renewal == 0),
+            "certs_over_47day_limit_present": bool(long_certs > 0),
+            "hsm_l3_root_issuing_ca_key_custody_not_current": bool(hsm_custody == 0),
+            "dual_control_key_ceremony_trail_not_current": bool(dual_control == 0),
+            "ct_monitoring_ocsp_crl_freshness_not_current": bool(ct_revocation == 0),
+            "zero_unmanaged_wildcard_self_signed_not_current": bool(wildcard_self == 0),
+            "tls13_mtls_minimum_cipher_enforcement_not_current": bool(min_cipher == 0),
+            "expiry_alerting_14day_floor_not_current": bool(expiry_alert == 0),
+            "quarterly_cmvp_inventory_reconciliation_not_current": bool(inventory_recon == 0),
+            "annual_root_ca_key_ceremony_audit_not_current": bool(ceremony_audit == 0),
+            "stale_cmvp_inventory": inventory_stale,
+            "stale_ca_key_ceremony_audit": ceremony_stale,
+            "invalid_crypto_tier": bool(tier not in GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_TIERS),
+        }
+        nc_keys = (
+            "fips1403_active_cmvp_cert_check_not_current", "zero_sunset_fips1402_modules_not_current",
+            "expired_or_unvalidated_modules_present",
+            "cab_forum_47day_public_tls_not_current", "acme_rfc8555_renewal_enforcement_not_current",
+            "certs_over_47day_limit_present",
+            "hsm_l3_root_issuing_ca_key_custody_not_current", "dual_control_key_ceremony_trail_not_current",
+            "ct_monitoring_ocsp_crl_freshness_not_current", "zero_unmanaged_wildcard_self_signed_not_current",
+            "tls13_mtls_minimum_cipher_enforcement_not_current", "expiry_alerting_14day_floor_not_current",
+            "quarterly_cmvp_inventory_reconciliation_not_current", "annual_root_ca_key_ceremony_audit_not_current",
+        )
+        ar_keys = ("stale_cmvp_inventory", "stale_ca_key_ceremony_audit", "invalid_crypto_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PKI-01": ("fail" if any(flags[k] for k in nc_keys[0:3])
+                       else "at_risk" if flags["invalid_crypto_tier"] else "pass"),
+            "PKI-02": "fail" if any(flags[k] for k in nc_keys[3:6]) else "pass",
+            "PKI-03": ("fail" if any(flags[k] for k in nc_keys[6:8])
+                       else "at_risk" if flags["stale_ca_key_ceremony_audit"] else "pass"),
+            "PKI-04": "fail" if any(flags[k] for k in nc_keys[8:10]) else "pass",
+            "PKI-05": "fail" if any(flags[k] for k in nc_keys[10:12]) else "pass",
+            "PKI-06": ("fail" if any(flags[k] for k in nc_keys[12:14])
+                       else "at_risk" if flags["stale_cmvp_inventory"] else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["fips1403_active_cmvp_cert_check_not_current"]:
+            add_finding("fips1403_active_cmvp_cert_check_not_current", "high", "PKI-01",
+                        f"{label}: FIPS 140-3 active NIST CMVP certificate verification is not current",
+                        "FIPS 140-3 / NIST CMVP",
+                        "Verify every production cryptographic module against an active FIPS 140-3 NIST CMVP certificate and record the result")
+        if flags["zero_sunset_fips1402_modules_not_current"]:
+            add_finding("zero_sunset_fips1402_modules_not_current", "high", "PKI-01",
+                        f"{label}: zero historical / sunset FIPS 140-2 modules in production is not current",
+                        "FIPS 140-3 / NIST CMVP",
+                        "Replace every historical or sunset FIPS 140-2 module in production with a FIPS 140-3 module")
+        if flags["expired_or_unvalidated_modules_present"]:
+            add_finding("expired_or_unvalidated_modules_present", "high", "PKI-01",
+                        f"{label}: {bad_modules} expired or unvalidated cryptographic module(s) recorded",
+                        "FIPS 140-3 / NIST CMVP",
+                        "Retire or replace every expired or unvalidated cryptographic module and record the change")
+        if flags["cab_forum_47day_public_tls_not_current"]:
+            add_finding("cab_forum_47day_public_tls_not_current", "high", "PKI-02",
+                        f"{label}: CA/B Forum 47-day short-lived public TLS certificate compliance is not current",
+                        "CA/B Forum SC-081 47-Day Max Validity",
+                        "Reissue public TLS certificates with a validity of 47 days or less per CA/B Forum SC-081")
+        if flags["acme_rfc8555_renewal_enforcement_not_current"]:
+            add_finding("acme_rfc8555_renewal_enforcement_not_current", "high", "PKI-02",
+                        f"{label}: automated ACME (RFC 8555) renewal enforcement is not current",
+                        "CA/B Forum SC-081 47-Day Max Validity",
+                        "Enforce automated ACME (RFC 8555) renewal for every public TLS certificate")
+        if flags["certs_over_47day_limit_present"]:
+            add_finding("certs_over_47day_limit_present", "high", "PKI-02",
+                        f"{label}: {long_certs} public TLS certificate(s) over the 47-day limit recorded",
+                        "CA/B Forum SC-081 47-Day Max Validity",
+                        "Replace every public TLS certificate over the 47-day limit with a short-lived certificate")
+        if flags["hsm_l3_root_issuing_ca_key_custody_not_current"]:
+            add_finding("hsm_l3_root_issuing_ca_key_custody_not_current", "high", "PKI-03",
+                        f"{label}: HSM FIPS 140-3 Level 3 root / issuing CA key custody is not current",
+                        "FIPS 140-3 Level 3 / NIST SP 800-57",
+                        "Hold root and issuing CA private keys in an HSM with FIPS 140-3 Level 3 and record the custody")
+        if flags["dual_control_key_ceremony_trail_not_current"]:
+            add_finding("dual_control_key_ceremony_trail_not_current", "high", "PKI-03",
+                        f"{label}: dual-control key-ceremony audit trail is not current",
+                        "FIPS 140-3 Level 3 / NIST SP 800-57",
+                        "Run CA key ceremonies under dual control and keep the signed key-ceremony audit trail")
+        if flags["ct_monitoring_ocsp_crl_freshness_not_current"]:
+            add_finding("ct_monitoring_ocsp_crl_freshness_not_current", "high", "PKI-04",
+                        f"{label}: certificate transparency (CT) monitoring or automated OCSP / CRL revocation freshness is not current",
+                        "NIST SP 800-57",
+                        "Monitor certificate transparency logs and refresh OCSP / CRL revocation data automatically")
+        if flags["zero_unmanaged_wildcard_self_signed_not_current"]:
+            add_finding("zero_unmanaged_wildcard_self_signed_not_current", "high", "PKI-04",
+                        f"{label}: zero unmanaged wildcard / self-signed production certs is not current",
+                        "NIST SP 800-57",
+                        "Replace or bring under management every unmanaged wildcard or self-signed production cert")
+        if flags["tls13_mtls_minimum_cipher_enforcement_not_current"]:
+            add_finding("tls13_mtls_minimum_cipher_enforcement_not_current", "high", "PKI-05",
+                        f"{label}: TLS 1.3 / mTLS minimum-cipher enforcement (zero SHA-1, RSA-1024, 3DES, TLS 1.0/1.1) is not current",
+                        "CNSA 2.0",
+                        "Enforce TLS 1.3 / mTLS minimum ciphers and disable SHA-1, RSA-1024, 3DES and TLS 1.0/1.1")
+        if flags["expiry_alerting_14day_floor_not_current"]:
+            add_finding("expiry_alerting_14day_floor_not_current", "high", "PKI-05",
+                        f"{label}: automated certificate expiry alerting (14 day floor or less) is not current",
+                        "CNSA 2.0",
+                        "Alert automatically on certificates expiring within 14 days or less and record the alert rules")
+        if flags["quarterly_cmvp_inventory_reconciliation_not_current"]:
+            add_finding("quarterly_cmvp_inventory_reconciliation_not_current", "high", "PKI-06",
+                        f"{label}: quarterly CMVP cryptographic-inventory reconciliation is not current",
+                        "NIST CMVP / NIST SP 800-57",
+                        "Reconcile the CMVP cryptographic inventory every quarter and record the reconciliation")
+        if flags["annual_root_ca_key_ceremony_audit_not_current"]:
+            add_finding("annual_root_ca_key_ceremony_audit_not_current", "high", "PKI-06",
+                        f"{label}: annual root-CA key-ceremony independent audit cadence is not current",
+                        "NIST CMVP / NIST SP 800-57",
+                        "Commission an independent audit of the root-CA key ceremony every year and record the report")
+        if flags["stale_cmvp_inventory"]:
+            detail = "has no recorded date" if inventory_age is None else f"was {inventory_age} days ago"
+            add_finding("stale_cmvp_inventory", "medium", "PKI-06",
+                        f"{label}: last CMVP inventory {detail} (limit 90 days)",
+                        "NIST CMVP / NIST SP 800-57",
+                        "Reconcile and record the CMVP cryptographic inventory at least every 90 days")
+        if flags["stale_ca_key_ceremony_audit"]:
+            detail = "has no recorded date" if ceremony_age is None else f"was {ceremony_age} days ago"
+            add_finding("stale_ca_key_ceremony_audit", "medium", "PKI-03",
+                        f"{label}: last CA key-ceremony audit {detail} (limit 365 days)",
+                        "FIPS 140-3 Level 3 / NIST SP 800-57",
+                        "Audit and record the CA key ceremony at least every 365 days")
+        if flags["invalid_crypto_tier"]:
+            add_finding("invalid_crypto_tier", "medium", "PKI-01",
+                        f"{label}: crypto tier is missing or not a recognized FIPS 140-3 / PKI crypto tier",
+                        "FIPS 140-3 / NIST CMVP",
+                        "Set the crypto tier to fips1403_l3_hsm_root_ca, fips1403_l1_kernel_tls, "
+                        "acme_47day_public_pki, internal_mtls_mesh_pki or gov_cnsa2_hybrid_pki")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "crypto_tier": tier,
+            "pki_lead": str(r.get("pki_lead") or "").strip(),
+            "contract_value_usd": value,
+            "fips1403_active_cmvp_cert_check_current": cmvp_check,
+            "zero_sunset_fips1402_modules_current": sunset_1402,
+            "cab_forum_47day_public_tls_current": cab_47day,
+            "acme_rfc8555_renewal_enforcement_current": acme_renewal,
+            "hsm_l3_root_issuing_ca_key_custody_current": hsm_custody,
+            "dual_control_key_ceremony_trail_current": dual_control,
+            "ct_monitoring_ocsp_crl_freshness_current": ct_revocation,
+            "zero_unmanaged_wildcard_self_signed_current": wildcard_self,
+            "tls13_mtls_minimum_cipher_enforcement_current": min_cipher,
+            "expiry_alerting_14day_floor_current": expiry_alert,
+            "quarterly_cmvp_inventory_reconciliation_current": inventory_recon,
+            "annual_root_ca_key_ceremony_audit_current": ceremony_audit,
+            "expired_or_unvalidated_modules": bad_modules,
+            "certs_over_47day_limit": long_certs,
+            "last_cmvp_inventory_date": r.get("last_cmvp_inventory_date"),
+            "cmvp_inventory_age_days": inventory_age,
+            "last_ca_key_ceremony_audit_date": r.get("last_ca_key_ceremony_audit_date"),
+            "ca_key_ceremony_audit_age_days": ceremony_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["crypto_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"crypto_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FIPS1403_CMVP_PKI_LIFECYCLE_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-fips1403-cmvp-pki-lifecycle-audit")
+def api_contracts_govcon_fips1403_cmvp_pki_lifecycle_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_fips1403_cmvp_pki_lifecycle_audit(
+        org_id=org_id, crypto_tier=p.get("crypto_tier") or "", status=p.get("status") or ""))
