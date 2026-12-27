@@ -102,8 +102,10 @@ def it_request(p, kind, effective=None):
 
 def spawn_it(u, p, kind, effective=None):
     """Create (or link to the existing) REQ for this person + kind. Idempotent through people.it_*_ticket_id."""
-    col = "it_onboard_ticket_id" if kind == "Onboarding" else "it_offboard_ticket_id"
-    cur = q(f"SELECT {col} t FROM people WHERE id=?", (p["id"],), one=True)
+    if kind == "Onboarding":
+        cur = q("SELECT it_onboard_ticket_id t FROM people WHERE id=?", (p["id"],), one=True)
+    else:
+        cur = q("SELECT it_offboard_ticket_id t FROM people WHERE id=?", (p["id"],), one=True)
     if cur and cur["t"] and ticket_ref(cur["t"]): return cur["t"], False
     from ..main import SLA_HOURS
     title, desc = it_request(p, kind, effective)
@@ -111,7 +113,10 @@ def spawn_it(u, p, kind, effective=None):
     # Service Request (REQ key from the ITSM insert trigger), Help Desk queue, internal (no customer org). Only work details travel.
     tid = ex("INSERT INTO tickets(title, description, requester, group_name, priority, status, created, due, org_id, ticket_type, source, updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
              (title[:150], desc, u["username"], "Help Desk", "P3", "New", str(created), str(created + dt.timedelta(hours=SLA_HOURS.get("P3", 72))), None, "Service Request", "hr", u["username"]))
-    ex(f"UPDATE people SET {col}=? WHERE id=?", (tid, p["id"]))
+    if kind == "Onboarding":
+        ex("UPDATE people SET it_onboard_ticket_id=? WHERE id=?", (tid, p["id"]))
+    else:
+        ex("UPDATE people SET it_offboard_ticket_id=? WHERE id=?", (tid, p["id"]))
     if kind == "Offboarding" and p.get("status") not in ("Offboarding", "Offboarded"): ex("UPDATE people SET status='Offboarding' WHERE id=?", (p["id"],))
     if kind == "Onboarding" and p.get("status") == "Active" and (p.get("start_date") or "") > dt.date.today().isoformat(): ex("UPDATE people SET status='Onboarding' WHERE id=?", (p["id"],))
     return tid, True
@@ -175,7 +180,10 @@ def hr_reply(cid: int, u=Depends(user), note: str = Form(...), visibility: str =
     if not note.strip(): return go(f"/hr/{cid}", "Write a message first")
     vis = visibility if is_hr(u) and visibility in ("internal", "requester") else "requester"
     ex("INSERT INTO hr_notes(case_id, author, ts, note_enc, visibility) VALUES(?,?,?,?,?)", (cid, u["username"], now(), enc(note.strip()[:20000]), vis))
-    upd = "UPDATE hr_cases SET updated=?" + (", status='In review'" if not is_hr(u) and c["status"] == "Waiting on requester" else "") + " WHERE id=?"
+    if not is_hr(u) and c["status"] == "Waiting on requester":
+        upd = "UPDATE hr_cases SET updated=?, status='In review' WHERE id=?"
+    else:
+        upd = "UPDATE hr_cases SET updated=? WHERE id=?"
     ex(upd, (now(), cid)); act(cid, u["username"], "Internal HR note added" if vis == "internal" else "Reply added")
     audit(u, f"hr: {c['case_no']} {'internal note' if vis == 'internal' else 'reply'}"); return go(f"/hr/{cid}", "Note saved" if vis == "internal" else "Reply sent")
 

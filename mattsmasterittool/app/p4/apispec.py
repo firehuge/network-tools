@@ -845,6 +845,10 @@ from . import fw_enterprise_live_first_epss_perimeter_vpatch_fw_auditor as FWV16
 from . import fw_enterprise_freeipa_samba_ad_openldap_kdc_dir_fw_auditor as FWV164B
 from . import fw_enterprise_traefik_8080_caddy_2019_kong_8001_gw_cp_fw_auditor as FWV164C
 from . import fw_enterprise_nebula_4242_headscale_netbird_openziti_zt_overlay_fw_auditor as FWV164D
+from . import fw_enterprise_live_ripe_rpki_roa_bgp_origin_fw_auditor as FWV165A
+from . import fw_enterprise_cockroach_26257_yugabyte_5433_tidb_distsql_fw_auditor as FWV165B
+from . import fw_enterprise_pritunl_openvpn_as_943_softether_vpn_admin_fw_auditor as FWV165C
+from . import fw_enterprise_questdb_8812_pinot_druid_8888_realtime_olap_fw_auditor as FWV165D
 from . import fw_public_dns_caa_bimi_mta_sts_tls_rpt_perimeter_auditor as FWV13D
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
@@ -3744,6 +3748,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/freeipa-samba-ad-openldap-kdc-dir-fw-sec/audit"): _I("auditFreeipaSambaAdOpenldapKdcDirFwSec", "Audit Linux/Unix directory firewalls for FreeIPA 88/464/8443 isolation, OpenLDAP cleartext 389 blocking, Samba AD DC RPC/replication scoping, and Kerberos KDC WAN containment", "compliance:read", "Firewall", FWV164B.COLS_FREEIPA_SAMBA_AD_OPENLDAP_KDC_DIR_FW_SEC),
     ("POST", "/api/v1/network/traefik8080-caddy2019-kong8001-gw-cp-fw-sec/audit"): _I("auditTraefik8080Caddy2019Kong8001GwCpFwSec", "Audit reverse-proxy and API-gateway control-plane firewalls for Traefik 8080 dashboard lockdown, Caddy Admin API TCP 2019 loopback/OOB isolation, Kong Admin 8001/8444 containment, and config-tampering prevention", "compliance:read", "Firewall", FWV164C.COLS_TRAEFIK8080_CADDY2019_KONG8001_GW_CP_FW_SEC),
     ("POST", "/api/v1/network/nebula4242-headscale-netbird-openziti-zt-overlay-fw-sec/audit"): _I("auditNebula4242HeadscaleNetbirdOpenzitiZtOverlayFwSec", "Audit zero-trust mesh-overlay firewalls for Nebula Lighthouse UDP 4242 scoping, Headscale/NetBird control-plane isolation, OpenZiti Controller 1280 lockdown, and unauthorized shadow-overlay egress containment", "compliance:read", "Firewall", FWV164D.COLS_NEBULA4242_HEADSCALE_NETBIRD_OPENZITI_ZT_OVERLAY_FW_SEC),
+    ("POST", "/api/v1/network/live-ripe-rpki-roa-bgp-origin-fw-sec/audit"): _I("auditLiveRipeRpkiRoaBgpOriginFwSec", "Audit BGP perimeter firewalls for RPKI Route Origin Validation (RFC 8481), GTSM TTL-security, TCP-AO/MD5, and max-prefix limits with live zero-key RIPE Stat RPKI ROA verification", "compliance:read", "Firewall", FWV165A.COLS_LIVE_RIPE_RPKI_ROA_BGP_ORIGIN_FW_SEC),
+    ("POST", "/api/v1/network/cockroach26257-yugabyte5433-tidb-distsql-fw-sec/audit"): _I("auditCockroach26257Yugabyte5433TidbDistsqlFwSec", "Audit distributed-SQL firewalls for CockroachDB TCP 26257/8080 isolation, YugabyteDB YSQL 5433/7100 Raft containment, TiDB PD/TiKV 2379/20160 lockdown, and zero WAN database exposure", "compliance:read", "Firewall", FWV165B.COLS_COCKROACH26257_YUGABYTE5433_TIDB_DISTSQL_FW_SEC),
+    ("POST", "/api/v1/network/pritunl-openvpn-as943-softether-vpn-admin-fw-sec/audit"): _I("auditPritunlOpenvpnAs943SoftetherVpnAdminFwSec", "Audit OSS and commercial VPN-gateway firewalls for OpenVPN Access Server Admin TCP 943 separation, Pritunl web-admin OOB isolation, SoftEther TCP 5555 lockdown, and split-tunnel/lateral-movement containment", "compliance:read", "Firewall", FWV165C.COLS_PRITUNL_OPENVPN_AS943_SOFTETHER_VPN_ADMIN_FW_SEC),
+    ("POST", "/api/v1/network/questdb8812-pinot-druid8888-realtime-olap-fw-sec/audit"): _I("auditQuestdb8812PinotDruid8888RealtimeOlapFwSec", "Audit real-time OLAP analytics firewalls for QuestDB PGWire 8812/ILP 9009 isolation, Apache Druid Router 8888/Coordinator 8081 containment, Apache Pinot Controller 9000 lockdown, and analytics exfil blocking", "compliance:read", "Firewall", FWV165D.COLS_QUESTDB8812_PINOT_DRUID8888_REALTIME_OLAP_FW_SEC),
     ("GET", "/api/v1/compliance/server-ops-nispom-fcl-cv-sva-or-reinvest-audit"): _O("serverOpsNispomFclCvSvaOrReinvestAudit", "Live Server NISPOM FCL Continuous Vetting, Overdue Reinvestigations, DCSA SVA Rating & FSO Cert Audit.", "compliance:read", "Compliance"),
     ("GET", "/api/v1/compliance/server-ops-nispom-insider-kmp-scif-travel-audit"): _O("serverOpsNispomInsiderKmpScifTravelAudit", "Live Server NISPOM Insider Threat, KMP Currency, SCIF Accreditation, Foreign Travel & Self-Inspection Audit.", "compliance:read", "Compliance"),
     ("GET", "/api/v1/compliance/server-ops-oci-co-disclosure-firewall-nda-audit"): _O("serverOpsOciCoDisclosureFirewallNdaAudit", "Live Server FAR 9.5 OCI CO Disclosure, Plan Approval, Enclave Firewall & NDA Attestations Audit.", "compliance:read", "Compliance"),
@@ -6930,6 +6938,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/freeipa-samba-ad-openldap-kdc-dir-fw-sec/audit"): {c[0]: True for c in FWV164B.COLS_FREEIPA_SAMBA_AD_OPENLDAP_KDC_DIR_FW_SEC},
     ("POST", "/api/v1/network/traefik8080-caddy2019-kong8001-gw-cp-fw-sec/audit"): {c[0]: True for c in FWV164C.COLS_TRAEFIK8080_CADDY2019_KONG8001_GW_CP_FW_SEC},
     ("POST", "/api/v1/network/nebula4242-headscale-netbird-openziti-zt-overlay-fw-sec/audit"): {c[0]: True for c in FWV164D.COLS_NEBULA4242_HEADSCALE_NETBIRD_OPENZITI_ZT_OVERLAY_FW_SEC},
+    ("POST", "/api/v1/network/live-ripe-rpki-roa-bgp-origin-fw-sec/audit"): {c[0]: True for c in FWV165A.COLS_LIVE_RIPE_RPKI_ROA_BGP_ORIGIN_FW_SEC},
+    ("POST", "/api/v1/network/cockroach26257-yugabyte5433-tidb-distsql-fw-sec/audit"): {c[0]: True for c in FWV165B.COLS_COCKROACH26257_YUGABYTE5433_TIDB_DISTSQL_FW_SEC},
+    ("POST", "/api/v1/network/pritunl-openvpn-as943-softether-vpn-admin-fw-sec/audit"): {c[0]: True for c in FWV165C.COLS_PRITUNL_OPENVPN_AS943_SOFTETHER_VPN_ADMIN_FW_SEC},
+    ("POST", "/api/v1/network/questdb8812-pinot-druid8888-realtime-olap-fw-sec/audit"): {c[0]: True for c in FWV165D.COLS_QUESTDB8812_PINOT_DRUID8888_REALTIME_OLAP_FW_SEC},
     ("GET", "/api/v1/compliance/server-ops-nispom-fcl-cv-sva-or-reinvest-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},
     ("GET", "/api/v1/compliance/server-ops-nispom-insider-kmp-scif-travel-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},
     ("GET", "/api/v1/compliance/server-ops-oci-co-disclosure-firewall-nda-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},

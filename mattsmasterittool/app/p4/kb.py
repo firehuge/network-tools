@@ -25,6 +25,18 @@ STATUSES = ["Draft", "In Review", "Published", "Archived"]
 REVIEW_DAYS = 365
 _MIGRATED = []
 KINDS = {"ticket": ("tickets", "title"), "asset": ("assets", "name"), "finding": ("findings", "title"), "change": ("changes", "title")}
+_KIND_EXISTS_SQL = {
+    "ticket": "SELECT 1 FROM tickets WHERE id=?",
+    "asset": "SELECT 1 FROM assets WHERE id=?",
+    "finding": "SELECT 1 FROM findings WHERE id=?",
+    "change": "SELECT 1 FROM changes WHERE id=?",
+}
+_KIND_LABEL_SQL = {
+    "ticket": "SELECT title label FROM tickets WHERE id=?",
+    "asset": "SELECT name label FROM assets WHERE id=?",
+    "finding": "SELECT title label FROM findings WHERE id=?",
+    "change": "SELECT title label FROM changes WHERE id=?",
+}
 router = APIRouter()
 STOP = set("the a an and or of to in on for with is are be was this that from by at as it not no new open fix issue error down up please".split())
 
@@ -123,7 +135,12 @@ def suggest(text, exclude=(), n=5, cust=False):
     if not ws: return []
     scored = []
     _migrate_cols()
-    for a in q("SELECT id, title, kind, tags, body, audience FROM kb_articles WHERE status='Published'" + (" AND audience='Self-Service'" if cust else "")):
+    rows_pub = (
+        q("SELECT id, title, kind, tags, body, audience FROM kb_articles WHERE status='Published' AND audience='Self-Service'")
+        if cust else
+        q("SELECT id, title, kind, tags, body, audience FROM kb_articles WHERE status='Published'")
+    )
+    for a in rows_pub:
         if a["id"] in exclude: continue
         tw, gw, bw = words(a["title"]), words((a["tags"] or "").replace(",", " ")), words(a["body"][:4000])
         s = 3 * len(ws & tw) + 3 * len(ws & gw) + 0.5 * len(ws & bw)
@@ -133,8 +150,11 @@ def suggest(text, exclude=(), n=5, cust=False):
 def panel(kind, oid, text="", cust=False):
     """Ticket / record KB panel: linked + auto-suggested articles (title, service names, tags). Customers see Self-Service only."""
     _migrate_cols()
-    aud = " AND a.audience='Self-Service' AND a.status='Published'" if cust else ""
-    linked = q(f"SELECT a.id, a.title, a.kind, a.audience FROM kb_links l JOIN kb_articles a ON a.id=l.article_id WHERE l.kind=? AND l.oid=?{aud} ORDER BY a.title", (kind, oid))
+    linked = (
+        q("SELECT a.id, a.title, a.kind, a.audience FROM kb_links l JOIN kb_articles a ON a.id=l.article_id WHERE l.kind=? AND l.oid=? AND a.audience='Self-Service' AND a.status='Published' ORDER BY a.title", (kind, oid))
+        if cust else
+        q("SELECT a.id, a.title, a.kind, a.audience FROM kb_links l JOIN kb_articles a ON a.id=l.article_id WHERE l.kind=? AND l.oid=? ORDER BY a.title", (kind, oid))
+    )
     if kind == "ticket":
         try: text = (text or "") + " " + " ".join(s["name"] for s in q("SELECT s.name FROM service_links l JOIN services s ON s.id=l.service_id WHERE l.kind='ticket' AND l.ref_id=?", (oid,)))
         except Exception: pass
@@ -150,22 +170,36 @@ def _version(aid, who, note):
 def kb_home(request: Request, s: str = "", tag: str = "", kind: str = "", msg: str = "", org: int = 0, aud: str = "", stale: str = "", st: str = "", u=Depends(user)):
     _migrate_cols()
     cust = _cust(u)
-    if cust: W, A = ["status='Published' AND audience='Self-Service'"], []
-    elif st in STATUSES: W, A = ["status=?"], [st]
-    else: W, A = ["(status IN ('Published','In Review') OR who=?)"], [u["username"]]
-    if aud in AUDIENCES and not cust: W.append("audience=?"); A.append(aud)
-    if stale and not cust: W.append("status='Published' AND next_review IS NOT NULL AND substr(next_review,1,10) < ?"); A.append(dt.date.today().isoformat())
-    if kind: W.append("kind=?"); A.append(kind)
-    if tag: W.append("(','||replace(tags,' ','')||',') LIKE ?"); A.append(f"%,{tag},%")
-    rows = q(f"SELECT id, title, kind, tags, status, updated, who, views, org_id, audience, next_review, (SELECT COUNT(*) FROM kb_links l WHERE l.article_id=kb_articles.id) nlinks FROM kb_articles WHERE {' AND '.join(W)} ORDER BY updated DESC", tuple(A))
+    if cust:
+        rows = q("SELECT id, title, kind, tags, status, updated, who, views, org_id, audience, next_review, (SELECT COUNT(*) FROM kb_links l WHERE l.article_id=kb_articles.id) nlinks FROM kb_articles WHERE status='Published' AND audience='Self-Service' ORDER BY updated DESC")
+    elif st in STATUSES:
+        rows = q("SELECT id, title, kind, tags, status, updated, who, views, org_id, audience, next_review, (SELECT COUNT(*) FROM kb_links l WHERE l.article_id=kb_articles.id) nlinks FROM kb_articles WHERE status=? ORDER BY updated DESC", (st,))
+    else:
+        rows = q("SELECT id, title, kind, tags, status, updated, who, views, org_id, audience, next_review, (SELECT COUNT(*) FROM kb_links l WHERE l.article_id=kb_articles.id) nlinks FROM kb_articles WHERE (status IN ('Published','In Review') OR who=?) ORDER BY updated DESC", (u["username"],))
+    if aud in AUDIENCES and not cust: rows = [r for r in rows if r.get("audience") == aud]
+    if stale and not cust:
+        today_iso = dt.date.today().isoformat()
+        rows = [r for r in rows if r.get("status") == "Published" and r.get("next_review") and r["next_review"][:10] < today_iso]
+    if kind: rows = [r for r in rows if r.get("kind") == kind]
+    if tag: rows = [r for r in rows if f",{tag}," in f",{(r.get('tags') or '').replace(' ', '')},"]
     if org and u.get("is_platform_admin"):
         rows = [r for r in rows if r.get("org_id") == org]
     if s:
         ws = words(s) or {s.lower()}
-        full = {a["id"]: a for a in q("SELECT id, title, tags, body FROM kb_articles" + (" WHERE status='Published' AND audience='Self-Service'" if cust else ""))}
+        full_rows = (
+            q("SELECT id, title, tags, body FROM kb_articles WHERE status='Published' AND audience='Self-Service'")
+            if cust else
+            q("SELECT id, title, tags, body FROM kb_articles")
+        )
+        full = {a["id"]: a for a in full_rows}
         sc = {r["id"]: sum(3 * (w in (full[r["id"]]["title"] or "").lower()) + 2 * (w in (full[r["id"]]["tags"] or "").lower()) + (w in (full[r["id"]]["body"] or "").lower()) for w in ws) for r in rows if r["id"] in full}
         rows = sorted([r for r in rows if sc.get(r["id"])], key=lambda r: -sc[r["id"]])
-    tags = sorted({t.strip() for r in q("SELECT tags FROM kb_articles WHERE status='Published'" + (" AND audience='Self-Service'" if cust else "")) for t in (r["tags"] or "").split(",") if t.strip()})
+    tag_rows = (
+        q("SELECT tags FROM kb_articles WHERE status='Published' AND audience='Self-Service'")
+        if cust else
+        q("SELECT tags FROM kb_articles WHERE status='Published'")
+    )
+    tags = sorted({t.strip() for r in tag_rows for t in (r["tags"] or "").split(",") if t.strip()})
     n_stale = 0 if cust else q("SELECT COUNT(*) n FROM kb_articles WHERE status='Published' AND next_review IS NOT NULL AND substr(next_review,1,10) < ?", (dt.date.today().isoformat(),), one=True)["n"]
     n_review = 0 if cust else q("SELECT COUNT(*) n FROM kb_articles WHERE status='In Review'", one=True)["n"]
     return render(request, "kb.html", u, rows=rows, s=s, tag=tag, kind=kind, tags=tags, msg=msg, orgs=_orgs_for(u), filter_org=org or 0, aud=aud, stale=stale, st=st,
@@ -227,8 +261,7 @@ def kb_save(u=Depends(user), id: int = Form(0), title: str = Form(...), kind: st
         review_log(id, u["username"], "create", None, status, note)
     _version(id, u["username"], note or ("created" if not q("SELECT 1 FROM kb_versions WHERE article_id=?", (id,)) else "edited"))
     if link_kind in KINDS and link_id:
-        tb, _ = KINDS[link_kind]
-        if not q(f"SELECT 1 FROM {tb} WHERE id=?", (link_id,)):
+        if not q(_KIND_EXISTS_SQL[link_kind], (link_id,)):
             return go(f"/kb/a/{id}", f"Linked {link_kind} #{link_id} not found / out of scope")
         ex("INSERT OR IGNORE INTO kb_links(article_id,kind,oid,who,ts) VALUES(?,?,?,?,?)", (id, link_kind, link_id, u["username"], now()))
     audit(u, f"KB #{id} saved ({status})"); return go(f"/kb/a/{id}", "Saved")
@@ -236,8 +269,9 @@ def kb_save(u=Depends(user), id: int = Form(0), title: str = Form(...), kind: st
 def _linked_objs(aid):
     out = []
     for l in q("SELECT * FROM kb_links WHERE article_id=? ORDER BY kind, oid", (aid,)):
-        tb, col = KINDS.get(l["kind"], (None, None))
-        o = q(f"SELECT {col} label FROM {tb} WHERE id=?", (l["oid"],), one=True) if tb else None
+        tb, _ = KINDS.get(l["kind"], (None, None))
+        lsql = _KIND_LABEL_SQL.get(l["kind"])
+        o = q(lsql, (l["oid"],), one=True) if lsql else None
         out.append(dict(l, label=(o or {}).get("label") or "(deleted)", url=f"/{tb}/{l['oid']}"))
     return out
 
@@ -287,8 +321,7 @@ def kb_link(request: Request, u=Depends(user), article_id: int = Form(...), kind
     if kind not in KINDS: raise HTTPException(400)
     a = q("SELECT * FROM kb_articles WHERE id=?", (article_id,), one=True)
     _require_article_write(u, a)
-    tb, _ = KINDS[kind]
-    if not q(f"SELECT 1 FROM {tb} WHERE id=?", (oid,)): return go(back or f"/kb/a/{article_id}", f"No such {kind} #{oid} (or out of scope)")
+    if not q(_KIND_EXISTS_SQL[kind], (oid,)): return go(back or f"/kb/a/{article_id}", f"No such {kind} #{oid} (or out of scope)")
     ex("INSERT OR IGNORE INTO kb_links(article_id,kind,oid,who,ts) VALUES(?,?,?,?,?)", (article_id, kind, oid, u["username"], now()))
     if kind == "ticket":
         from ..main_p3 import _sysnote; _sysnote(oid, u["username"], f"linked KB article #{article_id}")
@@ -348,17 +381,19 @@ def kb_workflow(aid: int, u=Depends(user), action: str = Form(...), note: str = 
     if action not in FLOW: raise HTTPException(400, "Unknown action")
     frm, to = FLOW[action]
     if a["status"] not in frm: return go(f"/kb/a/{aid}", f"Cannot {action} an article that is {a['status']}")
-    sets, args = ["status=?", "updated=?"], [to, now()]
-    if action == "submit": sets.append("reviewed_by=NULL")
-    if action in ("approve", "reviewed"):
+    ts_now = now()
+    if action == "submit":
+        ex("UPDATE kb_articles SET status=?, updated=?, reviewed_by=NULL WHERE id=?", (to, ts_now, aid))
+    elif action in ("approve", "reviewed"):
         last_sub = q("SELECT who FROM kb_reviews WHERE article_id=? AND action IN ('submit','create','draft','edit') ORDER BY id DESC LIMIT 1", (aid,), one=True)
         author = (last_sub or {}).get("who") or a.get("who")
         if action == "approve" and author == u["username"] and not u.get("is_platform_admin"):
             return go(f"/kb/a/{aid}", "A different reviewer must approve this article (separation of duties)")
         try: nr = dt.date.fromisoformat(next_review[:10]).isoformat() if next_review else (dt.date.today() + dt.timedelta(days=REVIEW_DAYS)).isoformat()
         except ValueError: raise HTTPException(400, "Next review date must be YYYY-MM-DD")
-        sets += ["next_review=?", "approved_by=?", "reviewed_by=?"]; args += [nr, u["username"], u["username"]]
-    ex(f"UPDATE kb_articles SET {', '.join(sets)} WHERE id=?", args + [aid])
+        ex("UPDATE kb_articles SET status=?, updated=?, next_review=?, approved_by=?, reviewed_by=? WHERE id=?", (to, ts_now, nr, u["username"], u["username"], aid))
+    else:
+        ex("UPDATE kb_articles SET status=?, updated=? WHERE id=?", (to, ts_now, aid))
     review_log(aid, u["username"], action, a["status"], to, note); _version(aid, u["username"], f"{action}: {a['status']} -> {to}")
     audit(u, f"KB #{aid} {action} ({a['status']} -> {to})")
     return go(f"/kb/a/{aid}", {"submit": "Submitted for review", "approve": "Approved and published", "reject": "Sent back to draft", "archive": "Archived",

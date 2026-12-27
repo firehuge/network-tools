@@ -52,63 +52,78 @@ TICKET_COLS = {"ticket_type": "TEXT DEFAULT 'Incident'", "ticket_key": "TEXT", "
                "response_due": "TEXT", "responded_ts": "TEXT", "resolved_ts": "TEXT", "sla_paused_secs": "INTEGER DEFAULT 0", "sla_pause_start": "TEXT",
                "incident_commander": "TEXT", "major": "INTEGER DEFAULT 0", "alert_id": "INTEGER", "source": "TEXT", "updated_by": "TEXT"}
 CHANGE_COLS = {"change_key": "TEXT", "maint_window_id": "INTEGER", "alert_id": "INTEGER"}
-_NOW = "datetime('now','localtime')"
-_P = "(CASE WHEN NEW.catalog_id IS NOT NULL OR NEW.ticket_type='Service Request' THEN 'REQ' ELSE 'INC' END)"
-_RESP = "(SELECT response_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority)"
-_RES = "(SELECT resolve_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority)"
-def _targets(where):
-    return (f"UPDATE tickets SET response_due=CASE WHEN {_RESP} IS NULL THEN response_due ELSE datetime(created, '+' || ({_RESP}*60 + COALESCE(sla_paused_secs,0)) || ' seconds') END, "
-            f"due=CASE WHEN {_RES} IS NULL THEN due ELSE datetime(created, '+' || ({_RES}*60 + COALESCE(sla_paused_secs,0)) || ' seconds') END WHERE {where};")
 _LOGF = ["status", "priority", "assignee", "group_name", "ticket_type", "impact", "urgency", "incident_commander", "major", "sla_policy"]
+_TARGETS_NEW_ID = (
+    "UPDATE tickets SET "
+    "response_due=CASE WHEN (SELECT response_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority) IS NULL THEN response_due "
+    "ELSE datetime(created, '+' || ((SELECT response_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority)*60 + COALESCE(sla_paused_secs,0)) || ' seconds') END, "
+    "due=CASE WHEN (SELECT resolve_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority) IS NULL THEN due "
+    "ELSE datetime(created, '+' || ((SELECT resolve_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority)*60 + COALESCE(sla_paused_secs,0)) || ' seconds') END "
+    "WHERE id=NEW.id;"
+)
 TRIGGERS = [
     "DROP TRIGGER IF EXISTS itsm_ticket_ins",
-    f"""CREATE TRIGGER itsm_ticket_ins AFTER INSERT ON tickets BEGIN
-  INSERT INTO itsm_seq(prefix, n) VALUES({_P}, 1) ON CONFLICT(prefix) DO UPDATE SET n=n+1;
-  UPDATE tickets SET ticket_type=CASE WHEN {_P}='REQ' THEN 'Service Request' ELSE 'Incident' END,
-    ticket_key=COALESCE(NEW.ticket_key, {_P} || '-' || printf('%04d', (SELECT n FROM itsm_seq WHERE prefix={_P}))),
-    sla_policy=COALESCE(NEW.sla_policy, 'Standard'), created=COALESCE(NEW.created, {_NOW}) WHERE id=NEW.id;
-  {_targets('id=NEW.id')}
-  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) VALUES('ticket', NEW.id, {_NOW}, COALESCE(NEW.updated_by, NEW.requester), 'created', NULL, NEW.status);
+    """CREATE TRIGGER itsm_ticket_ins AFTER INSERT ON tickets BEGIN
+  INSERT INTO itsm_seq(prefix, n) VALUES((CASE WHEN NEW.catalog_id IS NOT NULL OR NEW.ticket_type='Service Request' THEN 'REQ' ELSE 'INC' END), 1) ON CONFLICT(prefix) DO UPDATE SET n=n+1;
+  UPDATE tickets SET ticket_type=CASE WHEN (CASE WHEN NEW.catalog_id IS NOT NULL OR NEW.ticket_type='Service Request' THEN 'REQ' ELSE 'INC' END)='REQ' THEN 'Service Request' ELSE 'Incident' END,
+    ticket_key=COALESCE(NEW.ticket_key, (CASE WHEN NEW.catalog_id IS NOT NULL OR NEW.ticket_type='Service Request' THEN 'REQ' ELSE 'INC' END) || '-' || printf('%04d', (SELECT n FROM itsm_seq WHERE prefix=(CASE WHEN NEW.catalog_id IS NOT NULL OR NEW.ticket_type='Service Request' THEN 'REQ' ELSE 'INC' END)))),
+    sla_policy=COALESCE(NEW.sla_policy, 'Standard'), created=COALESCE(NEW.created, datetime('now','localtime')) WHERE id=NEW.id;
+  UPDATE tickets SET response_due=CASE WHEN (SELECT response_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority) IS NULL THEN response_due ELSE datetime(created, '+' || ((SELECT response_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority)*60 + COALESCE(sla_paused_secs,0)) || ' seconds') END, due=CASE WHEN (SELECT resolve_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority) IS NULL THEN due ELSE datetime(created, '+' || ((SELECT resolve_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority)*60 + COALESCE(sla_paused_secs,0)) || ' seconds') END WHERE id=NEW.id;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) VALUES('ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by, NEW.requester), 'created', NULL, NEW.status);
 END""",
     "DROP TRIGGER IF EXISTS itsm_ticket_prio",
-    f"""CREATE TRIGGER itsm_ticket_prio AFTER UPDATE OF priority, sla_policy ON tickets WHEN NEW.priority IS NOT OLD.priority OR NEW.sla_policy IS NOT OLD.sla_policy BEGIN
-  {_targets('id=NEW.id')}
+    """CREATE TRIGGER itsm_ticket_prio AFTER UPDATE OF priority, sla_policy ON tickets WHEN NEW.priority IS NOT OLD.priority OR NEW.sla_policy IS NOT OLD.sla_policy BEGIN
+  UPDATE tickets SET response_due=CASE WHEN (SELECT response_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority) IS NULL THEN response_due ELSE datetime(created, '+' || ((SELECT response_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority)*60 + COALESCE(sla_paused_secs,0)) || ' seconds') END, due=CASE WHEN (SELECT resolve_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority) IS NULL THEN due ELSE datetime(created, '+' || ((SELECT resolve_min FROM sla_policies WHERE name=COALESCE(tickets.sla_policy,'Standard') AND priority=tickets.priority)*60 + COALESCE(sla_paused_secs,0)) || ' seconds') END WHERE id=NEW.id;
 END""",
     "DROP TRIGGER IF EXISTS itsm_ticket_pause",
-    f"""CREATE TRIGGER itsm_ticket_pause AFTER UPDATE OF status ON tickets WHEN NEW.status='Waiting' AND OLD.status IS NOT 'Waiting' BEGIN
-  UPDATE tickets SET sla_pause_start={_NOW} WHERE id=NEW.id;
+    """CREATE TRIGGER itsm_ticket_pause AFTER UPDATE OF status ON tickets WHEN NEW.status='Waiting' AND OLD.status IS NOT 'Waiting' BEGIN
+  UPDATE tickets SET sla_pause_start=datetime('now','localtime') WHERE id=NEW.id;
 END""",
     "DROP TRIGGER IF EXISTS itsm_ticket_resume",
-    f"""CREATE TRIGGER itsm_ticket_resume AFTER UPDATE OF status ON tickets WHEN OLD.status='Waiting' AND NEW.status IS NOT 'Waiting' AND OLD.sla_pause_start IS NOT NULL BEGIN
-  UPDATE tickets SET sla_paused_secs=COALESCE(sla_paused_secs,0) + CAST(strftime('%s',{_NOW}) - strftime('%s',OLD.sla_pause_start) AS INTEGER),
-    due=datetime(due, '+' || CAST(strftime('%s',{_NOW}) - strftime('%s',OLD.sla_pause_start) AS INTEGER) || ' seconds'),
-    response_due=CASE WHEN responded_ts IS NULL THEN datetime(response_due, '+' || CAST(strftime('%s',{_NOW}) - strftime('%s',OLD.sla_pause_start) AS INTEGER) || ' seconds') ELSE response_due END,
+    """CREATE TRIGGER itsm_ticket_resume AFTER UPDATE OF status ON tickets WHEN OLD.status='Waiting' AND NEW.status IS NOT 'Waiting' AND OLD.sla_pause_start IS NOT NULL BEGIN
+  UPDATE tickets SET sla_paused_secs=COALESCE(sla_paused_secs,0) + CAST(strftime('%s',datetime('now','localtime')) - strftime('%s',OLD.sla_pause_start) AS INTEGER),
+    due=datetime(due, '+' || CAST(strftime('%s',datetime('now','localtime')) - strftime('%s',OLD.sla_pause_start) AS INTEGER) || ' seconds'),
+    response_due=CASE WHEN responded_ts IS NULL THEN datetime(response_due, '+' || CAST(strftime('%s',datetime('now','localtime')) - strftime('%s',OLD.sla_pause_start) AS INTEGER) || ' seconds') ELSE response_due END,
     sla_pause_start=NULL WHERE id=NEW.id;
 END""",
     "DROP TRIGGER IF EXISTS itsm_ticket_state",
-    f"""CREATE TRIGGER itsm_ticket_state AFTER UPDATE OF status, assignee ON tickets BEGIN
-  UPDATE tickets SET responded_ts=COALESCE(responded_ts, CASE WHEN NEW.assignee IS NOT NULL AND NEW.assignee<>'' OR NEW.status<>'New' THEN {_NOW} END),
-    resolved_ts=CASE WHEN NEW.status IN ('Resolved','Closed') THEN COALESCE(resolved_ts, {_NOW}) ELSE NULL END WHERE id=NEW.id;
+    """CREATE TRIGGER itsm_ticket_state AFTER UPDATE OF status, assignee ON tickets BEGIN
+  UPDATE tickets SET responded_ts=COALESCE(responded_ts, CASE WHEN NEW.assignee IS NOT NULL AND NEW.assignee<>'' OR NEW.status<>'New' THEN datetime('now','localtime') END),
+    resolved_ts=CASE WHEN NEW.status IN ('Resolved','Closed') THEN COALESCE(resolved_ts, datetime('now','localtime')) ELSE NULL END WHERE id=NEW.id;
 END""",
     "DROP TRIGGER IF EXISTS itsm_ticket_log",
-    "CREATE TRIGGER itsm_ticket_log AFTER UPDATE ON tickets BEGIN\n" + "\n".join(
-        f"  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, {_NOW}, COALESCE(NEW.updated_by,'system'), '{f}', OLD.{f}, NEW.{f} WHERE NEW.{f} IS NOT OLD.{f};"
-        for f in _LOGF) + "\nEND",
+    """CREATE TRIGGER itsm_ticket_log AFTER UPDATE ON tickets BEGIN
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by,'system'), 'status', OLD.status, NEW.status WHERE NEW.status IS NOT OLD.status;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by,'system'), 'priority', OLD.priority, NEW.priority WHERE NEW.priority IS NOT OLD.priority;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by,'system'), 'assignee', OLD.assignee, NEW.assignee WHERE NEW.assignee IS NOT OLD.assignee;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by,'system'), 'group_name', OLD.group_name, NEW.group_name WHERE NEW.group_name IS NOT OLD.group_name;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by,'system'), 'ticket_type', OLD.ticket_type, NEW.ticket_type WHERE NEW.ticket_type IS NOT OLD.ticket_type;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by,'system'), 'impact', OLD.impact, NEW.impact WHERE NEW.impact IS NOT OLD.impact;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by,'system'), 'urgency', OLD.urgency, NEW.urgency WHERE NEW.urgency IS NOT OLD.urgency;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by,'system'), 'incident_commander', OLD.incident_commander, NEW.incident_commander WHERE NEW.incident_commander IS NOT OLD.incident_commander;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by,'system'), 'major', OLD.major, NEW.major WHERE NEW.major IS NOT OLD.major;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'ticket', NEW.id, datetime('now','localtime'), COALESCE(NEW.updated_by,'system'), 'sla_policy', OLD.sla_policy, NEW.sla_policy WHERE NEW.sla_policy IS NOT OLD.sla_policy;
+END""",
     "DROP TRIGGER IF EXISTS itsm_note_log",
-    f"""CREATE TRIGGER itsm_note_log AFTER INSERT ON ticket_notes WHEN NEW.kind IS NOT 'system' BEGIN
-  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) VALUES('ticket', NEW.ticket_id, {_NOW}, NEW.author, 'comment', NULL, COALESCE(NEW.visibility,'internal'));
-  UPDATE tickets SET responded_ts=COALESCE(responded_ts, {_NOW}) WHERE id=NEW.ticket_id AND NEW.author IS NOT requester;
+    """CREATE TRIGGER itsm_note_log AFTER INSERT ON ticket_notes WHEN NEW.kind IS NOT 'system' BEGIN
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) VALUES('ticket', NEW.ticket_id, datetime('now','localtime'), NEW.author, 'comment', NULL, COALESCE(NEW.visibility,'internal'));
+  UPDATE tickets SET responded_ts=COALESCE(responded_ts, datetime('now','localtime')) WHERE id=NEW.ticket_id AND NEW.author IS NOT requester;
 END""",
     "DROP TRIGGER IF EXISTS itsm_change_ins",
-    f"""CREATE TRIGGER itsm_change_ins AFTER INSERT ON changes BEGIN
+    """CREATE TRIGGER itsm_change_ins AFTER INSERT ON changes BEGIN
   INSERT INTO itsm_seq(prefix, n) VALUES('CHG', 1) ON CONFLICT(prefix) DO UPDATE SET n=n+1;
   UPDATE changes SET change_key=COALESCE(NEW.change_key, 'CHG-' || printf('%04d', (SELECT n FROM itsm_seq WHERE prefix='CHG'))) WHERE id=NEW.id;
-  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) VALUES('change', NEW.id, {_NOW}, NEW.requester, 'created', NULL, NEW.status);
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) VALUES('change', NEW.id, datetime('now','localtime'), NEW.requester, 'created', NULL, NEW.status);
 END""",
     "DROP TRIGGER IF EXISTS itsm_change_log",
-    "CREATE TRIGGER itsm_change_log AFTER UPDATE ON changes BEGIN\n" + "\n".join(
-        f"  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'change', NEW.id, {_NOW}, 'system', '{f}', OLD.{f}, NEW.{f} WHERE NEW.{f} IS NOT OLD.{f};"
-        for f in ("status", "change_type", "risk", "start", "end", "maint_window_id")) + "\nEND",
+    """CREATE TRIGGER itsm_change_log AFTER UPDATE ON changes BEGIN
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'change', NEW.id, datetime('now','localtime'), 'system', 'status', OLD.status, NEW.status WHERE NEW.status IS NOT OLD.status;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'change', NEW.id, datetime('now','localtime'), 'system', 'change_type', OLD.change_type, NEW.change_type WHERE NEW.change_type IS NOT OLD.change_type;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'change', NEW.id, datetime('now','localtime'), 'system', 'risk', OLD.risk, NEW.risk WHERE NEW.risk IS NOT OLD.risk;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'change', NEW.id, datetime('now','localtime'), 'system', 'start', OLD.start, NEW.start WHERE NEW.start IS NOT OLD.start;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'change', NEW.id, datetime('now','localtime'), 'system', 'end', OLD.end, NEW.end WHERE NEW.end IS NOT OLD.end;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'change', NEW.id, datetime('now','localtime'), 'system', 'maint_window_id', OLD.maint_window_id, NEW.maint_window_id WHERE NEW.maint_window_id IS NOT OLD.maint_window_id;
+END""",
     "DROP TRIGGER IF EXISTS itsm_events_noupd",
     "CREATE TRIGGER itsm_events_noupd BEFORE UPDATE ON itsm_events BEGIN SELECT RAISE(ABORT, 'itsm_events is append-only'); END",
     "DROP TRIGGER IF EXISTS itsm_events_nodel",
@@ -144,7 +159,7 @@ def migrate():
             c.execute("INSERT INTO itsm_seq(prefix, n) VALUES('CHG', 1) ON CONFLICT(prefix) DO UPDATE SET n=n+1")
             n = c.execute("SELECT n FROM itsm_seq WHERE prefix='CHG'").fetchone()[0]
             c.execute("UPDATE changes SET change_key=? WHERE id=?", (f"CHG-{n:04d}", cid))
-        c.execute(f"UPDATE tickets SET response_due=datetime(created, '+' || ((SELECT response_min FROM sla_policies WHERE name='Standard' AND priority=tickets.priority)*60) || ' seconds') "
+        c.execute("UPDATE tickets SET response_due=datetime(created, '+' || ((SELECT response_min FROM sla_policies WHERE name='Standard' AND priority=tickets.priority)*60) || ' seconds') "
                   "WHERE response_due IS NULL AND created IS NOT NULL AND priority IN ('P1','P2','P3','P4')")
 
 
@@ -319,26 +334,28 @@ async def service_assets(sid: int, request: Request, u=Depends(user)):
 def ticket_itsm(tid: int, u=Depends(user), ticket_type: str = Form(""), impact: str = Form(""), urgency: str = Form(""), service_id: str = Form(""),
                 alert_id: str = Form("")):
     _staff(u); t = _ticket(u, tid, write=True)
-    sets, args, msg = ["updated_by=?"], [u["username"]], []
+    msg = []
+    v_tt = v_tk = v_imp = v_urg = v_pri = v_sla = v_al = None
     if ticket_type in TYPES and ticket_type != t.get("ticket_type"):
-        sets.append("ticket_type=?"); args.append(ticket_type)
+        v_tt = ticket_type
         p = "REQ" if ticket_type == "Service Request" else "INC"
         ex("INSERT INTO itsm_seq(prefix, n) VALUES(?, 1) ON CONFLICT(prefix) DO UPDATE SET n=n+1", (p,))
         n = q("SELECT n FROM itsm_seq WHERE prefix=?", (p,), one=True)["n"]
-        sets.append("ticket_key=?"); args.append(f"{p}-{n:04d}"); msg.append(f"reclassified {t.get('ticket_key')} as {p}-{n:04d}")
+        v_tk = f"{p}-{n:04d}"; msg.append(f"reclassified {t.get('ticket_key')} as {v_tk}")
     if impact in IMPACTS and urgency in URGENCIES:
         pr = priority_for(impact, urgency)
-        sets += ["impact=?", "urgency=?", "priority=?"]; args += [impact, urgency, pr]
+        v_imp, v_urg, v_pri = impact, urgency, pr
         if pr != t["priority"]: msg.append(f"priority {t['priority']}→{pr} (impact {impact} × urgency {urgency})")
     if service_id.isdigit():
         s = _service(u, int(service_id))
         if t.get("org_id") is not None and s.get("org_id") not in (None, t["org_id"]): raise HTTPException(400, "Service belongs to another customer")
-        link(s["id"], "ticket", tid, u["username"]); sets.append("sla_policy=?"); args.append(s.get("sla_policy") or "Standard"); msg.append(f"linked service {s['name']}")
+        link(s["id"], "ticket", tid, u["username"]); v_sla = s.get("sla_policy") or "Standard"; msg.append(f"linked service {s['name']}")
     if alert_id.isdigit():
         al = q("SELECT id FROM alerts WHERE id=?", (int(alert_id),), one=True)
         if not al: raise HTTPException(404, "Alert not found")
-        sets.append("alert_id=?"); args.append(al["id"]); ex("UPDATE alerts SET ticket_id=? WHERE id=?", (tid, al["id"])); msg.append(f"linked alert #{al['id']}")
-    ex(f"UPDATE tickets SET {', '.join(sets)} WHERE id=?", args + [tid])
+        v_al = al["id"]; ex("UPDATE alerts SET ticket_id=? WHERE id=?", (tid, al["id"])); msg.append(f"linked alert #{al['id']}")
+    ex("UPDATE tickets SET updated_by=?, ticket_type=COALESCE(?, ticket_type), ticket_key=COALESCE(?, ticket_key), impact=COALESCE(?, impact), urgency=COALESCE(?, urgency), priority=COALESCE(?, priority), sla_policy=COALESCE(?, sla_policy), alert_id=COALESCE(?, alert_id) WHERE id=?",
+       (u["username"], v_tt, v_tk, v_imp, v_urg, v_pri, v_sla, v_al, tid))
     if msg:
         ex("INSERT INTO ticket_notes(ticket_id,ts,author,note,kind,visibility) VALUES(?,?,?,?,?,?)", (tid, now(), u["username"], "; ".join(msg), "system", "internal"))
         audit(u, f"ticket {tid} classification: " + "; ".join(msg))
@@ -352,20 +369,22 @@ def ticket_service_unlink(tid: int, sid: int, u=Depends(user)):
 
 def after_create(tid, ticket_type=None, impact=None, urgency=None, service_id=None, alert_id=None, source=None, who=None):
     """Optional classification right after a ticket INSERT (used by /tickets/new and /tickets/quick)."""
-    sets, args = [], []
+    v_tt = v_tk = v_imp = v_urg = v_pri = v_sla = v_al = v_src = v_who = None
     if ticket_type in TYPES and ticket_type == "Service Request":
         ex("INSERT INTO itsm_seq(prefix, n) VALUES('REQ', 1) ON CONFLICT(prefix) DO UPDATE SET n=n+1")
         n = q("SELECT n FROM itsm_seq WHERE prefix='REQ'", one=True)["n"]
-        sets += ["ticket_type=?", "ticket_key=?"]; args += ["Service Request", f"REQ-{n:04d}"]
+        v_tt, v_tk = "Service Request", f"REQ-{n:04d}"
     if impact in IMPACTS and urgency in URGENCIES:
-        sets += ["impact=?", "urgency=?", "priority=?"]; args += [impact, urgency, priority_for(impact, urgency)]
+        v_imp, v_urg, v_pri = impact, urgency, priority_for(impact, urgency)
     if service_id:
         s = q("SELECT * FROM services WHERE id=?", (service_id,), one=True)
-        if s: link(s["id"], "ticket", tid, who); sets.append("sla_policy=?"); args.append(s.get("sla_policy") or "Standard")
-    if alert_id: sets.append("alert_id=?"); args.append(alert_id)
-    if source: sets.append("source=?"); args.append(source)
-    if who: sets.append("updated_by=?"); args.append(who)
-    if sets: ex(f"UPDATE tickets SET {', '.join(sets)} WHERE id=?", args + [tid])
+        if s: link(s["id"], "ticket", tid, who); v_sla = s.get("sla_policy") or "Standard"
+    if alert_id: v_al = alert_id
+    if source: v_src = source
+    if who: v_who = who
+    if any(x is not None for x in (v_tt, v_tk, v_imp, v_urg, v_pri, v_sla, v_al, v_src, v_who)):
+        ex("UPDATE tickets SET ticket_type=COALESCE(?, ticket_type), ticket_key=COALESCE(?, ticket_key), impact=COALESCE(?, impact), urgency=COALESCE(?, urgency), priority=COALESCE(?, priority), sla_policy=COALESCE(?, sla_policy), alert_id=COALESCE(?, alert_id), source=COALESCE(?, source), updated_by=COALESCE(?, updated_by) WHERE id=?",
+           (v_tt, v_tk, v_imp, v_urg, v_pri, v_sla, v_al, v_src, v_who, tid))
 
 
 # ---------- SLA policies ----------

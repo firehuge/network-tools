@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 27.9.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Static analysis hardening for compliance, onboarding, HR, ITSM and knowledge base:**
+  - Removed the remaining medium-severity findings in the compliance pack, customer onboarding and HR modules, and in the ITSM and knowledge base modules, by replacing dynamically built SQL with fixed queries, table allowlists and bound parameters, keeping existing behavior and tenant isolation unchanged.
+- **Enterprise Firewall Suite FWV165A-FWV165D (Milestone 165):**
+  - Added the live zero-key RIPE Stat RPKI ROA BGP origin-validation perimeter firewall auditor.
+  - Added the CockroachDB (26257), YugabyteDB (5433) and TiDB distributed-SQL FW auditor; the Pritunl, OpenVPN Access Server (943) and SoftEther VPN admin FW auditor; and the QuestDB (8812), Apache Pinot and Apache Druid (8888) real-time OLAP FW auditor.
+  - Registered 1,012 modules.
+
 ## 27.8.0-beta.1 (2026-12-27)
 
 ### Highlights

@@ -117,15 +117,28 @@ def org_for_write(u, org_id):
 def orgname(oid):
     if not oid: return "Internal"
     r = ten.q_raw("SELECT name FROM orgs WHERE id=?", (oid,)); return r[0]["name"] if r else f"Customer #{oid}"
+_NEXT_KEY_SQL = {
+    ("cmp_poam", "poam_key"): "SELECT poam_key k FROM cmp_poam WHERE poam_key LIKE ?",
+    ("cmp_capa", "capa_key"): "SELECT capa_key k FROM cmp_capa WHERE capa_key LIKE ?",
+}
 def next_key(prefix, table, col):
     y = dt.date.today().year; pat = f"{prefix}-{y}-"
-    rows = ten.q_raw(f"SELECT {col} k FROM {table} WHERE {col} LIKE ?", (pat + "%",))
+    rows = ten.q_raw(_NEXT_KEY_SQL[(table, col)], (pat + "%",))
     n = max([int(r["k"].rsplit("-", 1)[1]) for r in rows if r["k"] and r["k"].rsplit("-", 1)[1].isdigit()] or [0]) + 1
     return f"{pat}{n:04d}"
 def people_opts(): return _rows("SELECT id, full_name, username FROM people WHERE status NOT IN ('Offboarded') ORDER BY lower(full_name)")
 def logins(): return [r["username"] for r in ten.q_raw("SELECT username FROM users WHERE COALESCE(active,1)=1 ORDER BY lower(username)")]
+_GET_SQL = {
+    "cmp_poam": "SELECT * FROM cmp_poam WHERE id=?",
+    "cmp_cdrl": "SELECT * FROM cmp_cdrl WHERE id=?",
+    "cmp_qbr_snapshots": "SELECT * FROM cmp_qbr_snapshots WHERE id=?",
+    "cmp_dr_plans": "SELECT * FROM cmp_dr_plans WHERE id=?",
+    "cmp_ar_campaigns": "SELECT * FROM cmp_ar_campaigns WHERE id=?",
+    "cmp_capa": "SELECT * FROM cmp_capa WHERE id=?",
+    "cmp_policies": "SELECT * FROM cmp_policies WHERE id=?",
+}
 def _get(table, rid, label):
-    r = q(f"SELECT * FROM {table} WHERE id=?", (rid,), one=True)
+    r = q(_GET_SQL[table], (rid,), one=True)
     if not r: raise HTTPException(404, f"{label} not found")
     return r
 def _guard_row(u, r):
@@ -136,21 +149,36 @@ def _feed_candidates():
     """Live findings not yet tracked -> [{source_ref, source_type, title, weakness, severity, control_ref, org_id, href}] (tenant-scoped reads)."""
     out, d = [], dt.date.today()
     def add(**k): out.append(k)
-    acol = "org_id" if "org_id" in cols("assets") else "NULL"
-    for r in _rows(f"SELECT a.id, a.name, {('a.' + acol) if acol != 'NULL' else 'NULL'} org_id, COUNT(*) n FROM compliance c JOIN assets a ON a.id=c.asset_id WHERE lower(c.status) IN ('fail','failed','open') GROUP BY a.id, a.name ORDER BY a.name"):
+    a_has_org = "org_id" in cols("assets")
+    if a_has_org:
+        hard_sql = "SELECT a.id, a.name, a.org_id org_id, COUNT(*) n FROM compliance c JOIN assets a ON a.id=c.asset_id WHERE lower(c.status) IN ('fail','failed','open') GROUP BY a.id, a.name ORDER BY a.name"
+    else:
+        hard_sql = "SELECT a.id, a.name, NULL org_id, COUNT(*) n FROM compliance c JOIN assets a ON a.id=c.asset_id WHERE lower(c.status) IN ('fail','failed','open') GROUP BY a.id, a.name ORDER BY a.name"
+    for r in _rows(hard_sql):
         add(source_ref=f"hardening:{r['id']}", source_type="Hardening check", title=f"{r['n']} failed hardening / benchmark checks on {r['name']}", weakness="Configuration baseline deviations",
             severity="High" if r["n"] >= 10 else "Moderate", control_ref="NIST 800-53 CM-6 / CM-7", org_id=r["org_id"], href=f"/assets/{r['id']}")
     for r in _rows("SELECT id, asset_id, status, ts FROM harden_runs WHERE status='Failed' ORDER BY id DESC LIMIT 200"):
         add(source_ref=f"hardenrun:{r['id']}", source_type="Hardening check", title=f"Hardening run #{r['id']} failed on asset #{r['asset_id']}", weakness="Automated hardening did not apply",
             severity="Moderate", control_ref="NIST 800-53 CM-6", org_id=None, href=f"/harden/{r['asset_id']}")
-    for r in _rows(f"SELECT a.id, a.name, {('a.' + acol) if acol != 'NULL' else 'NULL'} org_id, p.pending_security n FROM asset_patch_status p JOIN assets a ON a.id=p.asset_id WHERE COALESCE(p.pending_security,0) > 0 ORDER BY a.name"):
+    if a_has_org:
+        patch_sql = "SELECT a.id, a.name, a.org_id org_id, p.pending_security n FROM asset_patch_status p JOIN assets a ON a.id=p.asset_id WHERE COALESCE(p.pending_security,0) > 0 ORDER BY a.name"
+    else:
+        patch_sql = "SELECT a.id, a.name, NULL org_id, p.pending_security n FROM asset_patch_status p JOIN assets a ON a.id=p.asset_id WHERE COALESCE(p.pending_security,0) > 0 ORDER BY a.name"
+    for r in _rows(patch_sql):
         add(source_ref=f"patch:{r['id']}", source_type="Patching", title=f"{r['n']} pending security update(s) on {r['name']}", weakness="Overdue security patches",
             severity="High", control_ref="NIST 800-53 SI-2", org_id=r["org_id"], href="/patching")
-    for r in _rows(f"SELECT id, name, eol_date, {acol} org_id FROM assets WHERE eol_date IS NOT NULL AND eol_date<>'' AND substr(eol_date,1,10) < ? ORDER BY name", (d.isoformat(),)):
+    if a_has_org:
+        eol_sql = "SELECT id, name, eol_date, org_id org_id FROM assets WHERE eol_date IS NOT NULL AND eol_date<>'' AND substr(eol_date,1,10) < ? ORDER BY name"
+    else:
+        eol_sql = "SELECT id, name, eol_date, NULL org_id FROM assets WHERE eol_date IS NOT NULL AND eol_date<>'' AND substr(eol_date,1,10) < ? ORDER BY name"
+    for r in _rows(eol_sql, (d.isoformat(),)):
         add(source_ref=f"eol:{r['id']}", source_type="EOL asset", title=f"{r['name']} is past end of life ({r['eol_date'][:10]})", weakness="Unsupported hardware / software",
             severity="High", control_ref="NIST 800-53 SA-22", org_id=r["org_id"], href=f"/assets/{r['id']}")
-    ccol = "org_id" if "org_id" in cols("certs") else "NULL"
-    for r in _rows(f"SELECT id, name, host, not_after, {ccol} org_id FROM certs WHERE not_after IS NOT NULL AND not_after<>'' AND substr(not_after,1,10) <= ? ORDER BY not_after", ((d + dt.timedelta(days=30)).isoformat(),)):
+    if "org_id" in cols("certs"):
+        cert_sql = "SELECT id, name, host, not_after, org_id org_id FROM certs WHERE not_after IS NOT NULL AND not_after<>'' AND substr(not_after,1,10) <= ? ORDER BY not_after"
+    else:
+        cert_sql = "SELECT id, name, host, not_after, NULL org_id FROM certs WHERE not_after IS NOT NULL AND not_after<>'' AND substr(not_after,1,10) <= ? ORDER BY not_after"
+    for r in _rows(cert_sql, ((d + dt.timedelta(days=30)).isoformat(),)):
         add(source_ref=f"cert:{r['id']}", source_type="Expiring certificate", title=f"Certificate {r['name'] or r['host']} expires {r['not_after'][:10]}", weakness="Certificate expiring or expired",
             severity="Moderate", control_ref="NIST 800-53 SC-12 / SC-17", org_id=r["org_id"], href=f"/certs/{r['id']}")
     for r in _rows("SELECT id, problem_key, title, priority, org_id FROM problems WHERE status NOT IN ('Resolved','Closed') ORDER BY id"):
@@ -240,7 +268,10 @@ async def poam_save(request: Request, pid: int, u=Depends(user)):
 
 POAM_EXPORT_COLS = ["ID", "Weakness", "Control", "Severity", "Source", "Owner", "Milestones", "Scheduled Completion", "Status", "Comments"]
 def poam_export_rows(include_closed=True):
-    rows = q("SELECT * FROM cmp_poam" + ("" if include_closed else " WHERE status<>'Closed'") + " ORDER BY poam_key")
+    if include_closed:
+        rows = q("SELECT * FROM cmp_poam ORDER BY poam_key")
+    else:
+        rows = q("SELECT * FROM cmp_poam WHERE status<>'Closed' ORDER BY poam_key")
     return [[r["poam_key"], (r["title"] + (f": {r['weakness']}" if r["weakness"] else "")), r["control_ref"] or "", r["severity"] or "", r["source_type"] or "", r["owner"] or "",
              (r["milestones"] or "").replace("\r", ""), r["scheduled_completion"] or "", r["status"], " | ".join(x for x in (r["mitigation"], r["comments"]) if x)] for r in rows]
 
@@ -294,7 +325,10 @@ def accept_cdrl(u, c, password, comment, customer=False):
 @router.get("/compliance/cdrl", response_class=HTMLResponse)
 def cdrl_page(request: Request, status: str = "", msg: str = "", u=Depends(user)):
     need(u, CDRL_VIEW, "view deliverables")
-    rows = q("SELECT * FROM cmp_cdrl" + (" WHERE status=?" if status else "") + " ORDER BY COALESCE(due_date,'9999'), cdrl_no", (status,) if status else ())
+    if status:
+        rows = q("SELECT * FROM cmp_cdrl WHERE status=? ORDER BY COALESCE(due_date,'9999'), cdrl_no", (status,))
+    else:
+        rows = q("SELECT * FROM cmp_cdrl ORDER BY COALESCE(due_date,'9999'), cdrl_no")
     for r in rows: r["org"] = orgname(r["org_id"]); r["overdue"] = bool(r["due_date"] and r["due_date"] < today() and r["status"] in ("Draft", "Internal Review"))
     return render(request, "cmp_cdrl.html", u, rows=rows, status=status, msg=msg, flow=CDRL_FLOW, freqs=FREQ, orgs=org_choices(u), users=logins(), can_w=has(u, CDRL_W),
                   links=[("/compliance/capa", "CAPA register"), ("/compliance/dr", "DR & continuity"), ("/compliance/poam", "POA&M & risks"), ("/monitoring", "Monitoring"), ("/reports/iso", "ISO/ITIL evidence index"), ("/reports/qbr", "QBR report")])
@@ -523,7 +557,10 @@ def capa_insert(u, v):
 @router.get("/compliance/capa", response_class=HTMLResponse)
 def capa_page(request: Request, status: str = "", msg: str = "", u=Depends(user)):
     staff(u)
-    rows = q("SELECT * FROM cmp_capa" + (" WHERE status=?" if status else " WHERE status<>'Verified & Closed'") + " ORDER BY COALESCE(due_date,'9999'), capa_key", (status,) if status else ())
+    if status:
+        rows = q("SELECT * FROM cmp_capa WHERE status=? ORDER BY COALESCE(due_date,'9999'), capa_key", (status,))
+    else:
+        rows = q("SELECT * FROM cmp_capa WHERE status<>'Verified & Closed' ORDER BY COALESCE(due_date,'9999'), capa_key")
     for r in rows: r["org"] = orgname(r["org_id"]); r["overdue"] = bool(r["due_date"] and r["due_date"] < today())
     kpi = {s: _cnt("SELECT COUNT(*) n FROM cmp_capa WHERE status=?", (s,)) for s in CAPA_STATUS}
     return render(request, "cmp_capa.html", u, rows=rows, kpi=kpi, status=status, msg=msg, kinds=CAPA_KINDS, statuses=CAPA_STATUS, links=CAPA_LINKS, orgs=org_choices(u), users=logins(), can_w=has(u, STAFF_W))
@@ -720,35 +757,93 @@ def _ow(table, org):
     if org == "internal": return " AND org_id IS NULL", ()
     return " AND org_id=?", (int(org),)
 
+def _org_mode(table, org):
+    """Same three cases as _ow: 'all' (no filter), 'internal' (NULL org), 'org' (one org id)."""
+    if "org_id" not in cols(table) or org == "": return "all", ()
+    if org == "internal": return "internal", ()
+    return "org", (int(org),)
+
 def build_qbr(org, since, until):
-    w = lambda t: _ow(t, org)
-    tw, ta = w("tickets"); rng = (since, until + " 23:59:59")
-    tickets = _cnt(f"SELECT COUNT(*) n FROM tickets WHERE created BETWEEN ? AND ?{tw}", rng + ta)
-    inc = _cnt(f"SELECT COUNT(*) n FROM tickets WHERE created BETWEEN ? AND ? AND COALESCE(ticket_type,'Incident')='Incident'{tw}", rng + ta)
-    resolved = _rows(f"SELECT created, resolved_ts, due FROM tickets WHERE resolved_ts IS NOT NULL AND resolved_ts BETWEEN ? AND ?{tw}", rng + ta)
+    w = lambda t: _org_mode(t, org)
+    tm, ta = w("tickets"); rng = (since, until + " 23:59:59")
+    tickets = _cnt({
+        "all": "SELECT COUNT(*) n FROM tickets WHERE created BETWEEN ? AND ?",
+        "internal": "SELECT COUNT(*) n FROM tickets WHERE created BETWEEN ? AND ? AND org_id IS NULL",
+        "org": "SELECT COUNT(*) n FROM tickets WHERE created BETWEEN ? AND ? AND org_id=?",
+    }[tm], rng + ta)
+    inc = _cnt({
+        "all": "SELECT COUNT(*) n FROM tickets WHERE created BETWEEN ? AND ? AND COALESCE(ticket_type,'Incident')='Incident'",
+        "internal": "SELECT COUNT(*) n FROM tickets WHERE created BETWEEN ? AND ? AND COALESCE(ticket_type,'Incident')='Incident' AND org_id IS NULL",
+        "org": "SELECT COUNT(*) n FROM tickets WHERE created BETWEEN ? AND ? AND COALESCE(ticket_type,'Incident')='Incident' AND org_id=?",
+    }[tm], rng + ta)
+    resolved = _rows({
+        "all": "SELECT created, resolved_ts, due FROM tickets WHERE resolved_ts IS NOT NULL AND resolved_ts BETWEEN ? AND ?",
+        "internal": "SELECT created, resolved_ts, due FROM tickets WHERE resolved_ts IS NOT NULL AND resolved_ts BETWEEN ? AND ? AND org_id IS NULL",
+        "org": "SELECT created, resolved_ts, due FROM tickets WHERE resolved_ts IS NOT NULL AND resolved_ts BETWEEN ? AND ? AND org_id=?",
+    }[tm], rng + ta)
     hrs = [(dt.datetime.fromisoformat(r["resolved_ts"][:19]) - dt.datetime.fromisoformat(r["created"][:19])).total_seconds() / 3600 for r in resolved if r["created"]]
     met = sum(1 for r in resolved if not r["due"] or r["resolved_ts"][:19] <= r["due"][:19])
-    aw, aa = w("assets")
-    mon = _rows(f"SELECT status FROM assets WHERE status IN ('up','down','warn'){aw}", aa)
+    am, aa = w("assets")
+    mon = _rows({
+        "all": "SELECT status FROM assets WHERE status IN ('up','down','warn')",
+        "internal": "SELECT status FROM assets WHERE status IN ('up','down','warn') AND org_id IS NULL",
+        "org": "SELECT status FROM assets WHERE status IN ('up','down','warn') AND org_id=?",
+    }[am], aa)
     up = sum(1 for r in mon if r["status"] in ("up", "warn"))
-    pend = _rows(f"SELECT p.pending_security FROM asset_patch_status p JOIN assets a ON a.id=p.asset_id WHERE 1=1{aw.replace('org_id', 'a.org_id')}", aa)
-    comp = _rows(f"SELECT lower(c.status) s, COUNT(*) n FROM compliance c JOIN assets a ON a.id=c.asset_id WHERE 1=1{aw.replace('org_id', 'a.org_id')} GROUP BY lower(c.status)", aa)
+    pend = _rows({
+        "all": "SELECT p.pending_security FROM asset_patch_status p JOIN assets a ON a.id=p.asset_id WHERE 1=1",
+        "internal": "SELECT p.pending_security FROM asset_patch_status p JOIN assets a ON a.id=p.asset_id WHERE 1=1 AND a.org_id IS NULL",
+        "org": "SELECT p.pending_security FROM asset_patch_status p JOIN assets a ON a.id=p.asset_id WHERE 1=1 AND a.org_id=?",
+    }[am], aa)
+    comp = _rows({
+        "all": "SELECT lower(c.status) s, COUNT(*) n FROM compliance c JOIN assets a ON a.id=c.asset_id WHERE 1=1 GROUP BY lower(c.status)",
+        "internal": "SELECT lower(c.status) s, COUNT(*) n FROM compliance c JOIN assets a ON a.id=c.asset_id WHERE 1=1 AND a.org_id IS NULL GROUP BY lower(c.status)",
+        "org": "SELECT lower(c.status) s, COUNT(*) n FROM compliance c JOIN assets a ON a.id=c.asset_id WHERE 1=1 AND a.org_id=? GROUP BY lower(c.status)",
+    }[am], aa)
     cpass = sum(r["n"] for r in comp if r["s"] in ("pass", "passed", "compliant")); ctot = sum(r["n"] for r in comp)
-    cw, ca = w("changes")
-    chg = _rows(f"SELECT status, COUNT(*) n FROM changes WHERE COALESCE(start, '') BETWEEN ? AND ?{cw} GROUP BY status ORDER BY status", rng + ca)
-    pw, pa = w("projects")
-    projects = _rows(f"SELECT id, name, status, finish FROM projects WHERE COALESCE(status,'') NOT IN ('Closed','Done','Cancelled','Complete'){pw} ORDER BY lower(name) LIMIT 15", pa)
+    cm, ca = w("changes")
+    chg = _rows({
+        "all": "SELECT status, COUNT(*) n FROM changes WHERE COALESCE(start, '') BETWEEN ? AND ? GROUP BY status ORDER BY status",
+        "internal": "SELECT status, COUNT(*) n FROM changes WHERE COALESCE(start, '') BETWEEN ? AND ? AND org_id IS NULL GROUP BY status ORDER BY status",
+        "org": "SELECT status, COUNT(*) n FROM changes WHERE COALESCE(start, '') BETWEEN ? AND ? AND org_id=? GROUP BY status ORDER BY status",
+    }[cm], rng + ca)
+    pm, pa = w("projects")
+    projects = _rows({
+        "all": "SELECT id, name, status, finish FROM projects WHERE COALESCE(status,'') NOT IN ('Closed','Done','Cancelled','Complete') ORDER BY lower(name) LIMIT 15",
+        "internal": "SELECT id, name, status, finish FROM projects WHERE COALESCE(status,'') NOT IN ('Closed','Done','Cancelled','Complete') AND org_id IS NULL ORDER BY lower(name) LIMIT 15",
+        "org": "SELECT id, name, status, finish FROM projects WHERE COALESCE(status,'') NOT IN ('Closed','Done','Cancelled','Complete') AND org_id=? ORDER BY lower(name) LIMIT 15",
+    }[pm], pa)
     h90 = (dt.date.today() + dt.timedelta(days=90)).isoformat(); ren = []
-    for r in _rows(f"SELECT name, eol_date d FROM assets WHERE eol_date IS NOT NULL AND eol_date<>'' AND substr(eol_date,1,10) <= ?{aw} ORDER BY eol_date LIMIT 15", (h90,) + aa): ren.append(("End of life", r["name"], r["d"][:10]))
-    ccw, cca = w("certs")
-    for r in _rows(f"SELECT COALESCE(name, host) name, not_after d FROM certs WHERE not_after IS NOT NULL AND substr(not_after,1,10) <= ?{ccw} ORDER BY not_after LIMIT 15", (h90,) + cca): ren.append(("Certificate", r["name"], r["d"][:10]))
+    for r in _rows({
+        "all": "SELECT name, eol_date d FROM assets WHERE eol_date IS NOT NULL AND eol_date<>'' AND substr(eol_date,1,10) <= ? ORDER BY eol_date LIMIT 15",
+        "internal": "SELECT name, eol_date d FROM assets WHERE eol_date IS NOT NULL AND eol_date<>'' AND substr(eol_date,1,10) <= ? AND org_id IS NULL ORDER BY eol_date LIMIT 15",
+        "org": "SELECT name, eol_date d FROM assets WHERE eol_date IS NOT NULL AND eol_date<>'' AND substr(eol_date,1,10) <= ? AND org_id=? ORDER BY eol_date LIMIT 15",
+    }[am], (h90,) + aa): ren.append(("End of life", r["name"], r["d"][:10]))
+    ccm, cca = w("certs")
+    for r in _rows({
+        "all": "SELECT COALESCE(name, host) name, not_after d FROM certs WHERE not_after IS NOT NULL AND substr(not_after,1,10) <= ? ORDER BY not_after LIMIT 15",
+        "internal": "SELECT COALESCE(name, host) name, not_after d FROM certs WHERE not_after IS NOT NULL AND substr(not_after,1,10) <= ? AND org_id IS NULL ORDER BY not_after LIMIT 15",
+        "org": "SELECT COALESCE(name, host) name, not_after d FROM certs WHERE not_after IS NOT NULL AND substr(not_after,1,10) <= ? AND org_id=? ORDER BY not_after LIMIT 15",
+    }[ccm], (h90,) + cca): ren.append(("Certificate", r["name"], r["d"][:10]))
     for r in _rows("SELECT name, renewal_date d FROM contracts WHERE renewal_date IS NOT NULL AND substr(renewal_date,1,10) <= ? ORDER BY renewal_date LIMIT 10", (h90,)) if org in ("", "internal") else []: ren.append(("Contract", r["name"], r["d"][:10]))
-    fw, fa = w("fin_customer_contracts")
-    for r in _rows(f"SELECT name, end_date d FROM fin_customer_contracts WHERE end_date IS NOT NULL AND substr(end_date,1,10) <= ?{fw} ORDER BY end_date LIMIT 10", (h90,) + fa): ren.append(("Customer contract", r["name"], r["d"][:10]))
-    qw, qa = w("cmp_poam")
-    poam = {r["severity"]: r["n"] for r in _rows(f"SELECT severity, COUNT(*) n FROM cmp_poam WHERE status NOT IN ('Closed','Risk Accepted'){qw} GROUP BY severity", qa)}
-    dw, da = w("cmp_cdrl")
-    cdrl = {r["status"]: r["n"] for r in _rows(f"SELECT status, COUNT(*) n FROM cmp_cdrl WHERE 1=1{dw} GROUP BY status", da)}
+    fm, fa = w("fin_customer_contracts")
+    for r in _rows({
+        "all": "SELECT name, end_date d FROM fin_customer_contracts WHERE end_date IS NOT NULL AND substr(end_date,1,10) <= ? ORDER BY end_date LIMIT 10",
+        "internal": "SELECT name, end_date d FROM fin_customer_contracts WHERE end_date IS NOT NULL AND substr(end_date,1,10) <= ? AND org_id IS NULL ORDER BY end_date LIMIT 10",
+        "org": "SELECT name, end_date d FROM fin_customer_contracts WHERE end_date IS NOT NULL AND substr(end_date,1,10) <= ? AND org_id=? ORDER BY end_date LIMIT 10",
+    }[fm], (h90,) + fa): ren.append(("Customer contract", r["name"], r["d"][:10]))
+    qm, qa = w("cmp_poam")
+    poam = {r["severity"]: r["n"] for r in _rows({
+        "all": "SELECT severity, COUNT(*) n FROM cmp_poam WHERE status NOT IN ('Closed','Risk Accepted') GROUP BY severity",
+        "internal": "SELECT severity, COUNT(*) n FROM cmp_poam WHERE status NOT IN ('Closed','Risk Accepted') AND org_id IS NULL GROUP BY severity",
+        "org": "SELECT severity, COUNT(*) n FROM cmp_poam WHERE status NOT IN ('Closed','Risk Accepted') AND org_id=? GROUP BY severity",
+    }[qm], qa)}
+    dm, da = w("cmp_cdrl")
+    cdrl = {r["status"]: r["n"] for r in _rows({
+        "all": "SELECT status, COUNT(*) n FROM cmp_cdrl WHERE 1=1 GROUP BY status",
+        "internal": "SELECT status, COUNT(*) n FROM cmp_cdrl WHERE 1=1 AND org_id IS NULL GROUP BY status",
+        "org": "SELECT status, COUNT(*) n FROM cmp_cdrl WHERE 1=1 AND org_id=? GROUP BY status",
+    }[dm], da)}
     return {"org": "All customers in scope" if org == "" else "Internal" if org == "internal" else orgname(int(org)), "since": since, "until": until, "generated": now(),
             "tickets": tickets, "incidents": inc, "resolved": len(resolved), "mttr": round(sum(hrs) / len(hrs), 1) if hrs else None,
             "sla": round(100 * met / len(resolved), 1) if resolved else None, "uptime": round(100 * up / len(mon), 1) if mon else None, "monitored": len(mon),
