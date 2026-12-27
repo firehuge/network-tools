@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 29.3.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon energy, medical-device and surface-transport cyber auditors:**
+  - Added the NERC CIP (CIP-002 through CIP-014) Bulk Electric System and energy utility contract cyber compliance auditor.
+  - Added the FDA 21 CFR Part 11, IEC 62304 and FD&C Section 524B medical-device and life-sciences cyber compliance auditor.
+  - Added the TSA Pipeline Security Directive and freight and passenger rail Security Directive surface-transport OT cyber compliance auditor.
+  - Registered all three new audit tables in the combined landmark GovCon rollup.
+- **Server patch prioritization:**
+  - Added live, keyless FIRST EPSS and CISA KEV prioritization that ranks Linux and Windows server patch queues into emergency, high, medium and routine SLA tiers.
+- **Security hardening:**
+  - Aligned the public IPsec generator with the safe XML parser already used in the private build.
+
 ## 29.2.0-beta.1 (2026-12-27)
 
 ### Highlights

@@ -161619,6 +161619,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-fda-part11-iec62304-medtech-audit": {
+      "get": {
+        "description": "Audits k_govcon_fda_part11_iec62304_medtech_audits records from the caller organization for FDA 21 CFR Part 11, IEC 62304 software safety class and FD&C Act Section 524B cyber compliance on medical-device and life-sciences contracts: missing computer-logged time-stamped immutable audit trail (21 CFR 11.10(e)), electronic signatures not unique with 2 distinct components (21 CFR 11.200), Computer System Verification IQ/OQ/PQ not current (21 CFR 11.10(a)), one or more open critical CVEs older than 30 days (FD&C Section 524B), or a class_c/class_b system without a published cyber-device SBOM and SOUP inventory (FD&C Section 524B) are non-compliant; last cyber penetration test missing or older than 365 days, a class_a system without a published Section 524B SBOM, or an IEC 62304 class outside class_a/class_b/class_c (IEC 62304) is at risk. Read-only; returns empty zeros when the table is absent. Optional iec62304_class (class_a, class_b, class_c) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconFdaPart11Iec62304MedtechAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon FDA 21 CFR Part 11, IEC 62304 & FD&C Section 524B Medical-Device & Life-Sciences Cyber Compliance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-federal-feed-sync-audit": {
       "get": {
         "operationId": "getGovconFederalFeedSyncAudit",
@@ -162157,6 +162225,74 @@
           }
         ],
         "summary": "GovCon USCG MTSA (33 CFR Part 101 Subpart F / Part 105) & IMO MSC.428(98) Maritime & Port Facility Cyber-Risk Management Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nerc-cip-bes-energy-audit": {
+      "get": {
+        "description": "Audits k_govcon_nerc_cip_bes_energy_audits records from the caller organization for NERC CIP BES cyber compliance on energy utility contracts: Electronic Security Perimeter not segmented or intermediate-system multi-factor authentication missing (CIP-005-7), security patch assessment not completed within 35 days (CIP-007-6 R2), configuration baseline changes not tracked (CIP-010-4), reportable cyber incidents not reported to E-ISAC/CISA within 1 hour (CIP-008-6), or a High/Medium impact BES site without an active Supply Chain Risk Management plan (CIP-013-2) are non-compliant; last incident response plan test (E-ISAC drill) missing or older than 365 days (CIP-008-6), a Low impact BES site without an active SCRM plan, or a BES impact rating outside high/medium/low (CIP-002-5.1a) is at risk. Read-only; returns empty zeros when the table is absent. Optional bes_impact_rating (high, medium, low) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconNercCipBesEnergyAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon NERC CIP (CIP-002 through CIP-014) Bulk Electric System (BES) & Energy Utility Contract Cyber Compliance Auditor",
         "tags": [
           "Contracts"
         ]
@@ -163109,6 +163245,74 @@
           }
         ],
         "summary": "Enterprise GovCon Truth in Negotiations Act (TINA / Truthful Cost or Pricing Data / FAR 15.403-4 / FAR 52.215-10) Certified Cost & Pricing Data & Defective-Pricing Risk auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-tsa-pipeline-rail-ot-cyber-audit": {
+      "get": {
+        "description": "Audits k_govcon_tsa_pipeline_rail_ot_cyber_audits records from the caller organization for TSA Security Directive Pipeline-2021-02E (SD02E) and TSA SD 1580/82-2022-01 surface-transport OT cyber compliance on pipeline, freight rail, passenger rail and transit signaling contracts: Cybersecurity Implementation Plan not approved by TSA (TSA SD02E III.A), network segmentation policies and IT/OT DMZ isolation not enforced (TSA SD02E III.B), multi-factor authentication and least-privilege access control for OT/SCADA not enforced (TSA SD02E III.C), continuous monitoring and detection policies missing (TSA SD02E III.D), or one or more cyber incidents not reported to CISA within 24 hours (TSA SD02E II) are non-compliant; last Cybersecurity Assessment Program annual audit missing or older than 365 days (TSA SD02E IV) or a transport mode outside hazardous_pipeline/natural_gas_pipeline/freight_rail/passenger_rail/transit_signal (TSA SD 1580/82-2022-01) is at risk. Read-only; returns empty zeros when the table is absent. Optional transport_mode (hazardous_pipeline, natural_gas_pipeline, freight_rail, passenger_rail, transit_signal) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconTsaPipelineRailOtCyberAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon TSA Pipeline (SD02E) & Freight/Passenger Rail (SD 1580/82-2022-01) Surface-Transport OT Cyber Compliance Auditor",
         "tags": [
           "Contracts"
         ]

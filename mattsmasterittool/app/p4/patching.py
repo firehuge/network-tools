@@ -517,3 +517,102 @@ def api_server_patching_fleet_audit(request: Request, top_n: int = 25, format: s
             lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
         return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
     return JSONResponse(data)
+FIRST_EPSS_API_URL = "https://api.first.org/data/v1/epss"
+_EPSS_MAX_BYTES = 256 * 1024
+
+
+def fetch_first_epss_scores(cves: list[str], *, http_get=None, timeout: int = 10) -> dict[str, dict]:
+    """Fetch live zero-key FIRST EPSS exploitation probability scores for up to 50 validated CVE IDs."""
+    import re as _re
+    import urllib.parse as _up
+
+    clean = []
+    seen = set()
+    for raw in cves or []:
+        cid = str(raw or "").strip().upper()
+        if _re.fullmatch(r"CVE-\d{4}-\d{4,7}", cid) and cid not in seen:
+            seen.add(cid)
+            clean.append(cid)
+        if len(clean) >= 50:
+            break
+    if not clean:
+        return {}
+    url = f"{FIRST_EPSS_API_URL}?{_up.urlencode({'cve': ','.join(clean)})}"
+    if http_get is not None:
+        raw_resp = http_get(url)
+        data = raw_resp if isinstance(raw_resp, dict) else json.loads(raw_resp)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-Patch-EPSS/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _EPSS_MAX_BYTES + 1]
+        if len(body) > _EPSS_MAX_BYTES:
+            raise ValueError("FIRST EPSS response exceeded 256 KiB cap")
+        data = json.loads(body.decode("utf-8"))
+    out: dict[str, dict] = {}
+    for row in data.get("data") or []:
+        cid = str(row.get("cve") or "").upper()
+        if not cid:
+            continue
+        out[cid] = {
+            "epss": float(row.get("epss") or 0.0),
+            "percentile": float(row.get("percentile") or 0.0),
+            "date": str(row.get("date") or ""),
+        }
+    return out
+
+
+def prioritize_patch_queue_by_epss(
+    queue_items: list[dict],
+    *,
+    emergency_threshold: float = 0.70,
+    high_threshold: float = 0.50,
+    medium_threshold: float = 0.10,
+    http_get=None,
+) -> dict:
+    """Rank pending server patch items by live FIRST EPSS exploitation probability and CISA KEV status."""
+    all_cves = []
+    for item in queue_items or []:
+        for cid in item.get("cves") or []:
+            all_cves.append(str(cid))
+    scores = fetch_first_epss_scores(all_cves, http_get=http_get)
+    ranked = []
+    tier_counts = {"emergency": 0, "high": 0, "medium": 0, "routine": 0}
+    for item in queue_items or []:
+        cves = [str(c).upper() for c in (item.get("cves") or [])]
+        is_kev = bool(item.get("in_kev"))
+        max_epss = max((scores.get(c, {}).get("epss", 0.0) for c in cves), default=0.0)
+        max_pct = max((scores.get(c, {}).get("percentile", 0.0) for c in cves), default=0.0)
+        if is_kev or max_epss >= emergency_threshold:
+            tier, sla_days = "emergency", 2
+        elif max_epss >= high_threshold:
+            tier, sla_days = "high", 7
+        elif max_epss >= medium_threshold:
+            tier, sla_days = "medium", 14
+        else:
+            tier, sla_days = "routine", 30
+        tier_counts[tier] += 1
+        ranked.append({
+            "host": str(item.get("host") or ""),
+            "package": str(item.get("package") or ""),
+            "cves": cves,
+            "in_kev": is_kev,
+            "max_epss": round(max_epss, 5),
+            "max_percentile": round(max_pct, 5),
+            "priority_tier": tier,
+            "target_sla_days": sla_days,
+        })
+    order = {"emergency": 0, "high": 1, "medium": 2, "routine": 3}
+    ranked.sort(key=lambda x: (order[x["priority_tier"]], -x["max_epss"], x["host"]))
+    return {
+        "schema": "mmit.server.patch_epss_priority.v1",
+        "source_url": FIRST_EPSS_API_URL,
+        "total_items": len(ranked),
+        "tier_counts": tier_counts,
+        "ranked_queue": ranked,
+    }

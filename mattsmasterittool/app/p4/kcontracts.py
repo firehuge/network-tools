@@ -674,6 +674,9 @@ def migrate():
         ensure_govcon_gsa_mas_iff_prc_audits_table()
         ensure_govcon_as9100d_do178c_aviation_audits_table()
         ensure_govcon_mtsa_imo_maritime_cyber_audits_table()
+        ensure_govcon_nerc_cip_bes_energy_audits_table()
+        ensure_govcon_fda_part11_iec62304_medtech_audits_table()
+        ensure_govcon_tsa_pipeline_rail_ot_cyber_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -61488,3 +61491,718 @@ def api_contracts_govcon_mtsa_imo_maritime_cyber_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_mtsa_imo_maritime_cyber_audit(
         org_id=org_id, asset_class=p.get("asset_class") or "", status=p.get("status") or ""))
+
+
+# ---------------- v28.90 GovCon NERC CIP (CIP-002 through CIP-014) Bulk Electric System (BES) and energy utility contract cyber compliance auditor ----------------
+GOVCON_NERC_TABLE = "k_govcon_nerc_cip_bes_energy_audits"
+
+
+GOVCON_NERC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nerc_cip_bes_energy_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    bes_key TEXT NOT NULL,
+    contract_id INTEGER,
+    site_name TEXT NOT NULL,
+    bes_impact_rating TEXT NOT NULL,
+    esp_segmented INTEGER DEFAULT 1,
+    patch_eval_within_35d INTEGER DEFAULT 1,
+    baseline_change_tracked INTEGER DEFAULT 1,
+    scrm_plan_active INTEGER DEFAULT 1,
+    last_eisac_drill_date TEXT,
+    unreported_eisac_incidents INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nerc_cip_bes_energy_audits_org_key
+    ON k_govcon_nerc_cip_bes_energy_audits (org_id, bes_key);
+"""
+
+
+GOVCON_NERC_IMPACT_RATINGS = ("high", "medium", "low")
+
+
+GOVCON_NERC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NERC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NERC_DRILL_MAX_AGE_DAYS = 365
+
+
+GOVCON_NERC_CLAUSE_REFS = ["CIP-002-5.1a", "CIP-005-7", "CIP-007-6", "CIP-008-6", "CIP-010-4", "CIP-013-2"]
+
+
+def ensure_govcon_nerc_cip_bes_energy_audits_table() -> None:
+    """Create k_govcon_nerc_cip_bes_energy_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NERC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nerc_norm(v) -> str:
+    """Normalize spellings (High, at-risk, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _nerc_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_nerc_cip_bes_energy_audit(org_id=None, bes_impact_rating: str = "", status: str = "") -> dict:
+    """Audit Bulk Electric System (BES) sites on energy utility contracts against NERC CIP-002 through CIP-014:
+    BES impact rating (CIP-002-5.1a), Electronic Security Perimeter segmentation and intermediate-system MFA
+    (CIP-005-7), 35-day security patch assessment (CIP-007-6 R2), incident response plan testing and 1-hour
+    reportable cyber incident notice to E-ISAC/CISA (CIP-008-6), configuration baseline and transient cyber asset
+    change tracking (CIP-010-4), and Supply Chain Risk Management plan (CIP-013-2).
+
+    Non-compliant: ESP not segmented, 35-day patch assessment overdue, baseline changes not tracked, one or more
+    unreported E-ISAC incidents, or a High/Medium impact BES site without an active SCRM plan. At risk: last
+    E-ISAC incident response drill missing or more than 365 days old, a Low impact BES site without an active
+    SCRM plan, or a BES impact rating outside high/medium/low. Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    rating_filter = _nerc_norm(bes_impact_rating)
+    if rating_filter not in GOVCON_NERC_IMPACT_RATINGS:
+        rating_filter = ""
+    status_filter = _nerc_norm(status)
+    if status_filter not in GOVCON_NERC_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, bes_key, contract_id, site_name, bes_impact_rating, esp_segmented, "
+            "patch_eval_within_35d, baseline_change_tracked, scrm_plan_active, last_eisac_drill_date, "
+            "unreported_eisac_incidents, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_nerc_cip_bes_energy_audits WHERE org_id = ? ORDER BY bes_key, id",
+            (org_filter,),
+        )
+
+    sites: list[dict] = []
+    for r in rows:
+        key = str(r.get("bes_key") or "").strip()
+        name = str(r.get("site_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        rating = _nerc_norm(r.get("bes_impact_rating"))
+        esp = _nerc_flag(r.get("esp_segmented"), 1)
+        patch = _nerc_flag(r.get("patch_eval_within_35d"), 1)
+        baseline = _nerc_flag(r.get("baseline_change_tracked"), 1)
+        scrm = _nerc_flag(r.get("scrm_plan_active"), 1)
+        unreported = max(0, _ci_int(r.get("unreported_eisac_incidents"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        drill = _lof_date(r.get("last_eisac_drill_date"))
+        drill_age = (today - drill).days if drill is not None else None
+        drill_stale = bool(drill is None or drill_age > GOVCON_NERC_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "unsegmented_esp": bool(esp == 0),
+            "overdue_35d_patch": bool(patch == 0),
+            "untracked_baseline": bool(baseline == 0),
+            "unreported_incidents": bool(unreported > 0),
+            "missing_scrm": bool(scrm == 0),
+            "stale_eisac_drill": drill_stale,
+            "invalid_impact_rating": bool(rating not in GOVCON_NERC_IMPACT_RATINGS),
+        }
+        scrm_high_med = bool(flags["missing_scrm"] and rating in ("high", "medium"))
+        scrm_low = bool(flags["missing_scrm"] and rating not in ("high", "medium"))
+        nc = bool(flags["unsegmented_esp"] or flags["overdue_35d_patch"] or flags["untracked_baseline"]
+                  or flags["unreported_incidents"] or scrm_high_med)
+        ar = bool(flags["stale_eisac_drill"] or scrm_low or flags["invalid_impact_rating"])
+
+        found: list[dict] = []
+
+        def add(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "bes_key": key, "site_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["invalid_impact_rating"]:
+            add("invalid_impact_rating", "medium",
+                f"{label}: BES Cyber System impact rating is missing or not high, medium or low",
+                "CIP-002-5.1a")
+        if flags["unsegmented_esp"]:
+            add("unsegmented_esp", "high",
+                f"{label}: Electronic Security Perimeter is not segmented or intermediate systems lack multi-factor authentication",
+                "CIP-005-7")
+        if flags["overdue_35d_patch"]:
+            add("overdue_35d_patch", "high",
+                f"{label}: security patch assessment not completed within 35 days of release",
+                "CIP-007-6")
+        if flags["untracked_baseline"]:
+            add("untracked_baseline", "high",
+                f"{label}: configuration baseline changes and transient cyber assets are not tracked",
+                "CIP-010-4")
+        if flags["unreported_incidents"]:
+            add("unreported_eisac_incidents", "high",
+                f"{label}: {unreported} reportable cyber incident(s) not reported to E-ISAC/CISA within 1 hour",
+                "CIP-008-6")
+        if flags["missing_scrm"]:
+            add("missing_scrm", "high" if scrm_high_med else "medium",
+                f"{label}: no active Supply Chain Risk Management plan ({rating or 'unrated'} impact BES site)",
+                "CIP-013-2")
+        if flags["stale_eisac_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add("stale_eisac_drill", "medium",
+                f"{label}: last incident response plan test (E-ISAC drill) {detail} (annual limit 365 days)",
+                "CIP-008-6")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "bes_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "site_name": name,
+            "bes_impact_rating": rating,
+            "esp_segmented": esp,
+            "patch_eval_within_35d": patch,
+            "baseline_change_tracked": baseline,
+            "scrm_plan_active": scrm,
+            "last_eisac_drill_date": r.get("last_eisac_drill_date"),
+            "eisac_drill_age_days": drill_age,
+            "unreported_eisac_incidents": unreported,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        sites.append(item)
+
+    if rating_filter:
+        sites = [x for x in sites if x["bes_impact_rating"] == rating_filter]
+    if status_filter:
+        sites = [x for x in sites if x["status"] == status_filter]
+    sites.sort(key=lambda x: (GOVCON_NERC_SEVERITY_ORDER[x["status"]], x["bes_key"], x["id"]))
+
+    findings = [f for x in sites for f in x["findings"]]
+    n = len(sites)
+    compliant_n = sum(1 for x in sites if x["status"] == "compliant")
+    summary = {
+        "total_sites": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in sites if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in sites if x["status"] == "non_compliant"),
+        "unsegmented_esp_count": sum(1 for x in sites if x["unsegmented_esp"]),
+        "overdue_35d_patch_count": sum(1 for x in sites if x["overdue_35d_patch"]),
+        "untracked_baseline_count": sum(1 for x in sites if x["untracked_baseline"]),
+        "missing_scrm_count": sum(1 for x in sites if x["missing_scrm"]),
+        "stale_eisac_drill_count": sum(1 for x in sites if x["stale_eisac_drill"]),
+        "total_unreported_eisac_incidents": sum(x["unreported_eisac_incidents"] for x in sites),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in sites), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in sites if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"bes_impact_rating": rating_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "sites": sites,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NERC_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-nerc-cip-bes-energy-audit")
+def api_contracts_govcon_nerc_cip_bes_energy_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_nerc_cip_bes_energy_audit(
+        org_id=org_id, bes_impact_rating=p.get("bes_impact_rating") or "", status=p.get("status") or ""))
+
+
+# ---------------- v29.00 GovCon FDA 21 CFR Part 11, IEC 62304 and FD&C Section 524B medical-device and life-sciences cyber compliance auditor ----------------
+GOVCON_FDA_MEDTECH_TABLE = "k_govcon_fda_part11_iec62304_medtech_audits"
+
+
+GOVCON_FDA_MEDTECH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_fda_part11_iec62304_medtech_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    medtech_key TEXT NOT NULL,
+    contract_id INTEGER,
+    system_name TEXT NOT NULL,
+    iec62304_class TEXT NOT NULL,
+    part11_audit_trail_immutable INTEGER DEFAULT 1,
+    part11_esig_unique_mfa INTEGER DEFAULT 1,
+    csv_iq_oq_pq_current INTEGER DEFAULT 1,
+    sec524b_sbom_published INTEGER DEFAULT 1,
+    last_cyber_pen_test_date TEXT,
+    open_critical_cves_over_30d INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_fda_part11_iec62304_medtech_audits_org_key
+    ON k_govcon_fda_part11_iec62304_medtech_audits (org_id, medtech_key);
+"""
+
+
+GOVCON_FDA_MEDTECH_CLASSES = ("class_c", "class_b", "class_a")
+
+
+GOVCON_FDA_MEDTECH_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FDA_MEDTECH_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FDA_MEDTECH_PEN_TEST_MAX_AGE_DAYS = 365
+
+
+GOVCON_FDA_MEDTECH_CLAUSE_REFS = ["21 CFR 11.10(a)", "21 CFR 11.10(e)", "21 CFR 11.200", "IEC 62304", "FD&C Section 524B"]
+
+
+def ensure_govcon_fda_part11_iec62304_medtech_audits_table() -> None:
+    """Create k_govcon_fda_part11_iec62304_medtech_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FDA_MEDTECH_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fda_medtech_norm(v) -> str:
+    """Normalize spellings (Class C, class-c, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _fda_medtech_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_fda_part11_iec62304_medtech_audit(org_id=None, iec62304_class: str = "", status: str = "") -> dict:
+    """Audit medical-device and life-sciences systems on GovCon contracts against FDA 21 CFR Part 11, IEC 62304
+    software safety classes and FD&C Act Section 524B cyber-device requirements: computer-logged time-stamped
+    immutable audit trails (21 CFR 11.10(e)), unique electronic signatures with 2 distinct components
+    (21 CFR 11.200), Computer System Verification IQ/OQ/PQ currency (21 CFR 11.10(a)), cyber-device SBOM and
+    SOUP inventory (FD&C Section 524B), 30-day critical vulnerability remediation SLA (FD&C Section 524B) and
+    annual cyber penetration testing.
+
+    Non-compliant: audit trail not immutable, electronic signatures not unique with 2 components, CSV IQ/OQ/PQ
+    not current, one or more open critical CVEs older than 30 days, or a class_c/class_b system without a
+    published Section 524B SBOM. At risk: last cyber penetration test missing or more than 365 days old, a
+    class_a system without a published Section 524B SBOM, or an IEC 62304 class outside class_a/class_b/class_c.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    class_filter = _fda_medtech_norm(iec62304_class)
+    if class_filter not in GOVCON_FDA_MEDTECH_CLASSES:
+        class_filter = ""
+    status_filter = _fda_medtech_norm(status)
+    if status_filter not in GOVCON_FDA_MEDTECH_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, medtech_key, contract_id, system_name, iec62304_class, "
+            "part11_audit_trail_immutable, part11_esig_unique_mfa, csv_iq_oq_pq_current, sec524b_sbom_published, "
+            "last_cyber_pen_test_date, open_critical_cves_over_30d, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_fda_part11_iec62304_medtech_audits WHERE org_id = ? ORDER BY medtech_key, id",
+            (org_filter,),
+        )
+
+    systems: list[dict] = []
+    for r in rows:
+        key = str(r.get("medtech_key") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        cls = _fda_medtech_norm(r.get("iec62304_class"))
+        trail = _fda_medtech_flag(r.get("part11_audit_trail_immutable"), 1)
+        esig = _fda_medtech_flag(r.get("part11_esig_unique_mfa"), 1)
+        csv_ok = _fda_medtech_flag(r.get("csv_iq_oq_pq_current"), 1)
+        sbom = _fda_medtech_flag(r.get("sec524b_sbom_published"), 1)
+        cves = max(0, _ci_int(r.get("open_critical_cves_over_30d"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        pen = _lof_date(r.get("last_cyber_pen_test_date"))
+        pen_age = (today - pen).days if pen is not None else None
+        pen_stale = bool(pen is None or pen_age > GOVCON_FDA_MEDTECH_PEN_TEST_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_audit_trail": bool(trail == 0),
+            "missing_esig_mfa": bool(esig == 0),
+            "stale_csv": bool(csv_ok == 0),
+            "missing_sec524b_sbom": bool(sbom == 0),
+            "open_critical_cves": bool(cves > 0),
+            "stale_pen_test": pen_stale,
+            "invalid_iec62304_class": bool(cls not in GOVCON_FDA_MEDTECH_CLASSES),
+        }
+        sbom_bc = bool(flags["missing_sec524b_sbom"] and cls in ("class_c", "class_b"))
+        sbom_a = bool(flags["missing_sec524b_sbom"] and cls not in ("class_c", "class_b"))
+        nc = bool(flags["missing_audit_trail"] or flags["missing_esig_mfa"] or flags["stale_csv"]
+                  or flags["open_critical_cves"] or sbom_bc)
+        ar = bool(flags["stale_pen_test"] or sbom_a or flags["invalid_iec62304_class"])
+
+        found: list[dict] = []
+
+        def add(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "medtech_key": key, "system_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_audit_trail"]:
+            add("missing_audit_trail", "high",
+                f"{label}: no computer-logged time-stamped immutable audit trail for electronic records",
+                "21 CFR 11.10(e)")
+        if flags["missing_esig_mfa"]:
+            add("missing_esig_mfa", "high",
+                f"{label}: electronic signatures are not unique to one individual or lack 2 distinct identification components",
+                "21 CFR 11.200")
+        if flags["stale_csv"]:
+            add("stale_csv", "high",
+                f"{label}: Computer System Verification (IQ/OQ/PQ) is not current",
+                "21 CFR 11.10(a)")
+        if flags["open_critical_cves"]:
+            add("open_critical_cves_over_30d", "high",
+                f"{label}: {cves} open critical CVE(s) older than the 30-day remediation SLA",
+                "FD&C Section 524B")
+        if flags["missing_sec524b_sbom"]:
+            add("missing_sec524b_sbom", "high" if sbom_bc else "medium",
+                f"{label}: cyber-device SBOM and SOUP inventory not published ({cls or 'unclassified'} IEC 62304 software)",
+                "FD&C Section 524B")
+        if flags["invalid_iec62304_class"]:
+            add("invalid_iec62304_class", "medium",
+                f"{label}: IEC 62304 software safety class is missing or not class_a, class_b or class_c",
+                "IEC 62304")
+        if flags["stale_pen_test"]:
+            detail = "has no recorded date" if pen_age is None else f"was {pen_age} days ago"
+            add("stale_pen_test", "medium",
+                f"{label}: last cyber penetration test {detail} (annual limit 365 days)",
+                "FD&C Section 524B")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "medtech_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "system_name": name,
+            "iec62304_class": cls,
+            "part11_audit_trail_immutable": trail,
+            "part11_esig_unique_mfa": esig,
+            "csv_iq_oq_pq_current": csv_ok,
+            "sec524b_sbom_published": sbom,
+            "last_cyber_pen_test_date": r.get("last_cyber_pen_test_date"),
+            "cyber_pen_test_age_days": pen_age,
+            "open_critical_cves_over_30d": cves,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        systems.append(item)
+
+    if class_filter:
+        systems = [x for x in systems if x["iec62304_class"] == class_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    systems.sort(key=lambda x: (GOVCON_FDA_MEDTECH_SEVERITY_ORDER[x["status"]], x["medtech_key"], x["id"]))
+
+    findings = [f for x in systems for f in x["findings"]]
+    n = len(systems)
+    compliant_n = sum(1 for x in systems if x["status"] == "compliant")
+    summary = {
+        "total_systems": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in systems if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in systems if x["status"] == "non_compliant"),
+        "missing_audit_trail_count": sum(1 for x in systems if x["missing_audit_trail"]),
+        "missing_esig_mfa_count": sum(1 for x in systems if x["missing_esig_mfa"]),
+        "stale_csv_count": sum(1 for x in systems if x["stale_csv"]),
+        "missing_sec524b_sbom_count": sum(1 for x in systems if x["missing_sec524b_sbom"]),
+        "stale_pen_test_count": sum(1 for x in systems if x["stale_pen_test"]),
+        "total_open_critical_cves_over_30d": sum(x["open_critical_cves_over_30d"] for x in systems),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in systems), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in systems if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"iec62304_class": class_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "systems": systems,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FDA_MEDTECH_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-fda-part11-iec62304-medtech-audit")
+def api_contracts_govcon_fda_part11_iec62304_medtech_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_fda_part11_iec62304_medtech_audit(
+        org_id=org_id, iec62304_class=p.get("iec62304_class") or "", status=p.get("status") or ""))
+
+
+# ---------------- v29.10 GovCon TSA Pipeline (SD02E) and Freight/Passenger Rail (SD 1580/82-2022-01) surface-transport OT cyber compliance auditor ----------------
+GOVCON_TSA_PIPELINE_RAIL_TABLE = "k_govcon_tsa_pipeline_rail_ot_cyber_audits"
+
+
+GOVCON_TSA_PIPELINE_RAIL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_tsa_pipeline_rail_ot_cyber_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    transport_key TEXT NOT NULL,
+    contract_id INTEGER,
+    corridor_name TEXT NOT NULL,
+    transport_mode TEXT NOT NULL,
+    cip_tsa_approved INTEGER DEFAULT 1,
+    it_ot_dmz_enforced INTEGER DEFAULT 1,
+    access_mfa_least_priv INTEGER DEFAULT 1,
+    continuous_ot_monitoring INTEGER DEFAULT 1,
+    last_cap_annual_audit_date TEXT,
+    unreported_cisa_24h_incidents INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_tsa_pipeline_rail_ot_cyber_audits_org_key
+    ON k_govcon_tsa_pipeline_rail_ot_cyber_audits (org_id, transport_key);
+"""
+
+
+GOVCON_TSA_PIPELINE_RAIL_MODES = (
+    "hazardous_pipeline", "natural_gas_pipeline", "freight_rail", "passenger_rail", "transit_signal",
+)
+
+
+GOVCON_TSA_PIPELINE_RAIL_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_TSA_PIPELINE_RAIL_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_TSA_PIPELINE_RAIL_CAP_MAX_AGE_DAYS = 365
+
+
+GOVCON_TSA_PIPELINE_RAIL_CLAUSE_REFS = [
+    "TSA SD02E II", "TSA SD02E III.A", "TSA SD02E III.B", "TSA SD02E III.C", "TSA SD02E III.D", "TSA SD02E IV",
+    "TSA SD 1580/82-2022-01",
+]
+
+
+def ensure_govcon_tsa_pipeline_rail_ot_cyber_audits_table() -> None:
+    """Create k_govcon_tsa_pipeline_rail_ot_cyber_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_TSA_PIPELINE_RAIL_SCHEMA)
+    except Exception:
+        pass
+
+
+def _tsa_pipeline_rail_norm(v) -> str:
+    """Normalize spellings (Freight Rail, freight-rail, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _tsa_pipeline_rail_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_tsa_pipeline_rail_ot_cyber_audit(org_id=None, transport_mode: str = "", status: str = "") -> dict:
+    """Audit surface-transport corridors (hazardous liquid and natural gas pipelines, freight and passenger rail,
+    transit signaling) on GovCon contracts against TSA Security Directive Pipeline-2021-02E (SD02E) and TSA
+    Security Directive 1580/82-2022-01: TSA-approved Cybersecurity Implementation Plan (SD02E III.A), network
+    segmentation policies and IT/OT DMZ isolation (SD02E III.B), multi-factor authentication and least-privilege
+    access control for OT/SCADA (SD02E III.C), continuous monitoring and detection policies (SD02E III.D),
+    Cybersecurity Assessment Program annual audit (SD02E IV) and 24-hour CISA cyber incident reporting (SD02E II).
+
+    Non-compliant: CIP not approved by TSA, IT/OT DMZ not enforced, MFA and least privilege not enforced,
+    continuous OT monitoring missing, or one or more cyber incidents not reported to CISA within 24 hours.
+    At risk: last CAP annual audit missing or more than 365 days old, or a transport mode outside
+    hazardous_pipeline/natural_gas_pipeline/freight_rail/passenger_rail/transit_signal.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    mode_filter = _tsa_pipeline_rail_norm(transport_mode)
+    if mode_filter not in GOVCON_TSA_PIPELINE_RAIL_MODES:
+        mode_filter = ""
+    status_filter = _tsa_pipeline_rail_norm(status)
+    if status_filter not in GOVCON_TSA_PIPELINE_RAIL_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, transport_key, contract_id, corridor_name, transport_mode, "
+            "cip_tsa_approved, it_ot_dmz_enforced, access_mfa_least_priv, continuous_ot_monitoring, "
+            "last_cap_annual_audit_date, unreported_cisa_24h_incidents, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_tsa_pipeline_rail_ot_cyber_audits WHERE org_id = ? ORDER BY transport_key, id",
+            (org_filter,),
+        )
+
+    corridors: list[dict] = []
+    for r in rows:
+        key = str(r.get("transport_key") or "").strip()
+        name = str(r.get("corridor_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        mode = _tsa_pipeline_rail_norm(r.get("transport_mode"))
+        cip = _tsa_pipeline_rail_flag(r.get("cip_tsa_approved"), 1)
+        dmz = _tsa_pipeline_rail_flag(r.get("it_ot_dmz_enforced"), 1)
+        mfa = _tsa_pipeline_rail_flag(r.get("access_mfa_least_priv"), 1)
+        mon = _tsa_pipeline_rail_flag(r.get("continuous_ot_monitoring"), 1)
+        incidents = max(0, _ci_int(r.get("unreported_cisa_24h_incidents"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        cap = _lof_date(r.get("last_cap_annual_audit_date"))
+        cap_age = (today - cap).days if cap is not None else None
+        cap_stale = bool(cap is None or cap_age > GOVCON_TSA_PIPELINE_RAIL_CAP_MAX_AGE_DAYS)
+
+        flags = {
+            "unapproved_cip": bool(cip == 0),
+            "unsegmented_it_ot_dmz": bool(dmz == 0),
+            "missing_mfa": bool(mfa == 0),
+            "missing_ot_monitoring": bool(mon == 0),
+            "unreported_cisa_incidents": bool(incidents > 0),
+            "stale_cap_audit": cap_stale,
+            "invalid_transport_mode": bool(mode not in GOVCON_TSA_PIPELINE_RAIL_MODES),
+        }
+        nc = bool(flags["unapproved_cip"] or flags["unsegmented_it_ot_dmz"] or flags["missing_mfa"]
+                  or flags["missing_ot_monitoring"] or flags["unreported_cisa_incidents"])
+        ar = bool(flags["stale_cap_audit"] or flags["invalid_transport_mode"])
+
+        found: list[dict] = []
+
+        def add(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "transport_key": key, "corridor_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["unapproved_cip"]:
+            add("unapproved_cip", "high",
+                f"{label}: Cybersecurity Implementation Plan is not approved by TSA",
+                "TSA SD02E III.A")
+        if flags["unsegmented_it_ot_dmz"]:
+            add("unsegmented_it_ot_dmz", "high",
+                f"{label}: network segmentation policies and IT/OT DMZ isolation are not enforced",
+                "TSA SD02E III.B")
+        if flags["missing_mfa"]:
+            add("missing_mfa", "high",
+                f"{label}: multi-factor authentication and least-privilege access control for OT/SCADA are not enforced",
+                "TSA SD02E III.C")
+        if flags["missing_ot_monitoring"]:
+            add("missing_ot_monitoring", "high",
+                f"{label}: continuous monitoring and detection policies for OT systems are not in place",
+                "TSA SD02E III.D")
+        if flags["unreported_cisa_incidents"]:
+            add("unreported_cisa_24h_incidents", "high",
+                f"{label}: {incidents} cyber incident(s) not reported to CISA within 24 hours",
+                "TSA SD02E II")
+        if flags["stale_cap_audit"]:
+            detail = "has no recorded date" if cap_age is None else f"was {cap_age} days ago"
+            add("stale_cap_audit", "medium",
+                f"{label}: last Cybersecurity Assessment Program annual audit {detail} (annual limit 365 days)",
+                "TSA SD02E IV")
+        if flags["invalid_transport_mode"]:
+            add("invalid_transport_mode", "medium",
+                f"{label}: transport mode is missing or not a recognized pipeline, rail or transit signaling mode",
+                "TSA SD 1580/82-2022-01")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "transport_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "corridor_name": name,
+            "transport_mode": mode,
+            "cip_tsa_approved": cip,
+            "it_ot_dmz_enforced": dmz,
+            "access_mfa_least_priv": mfa,
+            "continuous_ot_monitoring": mon,
+            "last_cap_annual_audit_date": r.get("last_cap_annual_audit_date"),
+            "cap_annual_audit_age_days": cap_age,
+            "unreported_cisa_24h_incidents": incidents,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        corridors.append(item)
+
+    if mode_filter:
+        corridors = [x for x in corridors if x["transport_mode"] == mode_filter]
+    if status_filter:
+        corridors = [x for x in corridors if x["status"] == status_filter]
+    corridors.sort(key=lambda x: (GOVCON_TSA_PIPELINE_RAIL_SEVERITY_ORDER[x["status"]], x["transport_key"], x["id"]))
+
+    findings = [f for x in corridors for f in x["findings"]]
+    n = len(corridors)
+    compliant_n = sum(1 for x in corridors if x["status"] == "compliant")
+    summary = {
+        "total_corridors": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in corridors if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in corridors if x["status"] == "non_compliant"),
+        "unapproved_cip_count": sum(1 for x in corridors if x["unapproved_cip"]),
+        "unsegmented_it_ot_dmz_count": sum(1 for x in corridors if x["unsegmented_it_ot_dmz"]),
+        "missing_mfa_count": sum(1 for x in corridors if x["missing_mfa"]),
+        "missing_ot_monitoring_count": sum(1 for x in corridors if x["missing_ot_monitoring"]),
+        "stale_cap_audit_count": sum(1 for x in corridors if x["stale_cap_audit"]),
+        "total_unreported_cisa_24h_incidents": sum(x["unreported_cisa_24h_incidents"] for x in corridors),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in corridors), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in corridors if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"transport_mode": mode_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "corridors": corridors,
+        "findings": findings,
+        "clause_refs": list(GOVCON_TSA_PIPELINE_RAIL_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-tsa-pipeline-rail-ot-cyber-audit")
+def api_contracts_govcon_tsa_pipeline_rail_ot_cyber_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_tsa_pipeline_rail_ot_cyber_audit(
+        org_id=org_id, transport_mode=p.get("transport_mode") or "", status=p.get("status") or ""))

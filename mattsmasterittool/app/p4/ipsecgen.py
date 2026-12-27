@@ -5,6 +5,7 @@ smaller, form-driven subset. Output is copy-only: MMIT never pushes tunnel confi
 A side is a dict: label, vendor, ip (outside/peer IP), iface (outside interface), tunnel_if, tunnel_ip (CIDR, e.g. 169.254.10.1/30),
 nets (list of CIDRs behind this side), local_id. The tunnel dict t carries the shared crypto/mode fields."""
 import ipaddress, re, secrets, string
+from ..safe_xml import safe_fromstring
 
 # Alphabetical by label (what the dropdowns show). 'other' = vendor-neutral sheet for untested platforms.
 VENDORS = {
@@ -559,7 +560,7 @@ def _has_ip(txt, ip): return bool(ip) and re.search(r"(?<![\d.])" + re.escape(ip
 def parse_pan_flow(xml, peer_ip, names=()):
     """PAN-OS <show><vpn><flow></flow></vpn></show>: an IPsec entry per configured tunnel, state active|init."""
     import xml.etree.ElementTree as ET
-    try: root = ET.fromstring(xml or "")
+    try: root = safe_fromstring(xml or "")
     except ET.ParseError: return "Unknown", "device answer was not XML"
     for e in root.iter("entry"):
         nm, peer, st = (e.findtext("name") or ""), (e.findtext("peerip") or e.findtext("peer-ip") or ""), (e.findtext("state") or "").lower()
@@ -655,7 +656,7 @@ def _junos_xml(txt):
     import xml.etree.ElementTree as ET
     m = _JX.search(txt or "")
     if not m: return None
-    try: root = ET.fromstring(m.group(0))
+    try: root = safe_fromstring(m.group(0))
     except ET.ParseError: return None
     for e in root.iter(): e.tag = e.tag.rsplit("}", 1)[-1]
     return root
