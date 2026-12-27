@@ -653,6 +653,7 @@ def migrate():
         ensure_govcon_dfars244_cpsr_files_table()
         ensure_govcon_dfars215_estimating_boes_table()
         ensure_govcon_gsa_mas_prc_iff_records_table()
+        ensure_govcon_sec889_fascsa_attestations_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -55453,3 +55454,282 @@ def api_contracts_govcon_gsa_mas_prc_iff_audit(request: Request):
     return JSONResponse(build_govcon_gsa_mas_prc_iff_audit(
         org_id=org_id, reporting_regime=p.get("reporting_regime") or "", sin_code=p.get("sin_code") or "",
         status=p.get("status") or ""))
+
+
+# ---------------- v25.60 enterprise GovCon Section 889 (FAR 52.204-24 / 52.204-25 / 52.204-26) and FASCSA (FAR 52.204-30) prohibited telecom and supply-chain exclusion order auditor ----------------
+GOVCON_SEC889_FASCSA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_sec889_fascsa_attestations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    att_ref TEXT NOT NULL,
+    vendor_name TEXT NOT NULL,
+    supply_tier TEXT NOT NULL DEFAULT 'prime',
+    contract_value_usd REAL NOT NULL DEFAULT 0.0,
+    sec889_part_a_prohibited_provided INTEGER NOT NULL DEFAULT 0,
+    sec889_part_b_prohibited_used INTEGER NOT NULL DEFAULT 0,
+    sec889_waiver_active INTEGER NOT NULL DEFAULT 0,
+    reasonable_inquiry_completed INTEGER NOT NULL DEFAULT 1,
+    sam_annual_rep_current INTEGER NOT NULL DEFAULT 1,
+    fascsa_order_checked INTEGER NOT NULL DEFAULT 1,
+    fascsa_excluded_item_found INTEGER NOT NULL DEFAULT 0,
+    fascsa_disclosure_submitted_3d INTEGER NOT NULL DEFAULT 1,
+    flowdown_clause_verified INTEGER NOT NULL DEFAULT 1,
+    last_inquiry_date TEXT,
+    next_recheck_due TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_sec889_fascsa_attestations_org_att
+    ON k_govcon_sec889_fascsa_attestations (org_id, att_ref);
+"""
+
+
+GOVCON_SEC889_SUPPLY_TIERS = ("prime", "tier1_sub", "tier2_oem", "saas_provider")
+
+
+GOVCON_SEC889_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_SEC889_RECHECK_SOON_DAYS = 30
+
+
+GOVCON_SEC889_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_SEC889_NONCOMPLIANT_FLAGS = (
+    "sec889_part_a_breach", "sec889_part_b_unwaived_use", "missing_reasonable_inquiry",
+    "fascsa_excluded_item_hit", "fascsa_3day_notice_missed", "missing_supply_flowdown", "recheck_overdue",
+)
+
+
+GOVCON_SEC889_AT_RISK_FLAGS = (
+    "sec889_part_b_waived_watch", "stale_sam_annual_rep", "fascsa_order_unchecked", "recheck_due_soon",
+)
+
+
+GOVCON_SEC889_CLAUSE_REFS = ["FAR 52.204-24", "FAR 52.204-25", "FAR 52.204-26", "FAR 52.204-30"]
+
+
+def ensure_govcon_sec889_fascsa_attestations_table() -> None:
+    """Create k_govcon_sec889_fascsa_attestations if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SEC889_FASCSA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sec889_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _sec889_bool_filter(v) -> str:
+    s = str(v or "").strip().lower()
+    if s in ("true", "1", "yes"):
+        return "1"
+    if s in ("false", "0", "no"):
+        return "0"
+    return ""
+
+
+def build_govcon_sec889_fascsa_supply_chain_audit(org_id=None, supply_tier: str = "", status: str = "",
+                                                  fascsa_hit: str = "") -> dict:
+    """Audit GovCon Section 889 and FASCSA supply-chain attestations for prohibited telecom or video equipment provided to a federal agency (FAR 52.204-25 Part A), unwaived internal use of prohibited telecom or video equipment (FAR 52.204-25 Part B), waived Part B use under watch, missing reasonable inquiry or stale SAM.gov annual representation (FAR 52.204-24, FAR 52.204-26), unchecked FASCSA exclusion orders, FASCSA-excluded items found, missed 3-business-day contracting officer notices (FAR 52.204-30), missing subcontract flowdowns, and rechecks overdue or due within 30 days."""
+    ensure_govcon_sec889_fascsa_attestations_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    soon_limit = today + dt.timedelta(days=GOVCON_SEC889_RECHECK_SOON_DAYS)
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _sec889_norm(supply_tier)
+    if tier_filter not in GOVCON_SEC889_SUPPLY_TIERS:
+        tier_filter = ""
+    status_filter = _sec889_norm(status)
+    if status_filter not in GOVCON_SEC889_STATUSES:
+        status_filter = ""
+    hit_filter = _sec889_bool_filter(fascsa_hit)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, att_ref, vendor_name, supply_tier, contract_value_usd, "
+            "sec889_part_a_prohibited_provided, sec889_part_b_prohibited_used, sec889_waiver_active, "
+            "reasonable_inquiry_completed, sam_annual_rep_current, fascsa_order_checked, "
+            "fascsa_excluded_item_found, fascsa_disclosure_submitted_3d, flowdown_clause_verified, "
+            "last_inquiry_date, next_recheck_due, notes, created_at "
+            "FROM k_govcon_sec889_fascsa_attestations WHERE org_id = ? ORDER BY att_ref, id",
+            (org_filter,),
+        )
+
+    attestations: list[dict] = []
+    for r in rows:
+        ref = str(r.get("att_ref") or "").strip()
+        vendor = str(r.get("vendor_name") or "").strip()
+        tier = _sec889_norm(r.get("supply_tier")) or "prime"
+        label = f"{ref} ({vendor}, {tier})".strip()
+        value = _lof_float(r.get("contract_value_usd"))
+        part_a = _lof_flag(r.get("sec889_part_a_prohibited_provided"), 0)
+        part_b = _lof_flag(r.get("sec889_part_b_prohibited_used"), 0)
+        waiver = _lof_flag(r.get("sec889_waiver_active"), 0)
+        inquiry_ok = _lof_flag(r.get("reasonable_inquiry_completed"), 1)
+        sam_ok = _lof_flag(r.get("sam_annual_rep_current"), 1)
+        order_checked = _lof_flag(r.get("fascsa_order_checked"), 1)
+        excluded = _lof_flag(r.get("fascsa_excluded_item_found"), 0)
+        notice_ok = _lof_flag(r.get("fascsa_disclosure_submitted_3d"), 1)
+        flowdown_ok = _lof_flag(r.get("flowdown_clause_verified"), 1)
+        due_raw = str(r.get("next_recheck_due") or "").strip()
+        due_d = _lof_date(due_raw)
+        days_until_recheck = (due_d - today).days if due_d is not None else None
+
+        flags = {
+            "sec889_part_a_breach": bool(part_a == 1),
+            "sec889_part_b_unwaived_use": bool(part_b == 1 and waiver == 0),
+            "sec889_part_b_waived_watch": bool(part_b == 1 and waiver == 1),
+            "missing_reasonable_inquiry": bool(inquiry_ok == 0),
+            "stale_sam_annual_rep": bool(sam_ok == 0),
+            "fascsa_order_unchecked": bool(order_checked == 0),
+            "fascsa_excluded_item_hit": bool(excluded == 1),
+            "fascsa_3day_notice_missed": bool(excluded == 1 and notice_ok == 0),
+            "missing_supply_flowdown": bool(flowdown_ok == 0),
+            "recheck_overdue": bool(due_d is not None and due_d < today),
+            "recheck_due_soon": bool(due_d is not None and today <= due_d <= soon_limit),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "att_ref": ref, "vendor_name": vendor,
+                          "supply_tier": tier, "message": message, "clause_ref": clause_ref})
+
+        if flags["sec889_part_a_breach"]:
+            add("sec889_part_a_breach", "critical",
+                f"{label}: prohibited telecom or video surveillance equipment or services are provided to a federal agency",
+                "FAR 52.204-25 Part A")
+        if flags["sec889_part_b_unwaived_use"]:
+            add("sec889_part_b_unwaived_use", "critical",
+                f"{label}: prohibited telecom or video surveillance equipment or services are used internally with no active waiver",
+                "FAR 52.204-25 Part B")
+        if flags["sec889_part_b_waived_watch"]:
+            add("sec889_part_b_waived_watch", "medium",
+                f"{label}: prohibited telecom or video surveillance equipment or services are used internally under an active waiver; keep the waiver on watch until it expires",
+                "FAR 52.204-25 Part B")
+        if flags["missing_reasonable_inquiry"]:
+            add("missing_reasonable_inquiry", "high",
+                f"{label}: the annual reasonable inquiry into prohibited telecom or video surveillance use is not documented",
+                "FAR 52.204-24; FAR 52.204-26")
+        if flags["stale_sam_annual_rep"]:
+            add("stale_sam_annual_rep", "medium",
+                f"{label}: the SAM.gov annual representation on prohibited telecom or video surveillance is not current",
+                "FAR 52.204-26")
+        if flags["fascsa_order_unchecked"]:
+            add("fascsa_order_unchecked", "medium",
+                f"{label}: the quarterly SAM.gov search for FASCSA exclusion orders has not been performed",
+                "FAR 52.204-30")
+        if flags["fascsa_excluded_item_hit"]:
+            add("fascsa_excluded_item_hit", "critical",
+                f"{label}: a FASCSA exclusion order applies to a supplied product or service",
+                "FAR 52.204-30")
+        if flags["fascsa_3day_notice_missed"]:
+            add("fascsa_3day_notice_missed", "critical",
+                f"{label}: the contracting officer was not notified within 3 business days of identifying the FASCSA-excluded item",
+                "FAR 52.204-30(c)(3)")
+        if flags["missing_supply_flowdown"]:
+            add("missing_supply_flowdown", "high",
+                f"{label}: the Section 889 and FASCSA flowdown clauses are not verified in the subcontract",
+                "FAR 52.204-25; FAR 52.204-30")
+        if flags["recheck_overdue"]:
+            add("recheck_overdue", "high",
+                f"{label}: the supply-chain recheck was due {due_raw} and is overdue by {-days_until_recheck} days",
+                "FAR 52.204-26; FAR 52.204-30")
+        if flags["recheck_due_soon"]:
+            add("recheck_due_soon", "low",
+                f"{label}: the supply-chain recheck is due {due_raw} (in {days_until_recheck} days)",
+                "FAR 52.204-26; FAR 52.204-30")
+
+        if any(flags[k] for k in GOVCON_SEC889_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_SEC889_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "att_ref": ref,
+            "vendor_name": vendor,
+            "supply_tier": tier,
+            "contract_value_usd": value,
+            "sec889_part_a_prohibited_provided": part_a,
+            "sec889_part_b_prohibited_used": part_b,
+            "sec889_waiver_active": waiver,
+            "reasonable_inquiry_completed": inquiry_ok,
+            "sam_annual_rep_current": sam_ok,
+            "fascsa_order_checked": order_checked,
+            "fascsa_excluded_item_found": excluded,
+            "fascsa_disclosure_submitted_3d": notice_ok,
+            "flowdown_clause_verified": flowdown_ok,
+            "last_inquiry_date": str(r.get("last_inquiry_date") or "").strip() or None,
+            "next_recheck_due": due_raw or None,
+            "days_until_recheck": days_until_recheck,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = comp
+        attestations.append(item)
+
+    if tier_filter:
+        attestations = [x for x in attestations if x["supply_tier"] == tier_filter]
+    if status_filter:
+        attestations = [x for x in attestations if x["status"] == status_filter]
+    if hit_filter:
+        want = 1 if hit_filter == "1" else 0
+        attestations = [x for x in attestations if x["fascsa_excluded_item_found"] == want]
+    attestations.sort(key=lambda x: (GOVCON_SEC889_SEVERITY_ORDER[x["status"]], x["att_ref"], x["id"]))
+
+    findings = [f for x in attestations for f in x["findings"]]
+    n = len(attestations)
+    compliant_n = sum(1 for x in attestations if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in attestations if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in attestations if x["status"] == "non_compliant")
+    summary = {
+        "total_attestations": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "sec889_part_a_breach_count": sum(1 for x in attestations if x["sec889_part_a_breach"]),
+        "sec889_part_b_unwaived_count": sum(1 for x in attestations if x["sec889_part_b_unwaived_use"]),
+        "fascsa_hit_count": sum(1 for x in attestations if x["fascsa_excluded_item_found"]),
+        "missing_inquiry_count": sum(1 for x in attestations if x["missing_reasonable_inquiry"]),
+        "missing_flowdown_count": sum(1 for x in attestations if x["missing_supply_flowdown"]),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in attestations), 2),
+        "at_risk_contract_value_usd": round(
+            sum(x["contract_value_usd"] for x in attestations if x["status"] != "compliant"), 2),
+        "supply_chain_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"supply_tier": tier_filter or None, "status": status_filter or None,
+                    "fascsa_hit": (hit_filter == "1") if hit_filter else None},
+        "summary": summary,
+        "attestations": attestations,
+        "findings": findings,
+        "clause_refs": list(GOVCON_SEC889_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-sec889-fascsa-supply-chain-audit")
+def api_contracts_govcon_sec889_fascsa_supply_chain_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_sec889_fascsa_supply_chain_audit(
+        org_id=org_id, supply_tier=p.get("supply_tier") or "", status=p.get("status") or "",
+        fascsa_hit=p.get("fascsa_hit") or ""))

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 27.1.0-beta.1 (2026-12-27)
+
+### Highlights
+- **1,700 Server / 1,800 Combined Posture Landmark:**
+  - Added Server posture pillars `1676`-`1700`, including GovCon ethics and PIA, CTIP, WAWF prompt-pay, bid protest, limitation-of-funds, ISO 27001/SOC 2 surveillance, FedRAMP ConMon, privacy, CJIS/IRS 1075/StateRAMP, CISA ZTMM, ESG, SAM, ITSM connector, evidence sign-off, config export, policy diff, agent script, risk waiver, container workload and external perimeter checks, plus the `server_ops_1700p_1800_combined_landmark_rollup` meta-audit. All 738 non-FTS5 operational tables are now covered.
+- **GovCon Section 889 and FASCSA Supply-Chain Auditor:**
+  - Added the Section 889 (FAR 52.204-24 / 52.204-25 / 52.204-26) and FASCSA (FAR 52.204-30) prohibited telecom and supply-chain exclusion order auditor, with seeded demo records `S89-01`..`S89-06` and `GET /api/v1/contracts/govcon-sec889-fascsa-supply-chain-audit`.
+- **Enterprise Firewall Suite `FWV158A`-`FWV158D`:**
+  - Added SAP HANA (`30015`/`30013`), IBM Db2 (`50000`) and Teradata (`1025`) RDBMS FW; Ivanti, GlobalProtect and edge-VPN management FW; Amazon Redshift (`5439`), Snowflake, BigQuery and Databricks data-warehouse egress FW; and BIND 9 RNDC (`953`), PowerDNS (`8081`) and Unbound control (`8953`) DNS control-plane FW. Enterprise modules: `982`.
+
 ## 27.0.0-beta.1 (2026-12-27)
 
 ### Highlights

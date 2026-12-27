@@ -82,8 +82,8 @@ def test_v2540_server_posture_1575p_secops_cloud_infra_govcon():
                 conn.close()
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1675
-            assert len(rollup["pillars"]) == 1675
+            assert rollup["summary"]["pillars_total"] == 1700
+            assert len(rollup["pillars"]) == 1700
             present = {p["key"] for p in rollup["pillars"]}
             for k in NEW_KEYS:
                 assert k in present, f"Missing pillar {k} in rollup"
