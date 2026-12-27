@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 26.6.0-beta.1 (2026-12-26)
+
+### Highlights
+- **1,625 Server / 1,725 Combined Posture (`v2560-server-posture-1625p-deep-govcon-privacy-cloud-secops`):**
+  - Added `+25` live operational Server Posture pillars (`1601`-`1625`) covering NISPOM/DCSA facility clearance, FAR 9.5 OCI mitigation, BAA/TAA/Berry domestic sourcing, NIST CSF 2.0 maturity, CPARS, SCA/DBA prevailing wage, FinOps FOCUS v1.1, GFP, EVMS, PQC and CISA KEV checks.
+- **Enterprise Firewall Suite `FWV153A`-`FWV153D` (`v2630-fw-adws9389-temporal7233-splunk8089-keycloak-suite`):**
+  - Added AD Tier-0 DC (ADWS `9389`, GC `3268`/`3269`, DFSR `5722`) FW; Temporal (`7233`), Celery Flower (`5555`) & Apache NiFi (`8080`/`8443`) Workflow FW; Splunk (`8089`/`9997`), OpenSearch (`9200`/`9600`) & Graylog (`9000`) SIEM-Ingest FW; and Keycloak, ADFS WAP & Dex (`5556`/`5557`) IdP Admin-Console FW.
+- **Enterprise Firewall Suite `FWV154A`-`FWV154D` (`v2640-fw-kube6443-veeam9392-sap3200-flink6123-suite`):**
+  - Added Kubernetes API (`6443`), Webhook (`9443`) & Tiller (`44134`) FW; Veeam (`9392`-`9419`), Rubrik & Commvault Immutable Backup-Vault FW; SAP NetWeaver (`3200`), RFC (`3300`) & SAProuter (`3299`) ERP-Core FW; and Apache Flink (`6123`/`8081`), Debezium (`8083`) & Schema Registry Stream-Processing FW - reaching **966 Enterprise Modules**.
+- **Enterprise Certification Pack v27 (`v2450-cert-pack-v27-landmark-265-gtm-refresh`):**
+  - Rolled DFARS Part 227 IP data rights, FAR 52.203 ethics / Procurement Integrity, and FAR 52.222-50 CTIP into the certification pack (`v27_milestone = "26.5.0-beta.1"`), and refreshed the buyer overview, battlecard, GovCon capture and testing matrix docs.
+
 ## 26.5.0-beta.1 (2026-12-25)
 
 ### Highlights (Ed25519-Signed Landmark Release)

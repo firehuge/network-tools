@@ -75367,6 +75367,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-1625p-1725-combined-nispom-oci-baa-csf2-finops-rollup-audit": {
+      "get": {
+        "operationId": "serverOps1625p1725CombinedNispomOciBaaCsf2FinopsRollupAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "1,625-Server / 1,725-Combined NISPOM, OCI, BAA/TAA, CSF 2.0, FinOps FOCUS, CPARS, KEV & SBIR IP Meta-Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-950p-1050-combined-secops-rollup-audit": {
       "get": {
         "operationId": "serverOps950p1050CombinedSecopsRollupAudit",
@@ -77056,6 +77133,83 @@
           }
         ],
         "summary": "Live Server AI RMF Model Card, Human Oversight, Red-Team Pass, Provenance, Bias & Kill-Switch Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-ai-rmf-m2410-safety-redteam-date-audit": {
+      "get": {
+        "operationId": "serverOpsAiRmfM2410SafetyRedteamDateAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server OMB M-24-10 Safety-Impacting AI High-Risk Unverified Red-Team Date & Production Governance Audit.",
         "tags": [
           "Compliance"
         ]
@@ -83914,6 +84068,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-cas-ds1-revision-or-cost-impact-audit": {
+      "get": {
+        "operationId": "serverOpsCasDs1RevisionOrCostImpactAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server CAS DS-1 Revision Date Currency & Estimated Noncompliance Cost-Impact Exposure Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-cas-ics-unallowable-or-exec-cap-audit": {
       "get": {
         "operationId": "serverOpsCasIcsUnallowableOrExecCapAudit",
@@ -89150,6 +89381,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-cisa-kev-ransomware-internet-sla-audit": {
+      "get": {
+        "operationId": "serverOpsCisaKevRansomwareInternetSlaAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server CISA KEV Known-Ransomware Internet-Facing Unmitigated Critical Exposure Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-cjis-addendum-fips-or-fingerprint-audit": {
       "get": {
         "operationId": "serverOpsCjisAddendumFipsOrFingerprintAudit",
@@ -89530,6 +89838,83 @@
           }
         ],
         "summary": "Live Server FAR 4.804 Final Rates, Release of Claims, Patent/GFP Clearance & DD-1594 Filing Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-closeout-unliquidated-or-phys-date-audit": {
+      "get": {
+        "operationId": "serverOpsCloseoutUnliquidatedOrPhysDateAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server FAR 4.804 Unliquidated Funds Backlog & Missing Physical Completion Date Audit.",
         "tags": [
           "Compliance"
         ]
@@ -95618,6 +96003,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-cpars-marginal-unsat-or-no-rec-audit": {
+      "get": {
+        "operationId": "serverOpsCparsMarginalUnsatOrNoRecAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server CPARS Quality/Schedule/Cost/Management/Regulatory Marginal/Unsatisfactory & No-Recommend Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-cscrm-dfars7012-ndaa889-fasc-sam-audit": {
       "get": {
         "operationId": "serverOpsCscrmDfars7012Ndaa889FascSamAudit",
@@ -95926,6 +96388,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-cscrm-uei-or-stale-vendor-screen-audit": {
+      "get": {
+        "operationId": "serverOpsCscrmUeiOrStaleVendorScreenAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server C-SCRM Vendor SAM UEI Completeness & Screening Date Currency Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-csf-import-no-sha256-audit": {
       "get": {
         "operationId": "serverOpsCsfImportNoSha256Audit",
@@ -95998,6 +96537,160 @@
           }
         ],
         "summary": "Live Server NIST CSF Framework Import SHA-256 Integrity Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-csf2-action-plan-or-stale-assess-audit": {
+      "get": {
+        "operationId": "serverOpsCsf2ActionPlanOrStaleAssessAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server NIST CSF 2.0 Current-vs-Target Action Plan & Assessment Date Currency Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-csf2-six-function-tier-shortfall-audit": {
+      "get": {
+        "operationId": "serverOpsCsf2SixFunctionTierShortfallAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server NIST CSF 2.0 Six-Function (GV/ID/PR/DE/RS/RC) Tier vs Target Maturity Shortfall Audit.",
         "tags": [
           "Compliance"
         ]
@@ -98231,6 +98924,160 @@
           }
         ],
         "summary": "Live Server Writable DNS Zone Encrypted Credential Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-domestic-sourcing-baa-taa-berry-audit": {
+      "get": {
+        "operationId": "serverOpsDomesticSourcingBaaTaaBerryAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server BAA/TAA Designated Country, Domestic Content Threshold, Berry Amendment & BOM Cert Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-domestic-sourcing-cert-waiver-exp-audit": {
+      "get": {
+        "operationId": "serverOpsDomesticSourcingCertWaiverExpAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server BAA/TAA Origin Certificate & Approved Waiver Expiry/Missing Date Governance Audit.",
         "tags": [
           "Compliance"
         ]
@@ -100931,6 +101778,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-evms-mgmt-reserve-or-ibr-due-audit": {
+      "get": {
+        "operationId": "serverOpsEvmsMgmtReserveOrIbrDueAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server EVMS Management Reserve Depletion (<5% BAC) & Overdue IBR Schedule Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-export-controlled-untagged-audit": {
       "get": {
         "operationId": "serverOpsExportControlledUntaggedAudit",
@@ -103549,6 +104473,160 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-finops-focus-budget-overrun-waste-audit": {
+      "get": {
+        "operationId": "serverOpsFinopsFocusBudgetOverrunWasteAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server FinOps FOCUS v1.1 Monthly Billed Budget Overrun & Idle Waste Threshold Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-finops-focus-ri-sp-commitment-gap-audit": {
+      "get": {
+        "operationId": "serverOpsFinopsFocusRiSpCommitmentGapAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server FinOps FOCUS v1.1 Commitment Utilization (<85%), Coverage Ratio (<60%) & Rightsizing Currency Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-finops-focus-waste-or-anomaly-audit": {
       "get": {
         "operationId": "serverOpsFinopsFocusWasteOrAnomalyAudit",
@@ -104468,6 +105546,83 @@
           }
         ],
         "summary": "Live Server GenAI/LLM Zero-Data-Retention, Egress-DLP Redaction & RAG-ACL Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-gfp-dcma-pmsa-or-disposition-close-audit": {
+      "get": {
+        "operationId": "serverOpsGfpDcmaPmsaOrDispositionCloseAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server GFP DCMA PMSA Rating, Stale Physical Inventory Date & Pending Disposition Closeout Audit.",
         "tags": [
           "Compliance"
         ]
@@ -106932,6 +108087,83 @@
           }
         ],
         "summary": "Live Server DFARS Part 227 Pre-Award Assertion, Restrictive Legend, Private-Expense Proof & Challenge Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-ip-rights-sbir-expiry-high-value-audit": {
+      "get": {
+        "operationId": "serverOpsIpRightsSbirExpiryHighValueAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server SBIR/STTR Data-Rights Protection Expiry Date & High-Value Unprotected IP Asset Audit.",
         "tags": [
           "Compliance"
         ]
@@ -109940,6 +111172,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-ma-data-residency-tsa-or-day90-audit": {
+      "get": {
+        "operationId": "serverOpsMaDataResidencyTsaOrDay90Audit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server M&A Data-Residency Verification, TSA End-Date Readiness & Day-90 Integration Lag Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-ma-diligence-ad-soc-or-breach-audit": {
       "get": {
         "operationId": "serverOpsMaDiligenceAdSocOrBreachAudit",
@@ -112096,6 +113405,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-nispom-fcl-cv-sva-or-reinvest-audit": {
+      "get": {
+        "operationId": "serverOpsNispomFclCvSvaOrReinvestAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server NISPOM FCL Continuous Vetting, Overdue Reinvestigations, DCSA SVA Rating & FSO Cert Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-nispom-fcl-fso-kmp-or-ul2050-audit": {
       "get": {
         "operationId": "serverOpsNispomFclFsoKmpOrUl2050Audit",
@@ -112327,6 +113713,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-nispom-insider-kmp-scif-travel-audit": {
+      "get": {
+        "operationId": "serverOpsNispomInsiderKmpScifTravelAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server NISPOM Insider Threat, KMP Currency, SCIF Accreditation, Foreign Travel & Self-Inspection Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-nist-csf2-govern-cscrm-or-tier1-audit": {
       "get": {
         "operationId": "serverOpsNistCsf2GovernCscrmOrTier1Audit",
@@ -112476,6 +113939,160 @@
           }
         ],
         "summary": "Live Server Notification Route Plaintext HTTP Webhook-Target Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-oci-co-disclosure-firewall-nda-audit": {
+      "get": {
+        "operationId": "serverOpsOciCoDisclosureFirewallNdaAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server FAR 9.5 OCI CO Disclosure, Plan Approval, Enclave Firewall & NDA Attestations Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-oci-recusal-subk-or-protest-audit": {
+      "get": {
+        "operationId": "serverOpsOciRecusalSubkOrProtestAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server FAR 9.5 OCI Recusal List Currency, Subcontractor Clearance & Open Protest/Inquiry Audit.",
         "tags": [
           "Compliance"
         ]
@@ -114868,6 +116485,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-pqc-cnsa2-weak-kex-or-stale-cbom-audit": {
+      "get": {
+        "operationId": "serverOpsPqcCnsa2WeakKexOrStaleCbomAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server PQC CNSA 2.0 Legacy RSA/DH Key-Exchange Exposure & Missing CBOM Scan Date Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-prevailing-wage-base-fringe-or-whd-audit": {
       "get": {
         "operationId": "serverOpsPrevailingWageBaseFringeOrWhdAudit",
@@ -114940,6 +116634,83 @@
           }
         ],
         "summary": "Live Server SCA/DBA Prevailing Wage Base/Fringe Shortfall, Certified Payroll & WHD Findings Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-prevailing-wage-poster-subk-backwage-audit": {
+      "get": {
+        "operationId": "serverOpsPrevailingWagePosterSubkBackwageAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server SCA/DBA DOL Poster Verification, Subcontractor Flowdown & Estimated Back-Wage Liability Audit.",
         "tags": [
           "Compliance"
         ]
@@ -120258,6 +122029,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ops-ssdf-slsa-level-pct-or-attest-date-audit": {
+      "get": {
+        "operationId": "serverOpsSsdfSlsaLevelPctOrAttestDateAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server SLSA Build Level (<L2), SSDF Practices Verification (<90%) & Attestation Date Currency Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ops-ssdf-slsa-sbom-signing-or-sast-audit": {
       "get": {
         "operationId": "serverOpsSsdfSlsaSbomSigningOrSastAudit",
@@ -122486,6 +124334,83 @@
           }
         ],
         "summary": "Live Server TINA CCPD Submission, Pre-Handshake Sweep, Subcontractor Flowdown & Defective Pricing Audit.",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-ops-tina-cert-date-or-price-reduction-audit": {
+      "get": {
+        "operationId": "serverOpsTinaCertDateOrPriceReductionAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Server TINA Certificate Signing Date Gap & Estimated Defective-Pricing Reduction Exposure Audit.",
         "tags": [
           "Compliance"
         ]
@@ -163899,7 +165824,7 @@
             "bearer": []
           }
         ],
-        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups, and the Ed25519-signed 12.0.0-beta.1 v9 milestone with live SOX Section 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS and ISO/IEC 27001:2022 / SOC 2 Type II regulated enterprise rollups, and the Ed25519-signed 13.0.0-beta.1 v10 milestone with live CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech global and regulated-sector rollups across 300+ Combined Posture Domains & Pillars, and the Ed25519-signed 14.0.0-beta.1 v11 milestone with live EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM and GDPR / CPRA privacy defense, supply-chain and global privacy rollups across 340+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.0.0-beta.1 v12 milestone with live SEC 8-K / 10-K cyber disclosure, CISA CIRCIA 72h/24h & TSA SD, OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0, TISAX VDA ISA 6.0 / ISO-SAE 21434 and SWIFT CSCF v2025 / ISO 20022 critical infrastructure, finance, automotive and zero trust rollups across 365+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.5.0-beta.1 v13 milestone with live NDAA Section 889 / FASC ICT supply, ISO 22301:2019 BCMS BIA & RTO/RPO, FinOps FOCUS v1.1 cloud spend, cyber insurance underwriting and NIST AI RMF 1.0 / ISO/IEC 42001 AI governance resilience, FinOps and AI rollups across 400 Combined Posture Domains & Pillars (300 Server + 100 Network), and the Ed25519-signed 16.5.0-beta.1 v14 milestone with live TPRM SIG-Lite / SOC 2 / fourth-party vendor risk, ESG / CSRD IT carbon and PUE, SAM mega-vendor license audit defense, M&A IT and cyber due diligence, legal-hold WORM retention and workforce IAM joiner-mover-leaver enterprise governance and assurance rollups across 420+ Combined Posture Domains & Pillars (320+ Server + 100 Network), and the Ed25519-signed 17.5.0-beta.1 v15 milestone with live physical facility / SCIF PE, insider threat DLP / UEBA, privacy DSAR and 72h breach-notification SLA, VDP / BOD 20-01 / pentest SLA, SOX ITGC change / CAB / SoD, NIST SSDF / SLSA / SBOM provenance and DR failover immutable RTO / RPO enterprise assurance rollups across 470+ Combined Posture Domains & Pillars (370+ Server + 100 Network), and the Ed25519-signed 18.5.0-beta.1 v16 milestone with live multi-cloud IAM root MFA / OIDC federation, PKI / KMS / HSM / PQC agility, SOC / SIEM OMB M-21-31 logging, Zero Trust CISA ZTMM v2.0 / DoD FY27, OT / ICS NERC CIP / IEC 62443 and OWASP API Security Top 10 modern cloud, zero-trust, OT and API assurance rollups across 540+ Combined Posture Domains & Pillars (440+ Server + 100 Network), and the Ed25519-signed 19.0.0-beta.1 v17 milestone with live email DMARC / SPF / DKIM / MTA-STS / DANE and phishing-simulation, SaaS SSPM / SSO / SCIM / OAuth governance, endpoint EDR / MDM / FIPS full-disk encryption / CIS hardening, non-human identity secret-vault and Git secret-scanning, and security awareness / board cybersecurity governance workforce, endpoint, SaaS and NHI assurance rollups across 600+ Combined Posture Domains & Pillars (520+ Server + 100 Network), and the Ed25519-signed 20.5.0-beta.1 v18 milestone with live data residency and sovereign cloud CMEK / HYOK, multi-cloud CSPM / IMDSv2 / IaC drift, ransomware immutable clean-room, IoT and edge firmware SB-327 / CRA, and C-SCRM NDAA Section 889 hardware provenance rollups reporting pass, warn and fail tallies across 700+ Combined Posture Domains & Pillars (600+ Server + 100 Network), and the Ed25519-signed 21.5.0-beta.1 v19 milestone with live generative AI shadow LLM / DLP guardrail, DORA ICT resilience and TLPT, FedRAMP ConMon / POA&M / 3PAO, PCI DSS v4.0.1 CDE, HIPAA / HITECH ePHI, ISO/IEC 27001:2022 ISMS and SOC 2 Type II TSC regulated compliance assurance rollups reporting auditor_count = 7 and total_tracked_records across 770+ Combined Posture Domains & Pillars (670+ Server + 100 Network), and the Ed25519-signed 22.0.0-beta.1 v20 milestone with live CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS and CUI enclave, SOX 404 ITGC / PCAOB AS 2201, GDPR / CCPA-CPRA privacy DSAR / ROPA / DPIA / SCC, and NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue zone rollups reporting auditor_count = 4 and total_tracked_records across 847 Combined Posture Domains & Pillars (747 Server + 100 Network), and the Ed25519-signed 22.5.0-beta.1 v21 milestone with live v21_zta_ssdf_sec_rollups for NIST SP 800-207 / CISA ZTMM v2.0 Zero-Trust domains, NIST SP 800-218 SSDF / EO 14028 / SLSA software releases, SEC Form 8-K Item 1.05 and 10-K Item 1C cyber disclosure filings, and NIST CSF 2.0 function profiles, reporting total_v21_records and auditors_populated, and the Ed25519-signed 23.0.0-beta.1 v22 milestone with live v22_kev_pqc_finops_cscrm_rollups for CISA KEV / BOD 22-01 ransomware-linked CVE remediation SLA items, NSA CNSA 2.0 / NIST FIPS 203-204-205 / OMB M-23-02 post-quantum cryptographic systems, Cloud FinOps FOCUS v1.1 commitment and waste governance records, and DFARS 252.204-7012 / NDAA Section 889 / FASC C-SCRM subtier vendors, reporting total_v22_records and auditors_populated, and the Ed25519-signed 23.5.0-beta.1 v23 landmark milestone with live v23_shipley_dcaa_ma_ai_rollups for Shipley Capture-to-Win / FAR Part 15 proposal gates and pipeline contract value, FAR 52.216-7 / CAS 405 DCAA ICS indirect-rate pools and direct cost base, 31 CFR 800 CFIUS-FOCI enterprise M&A cyber due-diligence deals and deal value, and NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 AI governance systems and monthly inference calls, beside dynamic server, network and combined posture pillar counts, and the Ed25519-signed 24.0.0-beta.1 v24 landmark milestone with live v24_subcontracting_cpars_evms_nispom_rollups for FAR 52.219-9 / eSRS small business subcontracting plans and subcontract dollars, FAR 42.15 CPARS / FAPIIS past performance evaluations and contract value, ANSI/EIA-748 & DFARS 252.234-7002 EVMS programs and budget at completion, and 32 CFR Part 117 NISPOM facilities and cleared personnel, and the Ed25519-signed 24.5.0-beta.1 v25 landmark milestone with live v25_export_wage_gfp_sourcing_rollups for ITAR 22 CFR 120-130 / EAR 15 CFR 730-774 export control programs, open Voluntary Self-Disclosures and Technology Control Plan gaps, FAR 52.222-41 SCA / FAR 52.222-6 DBA prevailing-wage contracts, open WHD findings and estimated back wages, FAR 52.245-1 GFP records, acquisition value, IUID gaps, inadequate DCMA PMSA ratings and open LTDD cases, and FAR 52.225-1 BAA / FAR 52.225-5 TAA / DFARS 252.225-7012 Berry domestic sourcing items, contract value and origin certificate gaps, reporting total_v25_audited_records, beside dynamic server, network and combined posture pillar counts across the 1,400+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 25.5.0-beta.1 v26 landmark milestone with live v26_oci_cas_tina_closeout_rollups for FAR Subpart 9.5 OCI mitigation plans, Contracting Officer disclosure gaps, firewall enclave gaps and active protests, FAR Part 30 CAS DS-1 business segments, Full CAS segments, open DCAA CAS noncompliance reports, CAS award volume and estimated cost impact, FAR 15.403-4 TINA pricing submissions, certified cost or pricing data gaps, open DCAA defective-pricing audits, proposed value and estimated price reductions, and FAR 4.804 contract closeout cases, pending DD 1594 filings, unsettled final indirect rates, release-of-claims gaps and unliquidated funds, reporting total_v26_audited_records, across the 1,500+ Combined Posture Domains & Pillars landmark (JSON or Markdown)",
+        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups, and the Ed25519-signed 12.0.0-beta.1 v9 milestone with live SOX Section 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS and ISO/IEC 27001:2022 / SOC 2 Type II regulated enterprise rollups, and the Ed25519-signed 13.0.0-beta.1 v10 milestone with live CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech global and regulated-sector rollups across 300+ Combined Posture Domains & Pillars, and the Ed25519-signed 14.0.0-beta.1 v11 milestone with live EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM and GDPR / CPRA privacy defense, supply-chain and global privacy rollups across 340+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.0.0-beta.1 v12 milestone with live SEC 8-K / 10-K cyber disclosure, CISA CIRCIA 72h/24h & TSA SD, OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0, TISAX VDA ISA 6.0 / ISO-SAE 21434 and SWIFT CSCF v2025 / ISO 20022 critical infrastructure, finance, automotive and zero trust rollups across 365+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.5.0-beta.1 v13 milestone with live NDAA Section 889 / FASC ICT supply, ISO 22301:2019 BCMS BIA & RTO/RPO, FinOps FOCUS v1.1 cloud spend, cyber insurance underwriting and NIST AI RMF 1.0 / ISO/IEC 42001 AI governance resilience, FinOps and AI rollups across 400 Combined Posture Domains & Pillars (300 Server + 100 Network), and the Ed25519-signed 16.5.0-beta.1 v14 milestone with live TPRM SIG-Lite / SOC 2 / fourth-party vendor risk, ESG / CSRD IT carbon and PUE, SAM mega-vendor license audit defense, M&A IT and cyber due diligence, legal-hold WORM retention and workforce IAM joiner-mover-leaver enterprise governance and assurance rollups across 420+ Combined Posture Domains & Pillars (320+ Server + 100 Network), and the Ed25519-signed 17.5.0-beta.1 v15 milestone with live physical facility / SCIF PE, insider threat DLP / UEBA, privacy DSAR and 72h breach-notification SLA, VDP / BOD 20-01 / pentest SLA, SOX ITGC change / CAB / SoD, NIST SSDF / SLSA / SBOM provenance and DR failover immutable RTO / RPO enterprise assurance rollups across 470+ Combined Posture Domains & Pillars (370+ Server + 100 Network), and the Ed25519-signed 18.5.0-beta.1 v16 milestone with live multi-cloud IAM root MFA / OIDC federation, PKI / KMS / HSM / PQC agility, SOC / SIEM OMB M-21-31 logging, Zero Trust CISA ZTMM v2.0 / DoD FY27, OT / ICS NERC CIP / IEC 62443 and OWASP API Security Top 10 modern cloud, zero-trust, OT and API assurance rollups across 540+ Combined Posture Domains & Pillars (440+ Server + 100 Network), and the Ed25519-signed 19.0.0-beta.1 v17 milestone with live email DMARC / SPF / DKIM / MTA-STS / DANE and phishing-simulation, SaaS SSPM / SSO / SCIM / OAuth governance, endpoint EDR / MDM / FIPS full-disk encryption / CIS hardening, non-human identity secret-vault and Git secret-scanning, and security awareness / board cybersecurity governance workforce, endpoint, SaaS and NHI assurance rollups across 600+ Combined Posture Domains & Pillars (520+ Server + 100 Network), and the Ed25519-signed 20.5.0-beta.1 v18 milestone with live data residency and sovereign cloud CMEK / HYOK, multi-cloud CSPM / IMDSv2 / IaC drift, ransomware immutable clean-room, IoT and edge firmware SB-327 / CRA, and C-SCRM NDAA Section 889 hardware provenance rollups reporting pass, warn and fail tallies across 700+ Combined Posture Domains & Pillars (600+ Server + 100 Network), and the Ed25519-signed 21.5.0-beta.1 v19 milestone with live generative AI shadow LLM / DLP guardrail, DORA ICT resilience and TLPT, FedRAMP ConMon / POA&M / 3PAO, PCI DSS v4.0.1 CDE, HIPAA / HITECH ePHI, ISO/IEC 27001:2022 ISMS and SOC 2 Type II TSC regulated compliance assurance rollups reporting auditor_count = 7 and total_tracked_records across 770+ Combined Posture Domains & Pillars (670+ Server + 100 Network), and the Ed25519-signed 22.0.0-beta.1 v20 milestone with live CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS and CUI enclave, SOX 404 ITGC / PCAOB AS 2201, GDPR / CCPA-CPRA privacy DSAR / ROPA / DPIA / SCC, and NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue zone rollups reporting auditor_count = 4 and total_tracked_records across 847 Combined Posture Domains & Pillars (747 Server + 100 Network), and the Ed25519-signed 22.5.0-beta.1 v21 milestone with live v21_zta_ssdf_sec_rollups for NIST SP 800-207 / CISA ZTMM v2.0 Zero-Trust domains, NIST SP 800-218 SSDF / EO 14028 / SLSA software releases, SEC Form 8-K Item 1.05 and 10-K Item 1C cyber disclosure filings, and NIST CSF 2.0 function profiles, reporting total_v21_records and auditors_populated, and the Ed25519-signed 23.0.0-beta.1 v22 milestone with live v22_kev_pqc_finops_cscrm_rollups for CISA KEV / BOD 22-01 ransomware-linked CVE remediation SLA items, NSA CNSA 2.0 / NIST FIPS 203-204-205 / OMB M-23-02 post-quantum cryptographic systems, Cloud FinOps FOCUS v1.1 commitment and waste governance records, and DFARS 252.204-7012 / NDAA Section 889 / FASC C-SCRM subtier vendors, reporting total_v22_records and auditors_populated, and the Ed25519-signed 23.5.0-beta.1 v23 landmark milestone with live v23_shipley_dcaa_ma_ai_rollups for Shipley Capture-to-Win / FAR Part 15 proposal gates and pipeline contract value, FAR 52.216-7 / CAS 405 DCAA ICS indirect-rate pools and direct cost base, 31 CFR 800 CFIUS-FOCI enterprise M&A cyber due-diligence deals and deal value, and NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 AI governance systems and monthly inference calls, beside dynamic server, network and combined posture pillar counts, and the Ed25519-signed 24.0.0-beta.1 v24 landmark milestone with live v24_subcontracting_cpars_evms_nispom_rollups for FAR 52.219-9 / eSRS small business subcontracting plans and subcontract dollars, FAR 42.15 CPARS / FAPIIS past performance evaluations and contract value, ANSI/EIA-748 & DFARS 252.234-7002 EVMS programs and budget at completion, and 32 CFR Part 117 NISPOM facilities and cleared personnel, and the Ed25519-signed 24.5.0-beta.1 v25 landmark milestone with live v25_export_wage_gfp_sourcing_rollups for ITAR 22 CFR 120-130 / EAR 15 CFR 730-774 export control programs, open Voluntary Self-Disclosures and Technology Control Plan gaps, FAR 52.222-41 SCA / FAR 52.222-6 DBA prevailing-wage contracts, open WHD findings and estimated back wages, FAR 52.245-1 GFP records, acquisition value, IUID gaps, inadequate DCMA PMSA ratings and open LTDD cases, and FAR 52.225-1 BAA / FAR 52.225-5 TAA / DFARS 252.225-7012 Berry domestic sourcing items, contract value and origin certificate gaps, reporting total_v25_audited_records, beside dynamic server, network and combined posture pillar counts across the 1,400+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 25.5.0-beta.1 v26 landmark milestone with live v26_oci_cas_tina_closeout_rollups for FAR Subpart 9.5 OCI mitigation plans, Contracting Officer disclosure gaps, firewall enclave gaps and active protests, FAR Part 30 CAS DS-1 business segments, Full CAS segments, open DCAA CAS noncompliance reports, CAS award volume and estimated cost impact, FAR 15.403-4 TINA pricing submissions, certified cost or pricing data gaps, open DCAA defective-pricing audits, proposed value and estimated price reductions, and FAR 4.804 contract closeout cases, pending DD 1594 filings, unsettled final indirect rates, release-of-claims gaps and unliquidated funds, reporting total_v26_audited_records, across the 1,500+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 26.5.0-beta.1 v27 landmark milestone with live v27_ip_ethics_ctip_rollups for DFARS Part 227 IP and technical data rights assets, pre-award assertion gaps, restrictive legend gaps, open government rights challenges and estimated IP value, FAR 52.203 ethics and Procurement Integrity Act programs, ethics code gaps, hotline gaps, pending credible violations and procurement integrity firewall gaps, and FAR 52.222-50 CTIP compliance plans, plan posting gaps, recruitment fee gaps and unreported credible incidents, reporting total_v27_audited_records, across the 1,600 Server / 1,700 Combined Posture landmark (JSON or Markdown)",
         "tags": [
           "Executive"
         ]
@@ -179496,6 +181421,112 @@
           }
         ],
         "summary": "Audit internal AD/Windows VLANs for SMBv3 signing/encryption, LDAPS channel-binding, NTLMv1 block & LLMNR/NBT-NS/WPAD poisoning suppression",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ad-tier0-adws9389-gc3268-dfsr5722-fw-sec/audit": {
+      "post": {
+        "operationId": "auditAdTier0Adws9389Gc3268Dfsr5722FwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "adws_9389_restricted_to_tier0_paws": {
+                      "description": "True when ADWS 9389 is restricted to Tier-0 PAW subnets",
+                      "type": "boolean"
+                    },
+                    "dc_outbound_wan_egress_blocked": {
+                      "description": "True when Domain Controllers are blocked from direct WAN egress",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Internal segmentation or Tier-0 DC firewall hostname",
+                      "type": "string"
+                    },
+                    "dfsr_5722_dc_to_dc_only": {
+                      "description": "True when DFSR 5722 and DRSUAPI replication are DC-to-DC only",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "gc_3268_cleartext_blocked_3269_enforced": {
+                      "description": "True when cleartext GC 3268 is blocked and TLS GC 3269 is enforced",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "tier0_dc_probes_logged_siem": {
+                      "description": "True when unauthorized Tier-0 DC probes are logged to SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit internal segmentation firewalls protecting Active Directory Tier-0 Domain Controllers for ADWS 9389, cleartext Global Catalog 3268, DFSR 5722 replication, and RPC 135/49152-65535 lateral-movement lockdown",
         "tags": [
           "Firewall"
         ]
@@ -203916,6 +205947,112 @@
         ]
       }
     },
+    "/api/v1/network/flink6123-debezium8083-schemareg8081-fw-sec/audit": {
+      "post": {
+        "operationId": "auditFlink6123Debezium8083Schemareg8081FwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "debezium_connect_8083_isolated": {
+                      "description": "True when Debezium/Kafka-Connect 8083 is isolated behind authenticated admin VRF",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Stream-processing firewall hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "flink_8081_jar_upload_isolated": {
+                      "description": "True when Apache Flink 8081 and JobManager 6123 are blocked from untrusted zones",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "schema_registry_8081_mtls_enforced": {
+                      "description": "True when Schema Registry 8081 enforces HTTPS mTLS and subnet ACLs",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "stream_plane_probes_logged_siem": {
+                      "description": "True when unauthorized streaming-plane probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "stream_worker_egress_allowlisted": {
+                      "description": "True when Flink TaskManagers and CDC workers enforce strict egress allowlists",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit streaming-plane firewalls for Apache Flink JobManager 6123/REST JAR-upload 8081 (CVE-2020-17518), Debezium/Kafka-Connect 8083, and Confluent Schema Registry 8081 isolation with mTLS and RBAC enforcement",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ftp-bounce-rfc2577-alg-sec/audit": {
       "post": {
         "operationId": "auditFtpBounceRfc2577AlgSec",
@@ -222752,6 +224889,112 @@
         ]
       }
     },
+    "/api/v1/network/k8s-apiserver6443-webhook9443-tiller44134-fw-sec/audit": {
+      "post": {
+        "operationId": "auditK8sApiserver6443Webhook9443Tiller44134FwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "admission_webhook_9443_cp_only": {
+                      "description": "True when admission webhooks 8443/9443 are isolated to control-plane subnets",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Kubernetes cluster-edge firewall or VPC gateway hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "k8s_cp_probes_logged_siem": {
+                      "description": "True when unauthorized Kubernetes control-plane probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "kube_apiserver_6443_cidr_allowlisted": {
+                      "description": "True when Kubernetes API server 6443 is blocked from WAN and CIDR-allowlisted",
+                      "type": "boolean"
+                    },
+                    "kube_insecure_8080_tiller_44134_blocked": {
+                      "description": "True when legacy insecure port 8080 and Tiller 44134 are denied",
+                      "type": "boolean"
+                    },
+                    "pod_cidr_to_cp_api_restricted": {
+                      "description": "True when workload pod CIDRs are restricted from API-server and metadata egress",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit cluster-edge firewalls for Kubernetes API server TCP 6443 allowlisting, anonymous-auth / unauthenticated insecure-port 8080 blocking, admission webhook 8443/9443 mTLS isolation, and legacy Helm Tiller 44134 denial",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/k8s-cilium-calico-ebpf-netpol-sec/audit": {
       "post": {
         "description": "Evaluates enterprise Kubernetes CNI network security against NSA/CISA Kubernetes Hardening Guide and CIS Benchmarks.",
@@ -224096,6 +226339,112 @@
           }
         ],
         "summary": "Audit data-center and cloud-VPC firewalls for Apache Kafka TCP 9092/9093, RabbitMQ AMQP 5672/5671/15672, and NATS 4222 segmentation, blocking cleartext broker ports and enforcing mTLS/SASL app-tier isolation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/keycloak-adfs-dex5556-idp-admin-fw-sec/audit": {
+      "post": {
+        "operationId": "auditKeycloakAdfsDex5556IdpAdminFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "adfs_wap_extranet_lockout_enforced": {
+                      "description": "True when ADFS is published only via WAP with Extranet Smart Lockout",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Identity-plane firewall or edge WAF hostname",
+                      "type": "string"
+                    },
+                    "dex_5557_grpc_isolated_mtls": {
+                      "description": "True when Dex gRPC API 5557 is isolated internally with mTLS",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "idp_admin_probes_and_sprays_logged": {
+                      "description": "True when blocked IdP admin probes and spray bursts are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "idp_token_endpoint_spray_ratelimited": {
+                      "description": "True when IdP login and token endpoints have edge password-spray rate limits",
+                      "type": "boolean"
+                    },
+                    "keycloak_admin_metrics_blocked_from_wan": {
+                      "description": "True when Keycloak /admin, /metrics, and /health are blocked on WAN",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and identity-plane firewalls for Keycloak /admin & /metrics exposure, ADFS WAP extranet-lockout / token-endpoint protection, Dex gRPC 5557 isolation, and password-spray rate limiting",
         "tags": [
           "Firewall"
         ]
@@ -247909,6 +250258,112 @@
         ]
       }
     },
+    "/api/v1/network/sap-netweaver3200-rfc3300-saprouter3299-fw-sec/audit": {
+      "post": {
+        "operationId": "auditSapNetweaver3200Rfc3300Saprouter3299FwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device_name": {
+                      "description": "ERP-core segmentation firewall hostname",
+                      "type": "string"
+                    },
+                    "erp_core_db_hana_30015_segmented": {
+                      "description": "True when SAP HANA 30015 and ERP DB ports are isolated to app servers",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "sap_dispatcher_3200_snc_tls_only": {
+                      "description": "True when SAP Dispatcher and ICM enforce SNC/HTTPS only",
+                      "type": "boolean"
+                    },
+                    "sap_erp_probes_logged_siem": {
+                      "description": "True when unauthorized SAP ERP port probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "sap_rfc_gw_3300_msg_3600_isolated": {
+                      "description": "True when SAP RFC Gateway 3300-3399 and Message Server 3600-3699 are isolated",
+                      "type": "boolean"
+                    },
+                    "sap_router_3299_acl_snc_enforced": {
+                      "description": "True when SAProuter 3299 enforces SNC and explicit peer IP ACLs",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit ERP-core segmentation firewalls for SAP Dispatcher 3200-3299, RFC Gateway 3300-3399, Message Server 3600-3699, and SAProuter 3299 isolation, enforcing SNC encryption, zero WAN exposure, and CISA 10KBLAZE mitigation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/sase-casb-dlp/audit": {
       "post": {
         "description": "Audits Zscaler, Netskope, Palo Alto Prisma Access, and Cloudflare One SSE configs for inline CASB tenant restrictions, CUI/PII Cloud-DLP exfil blocking, IdP + managed device posture, Remote Browser Isolation, inline cloud-sandbox, and real-time SIEM streaming.",
@@ -253168,6 +255623,112 @@
         ]
       }
     },
+    "/api/v1/network/splunk8089-opensearch9600-graylog-fw-sec/audit": {
+      "post": {
+        "operationId": "auditSplunk8089Opensearch9600GraylogFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device_name": {
+                      "description": "SOC/SIEM-plane firewall hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "graylog_9000_sso_and_ingest_segmented": {
+                      "description": "True when Graylog 9000 is SSO-gated and ingest is segmented",
+                      "type": "boolean"
+                    },
+                    "opensearch_9200_9600_isolated": {
+                      "description": "True when OpenSearch 9200 and 9600 are isolated to SIEM cluster VRF",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "siem_mgmt_probes_alerted": {
+                      "description": "True when unauthorized SIEM management port probes trigger alerts",
+                      "type": "boolean"
+                    },
+                    "splunk_8089_mgmt_soc_only": {
+                      "description": "True when Splunk management TCP 8089 is restricted to SOC VRF",
+                      "type": "boolean"
+                    },
+                    "splunk_9997_ingest_tls_allowlisted": {
+                      "description": "True when Splunk ingest TCP 9997 enforces TLS and allowlisted CIDRs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit security-operations firewalls for Splunk mgmt 8089 / forwarder ingest 9997, OpenSearch 9200/9600, and Graylog 9000 isolation, enforcing TLS forwarder mTLS, SOC-only management, and anti-log-tampering controls",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/sr-flex-algo-rfc9350-affinity-bypass-sec/audit": {
       "post": {
         "operationId": "auditSrFlexAlgoRfc9350AffinityBypass",
@@ -256096,6 +258657,112 @@
         ]
       }
     },
+    "/api/v1/network/temporal7233-flower5555-nifi8443-fw-sec/audit": {
+      "post": {
+        "operationId": "auditTemporal7233Flower5555Nifi8443FwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "apache_nifi_8080_blocked_8443_mtls": {
+                      "description": "True when NiFi 8080 is blocked and HTTPS 8443 enforces mTLS/OIDC",
+                      "type": "boolean"
+                    },
+                    "celery_flower_5555_blocked_from_wan": {
+                      "description": "True when Celery Flower 5555 is blocked from WAN and SSO-gated",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Workflow-orchestration firewall hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "temporal_7233_mtls_worker_only": {
+                      "description": "True when Temporal gRPC 7233 is restricted to worker subnets with mTLS",
+                      "type": "boolean"
+                    },
+                    "workflow_plane_probes_logged_siem": {
+                      "description": "True when unauthorized workflow-plane probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "workflow_worker_egress_allowlisted": {
+                      "description": "True when workflow worker subnets enforce strict egress allowlists",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit data-orchestration firewalls for Temporal gRPC 7233/UI 8233, Celery Flower 5555, and Apache NiFi 8080/8443 isolation, enforcing mTLS, SSO authentication, and blocking arbitrary ExecuteProcess RCE",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/threat-intel-edl-security/audit": {
       "post": {
         "description": "Audits Palo Alto EDL, FortiGate External Connectors, and Cisco FMC TID feeds for HTTPS cert-verified transport, mTLS/TAXII auth, sub-15m refresh cadence, last-known-good cache preservation, bidirectional C2 blocking, and SIEM alerting.",
@@ -258998,6 +261665,112 @@
           }
         ],
         "summary": "Audit VDI/DaaS pools for SWG/NGFW egress, TLS 1.3 + MFA gateway, lateral isolation & clipboard/USB DLP lock",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/veeam9392-rubrik-commvault-backup-vault-fw-sec/audit": {
+      "post": {
+        "operationId": "auditVeeam9392RubrikCommvaultBackupVaultFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "backup_plane_probes_critical_alert": {
+                      "description": "True when unauthorized backup-plane probes trigger critical SIEM alerts",
+                      "type": "boolean"
+                    },
+                    "backup_repo_wan_egress_locked": {
+                      "description": "True when backup repositories block WAN egress except pinned immutable Object-Lock",
+                      "type": "boolean"
+                    },
+                    "backup_vault_pull_only_airgap": {
+                      "description": "True when backup vault enforces pull-only replication and drops inbound SMB/SSH/WinRM",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Backup-vault or data-protection firewall hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "rubrik_commvault_mgmt_mfa_paw_only": {
+                      "description": "True when Rubrik and Commvault consoles are restricted to dedicated backup VRF",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "veeam_9392_9419_vault_isolated": {
+                      "description": "True when Veeam 9392/9419/6162 are isolated from production AD and campus VLANs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit backup-vault firewalls for Veeam Backup Server 9392/9419/6162, Rubrik CDM, and Commvault CommServe isolation, enforcing zero AD-domain lateral routing, pull-only airgap replication, and immutable repository lockdown",
         "tags": [
           "Firewall"
         ]

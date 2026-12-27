@@ -4540,6 +4540,120 @@ def v26_oci_cas_tina_closeout_rollups(org_id=None):
     return out
 
 
+V27_MILESTONE = "26.5.0-beta.1"
+V27_FRAMEWORKS_ADDED = [
+    "DFARS Part 227 / DFARS 252.227-7013 Technical Data Rights, SBIR Rights & Restrictive Markings",
+    "FAR 52.203-13 Business Ethics, FAR 52.203-7 Anti-Kickback & FAR 3.104 Procurement Integrity",
+    "FAR 52.222-50 / FAR 52.222-56 Combating Trafficking in Persons Compliance Plans",
+]
+# Fixed statements per register (table names are never built at runtime). Each entry is
+# (scoped to the caller organization, whole register, value kind). A register that is not provisioned yet counts as zero.
+V27_SQL = {
+    "dfars227_ip_rights": {
+        "total_assets": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ip_data_rights_assets WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ip_data_rights_assets", "int"),
+        "assertion_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ip_data_rights_assets WHERE COALESCE(pre_award_assertion_filed, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ip_data_rights_assets WHERE COALESCE(pre_award_assertion_filed, 1) = 0", "int"),
+        "legend_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ip_data_rights_assets WHERE COALESCE(restrictive_legend_verified, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ip_data_rights_assets WHERE COALESCE(restrictive_legend_verified, 1) = 0", "int"),
+        "challenge_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ip_data_rights_assets WHERE COALESCE(open_gov_rights_challenge, 0) = 1 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ip_data_rights_assets WHERE COALESCE(open_gov_rights_challenge, 0) = 1", "int"),
+        "total_estimated_ip_value_usd": (
+            "SELECT COALESCE(SUM(estimated_ip_value_usd), 0.0) AS n FROM k_govcon_ip_data_rights_assets WHERE org_id = ?",
+            "SELECT COALESCE(SUM(estimated_ip_value_usd), 0.0) AS n FROM k_govcon_ip_data_rights_assets", "usd"),
+    },
+    "far52203_ethics_pia": {
+        "total_programs": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ethics_pia_programs WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ethics_pia_programs", "int"),
+        "ethics_code_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ethics_pia_programs WHERE COALESCE(code_of_ethics_active, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ethics_pia_programs WHERE COALESCE(code_of_ethics_active, 1) = 0", "int"),
+        "hotline_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ethics_pia_programs WHERE COALESCE(whistleblower_hotline_active, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ethics_pia_programs WHERE COALESCE(whistleblower_hotline_active, 1) = 0", "int"),
+        "pending_violation_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ethics_pia_programs WHERE COALESCE(credible_violation_pending, 0) = 1 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ethics_pia_programs WHERE COALESCE(credible_violation_pending, 0) = 1", "int"),
+        "pia_firewall_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ethics_pia_programs WHERE COALESCE(pia_firewall_verified, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ethics_pia_programs WHERE COALESCE(pia_firewall_verified, 1) = 0", "int"),
+        "total_contract_value_usd": (
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_ethics_pia_programs WHERE org_id = ?",
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_ethics_pia_programs", "usd"),
+    },
+    "far52222_ctip": {
+        "total_plans": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ctip_compliance_plans WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ctip_compliance_plans", "int"),
+        "plan_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ctip_compliance_plans WHERE COALESCE(compliance_plan_posted, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ctip_compliance_plans WHERE COALESCE(compliance_plan_posted, 1) = 0", "int"),
+        "recruitment_fee_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ctip_compliance_plans WHERE COALESCE(zero_recruitment_fee_verified, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ctip_compliance_plans WHERE COALESCE(zero_recruitment_fee_verified, 1) = 0", "int"),
+        "unreported_incident_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_ctip_compliance_plans WHERE COALESCE(credible_incident_unreported, 0) = 1 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_ctip_compliance_plans WHERE COALESCE(credible_incident_unreported, 0) = 1", "int"),
+        "total_contract_value_usd": (
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_ctip_compliance_plans WHERE org_id = ?",
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_ctip_compliance_plans", "usd"),
+    },
+}
+V27_TOTAL_KEYS = {
+    "dfars227_ip_rights": "total_assets",
+    "far52203_ethics_pia": "total_programs",
+    "far52222_ctip": "total_plans",
+}
+V27_AUDIT_ENDPOINTS = {
+    "dfars227_ip_rights": "/api/v1/contracts/govcon-dfars227-ip-rights-audit",
+    "far52203_ethics_pia": "/api/v1/contracts/govcon-far52203-ethics-pia-audit",
+    "far52222_ctip": "/api/v1/contracts/govcon-far52222-ctip-audit",
+}
+
+
+def _v27_value(group, key, org):
+    """Run one fixed v27 rollup query; a missing register or any query error counts as zero."""
+    scoped, whole, kind = V27_SQL[group][key]
+    zero = 0 if kind == "int" else 0.0
+    if org is False:
+        return zero
+    try:
+        rows = q(scoped, (org,)) if isinstance(org, int) else q(whole)
+        rows = [dict(r) for r in rows]
+        val = rows[0]["n"] if rows else 0
+        if kind == "int":
+            return int(val or 0)
+        return round(float(val or 0.0), 2)
+    except Exception:
+        return zero
+
+
+def v27_ip_ethics_ctip_rollups(org_id=None):
+    """Live 26.5.0-beta.1 Ed25519-signed landmark rollups for the caller's organization: DFARS Part 227 IP and technical data rights assets, pre-award assertion gaps, restrictive legend gaps, open government rights challenges and estimated IP value; FAR 52.203 ethics and procurement integrity programs, ethics code gaps, hotline gaps, pending credible violations, procurement integrity firewall gaps and contract value; and FAR 52.222-50 CTIP compliance plans, plan posting gaps, recruitment fee gaps, unreported credible incidents and contract value. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    srv = _server_posture_pillars()
+    net = _network_posture_domains()
+    out = {
+        "signed_landmark_version": V27_MILESTONE,
+        "cert_pack_tier": "v27",
+        "server_posture_pillars": srv,
+        "network_posture_pillars": net,
+        "combined_posture_pillars": srv + net,
+    }
+    for group, keys in V27_SQL.items():
+        out[group] = {key: _v27_value(group, key, org) for key in keys}
+        out[group]["audit_endpoint"] = V27_AUDIT_ENDPOINTS[group]
+    out["total_v27_audited_records"] = sum(out[g][k] for g, k in V27_TOTAL_KEYS.items())
+    out["frameworks_added"] = list(V27_FRAMEWORKS_ADDED)
+    out["org_id"] = org if isinstance(org, int) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -4579,6 +4693,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v24 = v24_subcontracting_cpars_evms_nispom_rollups(org_id)
     v25 = v25_export_wage_gfp_sourcing_rollups(org_id)
     v26 = v26_oci_cas_tina_closeout_rollups(org_id)
+    v27 = v27_ip_ethics_ctip_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -4641,6 +4756,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v24_milestone": V24_MILESTONE,
         "v25_milestone": V25_MILESTONE,
         "v26_milestone": V26_MILESTONE,
+        "v27_milestone": V27_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -4695,6 +4811,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v24_subcontracting_cpars_evms_nispom_rollups": v24,
         "v25_export_wage_gfp_sourcing_rollups": v25,
         "v26_oci_cas_tina_closeout_rollups": v26,
+        "v27_ip_ethics_ctip_rollups": v27,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
