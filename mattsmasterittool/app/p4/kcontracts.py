@@ -728,6 +728,8 @@ def migrate():
         ensure_govcon_nist800218a_owasp_llm_ai_audits_table()
         ensure_govcon_dod8140_nist800181_cyber_workforce_audits_table()
         ensure_govcon_nist800115_crest_pentest_redteam_audits_table()
+        ensure_govcon_nist800137_disa_srg_iscm_drift_audits_table()
+        ensure_govcon_nist80034_iso27031_ict_continuity_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -81885,5 +81887,795 @@ def api_contracts_govcon_nist800115_crest_pentest_redteam_audit(request: Request
             render_govcon_nist800115_crest_pentest_redteam_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800115-crest-pentest-redteam-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v36.10 GovCon / Enterprise NIST SP 800-137 and DISA SRG / STIG information security continuous monitoring (ISCM) and configuration drift auditor ----------------
+GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_TABLE = "k_govcon_nist800137_disa_srg_iscm_drift_audits"
+
+
+GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800137_disa_srg_iscm_drift_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    monitoring_program_name TEXT,
+    monitoring_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    continuous_monitoring_telemetry_cadence_met INTEGER DEFAULT 1,
+    configuration_baseline_drift_remediated_on_sla INTEGER DEFAULT 1,
+    poam_milestones_current INTEGER DEFAULT 1,
+    open_cat_i_or_cat_ii_stig_findings_count INTEGER NOT NULL DEFAULT 0,
+    last_scap_oval_benchmark_scan_date TEXT,
+    last_continuous_authorization_evidence_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800137_disa_srg_iscm_drift_audits_org_key
+    ON k_govcon_nist800137_disa_srg_iscm_drift_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_TIERS = (
+    "fedramp_conmon_iscm_program", "dod_rmf_ongoing_authorization_iscm", "disa_srg_stig_enclave_monitoring",
+    "enterprise_cloud_cspm_drift_monitoring", "onprem_datacenter_scap_baseline_monitoring",
+)
+
+
+GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_SCAP_SCAN_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_EVIDENCE_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_CONTROLS = (
+    ("ICM-C01", "Continuous Monitoring Telemetry Cadence Defined in the ISCM Strategy and Met",
+     "NIST SP 800-137 Sec 3.2-3.3"),
+    ("ICM-C02", "Configuration Baseline Drift Remediated Within the Defined SLA",
+     "NIST SP 800-137 Sec 3.4 & DISA STIG"),
+    ("ICM-C03", "POA&M Milestones Current, With No Missed or Overdue Milestone Dates",
+     "NIST SP 800-137 Sec 3.6 & DISA SRG"),
+    ("ICM-C04", "No Open CAT I or CAT II STIG Findings Past Remediation SLA",
+     "DISA SRG / STIG CAT I/II"),
+    ("ICM-C05", "Monthly SCAP/OVAL Automated Benchmark Scan Current",
+     "NIST SP 800-137 & SCAP/OVAL"),
+    ("ICM-C06", "Quarterly Continuous Authorization Evidence Package Fresh and Current",
+     "NIST SP 800-137 Sec 3.5-3.6"),
+)
+
+GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_CLAUSE_REFS = [
+    "NIST SP 800-137 Sec 3.2-3.3",
+    "NIST SP 800-137 Sec 3.4 & DISA STIG",
+    "NIST SP 800-137 Sec 3.6 & DISA SRG",
+    "DISA SRG / STIG CAT I/II",
+    "NIST SP 800-137 & SCAP/OVAL",
+    "NIST SP 800-137 Sec 3.5-3.6",
+]
+
+
+def ensure_govcon_nist800137_disa_srg_iscm_drift_audits_table() -> None:
+    """Create k_govcon_nist800137_disa_srg_iscm_drift_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _icm3610_norm(v) -> str:
+    """Normalize spellings (FedRAMP-ConMon-ISCM-Program, DISA SRG STIG Enclave Monitoring, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _icm3610_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _icm3610_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _icm3610_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, monitoring_program_name, monitoring_tier, "
+        "contract_value_usd, continuous_monitoring_telemetry_cadence_met, "
+        "configuration_baseline_drift_remediated_on_sla, poam_milestones_current, "
+        "open_cat_i_or_cat_ii_stig_findings_count, "
+        "last_scap_oval_benchmark_scan_date, last_continuous_authorization_evidence_date, notes, updated_at "
+        "FROM k_govcon_nist800137_disa_srg_iscm_drift_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800137_disa_srg_iscm_drift_audit(s, org_id, *, monitoring_tier=None, status=None,
+                                                      as_of=None) -> dict:
+    """Audit GovCon and enterprise information security continuous monitoring (ISCM) programs
+    across fedramp conmon iscm program, dod rmf ongoing authorization iscm, disa srg stig enclave monitoring,
+    enterprise cloud cspm drift monitoring and onprem datacenter scap baseline monitoring tiers for NIST SP 800-137
+    and DISA SRG / STIG continuous monitoring and configuration drift readiness
+    (public framework IDs and clause references only):
+    ICM-C01 continuous monitoring telemetry cadence defined in the ISCM strategy and met;
+    ICM-C02 configuration baseline drift remediated within the defined SLA;
+    ICM-C03 POA&M milestones current, with no missed or overdue milestone dates;
+    ICM-C04 no open CAT I or CAT II STIG findings past remediation SLA;
+    ICM-C05 monthly SCAP/OVAL automated benchmark scan current;
+    ICM-C06 quarterly continuous authorization evidence package fresh and current.
+
+    Non-compliant: continuous monitoring telemetry cadence not met, configuration baseline drift not remediated
+    on SLA, POA&M milestones not current, or one or more open CAT I or CAT II STIG findings past remediation SLA.
+    At risk: last monthly SCAP/OVAL automated benchmark scan missing or more than 30 days old, last quarterly
+    continuous authorization evidence package missing or more than 90 days old, or a monitoring tier outside
+    fedramp_conmon_iscm_program/dod_rmf_ongoing_authorization_iscm/disa_srg_stig_enclave_monitoring/
+    enterprise_cloud_cspm_drift_monitoring/onprem_datacenter_scap_baseline_monitoring.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _icm3610_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _icm3610_norm(monitoring_tier)
+    if tier_filter not in GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_TIERS:
+        tier_filter = ""
+    status_filter = _icm3610_norm(status)
+    if status_filter not in GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _icm3610_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("monitoring_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _icm3610_norm(r.get("monitoring_tier"))
+        cadence = _icm3610_flag(r.get("continuous_monitoring_telemetry_cadence_met"), 1)
+        drift = _icm3610_flag(r.get("configuration_baseline_drift_remediated_on_sla"), 1)
+        poam = _icm3610_flag(r.get("poam_milestones_current"), 1)
+        stig_open = max(0, _ci_int(r.get("open_cat_i_or_cat_ii_stig_findings_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        scan_date = _lof_date(r.get("last_scap_oval_benchmark_scan_date"))
+        scan_age = (today - scan_date).days if scan_date is not None else None
+        scan_stale = bool(scan_date is None
+                          or scan_age > GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_SCAP_SCAN_MAX_AGE_DAYS)
+        ev_date = _lof_date(r.get("last_continuous_authorization_evidence_date"))
+        ev_age = (today - ev_date).days if ev_date is not None else None
+        ev_stale = bool(ev_date is None
+                        or ev_age > GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_EVIDENCE_MAX_AGE_DAYS)
+
+        flags = {
+            "continuous_monitoring_telemetry_cadence_missed": bool(cadence == 0),
+            "configuration_baseline_drift_remediation_on_sla_missing": bool(drift == 0),
+            "poam_milestones_not_current": bool(poam == 0),
+            "open_cat_i_or_cat_ii_stig_findings_present": bool(stig_open > 0),
+            "stale_scap_oval_benchmark_scan": scan_stale,
+            "stale_continuous_authorization_evidence": ev_stale,
+            "invalid_monitoring_tier": bool(tier not in GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_TIERS),
+        }
+        nc_keys = (
+            "continuous_monitoring_telemetry_cadence_missed",
+            "configuration_baseline_drift_remediation_on_sla_missing",
+            "poam_milestones_not_current",
+            "open_cat_i_or_cat_ii_stig_findings_present",
+        )
+        ar_keys = ("stale_scap_oval_benchmark_scan", "stale_continuous_authorization_evidence",
+                   "invalid_monitoring_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ICM-C01": "fail" if flags["continuous_monitoring_telemetry_cadence_missed"] else "pass",
+            "ICM-C02": "fail" if flags["configuration_baseline_drift_remediation_on_sla_missing"] else "pass",
+            "ICM-C03": "fail" if flags["poam_milestones_not_current"] else "pass",
+            "ICM-C04": "fail" if flags["open_cat_i_or_cat_ii_stig_findings_present"] else "pass",
+            "ICM-C05": "at_risk" if flags["stale_scap_oval_benchmark_scan"] else "pass",
+            "ICM-C06": ("at_risk" if (flags["stale_continuous_authorization_evidence"]
+                                      or flags["invalid_monitoring_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "monitoring_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["continuous_monitoring_telemetry_cadence_missed"]:
+            add_finding("continuous_monitoring_telemetry_cadence_missed", "high", "ICM-C01",
+                        f"{label}: continuous monitoring telemetry is not collected and reviewed at the cadence defined in the ISCM strategy",
+                        "NIST SP 800-137 Sec 3.2-3.3",
+                        "Define the telemetry collection and review cadence in the ISCM strategy and collect and review continuous monitoring telemetry on that cadence")
+        if flags["configuration_baseline_drift_remediation_on_sla_missing"]:
+            add_finding("configuration_baseline_drift_remediation_on_sla_missing", "high", "ICM-C02",
+                        f"{label}: configuration baseline drift is not remediated within the defined SLA",
+                        "NIST SP 800-137 Sec 3.4 & DISA STIG",
+                        "Remediate configuration baseline drift back to the approved DISA STIG baseline within the defined SLA")
+        if flags["poam_milestones_not_current"]:
+            add_finding("poam_milestones_not_current", "high", "ICM-C03",
+                        f"{label}: POA&M milestones are not current (missed or overdue milestone dates)",
+                        "NIST SP 800-137 Sec 3.6 & DISA SRG",
+                        "Update POA&M milestones, close or reschedule missed milestone dates and keep the POA&M current")
+        if flags["open_cat_i_or_cat_ii_stig_findings_present"]:
+            add_finding("open_cat_i_or_cat_ii_stig_findings_present", "high", "ICM-C04",
+                        f"{label}: {stig_open} open CAT I or CAT II STIG finding(s) past remediation SLA",
+                        "DISA SRG / STIG CAT I/II",
+                        "Remediate every open CAT I or CAT II STIG finding past its remediation SLA and verify closure")
+        if flags["stale_scap_oval_benchmark_scan"]:
+            detail = "has no recorded date" if scan_age is None else f"was {scan_age} days ago"
+            add_finding("stale_scap_oval_benchmark_scan", "medium", "ICM-C05",
+                        f"{label}: last monthly SCAP/OVAL automated benchmark scan {detail} (limit 30 days)",
+                        "NIST SP 800-137 & SCAP/OVAL",
+                        "Run and record a SCAP/OVAL automated benchmark scan at least every 30 days")
+        if flags["stale_continuous_authorization_evidence"]:
+            detail = "has no recorded date" if ev_age is None else f"was {ev_age} days ago"
+            add_finding("stale_continuous_authorization_evidence", "medium", "ICM-C06",
+                        f"{label}: last quarterly continuous authorization evidence package {detail} (limit 90 days)",
+                        "NIST SP 800-137 Sec 3.5-3.6",
+                        "Refresh and record the continuous authorization evidence package at least every 90 days")
+        if flags["invalid_monitoring_tier"]:
+            add_finding("invalid_monitoring_tier", "medium", "ICM-C06",
+                        f"{label}: monitoring tier is missing or not a recognized continuous monitoring tier",
+                        "NIST SP 800-137 Sec 3.5-3.6",
+                        "Set the monitoring tier to fedramp_conmon_iscm_program, dod_rmf_ongoing_authorization_iscm, "
+                        "disa_srg_stig_enclave_monitoring, enterprise_cloud_cspm_drift_monitoring or "
+                        "onprem_datacenter_scap_baseline_monitoring")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "monitoring_program_name": name,
+            "monitoring_tier": tier,
+            "contract_value_usd": value,
+            "continuous_monitoring_telemetry_cadence_met": cadence,
+            "configuration_baseline_drift_remediated_on_sla": drift,
+            "poam_milestones_current": poam,
+            "open_cat_i_or_cat_ii_stig_findings_count": stig_open,
+            "last_scap_oval_benchmark_scan_date": r.get("last_scap_oval_benchmark_scan_date"),
+            "scap_oval_benchmark_scan_age_days": scan_age,
+            "last_continuous_authorization_evidence_date": r.get("last_continuous_authorization_evidence_date"),
+            "continuous_authorization_evidence_age_days": ev_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["monitoring_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"monitoring_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800137_DISA_SRG_ISCM_DRIFT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800137_disa_srg_iscm_drift_markdown(report: dict) -> str:
+    """Render the NIST SP 800-137 and DISA SRG / STIG information security continuous monitoring and configuration drift audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-137 & DISA SRG / STIG Information Security Continuous Monitoring & Configuration Drift Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Monitoring program | Monitoring tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('monitoring_program_name')} | {x.get('monitoring_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800137-disa-srg-iscm-drift-audit")
+def api_contracts_govcon_nist800137_disa_srg_iscm_drift_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800137_disa_srg_iscm_drift_audit(
+        None, org_id, monitoring_tier=p.get("monitoring_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800137_disa_srg_iscm_drift_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800137-disa-srg-iscm-drift-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v36.20 GovCon / Enterprise NIST SP 800-34 and ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity auditor ----------------
+GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_TABLE = "k_govcon_nist80034_iso27031_ict_continuity_audits"
+
+
+GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80034_iso27031_ict_continuity_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    continuity_program_name TEXT,
+    continuity_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    bia_current INTEGER DEFAULT 1,
+    restore_sla_met INTEGER DEFAULT 1,
+    alt_site_ready INTEGER DEFAULT 1,
+    crisis_comms_call_tree_verified INTEGER DEFAULT 1,
+    rto_hours REAL NOT NULL DEFAULT 0,
+    rpo_hours REAL NOT NULL DEFAULT 0,
+    last_offsite_backup_restoration_drill_date TEXT,
+    last_full_failover_exercise_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80034_iso27031_ict_continuity_audits_org_key
+    ON k_govcon_nist80034_iso27031_ict_continuity_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_TIERS = (
+    "federal_mission_essential_ict_continuity", "enterprise_datacenter_failover_continuity",
+    "cloud_region_failover_continuity", "alternate_site_warm_standby_continuity",
+    "saas_critical_service_continuity",
+)
+
+
+GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_BACKUP_DRILL_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_FAILOVER_EXERCISE_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_CONTROLS = (
+    ("ICT-C01", "Business Impact Analysis Current and Reviewed",
+     "NIST SP 800-34 Rev 1 Sec 3.2 & ISO/IEC 27031"),
+    ("ICT-C02", "RTO and RPO Restoration SLA Met",
+     "NIST SP 800-34 Rev 1 Sec 3.2-3.4"),
+    ("ICT-C03", "Alternate Processing Site Ready",
+     "NIST SP 800-34 Rev 1 Sec 3.4"),
+    ("ICT-C04", "Out-of-Band Crisis Communications and Call-Tree Verified",
+     "NIST SP 800-34 Rev 1 Sec 3.5 & ISO/IEC 27031"),
+    ("ICT-C05", "Immutable Off-Site Backup Restoration Drill Current",
+     "NIST SP 800-34 Rev 1 Sec 3.6"),
+    ("ICT-C06", "Full Failover Exercise Cadence Current",
+     "NIST SP 800-34 Rev 1 Sec 3.6 & ISO/IEC 27031"),
+)
+
+GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_CLAUSE_REFS = [
+    "NIST SP 800-34 Rev 1 Sec 3.2 & ISO/IEC 27031",
+    "NIST SP 800-34 Rev 1 Sec 3.2-3.4",
+    "NIST SP 800-34 Rev 1 Sec 3.4",
+    "NIST SP 800-34 Rev 1 Sec 3.5 & ISO/IEC 27031",
+    "NIST SP 800-34 Rev 1 Sec 3.6",
+    "NIST SP 800-34 Rev 1 Sec 3.6 & ISO/IEC 27031",
+]
+
+
+def ensure_govcon_nist80034_iso27031_ict_continuity_audits_table() -> None:
+    """Create k_govcon_nist80034_iso27031_ict_continuity_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ict3620_norm(v) -> str:
+    """Normalize spellings (Cloud-Region-Failover-Continuity, Alternate Site Warm Standby Continuity, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ict3620_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ict3620_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _ict3620_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, continuity_program_name, continuity_tier, "
+        "contract_value_usd, bia_current, restore_sla_met, alt_site_ready, "
+        "crisis_comms_call_tree_verified, rto_hours, rpo_hours, "
+        "last_offsite_backup_restoration_drill_date, last_full_failover_exercise_date, notes, updated_at "
+        "FROM k_govcon_nist80034_iso27031_ict_continuity_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80034_iso27031_ict_continuity_audit(s, org_id, *, continuity_tier=None, status=None,
+                                                         as_of=None) -> dict:
+    """Audit GovCon and enterprise ICT contingency planning and cyber-resilience continuity programs
+    across federal mission essential ict continuity, enterprise datacenter failover continuity,
+    cloud region failover continuity, alternate site warm standby continuity and saas critical service
+    continuity tiers for NIST SP 800-34 and ISO/IEC 27031 ICT contingency planning, failover exercise
+    and cyber-resilience continuity readiness (public framework IDs and clause references only):
+    ICT-C01 business impact analysis current and reviewed;
+    ICT-C02 RTO and RPO restoration SLA met;
+    ICT-C03 alternate processing site ready;
+    ICT-C04 out-of-band crisis communications and call-tree verified;
+    ICT-C05 immutable off-site backup restoration drill current;
+    ICT-C06 full failover exercise cadence current.
+
+    Non-compliant: business impact analysis not current, RTO/RPO restoration SLA not met, alternate
+    processing site not ready, or out-of-band crisis communications and call-tree not verified.
+    At risk: last immutable off-site backup restoration drill missing or more than 180 days old, last
+    full failover exercise missing or more than 365 days old, or a continuity tier outside
+    federal_mission_essential_ict_continuity/enterprise_datacenter_failover_continuity/
+    cloud_region_failover_continuity/alternate_site_warm_standby_continuity/saas_critical_service_continuity.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _ict3620_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ict3620_norm(continuity_tier)
+    if tier_filter not in GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_TIERS:
+        tier_filter = ""
+    status_filter = _ict3620_norm(status)
+    if status_filter not in GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _ict3620_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("continuity_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ict3620_norm(r.get("continuity_tier"))
+        bia = _ict3620_flag(r.get("bia_current"), 1)
+        sla = _ict3620_flag(r.get("restore_sla_met"), 1)
+        alt = _ict3620_flag(r.get("alt_site_ready"), 1)
+        comms = _ict3620_flag(r.get("crisis_comms_call_tree_verified"), 1)
+        rto = round(max(0.0, _lof_float(r.get("rto_hours"))), 2)
+        rpo = round(max(0.0, _lof_float(r.get("rpo_hours"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        drill_date = _lof_date(r.get("last_offsite_backup_restoration_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_BACKUP_DRILL_MAX_AGE_DAYS)
+        ex_date = _lof_date(r.get("last_full_failover_exercise_date"))
+        ex_age = (today - ex_date).days if ex_date is not None else None
+        ex_stale = bool(ex_date is None
+                        or ex_age > GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_FAILOVER_EXERCISE_MAX_AGE_DAYS)
+
+        flags = {
+            "bia_not_current": bool(bia == 0),
+            "rto_rpo_restoration_sla_not_met": bool(sla == 0),
+            "alternate_processing_site_not_ready": bool(alt == 0),
+            "crisis_comms_call_tree_not_verified": bool(comms == 0),
+            "stale_offsite_backup_restoration_drill": drill_stale,
+            "stale_full_failover_exercise": ex_stale,
+            "invalid_continuity_tier": bool(tier not in GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_TIERS),
+        }
+        nc_keys = (
+            "bia_not_current",
+            "rto_rpo_restoration_sla_not_met",
+            "alternate_processing_site_not_ready",
+            "crisis_comms_call_tree_not_verified",
+        )
+        ar_keys = ("stale_offsite_backup_restoration_drill", "stale_full_failover_exercise",
+                   "invalid_continuity_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ICT-C01": "fail" if flags["bia_not_current"] else "pass",
+            "ICT-C02": "fail" if flags["rto_rpo_restoration_sla_not_met"] else "pass",
+            "ICT-C03": "fail" if flags["alternate_processing_site_not_ready"] else "pass",
+            "ICT-C04": "fail" if flags["crisis_comms_call_tree_not_verified"] else "pass",
+            "ICT-C05": "at_risk" if flags["stale_offsite_backup_restoration_drill"] else "pass",
+            "ICT-C06": ("at_risk" if (flags["stale_full_failover_exercise"]
+                                      or flags["invalid_continuity_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "continuity_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["bia_not_current"]:
+            add_finding("bia_not_current", "high", "ICT-C01",
+                        f"{label}: business impact analysis is missing, not current or not reviewed",
+                        "NIST SP 800-34 Rev 1 Sec 3.2 & ISO/IEC 27031",
+                        "Complete and review the business impact analysis, confirming mission priorities and RTO/RPO targets")
+        if flags["rto_rpo_restoration_sla_not_met"]:
+            add_finding("rto_rpo_restoration_sla_not_met", "high", "ICT-C02",
+                        f"{label}: RTO/RPO restoration SLA not met (recorded RTO {rto} hours, RPO {rpo} hours)",
+                        "NIST SP 800-34 Rev 1 Sec 3.2-3.4",
+                        "Align contingency strategies and restoration procedures so the recorded RTO and RPO meet the SLA")
+        if flags["alternate_processing_site_not_ready"]:
+            add_finding("alternate_processing_site_not_ready", "high", "ICT-C03",
+                        f"{label}: alternate processing site is not ready for failover",
+                        "NIST SP 800-34 Rev 1 Sec 3.4",
+                        "Prepare the alternate processing site, confirm capacity and connectivity, and mark it ready for failover")
+        if flags["crisis_comms_call_tree_not_verified"]:
+            add_finding("crisis_comms_call_tree_not_verified", "high", "ICT-C04",
+                        f"{label}: out-of-band crisis communications and call-tree are not verified",
+                        "NIST SP 800-34 Rev 1 Sec 3.5 & ISO/IEC 27031",
+                        "Verify out-of-band crisis communications channels and test the call-tree with current contact details")
+        if flags["stale_offsite_backup_restoration_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_offsite_backup_restoration_drill", "medium", "ICT-C05",
+                        f"{label}: last immutable off-site backup restoration drill {detail} (limit 180 days)",
+                        "NIST SP 800-34 Rev 1 Sec 3.6",
+                        "Run and record an immutable off-site backup restoration drill at least every 180 days")
+        if flags["stale_full_failover_exercise"]:
+            detail = "has no recorded date" if ex_age is None else f"was {ex_age} days ago"
+            add_finding("stale_full_failover_exercise", "medium", "ICT-C06",
+                        f"{label}: last full failover exercise {detail} (limit 365 days)",
+                        "NIST SP 800-34 Rev 1 Sec 3.6 & ISO/IEC 27031",
+                        "Run and record a full failover exercise at least every 365 days")
+        if flags["invalid_continuity_tier"]:
+            add_finding("invalid_continuity_tier", "medium", "ICT-C06",
+                        f"{label}: continuity tier is missing or not a recognized ICT continuity tier",
+                        "NIST SP 800-34 Rev 1 Sec 3.6 & ISO/IEC 27031",
+                        "Set the continuity tier to federal_mission_essential_ict_continuity, enterprise_datacenter_failover_continuity, "
+                        "cloud_region_failover_continuity, alternate_site_warm_standby_continuity or "
+                        "saas_critical_service_continuity")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "continuity_program_name": name,
+            "continuity_tier": tier,
+            "contract_value_usd": value,
+            "bia_current": bia,
+            "restore_sla_met": sla,
+            "alt_site_ready": alt,
+            "crisis_comms_call_tree_verified": comms,
+            "rto_hours": rto,
+            "rpo_hours": rpo,
+            "last_offsite_backup_restoration_drill_date": r.get("last_offsite_backup_restoration_drill_date"),
+            "offsite_backup_restoration_drill_age_days": drill_age,
+            "last_full_failover_exercise_date": r.get("last_full_failover_exercise_date"),
+            "full_failover_exercise_age_days": ex_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["continuity_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"continuity_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80034_ISO27031_ICT_CONTINUITY_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80034_iso27031_ict_continuity_markdown(report: dict) -> str:
+    """Render the NIST SP 800-34 and ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-34 & ISO/IEC 27031 ICT Contingency Planning, Failover Exercise & Cyber-Resilience Continuity Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Continuity program | Continuity tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('continuity_program_name')} | {x.get('continuity_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80034-iso27031-ict-continuity-audit")
+def api_contracts_govcon_nist80034_iso27031_ict_continuity_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80034_iso27031_ict_continuity_audit(
+        None, org_id, continuity_tier=p.get("continuity_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80034_iso27031_ict_continuity_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80034-iso27031-ict-continuity-audit.md"'},
         )
     return JSONResponse(report)

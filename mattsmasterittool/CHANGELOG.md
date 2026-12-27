@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 32.6.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon continuous monitoring and configuration drift auditor:**
+  - Added the NIST SP 800-137 and DISA SRG / STIG information security continuous monitoring (ISCM) and configuration drift auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon ICT contingency planning and continuity auditor:**
+  - Added the NIST SP 800-34 and ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Terraform provider drift auditing:**
+  - Added live, keyless official Terraform Registry v1 auditing of server provisioning Terraform provider pins, flagging registry warnings, prerelease pins and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV206A-FWV206D: live Cloudflare DNS-over-HTTPS DMARC enforcement and DNSSEC AD-flag validation, OpenNebula / CloudStack / oVirt / KVM hypervisor, Shibboleth / SimpleSAMLphp / Apereo CAS SAML federation, and TrueNAS / OpenMediaVault / Unraid NAS and iSCSI firewall auditors.
+
 ## 32.5.0-beta.1 (2026-12-27)
 
 ### Highlights

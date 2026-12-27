@@ -1966,3 +1966,143 @@ def audit_server_rubygems_dependencies_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+_TF_PROVIDER_RE = r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+_TF_PRERELEASE_RE = r"(?:^|[.-])(?:alpha|beta|rc|pre|dev)(?:[0-9.-]|$)"
+_TF_PROVIDER_MAX_BYTES = 2 * 1024 * 1024  # 2 MiB bounded read
+
+
+def _parse_tf_semver(ver: str) -> tuple[int, int, int]:
+    """Parse a Terraform provider version string into a comparable (major, minor, patch) tuple."""
+    import re as _re
+    cleaned = str(ver or "").strip().lstrip("vV")
+    nums = [int(x) for x in _re.findall(r"\d+", cleaned)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_terraform_registry_provider(
+    provider_id: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Terraform Registry v1 provider metadata (zero-key, SSRF-locked, 2 MiB)."""
+    import json as _json
+    import re as _re
+
+    pid = str(provider_id or "").strip().lower()
+    if not pid or ".." in pid or not _re.match(_TF_PROVIDER_RE, pid):
+        raise ValueError(f"Invalid Terraform provider ID: {provider_id!r}")
+    url = f"https://registry.terraform.io/v1/providers/{pid}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-TerraformAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _TF_PROVIDER_MAX_BYTES + 1]
+        if len(body) > _TF_PROVIDER_MAX_BYTES:
+            raise ValueError("Terraform Registry response exceeded 2 MiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    if not isinstance(payload, dict) or not payload.get("version"):
+        raise ValueError(f"Unexpected Terraform Registry response for {pid!r}")
+    return {
+        "provider": f"{payload.get('namespace') or pid.split('/')[0]}/{payload.get('name') or pid.split('/')[1]}",
+        "latest_version": str(payload.get("version") or ""),
+        "published_at": str(payload.get("published_at") or ""),
+        "tier": str(payload.get("tier") or ""),
+        "downloads": int(payload.get("downloads") or 0),
+        "warning": str(payload.get("warning") or ""),
+        "source_url": url,
+    }
+
+
+def audit_server_terraform_providers_drift(
+    providers: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit IaC server provisioning Terraform provider pins for registry warnings, prereleases & drift."""
+    import re as _re
+
+    _fetch = fetcher or fetch_terraform_registry_provider
+    cache: dict[str, dict] = {}
+    findings: list[dict] = []
+
+    for item in providers or []:
+        stack = str(item.get("stack") or item.get("host") or "unknown-stack")
+        pid = str(item.get("provider") or "").strip().lower()
+        ver = str(item.get("version") or "").strip()
+        if not pid or not ver:
+            continue
+        if pid not in cache:
+            cache[pid] = _fetch(pid)
+        meta = cache[pid]
+        latest = str(meta.get("latest_version") or "")
+        if meta.get("warning"):
+            findings.append({
+                "severity": "high",
+                "type": "terraform_provider_registry_warning",
+                "stack": stack,
+                "provider": pid,
+                "installed_version": ver,
+                "latest_version": latest,
+                "warning": str(meta.get("warning") or ""),
+            })
+        if "-" in ver or _re.search(_TF_PRERELEASE_RE, ver.lstrip("vV"), _re.IGNORECASE):
+            findings.append({
+                "severity": "high",
+                "type": "prerelease_terraform_provider_pinned",
+                "stack": stack,
+                "provider": pid,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+            continue
+        if not latest:
+            continue
+        iv = _parse_tf_semver(ver)
+        lv = _parse_tf_semver(latest)
+        if iv[0] < lv[0]:
+            findings.append({
+                "severity": "critical",
+                "type": "major_terraform_provider_drift",
+                "stack": stack,
+                "provider": pid,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+        elif iv < lv:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_terraform_provider_drift",
+                "stack": stack,
+                "provider": pid,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.terraform_provider_drift.v1",
+        "providers_audited": len(providers or []),
+        "providers_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

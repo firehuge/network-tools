@@ -164610,6 +164610,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist800137-disa-srg-iscm-drift-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800137_disa_srg_iscm_drift_audits records from the caller organization for NIST SP 800-137 and DISA SRG / STIG information security continuous monitoring (ISCM) and configuration drift readiness across fedramp_conmon_iscm_program, dod_rmf_ongoing_authorization_iscm, disa_srg_stig_enclave_monitoring, enterprise_cloud_cspm_drift_monitoring and onprem_datacenter_scap_baseline_monitoring monitoring tiers: continuous monitoring telemetry cadence defined in the ISCM strategy not met (NIST SP 800-137 Sec 3.2-3.3), configuration baseline drift not remediated within the defined SLA (NIST SP 800-137 Sec 3.4 & DISA STIG), POA&M milestones not current (NIST SP 800-137 Sec 3.6 & DISA SRG), or one or more open CAT I or CAT II STIG findings past remediation SLA (DISA SRG / STIG CAT I/II) are non-compliant; last monthly SCAP/OVAL automated benchmark scan missing or older than 30 days, last quarterly continuous authorization evidence package missing or older than 90 days, or a monitoring tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional monitoring_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist800137DisaSrgIscmDriftAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-137 & DISA SRG / STIG Information Security Continuous Monitoring (ISCM) & Configuration Drift Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist800190-cis-k8s-container-audit": {
       "get": {
         "description": "Audits k_govcon_nist800190_cis_k8s_container_audits records from the caller organization for NIST SP 800-190 and CIS Kubernetes Benchmark v1.9 container supply-chain and runtime assurance readiness across dod_ironbank_hardened_k8s, managed_cloud_eks_aks_gke, onprem_openshift_rke2, airgapped_edge_k3s_fleet and multi_tenant_gpu_ai_cluster cluster tiers: Cosign/Notary signed OCI images, SHA-256 digest pinning and admission-webhook signature check missing (NIST SP 800-190 Sec 4.1-4.2), Pod Security Admission restricted, non-root UID, read-only rootfs and seccomp/drop-ALL capabilities missing (CIS K8s Benchmark Sec 5.2, NIST 800-190 Sec 4.4), etcd KMS encryption-at-rest, API-server audit logging and least-privilege RBAC missing (CIS K8s Sec 1.2/5.1, NIST 800-190 Sec 4.3), eBPF runtime syscall/drift detection and default-deny namespace NetworkPolicy missing (NIST 800-190 Sec 4.4-4.5), or one or more running privileged pods or containers with critical unpatched CVEs past SLA are non-compliant; last quarterly CIS Kubernetes Benchmark and kube-bench cluster hardening scan missing or older than 90 days, last semi-annual cluster-admin RBAC, service-account token and CSI secrets-store review missing or older than 180 days, or a cluster tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional cluster_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
@@ -164809,6 +164877,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-218A (SSDF for GenAI) & OWASP Top 10 for LLM Applications Enterprise AI/Model Security Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist80034-iso27031-ict-continuity-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80034_iso27031_ict_continuity_audits records from the caller organization for NIST SP 800-34 and ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity readiness across federal_mission_essential_ict_continuity, enterprise_datacenter_failover_continuity, cloud_region_failover_continuity, alternate_site_warm_standby_continuity and saas_critical_service_continuity continuity tiers: business impact analysis missing, not current or not reviewed (NIST SP 800-34 Rev 1 Sec 3.2 & ISO/IEC 27031), RTO and RPO restoration SLA not met (NIST SP 800-34 Rev 1 Sec 3.2-3.4), alternate processing site not ready for failover (NIST SP 800-34 Rev 1 Sec 3.4), or out-of-band crisis communications and call-tree not verified (NIST SP 800-34 Rev 1 Sec 3.5 & ISO/IEC 27031) are non-compliant; last immutable off-site backup restoration drill missing or older than 180 days, last full failover exercise missing or older than 365 days, or a continuity tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional continuity_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist80034Iso27031IctContinuityAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-34 & ISO/IEC 27031 ICT Contingency Planning, Failover Exercise & Cyber-Resilience Continuity Auditor",
         "tags": [
           "Contracts"
         ]
@@ -226671,6 +226807,135 @@
         ]
       }
     },
+    "/api/v1/network/fw-cloudflare-doh-dmarc-policy/audit": {
+      "post": {
+        "operationId": "auditFwCloudflareDohDmarcPolicy",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "dmarc_policy": {
+                      "description": "Parsed DMARC p= policy (reject/quarantine/none)",
+                      "type": "string"
+                    },
+                    "dnssec_ad": {
+                      "description": "Whether DNSSEC AD flag is validated",
+                      "type": "boolean"
+                    },
+                    "domain_name": {
+                      "description": "Audited mail domain name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "has_rua": {
+                      "description": "Whether aggregate reporting rua= is configured",
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "pct_applied": {
+                      "description": "DMARC pct= percentage enforced",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "subdomain_policy": {
+                      "description": "Parsed DMARC sp= subdomain policy",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Live Cloudflare DoH DMARC Enforcement and DNSSEC AD-Flag FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-drupal-joomla-typo3-concretecms-enterprise-cms/audit": {
       "post": {
         "operationId": "auditFwDrupalJoomlaTypo3ConcretecmsEnterpriseCms",
@@ -228683,6 +228948,123 @@
         ]
       }
     },
+    "/api/v1/network/fw-opennebula-cloudstack-ovirt-kvm-hypervisor/audit": {
+      "post": {
+        "operationId": "auditFwOpennebulaCloudstackOvirtKvmHypervisor",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "deployment_name": {
+                      "description": "Audited platform deployment name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passing firewall controls",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total evaluated firewall controls",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OpenNebula CloudStack oVirt KVM Hypervisor FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-outbound-tls-decrypt-privacy-sec/audit": {
       "post": {
         "description": "Evaluates enterprise outbound TLS inspection and privacy governance against NSA TLS Inspection Guidance and NIST SP 800-52.",
@@ -229921,6 +230303,123 @@
         ]
       }
     },
+    "/api/v1/network/fw-shibboleth-simplesamlphp-apereo-cas-federation/audit": {
+      "post": {
+        "operationId": "auditFwShibbolethSimplesamlphpApereoCasFederation",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "deployment_name": {
+                      "description": "Audited platform deployment name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passing firewall controls",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total evaluated firewall controls",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Shibboleth SimpleSAMLphp Apereo CAS SAML Federation FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-slurm-openondemand-jupyterhub-hpc/audit": {
       "post": {
         "operationId": "auditFwSlurmOpenondemandJupyterhubHpc",
@@ -230155,6 +230654,123 @@
           }
         ],
         "summary": "Audit firewall logging pipelines for RFC 5425 Syslog-over-mTLS, persistent disk-spool buffers, <100ms NTP sync & <15m SIEM silence alerts",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-truenas-openmediavault-unraid-nas-iscsi/audit": {
+      "post": {
+        "operationId": "auditFwTruenasOpenmediavaultUnraidNasIscsi",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "deployment_name": {
+                      "description": "Audited platform deployment name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passing firewall controls",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total evaluated firewall controls",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit TrueNAS OpenMediaVault Unraid NAS iSCSI FW Posture",
         "tags": [
           "Firewall"
         ]
