@@ -733,6 +733,7 @@ def migrate():
         ensure_govcon_nist80040_cisa_bod1902_patch_sla_audits_table()
         ensure_govcon_nist80053_tia942_datacenter_physical_audits_table()
         ensure_govcon_nist800124_cisa_mdm_endpoint_audits_table()
+        ensure_govcon_nist800193_tpm2_firmware_rot_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -83892,5 +83893,405 @@ def api_contracts_govcon_nist800124_cisa_mdm_endpoint_audit(request: Request):
             render_govcon_nist800124_cisa_mdm_endpoint_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800124-cisa-mdm-endpoint-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v36.70 GovCon / Enterprise NIST SP 800-193 and TCG / TPM 2.0 platform firmware resiliency, Secure Boot and hardware root-of-trust auditor ----------------
+GOVCON_NIST800193_TPM2_FIRMWARE_ROT_TABLE = "k_govcon_nist800193_tpm2_firmware_rot_audits"
+
+
+GOVCON_NIST800193_TPM2_FIRMWARE_ROT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800193_tpm2_firmware_rot_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    platform_name TEXT,
+    platform_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    uefi_secure_boot_firmware_signature_enforced INTEGER DEFAULT 1,
+    tpm2_hrot_measured_boot_attestation_enforced INTEGER DEFAULT 1,
+    signed_update_anti_rollback_flash_write_protection_enforced INTEGER DEFAULT 1,
+    golden_image_firmware_restore_ready INTEGER DEFAULT 1,
+    managed_platform_count REAL NOT NULL DEFAULT 0,
+    firmware_version_lag_releases REAL NOT NULL DEFAULT 0,
+    last_uefi_dbx_revocation_update_date TEXT,
+    last_hardware_attestation_pcr_baseline_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800193_tpm2_firmware_rot_audits_org_key
+    ON k_govcon_nist800193_tpm2_firmware_rot_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800193_TPM2_FIRMWARE_ROT_TIERS = (
+    "enterprise_server_uefi_platform", "workstation_client_uefi_platform",
+    "bmc_baseboard_management_platform", "federal_civilian_firmware_platform",
+    "dod_mission_firmware_platform",
+)
+
+
+GOVCON_NIST800193_TPM2_FIRMWARE_ROT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800193_TPM2_FIRMWARE_ROT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800193_TPM2_FIRMWARE_ROT_DBX_UPDATE_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800193_TPM2_FIRMWARE_ROT_PCR_BASELINE_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800193_TPM2_FIRMWARE_ROT_CONTROLS = (
+    ("FWR-C01", "UEFI Secure Boot and Cryptographic Firmware-Signature Enforcement",
+     "NIST SP 800-193"),
+    ("FWR-C02", "Discrete TPM 2.0 / Hardware Root-of-Trust Measured-Boot Attestation",
+     "NIST SP 800-193 & TCG TPM 2.0"),
+    ("FWR-C03", "Signed-Update Anti-Rollback and BMC/SPI Flash Write-Protection",
+     "NIST SP 800-193"),
+    ("FWR-C04", "Authenticated Golden-Image Firmware Restoration Capability",
+     "NIST SP 800-193 & TCG TPM 2.0"),
+    ("FWR-C05", "UEFI dbx Revocation-List Update Current (30 Days or Less)",
+     "NIST SP 800-193 & TCG TPM 2.0"),
+    ("FWR-C06", "Hardware-Attestation PCR Baseline Audit Current (90 Days or Less)",
+     "NIST SP 800-193 & TCG TPM 2.0"),
+)
+
+GOVCON_NIST800193_TPM2_FIRMWARE_ROT_CLAUSE_REFS = [
+    "NIST SP 800-193",
+    "NIST SP 800-193 & TCG TPM 2.0",
+]
+
+
+def ensure_govcon_nist800193_tpm2_firmware_rot_audits_table() -> None:
+    """Create k_govcon_nist800193_tpm2_firmware_rot_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800193_TPM2_FIRMWARE_ROT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fwr3670_norm(v) -> str:
+    """Normalize spellings (BMC-Baseboard-Management-Platform, Enterprise Server UEFI Platform, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _fwr3670_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _fwr3670_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _fwr3670_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, platform_name, platform_tier, "
+        "contract_value_usd, uefi_secure_boot_firmware_signature_enforced, tpm2_hrot_measured_boot_attestation_enforced, "
+        "signed_update_anti_rollback_flash_write_protection_enforced, golden_image_firmware_restore_ready, "
+        "managed_platform_count, firmware_version_lag_releases, "
+        "last_uefi_dbx_revocation_update_date, last_hardware_attestation_pcr_baseline_audit_date, notes, updated_at "
+        "FROM k_govcon_nist800193_tpm2_firmware_rot_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800193_tpm2_firmware_rot_audit(s, org_id, *, platform_tier=None, status=None,
+                                                    as_of=None) -> dict:
+    """Audit GovCon and enterprise platform firmware
+    across enterprise server UEFI, workstation client UEFI,
+    BMC baseboard management, federal civilian firmware and dod mission
+    firmware platform tiers for NIST SP 800-193 and TCG / TPM 2.0 platform firmware resiliency,
+    Secure Boot and hardware root-of-trust readiness (Protect, Detect, Restore)
+    (public framework IDs and clause references only):
+    FWR-C01 UEFI Secure Boot and cryptographic firmware-signature enforcement;
+    FWR-C02 discrete TPM 2.0 / hardware root-of-trust (HRoT) measured-boot attestation;
+    FWR-C03 signed-update anti-rollback and BMC/SPI flash write-protection;
+    FWR-C04 authenticated golden-image firmware restoration capability;
+    FWR-C05 UEFI dbx revocation-list update current (30 days or less);
+    FWR-C06 hardware-attestation PCR baseline audit current (90 days or less).
+
+    Non-compliant: UEFI Secure Boot and cryptographic firmware-signature enforcement not enforced,
+    discrete TPM 2.0 / hardware root-of-trust measured-boot attestation not enforced, signed-update
+    anti-rollback and BMC/SPI flash write-protection not enforced, or authenticated golden-image
+    firmware restoration capability not ready.
+    At risk: last UEFI dbx revocation-list update missing or more than 30 days old,
+    last hardware-attestation PCR baseline audit missing or more than 90 days old, or a platform tier
+    outside enterprise_server_uefi_platform/workstation_client_uefi_platform/
+    bmc_baseboard_management_platform/federal_civilian_firmware_platform/dod_mission_firmware_platform.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _fwr3670_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _fwr3670_norm(platform_tier)
+    if tier_filter not in GOVCON_NIST800193_TPM2_FIRMWARE_ROT_TIERS:
+        tier_filter = ""
+    status_filter = _fwr3670_norm(status)
+    if status_filter not in GOVCON_NIST800193_TPM2_FIRMWARE_ROT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _fwr3670_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("platform_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _fwr3670_norm(r.get("platform_tier"))
+        secure_boot = _fwr3670_flag(r.get("uefi_secure_boot_firmware_signature_enforced"), 1)
+        measured_boot = _fwr3670_flag(r.get("tpm2_hrot_measured_boot_attestation_enforced"), 1)
+        anti_rollback = _fwr3670_flag(r.get("signed_update_anti_rollback_flash_write_protection_enforced"), 1)
+        golden_restore = _fwr3670_flag(r.get("golden_image_firmware_restore_ready"), 1)
+        platforms = round(max(0.0, _lof_float(r.get("managed_platform_count"))), 2)
+        version_lag = round(max(0.0, _lof_float(r.get("firmware_version_lag_releases"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        dbx_date = _lof_date(r.get("last_uefi_dbx_revocation_update_date"))
+        dbx_age = (today - dbx_date).days if dbx_date is not None else None
+        dbx_stale = bool(dbx_date is None
+                           or dbx_age > GOVCON_NIST800193_TPM2_FIRMWARE_ROT_DBX_UPDATE_MAX_AGE_DAYS)
+        pcr_date = _lof_date(r.get("last_hardware_attestation_pcr_baseline_audit_date"))
+        pcr_age = (today - pcr_date).days if pcr_date is not None else None
+        pcr_stale = bool(pcr_date is None
+                         or pcr_age > GOVCON_NIST800193_TPM2_FIRMWARE_ROT_PCR_BASELINE_MAX_AGE_DAYS)
+
+        flags = {
+            "uefi_secure_boot_firmware_signature_not_enforced": bool(secure_boot == 0),
+            "tpm2_hrot_measured_boot_attestation_not_enforced": bool(measured_boot == 0),
+            "signed_update_anti_rollback_flash_write_protection_not_enforced": bool(anti_rollback == 0),
+            "golden_image_firmware_restore_not_ready": bool(golden_restore == 0),
+            "stale_uefi_dbx_revocation_update": dbx_stale,
+            "stale_hardware_attestation_pcr_baseline_audit": pcr_stale,
+            "invalid_platform_tier": bool(tier not in GOVCON_NIST800193_TPM2_FIRMWARE_ROT_TIERS),
+        }
+        nc_keys = (
+            "uefi_secure_boot_firmware_signature_not_enforced",
+            "tpm2_hrot_measured_boot_attestation_not_enforced",
+            "signed_update_anti_rollback_flash_write_protection_not_enforced",
+            "golden_image_firmware_restore_not_ready",
+        )
+        ar_keys = ("stale_uefi_dbx_revocation_update", "stale_hardware_attestation_pcr_baseline_audit",
+                   "invalid_platform_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "FWR-C01": "fail" if flags["uefi_secure_boot_firmware_signature_not_enforced"] else "pass",
+            "FWR-C02": "fail" if flags["tpm2_hrot_measured_boot_attestation_not_enforced"] else "pass",
+            "FWR-C03": "fail" if flags["signed_update_anti_rollback_flash_write_protection_not_enforced"] else "pass",
+            "FWR-C04": "fail" if flags["golden_image_firmware_restore_not_ready"] else "pass",
+            "FWR-C05": "at_risk" if flags["stale_uefi_dbx_revocation_update"] else "pass",
+            "FWR-C06": ("at_risk" if (flags["stale_hardware_attestation_pcr_baseline_audit"]
+                                      or flags["invalid_platform_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "platform_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["uefi_secure_boot_firmware_signature_not_enforced"]:
+            add_finding("uefi_secure_boot_firmware_signature_not_enforced", "high", "FWR-C01",
+                        f"{label}: UEFI Secure Boot and cryptographic firmware-signature enforcement is not enforced "
+                        f"(managed platforms {platforms})",
+                        "NIST SP 800-193",
+                        "Enable UEFI Secure Boot and enforce cryptographic firmware-signature verification on every managed platform")
+        if flags["tpm2_hrot_measured_boot_attestation_not_enforced"]:
+            add_finding("tpm2_hrot_measured_boot_attestation_not_enforced", "high", "FWR-C02",
+                        f"{label}: discrete TPM 2.0 / hardware root-of-trust measured-boot attestation is not enforced",
+                        "NIST SP 800-193 & TCG TPM 2.0",
+                        "Enable the discrete TPM 2.0 hardware root of trust and enforce measured-boot attestation before platform access is granted")
+        if flags["signed_update_anti_rollback_flash_write_protection_not_enforced"]:
+            add_finding("signed_update_anti_rollback_flash_write_protection_not_enforced", "high", "FWR-C03",
+                        f"{label}: signed-update anti-rollback and BMC/SPI flash write-protection is not enforced",
+                        "NIST SP 800-193",
+                        "Enforce signed firmware updates with anti-rollback protection and write-protect the BMC/SPI flash")
+        if flags["golden_image_firmware_restore_not_ready"]:
+            add_finding("golden_image_firmware_restore_not_ready", "high", "FWR-C04",
+                        f"{label}: authenticated golden-image firmware restoration capability is not ready",
+                        "NIST SP 800-193 & TCG TPM 2.0",
+                        "Prepare and verify an authenticated golden-image firmware restoration capability and record the result")
+        if flags["stale_uefi_dbx_revocation_update"]:
+            detail = "has no recorded date" if dbx_age is None else f"was {dbx_age} days ago"
+            add_finding("stale_uefi_dbx_revocation_update", "medium", "FWR-C05",
+                        f"{label}: last UEFI dbx revocation-list update {detail} (limit 30 days; recorded firmware version lag {version_lag} releases)",
+                        "NIST SP 800-193 & TCG TPM 2.0",
+                        "Apply and record UEFI dbx revocation-list updates at least every 30 days across the managed platforms")
+        if flags["stale_hardware_attestation_pcr_baseline_audit"]:
+            detail = "has no recorded date" if pcr_age is None else f"was {pcr_age} days ago"
+            add_finding("stale_hardware_attestation_pcr_baseline_audit", "medium", "FWR-C06",
+                        f"{label}: last hardware-attestation PCR baseline audit {detail} (limit 90 days)",
+                        "NIST SP 800-193 & TCG TPM 2.0",
+                        "Run and record a hardware-attestation PCR baseline audit at least every 90 days")
+        if flags["invalid_platform_tier"]:
+            add_finding("invalid_platform_tier", "medium", "FWR-C06",
+                        f"{label}: platform tier is missing or not a recognized platform firmware tier",
+                        "NIST SP 800-193 & TCG TPM 2.0",
+                        "Set the platform tier to enterprise_server_uefi_platform, workstation_client_uefi_platform, "
+                        "bmc_baseboard_management_platform, federal_civilian_firmware_platform or "
+                        "dod_mission_firmware_platform")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "platform_name": name,
+            "platform_tier": tier,
+            "contract_value_usd": value,
+            "uefi_secure_boot_firmware_signature_enforced": secure_boot,
+            "tpm2_hrot_measured_boot_attestation_enforced": measured_boot,
+            "signed_update_anti_rollback_flash_write_protection_enforced": anti_rollback,
+            "golden_image_firmware_restore_ready": golden_restore,
+            "managed_platform_count": platforms,
+            "firmware_version_lag_releases": version_lag,
+            "last_uefi_dbx_revocation_update_date": r.get("last_uefi_dbx_revocation_update_date"),
+            "uefi_dbx_revocation_update_age_days": dbx_age,
+            "last_hardware_attestation_pcr_baseline_audit_date": r.get("last_hardware_attestation_pcr_baseline_audit_date"),
+            "hardware_attestation_pcr_baseline_audit_age_days": pcr_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["platform_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800193_TPM2_FIRMWARE_ROT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800193_TPM2_FIRMWARE_ROT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"platform_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800193_TPM2_FIRMWARE_ROT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800193_tpm2_firmware_rot_markdown(report: dict) -> str:
+    """Render the NIST SP 800-193 and TCG / TPM 2.0 platform firmware resiliency, Secure Boot and hardware root-of-trust audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-193 & TCG / TPM 2.0 Platform Firmware Resiliency, Secure Boot & Hardware Root-of-Trust Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Platform | Platform tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('platform_name')} | {x.get('platform_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800193-tpm2-firmware-rot-audit")
+def api_contracts_govcon_nist800193_tpm2_firmware_rot_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800193_tpm2_firmware_rot_audit(
+        None, org_id, platform_tier=p.get("platform_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800193_tpm2_firmware_rot_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800193-tpm2-firmware-rot-audit.md"'},
         )
     return JSONResponse(report)

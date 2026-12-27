@@ -6024,3 +6024,150 @@ def audit_server_hexpm_dependencies_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+_METACPAN_DIST_RE = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+_METACPAN_MAX_BYTES = 512 * 1024  # 512 KiB bounded read
+
+
+def _parse_metacpan_version(ver: str) -> tuple[int, int, int]:
+    """Parse a Perl CPAN version string (e.g. '9.57' or 'v1.2.3') into (major, minor, patch)."""
+    import re as _re
+    cleaned = str(ver or "").strip().lstrip("vV")
+    nums = [int(x) for x in _re.findall(r"\d+", cleaned)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_metacpan_release_metadata(
+    distribution: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official MetaCPAN v1 Perl distribution metadata (zero-key, SSRF-locked, 512 KiB)."""
+    import json as _json
+    import re as _re
+
+    dist = str(distribution or "").strip()
+    if not dist or ".." in dist or not _re.match(_METACPAN_DIST_RE, dist):
+        raise ValueError(f"Invalid MetaCPAN distribution name: {distribution!r}")
+    url = f"https://fastapi.metacpan.org/v1/release/{dist}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-MetaCpanAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _METACPAN_MAX_BYTES + 1]
+        if len(body) > _METACPAN_MAX_BYTES:
+            raise ValueError("MetaCPAN response exceeded 512 KiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    if not isinstance(payload, dict) or not payload.get("version"):
+        raise ValueError(f"Unexpected MetaCPAN response for {dist!r}")
+    return {
+        "distribution": str(payload.get("distribution") or dist),
+        "latest_version": str(payload.get("version") or ""),
+        "date": str(payload.get("date") or ""),
+        "authorized": bool(payload.get("authorized", True)),
+        "deprecated": bool(payload.get("deprecated", False)),
+        "status": str(payload.get("status") or ""),
+        "checksum_sha256": str(payload.get("checksum_sha256") or ""),
+        "source_url": url,
+    }
+
+
+def audit_server_metacpan_dependencies_drift(
+    deps: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit Linux/Unix server Perl CPAN distributions for unauthorized, deprecated & version drift."""
+    _fetch = fetcher or fetch_metacpan_release_metadata
+    cache: dict[str, dict] = {}
+    findings: list[dict] = []
+
+    for item in deps or []:
+        host = str(item.get("host") or "unknown-server")
+        dist = str(item.get("distribution") or item.get("package") or "").strip()
+        ver = str(item.get("version") or "").strip()
+        if not dist or not ver:
+            continue
+        if dist not in cache:
+            cache[dist] = _fetch(dist)
+        meta = cache[dist]
+        latest = str(meta.get("latest_version") or "")
+        if not meta.get("authorized", True):
+            findings.append({
+                "severity": "critical",
+                "type": "unauthorized_metacpan_release",
+                "host": host,
+                "distribution": dist,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+            continue
+        if meta.get("deprecated"):
+            findings.append({
+                "severity": "high",
+                "type": "deprecated_metacpan_distribution",
+                "host": host,
+                "distribution": dist,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+        if "_" in ver:
+            findings.append({
+                "severity": "high",
+                "type": "dev_trial_metacpan_release_deployed",
+                "host": host,
+                "distribution": dist,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+            continue
+        if not latest:
+            continue
+        iv = _parse_metacpan_version(ver)
+        lv = _parse_metacpan_version(latest)
+        if iv[0] < lv[0]:
+            findings.append({
+                "severity": "critical",
+                "type": "major_metacpan_version_drift",
+                "host": host,
+                "distribution": dist,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+        elif iv < lv:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_metacpan_drift",
+                "host": host,
+                "distribution": dist,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.metacpan_perl_drift.v1",
+        "dependencies_audited": len(deps or []),
+        "distributions_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

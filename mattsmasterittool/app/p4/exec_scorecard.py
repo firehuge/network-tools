@@ -8669,6 +8669,144 @@ def v54_iscm_continuity_patch_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V55_MILESTONE = "32.7.0-beta.1"
+V55_FRAMEWORKS_ADDED = [
+    "NIST SP 800-53 Rev 5 (PE) and TIA-942 / Uptime Tier III physical data-center and environmental security programs: dual-factor biometric and badge mantrap access control enforced, CCTV and physical access-log retention met, environmental monitoring for temperature, humidity and water leak current, fire detection and suppression inspected, redundant power and cooling capacity verified, and physical security assessment and visitor-escort evidence current",
+    "NIST SP 800-124 Rev 2 and CISA mobile device enterprise MDM, BYOD and zero-trust endpoint compliance programs: full-disk and hardware-backed encryption enforced, MDM/UEM enrollment and zero-trust conditional-access gating enforced, remote lock and wipe capability verified, jailbreak and root detection active, mobile threat defense and app allow-listing current, and OS patch and endpoint compliance posture current",
+    "NIST SP 800-193 and TCG / TPM 2.0 platform firmware resiliency, secure boot and hardware root-of-trust programs: UEFI secure boot and cryptographic firmware-signature enforcement, discrete TPM 2.0 hardware root-of-trust measured-boot attestation, firmware integrity detection and automated firmware restoration, signed firmware update and anti-rollback protection, and platform firmware inventory and resiliency evidence current",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V55_TABLES = {
+    "nist80053_tia942_datacenter_physical": "k_govcon_nist80053_tia942_datacenter_physical_audits",
+    "nist800124_cisa_mdm_endpoint": "k_govcon_nist800124_cisa_mdm_endpoint_audits",
+    "nist800193_tpm2_firmware_rot": "k_govcon_nist800193_tpm2_firmware_rot_audits",
+}
+V55_BUILDERS = {
+    "nist80053_tia942_datacenter_physical": "build_govcon_nist80053_tia942_datacenter_physical_audit",
+    "nist800124_cisa_mdm_endpoint": "build_govcon_nist800124_cisa_mdm_endpoint_audit",
+    "nist800193_tpm2_firmware_rot": "build_govcon_nist800193_tpm2_firmware_rot_audit",
+}
+V55_AUDIT_ENDPOINTS = {
+    "nist80053_tia942_datacenter_physical": "/api/v1/contracts/govcon-nist80053-tia942-datacenter-physical-audit",
+    "nist800124_cisa_mdm_endpoint": "/api/v1/contracts/govcon-nist800124-cisa-mdm-endpoint-audit",
+    "nist800193_tpm2_firmware_rot": "/api/v1/contracts/govcon-nist800193-tpm2-firmware-rot-audit",
+}
+# (output key, summary key, kind) per register. The v3650-v3670 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V55_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V55_CONTROL_PREFIXES = {
+    "nist80053_tia942_datacenter_physical": "DCP-",
+    "nist800124_cisa_mdm_endpoint": "MDM-",
+    "nist800193_tpm2_firmware_rot": "FWR-",
+}
+
+
+def _v55_summary(group, org):
+    """Return the auditor summary for one v55 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V55_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V55_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v55_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v55_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v55_physical_mdm_firmware_rollups(org_id=None):
+    """Live 32.7.0-beta.1 rollups for the caller's organization: NIST SP 800-53 Rev 5 (PE) and TIA-942 / Uptime Tier III physical data-center and environmental security programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-124 Rev 2 and CISA mobile device enterprise MDM, BYOD and zero-trust endpoint compliance programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-193 and TCG / TPM 2.0 platform firmware resiliency, secure boot and hardware root-of-trust programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v55_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V55_MILESTONE,
+        "cert_pack_tier": "v55",
+    }
+    blocks = {}
+    for group in V55_TABLES:
+        summ = _v55_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V55_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3650-v3670 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v55_control_counts(summ, V55_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V55_TABLES[group]))
+        block["audit_endpoint"] = V55_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V55_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V55_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v55_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V55_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V55_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V55_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V55_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v55_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V55_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V55_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -8736,6 +8874,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v52 = v52_logging_ics_zt_rollups(org_id)
     v53 = v53_llm_workforce_pentest_rollups(org_id)
     v54 = v54_iscm_continuity_patch_rollups(org_id)
+    v55 = v55_physical_mdm_firmware_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -8826,6 +8965,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v52_milestone": V52_MILESTONE,
         "v53_milestone": V53_MILESTONE,
         "v54_milestone": V54_MILESTONE,
+        "v55_milestone": V55_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -8908,6 +9048,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v52_logging_ics_zt_rollups": v52,
         "v53_llm_workforce_pentest_rollups": v53,
         "v54_iscm_continuity_patch_rollups": v54,
+        "v55_physical_mdm_firmware_rollups": v55,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -9583,7 +9724,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53 and v54 rollups in the Markdown export (v54 follows v53).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54 and v55 rollups in the Markdown export (v55 follows v54).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -9620,6 +9761,11 @@ def render_certification_pack_markdown(rep):
          (("nist800137_disa_srg_iscm_drift", "NIST SP 800-137 / DISA SRG/STIG information security continuous monitoring and configuration drift"),
           ("nist80034_iso27031_ict_continuity", "NIST SP 800-34 / ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity"),
           ("nist80040_cisa_bod1902_patch_sla", "NIST SP 800-40 Rev 4 / CISA BOD 19-02 enterprise patch management and vulnerability remediation SLA"))),
+        ("v55", "v55_physical_mdm_firmware_rollups",
+         "NIST SP 800-53 (PE) / TIA-942 Physical Data-Center Security, NIST SP 800-124 Rev 2 / CISA Mobile MDM & Endpoint Compliance & NIST SP 800-193 / TCG TPM 2.0 Platform Firmware Resiliency & Root-of-Trust Rollup",
+         (("nist80053_tia942_datacenter_physical", "NIST SP 800-53 (PE) / TIA-942 physical data-center and environmental security"),
+          ("nist800124_cisa_mdm_endpoint", "NIST SP 800-124 Rev 2 / CISA mobile device MDM, BYOD and zero-trust endpoint compliance"),
+          ("nist800193_tpm2_firmware_rot", "NIST SP 800-193 / TCG TPM 2.0 platform firmware resiliency, secure boot and hardware root-of-trust"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

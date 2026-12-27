@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 32.9.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon platform firmware resiliency and hardware root-of-trust auditor:**
+  - Added the NIST SP 800-193 and TCG / TPM 2.0 platform firmware resiliency, secure boot and hardware root-of-trust auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v55 and buyer documentation:**
+  - Refreshed the executive Certification Pack to v55 with physical data-center and environmental security, mobile device MDM and endpoint compliance, and platform firmware resiliency and root-of-trust rollups, and updated the buyer overview, competitive battlecard, capture-to-delivery and backlog documents.
+- **Server MetaCPAN Perl dependency auditing:**
+  - Added live, keyless official MetaCPAN v1 auditing of Linux and Unix server Perl CPAN distributions, flagging unauthorized releases, deprecated distributions, developer or trial releases and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV209A-FWV209D: live IANA RDAP IPv4 bootstrap RIR delegation, OpenBGPD / BIRD 2 / GoBGP / ExaBGP route-daemon and RPKI-RTR, OpenCTI / MISP / TheHive threat-intelligence and DFIR SOC, and K3s / RKE2 / MicroK8s / k0s edge Kubernetes control-plane firewall auditors.
+
 ## 32.8.0-beta.1 (2026-12-27)
 
 ### Highlights
