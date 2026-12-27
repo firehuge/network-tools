@@ -1,3 +1,5 @@
+from cryptography.hazmat.primitives import serialization
+import hashlib
 """Push and 1-click rotate a signed certificate on a device through a vendored ACR adapter, verify it, and roll it back.
 
 Supports both:
@@ -74,7 +76,7 @@ def readback(a, kind, name, sha256=None, bundle=None):
         fps = a._tp_cert_fps(name)
         present = bool(fps)
         if bundle is not None:
-            sha1 = bundle.cert.fingerprint(hashes.SHA1()).hex()
+            sha1 = hashlib.sha1(bundle.cert.public_bytes(serialization.Encoding.DER), usedforsecurity=False).hexdigest()
             ok = sha1 in fps
         else:
             ok = present

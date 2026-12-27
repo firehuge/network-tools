@@ -1,3 +1,4 @@
+from ._ssh_chan import exec_validated_ssh
 """F5 BIG-IP (TMOS 15-17) over iControl REST.
 
 Install: upload files to /mgmt/shared/file-transfer/uploads/<file> (lands in /var/config/rest/downloads),
@@ -518,7 +519,7 @@ class BigIP(Adapter):
         try:
             tried = []
             for cmd in (f"tmsh {command}", command):
-                stdin, stdout, stderr = c.exec_command(cmd, timeout=45)
+                stdin, stdout, stderr = exec_validated_ssh(c, cmd, timeout=45)
                 out = (stdout.read() or b"").decode("utf-8", "replace")
                 err = (stderr.read() or b"").decode("utf-8", "replace")
                 rc = stdout.channel.recv_exit_status()

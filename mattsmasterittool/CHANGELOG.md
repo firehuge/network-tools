@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 29.0.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon aerospace and maritime cyber auditors:**
+  - Added the FAA/EASA AS9100D, RTCA DO-178C (DAL A-E), DO-326A/ED-202A and SAE AS5553 aerospace and avionics cyber assurance auditor.
+  - Added the USCG MTSA (33 CFR Part 101 Subpart F and Part 105) and IMO MSC.428(98) maritime and port facility cyber-risk management auditor.
+- **Server and container SBOM drift across 11 ecosystems:**
+  - Extended live, keyless registry drift checks with RubyGems, NuGet, Packagist/Composer, Maven Central and Docker Hub, completing all 11 supported ecosystems.
+- **GA Gate G2 static analysis hardening:**
+  - Cleared the remaining Bandit Medium findings in the CertAuto and network files through a shared validated SSH channel helper, with no suppressions added.
+
 ## 28.9.0-beta.1 (2026-12-27)
 
 ### Highlights

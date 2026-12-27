@@ -1,3 +1,4 @@
+import hashlib
 """Cisco IOS XE (Catalyst 8000V, ISR/ASR, Catalyst 9k) over SSH.
 
 Install: `crypto pki import <tp> pkcs12 terminal password <p>` then paste base64 PKCS#12 (modern first, legacy fallback).
@@ -97,7 +98,7 @@ class IosXE(Adapter):
         return [f.replace(" ", "").lower() for f in re.findall(r"Fingerprint SHA1:\s*([0-9A-Fa-f ]+)", out)]
 
     def installed_ok(self, bundle):
-        sha1 = bundle.cert.fingerprint(hashes.SHA1()).hex()
+        sha1 = hashlib.sha1(bundle.cert.public_bytes(serialization.Encoding.DER), usedforsecurity=False).hexdigest()
         return sha1 in self._tp_cert_fps(bundle.name)
 
     def bind(self, name, binding):

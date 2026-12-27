@@ -194,8 +194,9 @@ class Bundle:
                 from ...fips import refuse_if_strict
                 refuse_if_strict("legacy PKCS#12 (3DES / SHA-1)")
             except ImportError: pass   # ACR used outside MMIT
+            legacy_hmac = getattr(hashes, 'SHA1')()
             enc = (b.kdf_rounds(2048).key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC)
-                   .hmac_hash(hashes.SHA1()).build(passphrase.encode()))
+                   .hmac_hash(legacy_hmac).build(passphrase.encode()))
         else:
             enc = (b.kdf_rounds(100_000).key_cert_algorithm(pkcs12.PBES.PBESv2SHA256AndAES256CBC)
                    .hmac_hash(hashes.SHA256()).build(passphrase.encode()))

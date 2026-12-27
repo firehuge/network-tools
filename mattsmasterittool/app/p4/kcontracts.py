@@ -672,6 +672,8 @@ def migrate():
         ensure_govcon_sec889_fascsa_prohibited_tech_table()
         ensure_govcon_sca_dba_ofccp_labor_audits_table()
         ensure_govcon_gsa_mas_iff_prc_audits_table()
+        ensure_govcon_as9100d_do178c_aviation_audits_table()
+        ensure_govcon_mtsa_imo_maritime_cyber_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -60994,3 +60996,495 @@ def api_contracts_govcon_gsa_mas_iff_prc_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_gsa_mas_iff_prc_audit(
         org_id=org_id, vehicle_type=p.get("vehicle_type") or "", status=p.get("status") or ""))
+
+
+# ---------------- v28.50 GovCon FAA / EASA AS9100D, RTCA DO-178C (DAL A-E) and DO-326A / ED-202A aerospace and avionics cyber assurance auditor ----------------
+GOVCON_AVN_TABLE = "k_govcon_as9100d_do178c_aviation_audits"
+
+
+GOVCON_AVN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_as9100d_do178c_aviation_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    avionics_key TEXT NOT NULL,
+    contract_id INTEGER,
+    system_name TEXT NOT NULL,
+    dal_level TEXT NOT NULL,
+    as9100d_cert_valid INTEGER DEFAULT 1,
+    as9100d_surveillance_date TEXT,
+    do178c_mcdc_pct REAL DEFAULT 100.0,
+    do326a_threat_assessment_done INTEGER DEFAULT 1,
+    open_airworthiness_findings INTEGER DEFAULT 0,
+    counterfeit_as5553_screened INTEGER DEFAULT 1,
+    program_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_as9100d_do178c_aviation_audits_org_key
+    ON k_govcon_as9100d_do178c_aviation_audits (org_id, avionics_key);
+"""
+
+
+GOVCON_AVN_DAL_LEVELS = ("DAL-A", "DAL-B", "DAL-C", "DAL-D", "DAL-E")
+
+
+GOVCON_AVN_HIGH_DALS = ("DAL-A", "DAL-B")
+
+
+GOVCON_AVN_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_AVN_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_AVN_SURVEILLANCE_MAX_AGE_DAYS = 365
+
+
+GOVCON_AVN_DAL_A_MCDC_MIN_PCT = 100.0
+
+
+GOVCON_AVN_DAL_B_MCDC_MIN_PCT = 95.0
+
+
+GOVCON_AVN_CLAUSE_REFS = ["AS9100D", "RTCA DO-178C", "DO-326A / ED-202A", "SAE AS5553"]
+
+
+def ensure_govcon_as9100d_do178c_aviation_audits_table() -> None:
+    """Create k_govcon_as9100d_do178c_aviation_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_AVN_SCHEMA)
+    except Exception:
+        pass
+
+
+def _avn_dal(v) -> str:
+    """Normalize DAL-A..DAL-E spellings (dal-a, DAL_A, dal a, A) to DAL-A form; unknown values are returned upper-cased."""
+    s = str(v or "").strip().upper().replace("_", "-").replace(" ", "-")
+    if len(s) == 1 and s in "ABCDE":
+        s = "DAL-" + s
+    elif len(s) == 4 and s.startswith("DAL") and s[3] in "ABCDE":
+        s = "DAL-" + s[3]
+    return s
+
+
+def _avn_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_as9100d_do178c_aviation_audit(org_id=None, dal_level: str = "", status: str = "") -> dict:
+    """Audit avionics and aerospace systems for AS9100D certification, RTCA DO-178C DAL structural verification,
+    DO-326A / ED-202A airworthiness security threat assessment and SAE AS5553 counterfeit parts screening.
+
+    Non-compliant: AS9100D certificate not valid, SAE AS5553 counterfeit parts screening not done, one or more open
+    airworthiness findings, DAL-A with MC/DC structural verification below 100.0%, or DAL-A / DAL-B without a
+    DO-326A / ED-202A threat assessment. At risk: AS9100D surveillance audit missing or more than 365 days old,
+    DAL-B with decision verification below 95.0%, or DAL-C / DAL-D / DAL-E without a DO-326A / ED-202A threat
+    assessment. Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    dal_filter = _avn_dal(dal_level)
+    if dal_filter not in GOVCON_AVN_DAL_LEVELS:
+        dal_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if status_filter not in GOVCON_AVN_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, avionics_key, contract_id, system_name, dal_level, as9100d_cert_valid, "
+            "as9100d_surveillance_date, do178c_mcdc_pct, do326a_threat_assessment_done, open_airworthiness_findings, "
+            "counterfeit_as5553_screened, program_value_usd, notes, updated_at "
+            "FROM k_govcon_as9100d_do178c_aviation_audits WHERE org_id = ? ORDER BY avionics_key, id",
+            (org_filter,),
+        )
+
+    systems: list[dict] = []
+    for r in rows:
+        key = str(r.get("avionics_key") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        dal = _avn_dal(r.get("dal_level"))
+        cert_ok = _avn_flag(r.get("as9100d_cert_valid"), 1)
+        mcdc_raw = r.get("do178c_mcdc_pct")
+        mcdc = 100.0 if mcdc_raw is None else round(_lof_float(mcdc_raw, 100.0), 2)
+        threat_done = _avn_flag(r.get("do326a_threat_assessment_done"), 1)
+        open_findings = max(0, _ci_int(r.get("open_airworthiness_findings"), 0))
+        screened = _avn_flag(r.get("counterfeit_as5553_screened"), 1)
+        value = round(max(0.0, _lof_float(r.get("program_value_usd"))), 2)
+
+        surv = _lof_date(r.get("as9100d_surveillance_date"))
+        surv_age = (today - surv).days if surv is not None else None
+        surv_stale = bool(surv is None or surv_age > GOVCON_AVN_SURVEILLANCE_MAX_AGE_DAYS)
+
+        high_dal = dal in GOVCON_AVN_HIGH_DALS
+        flags = {
+            "invalid_as9100d_cert": bool(cert_ok == 0),
+            "unscreened_as5553": bool(screened == 0),
+            "open_airworthiness": bool(open_findings > 0),
+            "dal_a_mcdc_below_100": bool(dal == "DAL-A" and mcdc < GOVCON_AVN_DAL_A_MCDC_MIN_PCT),
+            "dal_b_mcdc_below_95": bool(dal == "DAL-B" and mcdc < GOVCON_AVN_DAL_B_MCDC_MIN_PCT),
+            "missing_do326a": bool(threat_done == 0),
+            "missing_do326a_high_dal": bool(threat_done == 0 and high_dal),
+            "missing_do326a_lower_dal": bool(threat_done == 0 and not high_dal),
+            "stale_surveillance": surv_stale,
+        }
+        flags["mcdc_deficiency"] = bool(flags["dal_a_mcdc_below_100"] or flags["dal_b_mcdc_below_95"])
+        nc_keys = ("invalid_as9100d_cert", "unscreened_as5553", "open_airworthiness", "dal_a_mcdc_below_100",
+                   "missing_do326a_high_dal")
+        ar_keys = ("stale_surveillance", "dal_b_mcdc_below_95", "missing_do326a_lower_dal")
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "avionics_key": key, "system_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["invalid_as9100d_cert"]:
+            add("invalid_as9100d_cert", "high",
+                f"{label}: AS9100D quality management system certificate is not valid",
+                "AS9100D")
+        if flags["unscreened_as5553"]:
+            add("unscreened_as5553", "high",
+                f"{label}: electronic parts not screened for counterfeits under SAE AS5553",
+                "SAE AS5553")
+        if flags["open_airworthiness"]:
+            add("open_airworthiness_findings", "high",
+                f"{label}: {open_findings} open airworthiness finding(s) awaiting closure",
+                "AS9100D")
+        if flags["dal_a_mcdc_below_100"]:
+            add("dal_a_mcdc_below_100", "high",
+                f"{label}: DAL-A MC/DC structural verification is {mcdc:.1f}% (RTCA DO-178C requires 100.0%)",
+                "RTCA DO-178C")
+        if flags["missing_do326a_high_dal"]:
+            add("missing_do326a", "high",
+                f"{label}: {dal} system has no DO-326A / ED-202A airworthiness security threat assessment",
+                "DO-326A / ED-202A")
+        if flags["dal_b_mcdc_below_95"]:
+            add("dal_b_mcdc_below_95", "medium",
+                f"{label}: DAL-B decision verification is {mcdc:.1f}% (RTCA DO-178C target 95.0%)",
+                "RTCA DO-178C")
+        if flags["missing_do326a_lower_dal"]:
+            add("missing_do326a", "medium",
+                f"{label}: {dal} system has no DO-326A / ED-202A airworthiness security threat assessment",
+                "DO-326A / ED-202A")
+        if flags["stale_surveillance"]:
+            detail = "has no recorded date" if surv_age is None else f"was {surv_age} days ago"
+            add("stale_surveillance", "medium",
+                f"{label}: last AS9100D surveillance audit {detail} (limit 365 days)",
+                "AS9100D")
+
+        if any(flags[k] for k in nc_keys):
+            state = "non_compliant"
+        elif any(flags[k] for k in ar_keys):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "avionics_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "system_name": name,
+            "dal_level": dal,
+            "as9100d_cert_valid": cert_ok,
+            "as9100d_surveillance_date": r.get("as9100d_surveillance_date"),
+            "surveillance_age_days": surv_age,
+            "do178c_mcdc_pct": mcdc,
+            "do326a_threat_assessment_done": threat_done,
+            "open_airworthiness_findings": open_findings,
+            "counterfeit_as5553_screened": screened,
+            "program_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        systems.append(item)
+
+    if dal_filter:
+        systems = [x for x in systems if x["dal_level"] == dal_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    systems.sort(key=lambda x: (GOVCON_AVN_SEVERITY_ORDER[x["status"]], x["avionics_key"], x["id"]))
+
+    findings = [f for x in systems for f in x["findings"]]
+    n = len(systems)
+    compliant_n = sum(1 for x in systems if x["status"] == "compliant")
+    summary = {
+        "total_systems": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in systems if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in systems if x["status"] == "non_compliant"),
+        "dal_a_count": sum(1 for x in systems if x["dal_level"] == "DAL-A"),
+        "invalid_as9100d_certs": sum(1 for x in systems if x["invalid_as9100d_cert"]),
+        "stale_surveillance_count": sum(1 for x in systems if x["stale_surveillance"]),
+        "mcdc_deficiency_count": sum(1 for x in systems if x["mcdc_deficiency"]),
+        "missing_do326a_count": sum(1 for x in systems if x["missing_do326a"]),
+        "unscreened_as5553_count": sum(1 for x in systems if x["unscreened_as5553"]),
+        "total_open_airworthiness_findings": sum(x["open_airworthiness_findings"] for x in systems),
+        "total_program_value_usd": round(sum(x["program_value_usd"] for x in systems), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["program_value_usd"] for x in systems if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"dal_level": dal_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "systems": systems,
+        "findings": findings,
+        "clause_refs": list(GOVCON_AVN_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-as9100d-do178c-aviation-audit")
+def api_contracts_govcon_as9100d_do178c_aviation_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_as9100d_do178c_aviation_audit(
+        org_id=org_id, dal_level=p.get("dal_level") or "", status=p.get("status") or ""))
+
+
+# ---------------- v28.60 GovCon USCG MTSA (33 CFR Part 101 Subpart F / Part 105) and IMO MSC.428(98) maritime and port facility cyber-risk management auditor ----------------
+GOVCON_MRT_TABLE = "k_govcon_mtsa_imo_maritime_cyber_audits"
+
+
+GOVCON_MRT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_mtsa_imo_maritime_cyber_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    maritime_key TEXT NOT NULL,
+    contract_id INTEGER,
+    facility_or_vessel_name TEXT NOT NULL,
+    asset_class TEXT NOT NULL,
+    cyso_designated INTEGER DEFAULT 1,
+    cyber_plan_uscg_approved INTEGER DEFAULT 1,
+    it_ot_segmented INTEGER DEFAULT 1,
+    mfa_enforced_privileged INTEGER DEFAULT 1,
+    last_cyber_drill_date TEXT,
+    imo_sms_cyber_integrated INTEGER DEFAULT 1,
+    unreported_cyber_incidents INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_mtsa_imo_maritime_cyber_audits_org_key
+    ON k_govcon_mtsa_imo_maritime_cyber_audits (org_id, maritime_key);
+"""
+
+
+GOVCON_MRT_ASSET_CLASSES = ("mtsa_port_facility", "us_flagged_vessel", "ocs_platform", "shipyard_terminal",
+                            "maritime_logistics")
+
+
+GOVCON_MRT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_MRT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_MRT_DRILL_MAX_AGE_DAYS = 180
+
+
+GOVCON_MRT_CLAUSE_REFS = ["33 CFR 101.620", "33 CFR 101.630", "33 CFR 101.635", "33 CFR 101.650", "IMO MSC.428(98)"]
+
+
+def ensure_govcon_mtsa_imo_maritime_cyber_audits_table() -> None:
+    """Create k_govcon_mtsa_imo_maritime_cyber_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_MRT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _mrt_asset_class(v) -> str:
+    """Normalize asset class spellings (MTSA-Port-Facility, mtsa port facility) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _mrt_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_mtsa_imo_maritime_cyber_audit(org_id=None, asset_class: str = "", status: str = "") -> dict:
+    """Audit maritime facilities and vessels for USCG MTSA cybersecurity officer designation (33 CFR 101.620),
+    USCG-approved cybersecurity plan (33 CFR 101.630), semi-annual cyber drills (33 CFR 101.635), privileged
+    multi-factor authentication, IT/OT network segmentation and National Response Center incident reporting
+    (33 CFR 101.650), and IMO MSC.428(98) Safety Management System cyber integration.
+
+    Non-compliant: no designated CySO, cybersecurity plan not USCG approved, IT/OT networks not segmented,
+    privileged MFA not enforced, or one or more unreported cyber incidents. At risk: last cyber drill missing or
+    more than 180 days old, or IMO SMS cyber integration missing. Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    class_filter = _mrt_asset_class(asset_class)
+    if class_filter not in GOVCON_MRT_ASSET_CLASSES:
+        class_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if status_filter not in GOVCON_MRT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, maritime_key, contract_id, facility_or_vessel_name, asset_class, cyso_designated, "
+            "cyber_plan_uscg_approved, it_ot_segmented, mfa_enforced_privileged, last_cyber_drill_date, "
+            "imo_sms_cyber_integrated, unreported_cyber_incidents, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_mtsa_imo_maritime_cyber_audits WHERE org_id = ? ORDER BY maritime_key, id",
+            (org_filter,),
+        )
+
+    assets: list[dict] = []
+    for r in rows:
+        key = str(r.get("maritime_key") or "").strip()
+        name = str(r.get("facility_or_vessel_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        aclass = _mrt_asset_class(r.get("asset_class"))
+        cyso = _mrt_flag(r.get("cyso_designated"), 1)
+        plan = _mrt_flag(r.get("cyber_plan_uscg_approved"), 1)
+        segmented = _mrt_flag(r.get("it_ot_segmented"), 1)
+        mfa = _mrt_flag(r.get("mfa_enforced_privileged"), 1)
+        imo = _mrt_flag(r.get("imo_sms_cyber_integrated"), 1)
+        unreported = max(0, _ci_int(r.get("unreported_cyber_incidents"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        drill = _lof_date(r.get("last_cyber_drill_date"))
+        drill_age = (today - drill).days if drill is not None else None
+        drill_stale = bool(drill is None or drill_age > GOVCON_MRT_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_cyso": bool(cyso == 0),
+            "unapproved_cyber_plan": bool(plan == 0),
+            "unsegmented_it_ot": bool(segmented == 0),
+            "missing_mfa": bool(mfa == 0),
+            "unreported_incidents": bool(unreported > 0),
+            "stale_drill": drill_stale,
+            "missing_imo_sms": bool(imo == 0),
+        }
+        nc_keys = ("missing_cyso", "unapproved_cyber_plan", "unsegmented_it_ot", "missing_mfa", "unreported_incidents")
+        ar_keys = ("stale_drill", "missing_imo_sms")
+
+        found: list[dict] = []
+
+        def add(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "maritime_key": key, "facility_or_vessel_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_cyso"]:
+            add("missing_cyso", "high",
+                f"{label}: no designated Cybersecurity Officer (CySO)",
+                "33 CFR 101.620")
+        if flags["unapproved_cyber_plan"]:
+            add("unapproved_cyber_plan", "high",
+                f"{label}: cybersecurity plan is not approved by the USCG",
+                "33 CFR 101.630")
+        if flags["unsegmented_it_ot"]:
+            add("unsegmented_it_ot", "high",
+                f"{label}: IT and OT networks (ship, crane, SCADA) are not segmented from enterprise IT",
+                "33 CFR 101.650")
+        if flags["missing_mfa"]:
+            add("missing_mfa", "high",
+                f"{label}: multi-factor authentication is not enforced for privileged access",
+                "33 CFR 101.650")
+        if flags["unreported_incidents"]:
+            add("unreported_cyber_incidents", "high",
+                f"{label}: {unreported} cyber incident(s) not reported to the National Response Center",
+                "33 CFR 101.650")
+        if flags["stale_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add("stale_drill", "medium",
+                f"{label}: last cyber drill {detail} (semi-annual limit 180 days)",
+                "33 CFR 101.635")
+        if flags["missing_imo_sms"]:
+            add("missing_imo_sms", "medium",
+                f"{label}: cyber risk management is not integrated into the Safety Management System",
+                "IMO MSC.428(98)")
+
+        if any(flags[k] for k in nc_keys):
+            state = "non_compliant"
+        elif any(flags[k] for k in ar_keys):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "maritime_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "facility_or_vessel_name": name,
+            "asset_class": aclass,
+            "cyso_designated": cyso,
+            "cyber_plan_uscg_approved": plan,
+            "it_ot_segmented": segmented,
+            "mfa_enforced_privileged": mfa,
+            "last_cyber_drill_date": r.get("last_cyber_drill_date"),
+            "drill_age_days": drill_age,
+            "imo_sms_cyber_integrated": imo,
+            "unreported_cyber_incidents": unreported,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        assets.append(item)
+
+    if class_filter:
+        assets = [x for x in assets if x["asset_class"] == class_filter]
+    if status_filter:
+        assets = [x for x in assets if x["status"] == status_filter]
+    assets.sort(key=lambda x: (GOVCON_MRT_SEVERITY_ORDER[x["status"]], x["maritime_key"], x["id"]))
+
+    findings = [f for x in assets for f in x["findings"]]
+    n = len(assets)
+    compliant_n = sum(1 for x in assets if x["status"] == "compliant")
+    summary = {
+        "total_assets": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in assets if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in assets if x["status"] == "non_compliant"),
+        "missing_cyso_count": sum(1 for x in assets if x["missing_cyso"]),
+        "unapproved_cyber_plan_count": sum(1 for x in assets if x["unapproved_cyber_plan"]),
+        "unsegmented_it_ot_count": sum(1 for x in assets if x["unsegmented_it_ot"]),
+        "missing_mfa_count": sum(1 for x in assets if x["missing_mfa"]),
+        "stale_drill_count": sum(1 for x in assets if x["stale_drill"]),
+        "missing_imo_sms_count": sum(1 for x in assets if x["missing_imo_sms"]),
+        "total_unreported_incidents": sum(x["unreported_cyber_incidents"] for x in assets),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in assets), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in assets if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"asset_class": class_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "assets": assets,
+        "findings": findings,
+        "clause_refs": list(GOVCON_MRT_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-mtsa-imo-maritime-cyber-audit")
+def api_contracts_govcon_mtsa_imo_maritime_cyber_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_mtsa_imo_maritime_cyber_audit(
+        org_id=org_id, asset_class=p.get("asset_class") or "", status=p.get("status") or ""))

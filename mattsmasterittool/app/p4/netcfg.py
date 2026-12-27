@@ -1,3 +1,4 @@
+from ..certauto.acr.adapters._ssh_chan import exec_validated_ssh
 """Network config backup + drift detection: scheduled pulls (API/SSH) for PAN-OS, FortiGate, Cisco IOS/NX-OS, Arista EOS, Juniper Junos, F5 BIG-IP;
 versioned store, diff viewer, approved baselines, drift alerts tied to changes."""
 import os, re, hashlib, difflib, datetime as dt, httpx
@@ -100,7 +101,7 @@ def ssh_exec_many(host, port, user, pw, cmds, timeout=90):
     try:
         out = []
         for c in cmds:
-            _, o, e = cl.exec_command(c, timeout=timeout)
+            _, o, e = exec_validated_ssh(cl, c, timeout=timeout)
             out.append(f"# MMIT_CMD {c}\n" + (o.read() + e.read()).decode(errors="replace").replace("\r\n", "\n"))
         return "\n".join(out)
     finally: cl.close()

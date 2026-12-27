@@ -6,6 +6,7 @@ pfSense, Junos, and Cisco IOS-XE) and attaches a SHA-256-manifested .tar.gz bund
 Vendor Support Case (/cases/{cid}).
 """
 from __future__ import annotations
+from ..certauto.acr.adapters._ssh_chan import exec_validated_ssh
 
 import hashlib
 import io
@@ -215,7 +216,7 @@ def _collect_ssh(vendor_kind: str, host: str, port: int, creds: dict, timeout: f
     try:
         cli.connect(host, port=port or 22, username=user_name, password=password, timeout=timeout, allow_agent=False, look_for_keys=False)
         for fname, cmd in cmds.items():
-            _, stdout, stderr = cli.exec_command(cmd, timeout=timeout)
+            _, stdout, stderr = exec_validated_ssh(cli, cmd, timeout=timeout)
             out = stdout.read(MAX_ARTIFACT_BYTES).decode("utf-8", errors="replace")
             err = stderr.read(65536).decode("utf-8", errors="replace")
             body = out if out.strip() else err

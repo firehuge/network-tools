@@ -1,3 +1,4 @@
+from ._ssh_chan import exec_validated_ssh
 """Small paramiko wrapper: exec commands, an interactive shell for prompts, SFTP, and host key pinning."""
 import base64
 import hashlib
@@ -52,7 +53,7 @@ class SSH:
             log(f"ssh: host key {self.host_key_sha256} (not pinned; set host_key_sha256 to pin)")
 
     def run(self, cmd, timeout=60, stdin_data: str | None = None) -> tuple[int, str, str]:
-        i, o, e = self.c.exec_command(cmd, timeout=timeout)
+        i, o, e = exec_validated_ssh(self.c, cmd, timeout=timeout)
         if stdin_data is not None:
             i.write(stdin_data)
             i.channel.shutdown_write()

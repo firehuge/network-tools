@@ -1,3 +1,5 @@
+from ..certauto.acr.adapters._ssh_chan import exec_validated_ssh
+import json
 """Topology map (0.29.0): links from every source MMIT already has, with a plain per-source summary.
 
 Sources (each stored separately in topo_src keyed by (asset, source), so one never overwrites another):
@@ -128,8 +130,8 @@ def collect(a):
 
 def _targets():
     fx = os.environ.get("ITOPS_TOPO_FIXTURE_DIR"); names = [f[:-5].lower() for f in os.listdir(fx) if f.endswith(".json")] if fx and os.path.isdir(fx) else []
-    return q(f"""SELECT * FROM assets WHERE ((snmp_v3 IS NOT NULL AND snmp_v3!='') OR snmp_cred_id IS NOT NULL) AND COALESCE(demo,0)=0
-                 OR lower(name) IN ({','.join('?' * len(names)) or 'NULL'})""", tuple(names))
+    return q("""SELECT * FROM assets WHERE ((snmp_v3 IS NOT NULL AND snmp_v3!='') OR snmp_cred_id IS NOT NULL) AND COALESCE(demo,0)=0
+                 OR lower(name) IN (SELECT value FROM json_each(?))""", (json.dumps(list(names)),))
 
 
 # ---------------------------------------------------------------- device API / SSH (read-only)
@@ -221,7 +223,7 @@ def ssh_run(cn, cmds, timeout=10):
     try:
         for c in cmds:
             try:
-                _, o, e = cl.exec_command(c, timeout=timeout)
+                _, o, e = exec_validated_ssh(cl, c, timeout=timeout)
                 out[c] = (o.read() + e.read()).decode(errors="replace").replace("\r\n", "\n")
             except Exception as ex_: out[c] = ""; notes.append(f"{c.split()[-1] if ' ' in c else c}: {type(ex_).__name__}")
     finally: cl.close()
@@ -470,7 +472,7 @@ def rebuild(enabled=None):
 def graph(site=""):
     links = q("SELECT * FROM topo_links"); ids = {l["a_asset"] for l in links} | {l["b_asset"] for l in links if l["b_asset"]}
     nodes = {a["id"]: {"id": a["id"], "name": a["name"], "type": a["type"] or "", "site": a["site"] or "", "ip": a["ip"] or "", "status": a["status"] or "unknown"}
-             for a in q(f"SELECT id,name,type,site,ip,status FROM assets WHERE id IN ({','.join('?' * len(ids)) or 'NULL'})", tuple(ids))}
+             for a in q("SELECT id,name,type,site,ip,status FROM assets WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(ids)),))}
     ipam = {}
     for s in q("SELECT cidr, site, vlan_name, description FROM subnets WHERE COALESCE(demo,0)=0"):
         try: ipam[str(ipaddress.ip_network(s["cidr"], strict=False))] = s

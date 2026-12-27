@@ -893,8 +893,16 @@ _DRIFT_ALLOWED_HOSTS = frozenset({
     "crates.io",
     "checkpoint-api.hashicorp.com",
     "dl.k8s.io",
+    "rubygems.org",
+    "api.nuget.org",
+    "repo.packagist.org",
+    "repo1.maven.org",
+    "hub.docker.com",
 })
-_DRIFT_ECOSYSTEMS = frozenset({"pypi", "npm", "golang", "cargo", "hashicorp", "kubernetes"})
+_DRIFT_ECOSYSTEMS = frozenset({
+    "pypi", "npm", "golang", "cargo", "hashicorp", "kubernetes",
+    "gem", "nuget", "composer", "maven", "docker",
+})
 _HASHICORP_PRODUCTS = frozenset({"terraform", "vault", "consul", "nomad", "packer", "boundary", "vagrant"})
 _DRIFT_MAX_BYTES = 2 * 1024 * 1024
 
@@ -910,7 +918,7 @@ def _encode_go_module_path(mod: str) -> str:
 
 
 def fetch_registry_latest(ecosystem: str, pkg_name: str, *, base_url: str = "", timeout: int = 10) -> dict:
-    """Fetch latest version and license metadata across PyPI, npm, Go proxy, crates.io, HashiCorp, or Kubernetes over allow-listed HTTPS."""
+    """Fetch latest version and license metadata across 11 enterprise server/IaC/container ecosystems over allow-listed HTTPS."""
     import re
     import urllib.parse
     import httpx
@@ -918,8 +926,8 @@ def fetch_registry_latest(ecosystem: str, pkg_name: str, *, base_url: str = "", 
     eco = (ecosystem or "").strip().lower()
     pkg = (pkg_name or "").strip()
     if eco not in _DRIFT_ECOSYSTEMS:
-        raise ValueError("ecosystem must be one of: pypi, npm, golang, cargo, hashicorp, kubernetes")
-    if not re.fullmatch(r"[@A-Za-z0-9._/-]{1,120}", pkg) or ".." in pkg:
+        raise ValueError("ecosystem must be one of: " + ", ".join(sorted(_DRIFT_ECOSYSTEMS)))
+    if not re.fullmatch(r"[@A-Za-z0-9._:/-]{1,140}", pkg) or ".." in pkg:
         raise ValueError("invalid package name")
 
     if eco == "pypi":
@@ -935,8 +943,27 @@ def fetch_registry_latest(ecosystem: str, pkg_name: str, *, base_url: str = "", 
         if prod not in _HASHICORP_PRODUCTS:
             raise ValueError("unsupported HashiCorp product")
         url = (base_url or "https://checkpoint-api.hashicorp.com").rstrip("/") + f"/v1/check/{prod}"
-    else:
+    elif eco == "kubernetes":
         url = (base_url or "https://dl.k8s.io").rstrip("/") + "/release/stable.txt"
+    elif eco == "gem":
+        url = (base_url or "https://rubygems.org").rstrip("/") + f"/api/v1/gems/{urllib.parse.quote(pkg, safe='')}.json"
+    elif eco == "nuget":
+        url = (base_url or "https://api.nuget.org").rstrip("/") + f"/v3-flatcontainer/{urllib.parse.quote(pkg.lower(), safe='')}/index.json"
+    elif eco == "composer":
+        if "/" not in pkg:
+            raise ValueError("composer package must be vendor/name")
+        vend, name = pkg.split("/", 1)
+        url = (base_url or "https://repo.packagist.org").rstrip("/") + f"/p2/{urllib.parse.quote(vend.lower(), safe='')}/{urllib.parse.quote(name.lower(), safe='')}.json"
+    elif eco == "maven":
+        if ":" not in pkg:
+            raise ValueError("maven package must be group:artifact")
+        grp, art = pkg.split(":", 1)
+        grp_path = "/".join(urllib.parse.quote(seg, safe="") for seg in grp.split(".") if seg)
+        url = (base_url or "https://repo1.maven.org").rstrip("/") + f"/maven2/{grp_path}/{urllib.parse.quote(art, safe='')}/maven-metadata.xml"
+    else:
+        repo = pkg.lower() if "/" in pkg else f"library/{pkg.lower()}"
+        ns, img = repo.split("/", 1)
+        url = (base_url or "https://hub.docker.com").rstrip("/") + f"/v2/repositories/{urllib.parse.quote(ns, safe='')}/{urllib.parse.quote(img, safe='')}/tags?page_size=5&ordering=last_updated"
 
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _DRIFT_ALLOWED_HOSTS:
@@ -946,7 +973,7 @@ def fetch_registry_latest(ecosystem: str, pkg_name: str, *, base_url: str = "", 
         with client.stream(
             "GET",
             url,
-            headers={"Accept": "application/json, text/plain", "User-Agent": "MMIT-SBOM-Drift/1.0"},
+            headers={"Accept": "application/json, application/xml, text/plain", "User-Agent": "MMIT-SBOM-Drift/1.0"},
         ) as resp:
             resp.raise_for_status()
             buf = bytearray()
@@ -958,6 +985,9 @@ def fetch_registry_latest(ecosystem: str, pkg_name: str, *, base_url: str = "", 
 
     if eco == "kubernetes":
         return {"latest_version": text_body.splitlines()[0].strip() if text_body else "", "license": "Apache-2.0"}
+    if eco == "maven":
+        m = re.search(r"<release>([^<]+)</release>", text_body) or re.search(r"<latest>([^<]+)</latest>", text_body)
+        return {"latest_version": m.group(1).strip() if m else "", "license": ""}
     payload = json.loads(text_body)
     if eco == "pypi":
         info = payload.get("info") or {}
@@ -975,7 +1005,25 @@ def fetch_registry_latest(ecosystem: str, pkg_name: str, *, base_url: str = "", 
         versions = payload.get("versions") or []
         lic = str((versions[0] or {}).get("license") or "") if versions and isinstance(versions[0], dict) else ""
         return {"latest_version": ver, "license": lic[:80]}
-    return {"latest_version": str(payload.get("current_version") or ""), "license": "BSL-1.1"}
+    if eco == "hashicorp":
+        return {"latest_version": str(payload.get("current_version") or ""), "license": "BSL-1.1"}
+    if eco == "gem":
+        lics = payload.get("licenses") or []
+        return {"latest_version": str(payload.get("version") or ""), "license": (", ".join(str(x) for x in lics))[:80]}
+    if eco == "nuget":
+        vs = [str(v) for v in (payload.get("versions") or []) if v]
+        stable = [v for v in vs if "-" not in v]
+        return {"latest_version": (stable[-1] if stable else (vs[-1] if vs else "")), "license": ""}
+    if eco == "composer":
+        key = pkg.lower()
+        entries = (payload.get("packages") or {}).get(key) or []
+        first = entries[0] if entries and isinstance(entries[0], dict) else {}
+        lics = first.get("license") or []
+        lic = ", ".join(str(x) for x in lics) if isinstance(lics, list) else str(lics)
+        return {"latest_version": str(first.get("version") or ""), "license": lic[:80]}
+    results = payload.get("results") or []
+    tag = str((results[0] or {}).get("name") or "") if results and isinstance(results[0], dict) else ""
+    return {"latest_version": tag, "license": ""}
 
 
 def check_registry_drift(

@@ -159987,6 +159987,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-as9100d-do178c-aviation-audit": {
+      "get": {
+        "description": "Audits k_govcon_as9100d_do178c_aviation_audits records from the caller organization for aerospace and avionics cyber assurance: AS9100D quality management certificate not valid or surveillance audit missing or older than 365 days, RTCA DO-178C DAL-A MC/DC structural verification below 100.0% or DAL-B decision verification below 95.0%, DO-326A / ED-202A airworthiness security threat assessment not done, open airworthiness findings, and SAE AS5553 counterfeit electronic parts screening not done. Read-only; returns empty zeros when the table is absent. Optional dal_level (DAL-A, DAL-B, DAL-C, DAL-D, DAL-E) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconAs9100dDo178cAviationAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon FAA / EASA AS9100D, RTCA DO-178C (DAL A-E) & DO-326A / ED-202A Aerospace & Avionics Cyber Assurance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-baa-taa-berry-sourcing-audit": {
       "get": {
         "description": "Audits k_govcon_domestic_sourcing_items rows from the caller's organization for Trade Agreements Act end products from non-designated countries, Buy American Act end products below the 65 percent domestic content threshold, Berry Amendment specialty metals and textile breaches, expired or soon-expiring non-availability waivers, and missing, expired or soon-expiring bill-of-materials country-of-origin certifications (FAR 52.225-1, FAR 52.225-5, DFARS 252.225-7012). Optional regime (BAA, TAA, BERRY) and status (compliant, at_risk, non_compliant) filters.",
@@ -162021,6 +162089,74 @@
           }
         ],
         "summary": "Enterprise GovCon ITAR (22 CFR Parts 120-130) & EAR (15 CFR Parts 730-774) DDTC Registration Currency, Technology Control Plan (TCP), Foreign-Person Deemed Export, TAA/MLA & BIS ECCN License, Part 130 Disclosure & Voluntary Self-Disclosure (VSD) Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-mtsa-imo-maritime-cyber-audit": {
+      "get": {
+        "description": "Audits k_govcon_mtsa_imo_maritime_cyber_audits records from the caller organization for USCG MTSA and IMO maritime cyber-risk management: no designated Cybersecurity Officer (33 CFR 101.620), cybersecurity plan not approved by the USCG (33 CFR 101.630), IT/OT networks not segmented, privileged multi-factor authentication not enforced, or cyber incidents not reported to the National Response Center (33 CFR 101.650) are non-compliant; last semi-annual cyber drill missing or older than 180 days (33 CFR 101.635) or IMO MSC.428(98) Safety Management System cyber integration missing is at risk. Read-only; returns empty zeros when the table is absent. Optional asset_class (mtsa_port_facility, us_flagged_vessel, ocs_platform, shipyard_terminal, maritime_logistics) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconMtsaImoMaritimeCyberAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon USCG MTSA (33 CFR Part 101 Subpart F / Part 105) & IMO MSC.428(98) Maritime & Port Facility Cyber-Risk Management Auditor",
         "tags": [
           "Contracts"
         ]
