@@ -123,24 +123,29 @@ def sync_scan(org_id=None):
                 "SELECT t.host, t.asset_id, p.name, p.version, t.last_scan, a.org_id "
                 "FROM vs_pkgs p JOIN vs_targets t ON t.id=p.target_id LEFT JOIN assets a ON a.id=t.asset_id")
         else:
-            ph = ",".join("?" * len(oids))
-            rows = ten.q_raw(
-                "SELECT t.host, t.asset_id, p.name, p.version, t.last_scan, a.org_id "
-                "FROM vs_pkgs p JOIN vs_targets t ON t.id=p.target_id "
-                "JOIN assets a ON a.id=t.asset_id "
-                f"WHERE a.org_id IN ({ph})", tuple(oids))
+            oid_set = set(oids)
+            rows = [
+                r for r in ten.q_raw(
+                    "SELECT t.host, t.asset_id, p.name, p.version, t.last_scan, a.org_id "
+                    "FROM vs_pkgs p JOIN vs_targets t ON t.id=p.target_id "
+                    "JOIN assets a ON a.id=t.asset_id")
+                if r.get("org_id") in oid_set
+            ]
     except Exception:
         return {"mode": mode, "deleted": 0, "inserted": 0, "org_ids": sorted(oids or []), "error": "query_failed"}
 
     with _db.conn() as c:
+        deleted = 0
         if oids is None:
             cur = c.execute("DELETE FROM sam_inventory WHERE source='scan'")
+            deleted = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
         else:
-            ph = ",".join("?" * len(oids))
-            cur = c.execute(
-                "DELETE FROM sam_inventory WHERE source='scan' AND asset_id IN "
-                f"(SELECT id FROM assets WHERE org_id IN ({ph}))", tuple(oids))
-        deleted = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
+            for oid in oids:
+                cur = c.execute(
+                    "DELETE FROM sam_inventory WHERE source='scan' AND asset_id IN "
+                    "(SELECT id FROM assets WHERE org_id=?)", (oid,))
+                if cur.rowcount is not None and cur.rowcount >= 0:
+                    deleted += cur.rowcount
         inserted = 0
         for r in rows:
             c.execute(
@@ -177,24 +182,25 @@ _EO = "CASE WHEN i.source='scan' THEN COALESCE(i.org_id, a.org_id) ELSE i.org_id
 
 def _data(view):
     """Raw rows for a view using q_raw + explicit filters (never SCOPE_HOOK)."""
-    inv_sql = f"SELECT i.*, {_EO} eo FROM sam_inventory i LEFT JOIN assets a ON a.id=i.asset_id"
+    inv_all = _R(
+        "SELECT i.*, CASE WHEN i.source='scan' THEN COALESCE(i.org_id, a.org_id) ELSE i.org_id END eo "
+        "FROM sam_inventory i LEFT JOIN assets a ON a.id=i.asset_id")
     if view is None:
         return dict(prods=_R("SELECT * FROM sam_products ORDER BY name"), ents=_R("SELECT * FROM sam_entitlements"),
-                    inv=_R(inv_sql), asg=[dict(r, org_id=None) for r in _R("SELECT product_id, username FROM sam_users")] + _R("SELECT * FROM sam_assign"),
+                    inv=inv_all, asg=[dict(r, org_id=None) for r in _R("SELECT product_id, username FROM sam_users")] + _R("SELECT * FROM sam_assign"),
                     hosts={(h["org_id"], h["host"]): h for h in _R("SELECT * FROM sam_org_hosts")},
                     ghosts={h["host"]: h for h in _R("SELECT * FROM sam_hosts")})
     if view == LEGACY:
         return dict(prods=_R("SELECT * FROM sam_products WHERE org_id IS NULL ORDER BY name"), ents=_R("SELECT * FROM sam_entitlements WHERE org_id IS NULL"),
-                    inv=_R(f"SELECT * FROM ({inv_sql}) WHERE eo IS NULL"), asg=[dict(r, org_id=None) for r in _R("SELECT product_id, username FROM sam_users")],
+                    inv=[r for r in inv_all if r.get("eo") is None], asg=[dict(r, org_id=None) for r in _R("SELECT product_id, username FROM sam_users")],
                     hosts={}, ghosts={h["host"]: h for h in _R("SELECT * FROM sam_hosts")})
-    o = sorted(int(x) for x in view)
+    o = {int(x) for x in view}
     if not o: return dict(prods=[], ents=[], inv=[], asg=[], hosts={}, ghosts={})
-    ph = _ph(o); t = tuple(o)
-    return dict(prods=_R(f"SELECT * FROM sam_products WHERE org_id IS NULL OR org_id IN ({ph}) ORDER BY name", t),
-                ents=_R(f"SELECT * FROM sam_entitlements WHERE org_id IN ({ph})", t),
-                inv=_R(f"SELECT * FROM ({inv_sql}) WHERE eo IN ({ph})", t),
-                asg=_R(f"SELECT * FROM sam_assign WHERE org_id IN ({ph})", t),
-                hosts={(h["org_id"], h["host"]): h for h in _R(f"SELECT * FROM sam_org_hosts WHERE org_id IN ({ph})", t)}, ghosts={})
+    return dict(prods=[r for r in _R("SELECT * FROM sam_products ORDER BY name") if r.get("org_id") is None or r.get("org_id") in o],
+                ents=[r for r in _R("SELECT * FROM sam_entitlements") if r.get("org_id") in o],
+                inv=[r for r in inv_all if r.get("eo") in o],
+                asg=[r for r in _R("SELECT * FROM sam_assign") if r.get("org_id") in o],
+                hosts={(h["org_id"], h["host"]): h for h in _R("SELECT * FROM sam_org_hosts") if h.get("org_id") in o}, ghosts={})
 
 def _matches(p, inv):
     try: rx = re.compile(p["match_re"], re.I); vx = re.compile(p["version_re"]) if p["version_re"] else None
@@ -451,18 +457,20 @@ def import_inventory(rows, org_id=None, replace=False):
     deleted = inserted = 0
     with _db.conn() as c:
         if replace:
-            if oids is None: cur = c.execute("DELETE FROM sam_inventory WHERE source='import'")
+            if oids is None:
+                cur = c.execute("DELETE FROM sam_inventory WHERE source='import'")
+                deleted = max(cur.rowcount or 0, 0)
             else:
-                ph = ",".join("?" * len(oids))
-                cur = c.execute(f"DELETE FROM sam_inventory WHERE source='import' AND org_id IN ({ph})", tuple(oids))
-            deleted = max(cur.rowcount or 0, 0)
+                for oid in oids:
+                    cur = c.execute("DELETE FROM sam_inventory WHERE source='import' AND org_id=?", (oid,))
+                    deleted += max(cur.rowcount or 0, 0)
+    oid_set = set(oids) if oids is not None else None
     for r in rows:
         host, sw = (r.get("host") or "").strip(), (r.get("software") or "").strip()
         if not host or not sw: continue
-        if oids is None: a = ten.q_raw("SELECT id, org_id FROM assets WHERE name=? OR ip=?", (host, host))
-        else:
-            ph = ",".join("?" * len(oids))
-            a = ten.q_raw(f"SELECT id, org_id FROM assets WHERE (name=? OR ip=?) AND org_id IN ({ph})", (host, host) + tuple(oids))
+        a = ten.q_raw("SELECT id, org_id FROM assets WHERE name=? OR ip=?", (host, host))
+        if oid_set is not None:
+            a = [row for row in a if row.get("org_id") in oid_set]
         aid = a[0]["id"] if a else None
         o = stamp if stamp is not None else (a[0]["org_id"] if a else None)
         with _db.conn() as c:

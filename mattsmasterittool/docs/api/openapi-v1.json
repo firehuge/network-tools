@@ -160658,6 +160658,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-eia748-evm-audit": {
+      "get": {
+        "description": "Audits k_govcon_eia748_evm_programs records from the caller organization for earned value management: CPI or SPI below 0.90 (critical) or below 0.95 (watch), estimate at completion overrun above 10 percent of budget at completion, missing DCMA EVMS system verification on programs with budget at completion of 100M USD or more, integrated baseline review not completed, missed monthly IPMDAR (DI-MGMT-81861) submission, over-target baseline implemented without written Contracting Officer approval, and management reserve below 5 percent (EIA-748, DFARS 252.234-7002, FAR 52.234-4, DoD EVMIG). Optional contract_type (cpaf, cpif, fpif, cpff) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconEia748EvmAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon Earned Value Management (EVM / EIA-748 / DFARS 252.234-7002 / FAR 52.234-4), Integrated Baseline Review (IBR), CPI / SPI Performance, EAC vs BAC Overrun, IPMDAR Monthly Reporting, Management Reserve (MR) & Over-Target Baseline (OTB) Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-eo14028-sbom-ssdf-audit": {
       "get": {
         "description": "Audits k_govcon_eo14028_sbom_attestations rows from the caller's organization for secure software supply-chain readiness: open CISA KEV actively exploited CVEs, open critical NVD CVEs (CVSS 9.0 or higher), missing OMB M-22-18 self-attestation, expired OMB M-23-16 POA&M extension, missing or incomplete SBOM (NTIA minimum elements), NIST SP 800-218 SSDF practice score below 85 percent or in the 85 to 95 percent watch band, missing VEX statement, and NVD scans older than 30 days (EO 14028 Sec 4, OMB M-22-18, OMB M-23-16, NIST SP 800-218 SSDF, NTIA SBOM Minimum Elements). Optional software_tier (critical, standard, agency_custom), sbom_format (CycloneDX-1.5, SPDX-2.3, none) and status (compliant, at_risk, non_compliant) filters.",

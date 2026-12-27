@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 27.8.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon earned value management auditor:**
+  - Added the EIA-748 / DFARS 252.234-7002 / FAR 52.234-4 earned value management auditor (GET /api/v1/contracts/govcon-eia748-evm-audit): CPI / SPI below threshold, EAC overrun against BAC, missing DCMA EVMS verification on programs at or above 100M USD, incomplete integrated baseline review, missed monthly IPMDAR submission, management reserve below 5 percent, and over-target baselines without written Contracting Officer approval.
+- **Static analysis hardening for software licensing and on-call:**
+  - Removed the remaining medium-severity findings in the software licensing and on-call modules by replacing dynamically built SQL with fixed queries and bound parameters, keeping tenant isolation unchanged.
+- **Module count:** 1,008 modules.
+
 ## 27.7.0-beta.1 (2026-12-27)
 
 ### Highlights

@@ -664,6 +664,7 @@ def migrate():
         ensure_govcon_itar_ear_export_programs_table()
         ensure_govcon_capture_gate_color_teams_table()
         ensure_govcon_protest_oci_key_personnel_table()
+        ensure_govcon_eia748_evm_programs_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -58883,3 +58884,268 @@ def api_contracts_govcon_protest_oci_key_personnel_audit(request: Request):
     return JSONResponse(build_govcon_protest_oci_key_personnel_audit(
         org_id=org_id, governance_stage=p.get("governance_stage") or "",
         oci_risk_type=p.get("oci_risk_type") or "", status=p.get("status") or ""))
+
+
+# ---------------- v27.00 GovCon earned value management (EVM / EIA-748 / DFARS 252.234-7002 / FAR 52.234-4), integrated baseline review (IBR), CPI / SPI performance, EAC vs BAC overrun, IPMDAR monthly reporting, management reserve (MR) and over-target baseline (OTB) auditor ----------------
+GOVCON_EIA748_EVM_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_eia748_evm_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    evm_ref TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    contract_type TEXT NOT NULL DEFAULT 'cpaf',
+    bac_usd REAL NOT NULL DEFAULT 0.0,
+    bcws_usd REAL NOT NULL DEFAULT 0.0,
+    bcwp_usd REAL NOT NULL DEFAULT 0.0,
+    acwp_usd REAL NOT NULL DEFAULT 0.0,
+    eac_usd REAL NOT NULL DEFAULT 0.0,
+    mgmt_reserve_pct REAL NOT NULL DEFAULT 8.0,
+    dcma_evms_verified INTEGER NOT NULL DEFAULT 1,
+    ibr_completed INTEGER NOT NULL DEFAULT 1,
+    ipmdar_current_month_submitted INTEGER NOT NULL DEFAULT 1,
+    unapproved_otb_flag INTEGER NOT NULL DEFAULT 0,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_eia748_evm_programs_org_ref
+    ON k_govcon_eia748_evm_programs (org_id, evm_ref);
+"""
+
+
+GOVCON_EVM_CONTRACT_TYPES = ("cpaf", "cpif", "fpif", "cpff")
+
+
+GOVCON_EVM_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_EVM_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_EVM_NON_COMPLIANT_FLAGS = (
+    "cpi_critical_below_090", "spi_critical_below_090", "eac_overrun_above_10pct",
+    "dcma_evms_verification_missing_100m", "ibr_not_completed", "ipmdar_monthly_submission_missed",
+    "unapproved_otb_rebaseline",
+)
+
+
+GOVCON_EVM_AT_RISK_FLAGS = ("cpi_watch_below_095", "spi_watch_below_095", "management_reserve_below_5pct")
+
+
+GOVCON_EVM_DCMA_THRESHOLD_USD = 100_000_000.0
+
+
+GOVCON_EVM_CLAUSE_REFS = [
+    "EIA-748 (32 Guidelines)", "DFARS 252.234-7002", "FAR 52.234-4", "DI-MGMT-81861 (IPMDAR)", "DoD EVMIG",
+]
+
+
+def ensure_govcon_eia748_evm_programs_table() -> None:
+    """Create k_govcon_eia748_evm_programs if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_EIA748_EVM_SCHEMA)
+    except Exception:
+        pass
+
+
+def _evm_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _evm_ratio(num: float, den: float) -> float:
+    return round(num / den, 3) if den > 0 else 1.0
+
+
+def build_govcon_eia748_evm_audit(org_id=None, contract_type: str = "", status: str = "") -> dict:
+    """Audit GovCon earned value management programs for EIA-748 guideline performance: CPI and SPI below 0.90 (critical) or below 0.95 (watch), EAC overrun above 10 percent of BAC, missing DCMA EVMS system verification on programs with BAC of 100M USD or more (DFARS 252.234-7002, FAR 52.234-4), integrated baseline review not completed, missed monthly IPMDAR (DI-MGMT-81861) submission, over-target baseline implemented without written Contracting Officer approval, and management reserve below 5 percent."""
+    ensure_govcon_eia748_evm_programs_table()
+    today_s = dt.date.today().isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _evm_norm(contract_type)
+    if type_filter not in GOVCON_EVM_CONTRACT_TYPES:
+        type_filter = ""
+    status_filter = _evm_norm(status)
+    if status_filter not in GOVCON_EVM_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, evm_ref, program_name, contract_type, bac_usd, bcws_usd, bcwp_usd, "
+            "acwp_usd, eac_usd, mgmt_reserve_pct, dcma_evms_verified, ibr_completed, "
+            "ipmdar_current_month_submitted, unapproved_otb_flag, notes, created_at "
+            "FROM k_govcon_eia748_evm_programs WHERE org_id = ? ORDER BY evm_ref, id",
+            (org_filter,),
+        )
+
+    programs: list[dict] = []
+    for r in rows:
+        ref = str(r.get("evm_ref") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{ref} ({name})".strip()
+        ctype = _evm_norm(r.get("contract_type")) or "cpaf"
+        bac = _lof_float(r.get("bac_usd"))
+        bcws = _lof_float(r.get("bcws_usd"))
+        bcwp = _lof_float(r.get("bcwp_usd"))
+        acwp = _lof_float(r.get("acwp_usd"))
+        eac = _lof_float(r.get("eac_usd"))
+        mr_pct = _lof_float(r.get("mgmt_reserve_pct"), 8.0)
+        dcma_ok = 1 if _ci_int(r.get("dcma_evms_verified"), 1) else 0
+        ibr_ok = 1 if _ci_int(r.get("ibr_completed"), 1) else 0
+        ipmdar_ok = 1 if _ci_int(r.get("ipmdar_current_month_submitted"), 1) else 0
+        otb_flag = 1 if _ci_int(r.get("unapproved_otb_flag"), 0) else 0
+
+        cpi = _evm_ratio(bcwp, acwp)
+        spi = _evm_ratio(bcwp, bcws)
+        vac = round(bac - eac, 2)
+        overrun_pct = round(((eac - bac) / bac) * 100.0, 2) if bac > 0 else 0.0
+
+        flags = {
+            "cpi_critical_below_090": bool(cpi < 0.90),
+            "cpi_watch_below_095": bool(0.90 <= cpi < 0.95),
+            "spi_critical_below_090": bool(spi < 0.90),
+            "spi_watch_below_095": bool(0.90 <= spi < 0.95),
+            "eac_overrun_above_10pct": bool(overrun_pct > 10.0),
+            "dcma_evms_verification_missing_100m": bool(bac >= GOVCON_EVM_DCMA_THRESHOLD_USD and dcma_ok == 0),
+            "ibr_not_completed": bool(ibr_ok == 0),
+            "ipmdar_monthly_submission_missed": bool(ipmdar_ok == 0),
+            "unapproved_otb_rebaseline": bool(otb_flag == 1),
+            "management_reserve_below_5pct": bool(mr_pct < 5.0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "evm_ref": ref, "program_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["cpi_critical_below_090"]:
+            add("cpi_critical_below_090", "high",
+                f"{label}: cost performance index (CPI) {cpi:.3f} is below 0.90",
+                "EIA-748 (32 Guidelines)")
+        if flags["cpi_watch_below_095"]:
+            add("cpi_watch_below_095", "medium",
+                f"{label}: cost performance index (CPI) {cpi:.3f} is below 0.95 (watch)",
+                "EIA-748 (32 Guidelines)")
+        if flags["spi_critical_below_090"]:
+            add("spi_critical_below_090", "high",
+                f"{label}: schedule performance index (SPI) {spi:.3f} is below 0.90",
+                "EIA-748 (32 Guidelines)")
+        if flags["spi_watch_below_095"]:
+            add("spi_watch_below_095", "medium",
+                f"{label}: schedule performance index (SPI) {spi:.3f} is below 0.95 (watch)",
+                "EIA-748 (32 Guidelines)")
+        if flags["eac_overrun_above_10pct"]:
+            add("eac_overrun_above_10pct", "high",
+                f"{label}: estimate at completion exceeds budget at completion by {overrun_pct:.2f} percent "
+                f"(variance at completion {vac:.2f} USD)",
+                "DoD EVMIG")
+        if flags["dcma_evms_verification_missing_100m"]:
+            add("dcma_evms_verification_missing_100m", "high",
+                f"{label}: budget at completion {bac:.2f} USD is at or above 100000000.00 USD and no DCMA EVMS "
+                "system verification letter is on file",
+                "DFARS 252.234-7002")
+        if flags["ibr_not_completed"]:
+            add("ibr_not_completed", "high",
+                f"{label}: integrated baseline review (IBR) not completed within 180 days of award",
+                "DoD EVMIG")
+        if flags["ipmdar_monthly_submission_missed"]:
+            add("ipmdar_monthly_submission_missed", "high",
+                f"{label}: monthly IPMDAR / CPR report (DI-MGMT-81861) for the current month was not submitted "
+                "on time",
+                "DI-MGMT-81861 (IPMDAR)")
+        if flags["unapproved_otb_rebaseline"]:
+            add("unapproved_otb_rebaseline", "high",
+                f"{label}: over-target baseline (OTB) implemented without written Contracting Officer approval",
+                "FAR 52.234-4")
+        if flags["management_reserve_below_5pct"]:
+            add("management_reserve_below_5pct", "medium",
+                f"{label}: management reserve {mr_pct:.1f} percent is below 5.0 percent (thin reserve watch)",
+                "EIA-748 (32 Guidelines)")
+
+        if any(flags[k] for k in GOVCON_EVM_NON_COMPLIANT_FLAGS):
+            state = "non_compliant"
+        elif any(flags[k] for k in GOVCON_EVM_AT_RISK_FLAGS):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "evm_ref": ref,
+            "program_name": name,
+            "contract_type": ctype,
+            "bac_usd": bac,
+            "bcws_usd": bcws,
+            "bcwp_usd": bcwp,
+            "acwp_usd": acwp,
+            "eac_usd": eac,
+            "mgmt_reserve_pct": mr_pct,
+            "dcma_evms_verified": dcma_ok,
+            "ibr_completed": ibr_ok,
+            "ipmdar_current_month_submitted": ipmdar_ok,
+            "unapproved_otb_flag": otb_flag,
+            "cpi": cpi,
+            "spi": spi,
+            "vac_usd": vac,
+            "eac_overrun_pct": overrun_pct,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        programs.append(item)
+
+    if type_filter:
+        programs = [x for x in programs if x["contract_type"] == type_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    programs.sort(key=lambda x: (GOVCON_EVM_SEVERITY_ORDER[x["status"]], x["evm_ref"], x["id"]))
+
+    findings = [f for x in programs for f in x["findings"]]
+    n = len(programs)
+    compliant_n = sum(1 for x in programs if x["status"] == "compliant")
+    total_bac = round(sum(x["bac_usd"] for x in programs), 2)
+    total_eac = round(sum(x["eac_usd"] for x in programs), 2)
+    summary = {
+        "total_programs": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": sum(1 for x in programs if x["status"] == "at_risk"),
+        "non_compliant_count": sum(1 for x in programs if x["status"] == "non_compliant"),
+        "total_bac_usd": total_bac,
+        "total_eac_usd": total_eac,
+        "portfolio_vac_usd": round(total_bac - total_eac, 2),
+        "portfolio_cpi": _evm_ratio(sum(x["bcwp_usd"] for x in programs), sum(x["acwp_usd"] for x in programs)),
+        "portfolio_spi": _evm_ratio(sum(x["bcwp_usd"] for x in programs), sum(x["bcws_usd"] for x in programs)),
+        "at_risk_or_non_compliant_bac_usd": round(
+            sum(x["bac_usd"] for x in programs if x["status"] != "compliant"), 2),
+        "missing_dcma_evms_count": sum(1 for x in programs if x["dcma_evms_verification_missing_100m"]),
+        "unapproved_otb_count": sum(1 for x in programs if x["unapproved_otb_rebaseline"]),
+        "missed_ipmdar_count": sum(1 for x in programs if x["ipmdar_monthly_submission_missed"]),
+        "evm_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"contract_type": type_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "programs": programs,
+        "findings": findings,
+        "clause_refs": list(GOVCON_EVM_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-eia748-evm-audit")
+def api_contracts_govcon_eia748_evm_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_eia748_evm_audit(
+        org_id=org_id, contract_type=p.get("contract_type") or "", status=p.get("status") or ""))

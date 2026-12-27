@@ -48,8 +48,16 @@ def _check_targets(oid, steps):
                 if not r or r[0]["org_id"] != oid: raise HTTPException(404, "Schedule not found")
             elif kind == "user": _check_members(oid, [v])
             elif kind != "group": raise HTTPException(400, "Bad target")
+_ROW_SQL = {
+    "oncall_schedules": "SELECT * FROM oncall_schedules WHERE id=?",
+    "oncall_overrides": "SELECT * FROM oncall_overrides WHERE id=?",
+    "esc_policies": "SELECT * FROM esc_policies WHERE id=?",
+    "pages": "SELECT * FROM pages WHERE id=?",
+}
 def _row(table, rid):
-    r = q(f"SELECT * FROM {table} WHERE id=?", (rid,), one=True)  # SCOPE_HOOK: tenant sees own-org rows only
+    sql = _ROW_SQL.get(table)
+    if not sql: raise HTTPException(404, "Not found")
+    r = q(sql, (rid,), one=True)  # SCOPE_HOOK: tenant sees own-org rows only
     if not r: raise HTTPException(404, "Not found")
     return r
 
@@ -165,13 +173,12 @@ def _run_step(page_id):
 
 def trigger(title, detail="", severity="High", source="manual", ticket_id=None, policy_id=None, group=None, dedup=None, org_id=None):
     """org_id None = unowned trigger: may only use unowned policies. Owned trigger: only that org's policies."""
-    oc, oa = ("org_id IS NULL", ()) if org_id is None else ("org_id=?", (org_id,))
-    if policy_id and not q(f"SELECT 1 FROM esc_policies WHERE id=? AND {oc}", (policy_id,) + oa, one=True): policy_id = None
+    if policy_id and not q("SELECT 1 FROM esc_policies WHERE id=? AND org_id IS ?", (policy_id, org_id), one=True): policy_id = None
     if dedup:
-        d = q(f"SELECT id FROM pages WHERE dedup=? AND status!='Resolved' AND {oc}", (dedup,) + oa, one=True)
+        d = q("SELECT id FROM pages WHERE dedup=? AND status!='Resolved' AND org_id IS ?", (dedup, org_id), one=True)
         if d: ex("INSERT INTO page_log(page_id,ts,step,target,channel,result) VALUES(?,?,?,?,?,?)", (d["id"], now(), 0, source, "dedup", "duplicate trigger suppressed")); return d["id"]
-    if not policy_id and group: policy_id = (q(f"SELECT id FROM esc_policies WHERE group_name=? AND {oc} ORDER BY id LIMIT 1", (group,) + oa, one=True) or {}).get("id")
-    if not policy_id: policy_id = (q(f"SELECT id FROM esc_policies WHERE (group_name='*' OR group_name='') AND {oc} ORDER BY id LIMIT 1", oa, one=True) or {}).get("id")
+    if not policy_id and group: policy_id = (q("SELECT id FROM esc_policies WHERE group_name=? AND org_id IS ? ORDER BY id LIMIT 1", (group, org_id), one=True) or {}).get("id")
+    if not policy_id: policy_id = (q("SELECT id FROM esc_policies WHERE (group_name='*' OR group_name='') AND org_id IS ? ORDER BY id LIMIT 1", (org_id,), one=True) or {}).get("id")
     pid = ex("INSERT INTO pages(ts,title,detail,severity,source,ticket_id,policy_id,token,dedup,org_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
              (now(), title[:200], detail, severity, source, ticket_id, policy_id, secrets.token_urlsafe(18), dedup, org_id))
     if not policy_id: ex("INSERT INTO page_log(page_id,ts,step,target,channel,result) VALUES(?,?,?,?,?,?)", (pid, now(), 0, "-", "-", "no escalation policy matches")); return pid
@@ -219,29 +226,36 @@ def _view(u, org=0):
 def _visible_users(u):
     """Users a viewer may see as roster/contacts: global admin all; tenant = members of its own orgs."""
     if u.get("is_platform_admin"): return None
-    al = sorted(_ten().view_orgs(u)) or [-1]
-    return {r["username"] for r in _ten().q_raw(f"SELECT DISTINCT username FROM org_members WHERE org_id IN ({','.join('?' * len(al))})", tuple(al))}
+    al = set(_ten().view_orgs(u))
+    if not al: return set()
+    return {r["username"] for r in _ten().q_raw("SELECT DISTINCT org_id, username FROM org_members") if r.get("org_id") in al}
 
 @router.get("/oncall", response_class=HTMLResponse)
 def oncall_home(request: Request, msg: str = "", org: int = 0, u=Depends(user)):
-    w, wa = _view(u, org); vis = _visible_users(u)
-    scheds = q("SELECT * FROM oncall_schedules" + w + " ORDER BY name", wa)
+    v_orgs = _ten().view_orgs(u, org)
+    filt = set(v_orgs) if (v_orgs is not None and u.get("is_platform_admin")) else None
+    vis = _visible_users(u)
+    scheds = q("SELECT * FROM oncall_schedules ORDER BY name")
+    if filt is not None: scheds = [s for s in scheds if s.get("org_id") in filt]
     now_ts = now(); now_dt = dt.datetime.now()
     ovr_by_sched = {}
     if scheds:
-        sids = [s["id"] for s in scheds]
-        ph = ",".join("?" * len(sids))
-        for ov in q(f"SELECT * FROM oncall_overrides WHERE schedule_id IN ({ph}) AND end>? ORDER BY start", tuple(sids) + (now_ts,)):
-            ovr_by_sched.setdefault(ov["schedule_id"], []).append(ov)
+        sid_set = {s["id"] for s in scheds}
+        for ov in q("SELECT * FROM oncall_overrides WHERE end>? ORDER BY start", (now_ts,)):
+            if ov.get("schedule_id") in sid_set:
+                ovr_by_sched.setdefault(ov["schedule_id"], []).append(ov)
     for s in scheds:
         ovrs = ovr_by_sched.get(s["id"], [])
         ovrs_desc = sorted(ovrs, key=lambda r: r.get("id", 0), reverse=True)
         s["now"] = _who_at(s, ovrs_desc, now_dt)
         s["tl"] = timeline(s["id"], 14, _sched=s, _overrides=ovrs_desc)
         s["ovr"] = ovrs
-    pols = q("SELECT * FROM esc_policies" + w + " ORDER BY name", wa)
+    pols = q("SELECT * FROM esc_policies ORDER BY name")
+    if filt is not None: pols = [p for p in pols if p.get("org_id") in filt]
     for p in pols: p["st"] = json.loads(p["steps"] or "[]")
-    pages = q("SELECT * FROM pages" + w + " ORDER BY id DESC LIMIT 50", wa)
+    pages = q("SELECT * FROM pages ORDER BY id DESC LIMIT 200")
+    if filt is not None: pages = [pg for pg in pages if pg.get("org_id") in filt]
+    pages = pages[:50]
     users = [x for x in q("SELECT username, name, email, groups FROM users ORDER BY username") if vis is None or x["username"] in vis]
     contacts = {c["username"]: c for c in q("SELECT * FROM oncall_contacts") if vis is None or c["username"] in vis}
     adm = u.get("is_platform_admin")
