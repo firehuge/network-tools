@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 29.6.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v37:**
+  - Rolled the PCI-DSS v4.0.1 / NACHA ACH payment cardholder data environment, FERPA / GLBA Safeguards privacy and NIST AI RMF 1.0 / OMB M-24-10 AI governance auditors into Certification Pack v37, and refreshed the backlog and buyer overview docs.
+- **GovCon justice and tax-data safeguards compliance:**
+  - Added the FBI CJIS Security Policy v5.9.5 law-enforcement and state/local justice contractor compliance auditor.
+  - Added the IRS Publication 1075 federal tax information (FTI) safeguards and state revenue/benefits contractor auditor.
+  - Registered both new compliance audit tables in the combined landmark GovCon rollup.
+- **Server certificate transparency posture:**
+  - Added a live, keyless Cert Spotter CT-log audit that flags shadow certificates, unauthorized certificate authorities, wildcard sprawl and uninventoried TLS subdomains.
+- **Firewall auditors:**
+  - Added FWV176A-FWV176D: live RIPE Stat reverse-DNS (PTR) consistency and egress-IP hygiene, Dapr sidecar / SpinKube / Krustlet / Radius Wasm-edge, Directus / Strapi / PayloadCMS / PocketBase headless-CMS, and SigNoz / Uptrace / HyperDX / VictoriaLogs OpenTelemetry-backend firewall auditors.
+
 ## 29.5.0-beta.1 (2026-12-27)
 
 ### Highlights

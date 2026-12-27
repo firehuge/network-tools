@@ -680,6 +680,8 @@ def migrate():
         ensure_govcon_pci_dss_v4_nacha_cde_audits_table()
         ensure_govcon_ferpa_glba_safeguards_audits_table()
         ensure_govcon_nist_ai_rmf_omb_m2410_audits_table()
+        ensure_govcon_fbi_cjis_v595_justice_audits_table()
+        ensure_govcon_irs_pub1075_fti_safeguards_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -62989,3 +62991,523 @@ def api_contracts_govcon_nist_ai_rmf_omb_m2410_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_nist_ai_rmf_omb_m2410_audit(
         org_id=org_id, impact_class=p.get("impact_class") or "", status=p.get("status") or ""))
+
+
+# ---------------- v29.70 GovCon FBI CJIS Security Policy v5.9.5 law-enforcement and state/local justice contractor compliance auditor ----------------
+GOVCON_FBI_CJIS_V595_JUSTICE_TABLE = "k_govcon_fbi_cjis_v595_justice_audits"
+
+
+GOVCON_FBI_CJIS_V595_JUSTICE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_fbi_cjis_v595_justice_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    agency_key TEXT NOT NULL,
+    contract_id INTEGER,
+    system_name TEXT NOT NULL,
+    justice_domain TEXT NOT NULL,
+    security_addendum_signed INTEGER DEFAULT 1,
+    fips_140_3_cji_encryption INTEGER DEFAULT 1,
+    advanced_mfa_enforced INTEGER DEFAULT 1,
+    fingerprint_bg_checks_current INTEGER DEFAULT 1,
+    last_security_awareness_date TEXT,
+    last_csa_triennial_audit_date TEXT,
+    unreported_1h_cji_incidents INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_fbi_cjis_v595_justice_audits_org_key
+    ON k_govcon_fbi_cjis_v595_justice_audits (org_id, agency_key);
+"""
+
+
+GOVCON_FBI_CJIS_V595_JUSTICE_DOMAINS = (
+    "cad_dispatch", "rms_case_mgmt", "afis_biometrics", "courts_docket", "corrections_jail",
+)
+
+
+GOVCON_FBI_CJIS_V595_JUSTICE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FBI_CJIS_V595_JUSTICE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FBI_CJIS_V595_JUSTICE_AWARENESS_MAX_AGE_DAYS = 730
+
+
+GOVCON_FBI_CJIS_V595_JUSTICE_TRIENNIAL_MAX_AGE_DAYS = 1095
+
+
+GOVCON_FBI_CJIS_V595_JUSTICE_CLAUSE_REFS = [
+    "CJIS \u00a75.1.1.5", "CJIS \u00a75.10.1.2", "CJIS \u00a75.6.2.2", "CJIS \u00a75.12.1.1",
+    "CJIS \u00a75.2.1", "CJIS \u00a75.11.1.1", "CJIS \u00a75.3.1",
+]
+
+
+def ensure_govcon_fbi_cjis_v595_justice_audits_table() -> None:
+    """Create k_govcon_fbi_cjis_v595_justice_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FBI_CJIS_V595_JUSTICE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cjis_v595_norm(v) -> str:
+    """Normalize spellings (CAD Dispatch, cad-dispatch, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _cjis_v595_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_fbi_cjis_v595_justice_audit(org_id=None, justice_domain: str = "", status: str = "") -> dict:
+    """Audit law-enforcement and state/local justice contractor systems on GovCon contracts against the
+    FBI CJIS Security Policy v5.9.5: CJIS Security Addendum signed by contractor personnel
+    (CJIS \u00a75.1.1.5), FIPS 140-3 AES-256 encryption for CJI in transit and at rest (CJIS \u00a75.10.1.2),
+    Advanced Authentication / MFA for CJI access (CJIS \u00a75.6.2.2), state and national fingerprint-based
+    background checks (CJIS \u00a75.12.1.1), biennial security awareness training (CJIS \u00a75.2.1),
+    triennial CSA compliance audit (CJIS \u00a75.11.1.1), and 1-hour CJI security incident reporting to the
+    CSA/ISO (CJIS \u00a75.3.1).
+
+    Non-compliant: security addendum not signed, FIPS 140-3 CJI encryption missing, advanced MFA not
+    enforced, fingerprint background checks not current, or one or more unreported 1-hour CJI incidents.
+    At risk: last security awareness training missing or more than 730 days old, last CSA triennial audit
+    missing or more than 1095 days old, or a justice domain outside
+    cad_dispatch/rms_case_mgmt/afis_biometrics/courts_docket/corrections_jail.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    domain_filter = _cjis_v595_norm(justice_domain)
+    if domain_filter not in GOVCON_FBI_CJIS_V595_JUSTICE_DOMAINS:
+        domain_filter = ""
+    status_filter = _cjis_v595_norm(status)
+    if status_filter not in GOVCON_FBI_CJIS_V595_JUSTICE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, agency_key, contract_id, system_name, justice_domain, "
+            "security_addendum_signed, fips_140_3_cji_encryption, advanced_mfa_enforced, "
+            "fingerprint_bg_checks_current, last_security_awareness_date, last_csa_triennial_audit_date, "
+            "unreported_1h_cji_incidents, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_fbi_cjis_v595_justice_audits WHERE org_id = ? ORDER BY agency_key, id",
+            (org_filter,),
+        )
+
+    systems: list[dict] = []
+    for r in rows:
+        key = str(r.get("agency_key") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        dom = _cjis_v595_norm(r.get("justice_domain"))
+        add = _cjis_v595_flag(r.get("security_addendum_signed"), 1)
+        fips = _cjis_v595_flag(r.get("fips_140_3_cji_encryption"), 1)
+        mfa = _cjis_v595_flag(r.get("advanced_mfa_enforced"), 1)
+        bg = _cjis_v595_flag(r.get("fingerprint_bg_checks_current"), 1)
+        incidents = max(0, _ci_int(r.get("unreported_1h_cji_incidents"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        train = _lof_date(r.get("last_security_awareness_date"))
+        train_age = (today - train).days if train is not None else None
+        train_stale = bool(train is None or train_age > GOVCON_FBI_CJIS_V595_JUSTICE_AWARENESS_MAX_AGE_DAYS)
+        audit = _lof_date(r.get("last_csa_triennial_audit_date"))
+        audit_age = (today - audit).days if audit is not None else None
+        audit_stale = bool(audit is None or audit_age > GOVCON_FBI_CJIS_V595_JUSTICE_TRIENNIAL_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_addendum": bool(add == 0),
+            "missing_fips_encryption": bool(fips == 0),
+            "missing_mfa": bool(mfa == 0),
+            "missing_fingerprint_bg": bool(bg == 0),
+            "unreported_cji_incidents_flag": bool(incidents > 0),
+            "stale_awareness_training": train_stale,
+            "stale_triennial_audit": audit_stale,
+            "invalid_justice_domain": bool(dom not in GOVCON_FBI_CJIS_V595_JUSTICE_DOMAINS),
+        }
+        nc = bool(flags["missing_addendum"] or flags["missing_fips_encryption"] or flags["missing_mfa"]
+                  or flags["missing_fingerprint_bg"] or flags["unreported_cji_incidents_flag"])
+        ar = bool(flags["stale_awareness_training"] or flags["stale_triennial_audit"]
+                  or flags["invalid_justice_domain"])
+
+        found: list[dict] = []
+
+        def add_finding(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "agency_key": key, "system_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_addendum"]:
+            add_finding("missing_addendum", "high",
+                        f"{label}: CJIS Security Addendum is not signed by contractor personnel",
+                        "CJIS \u00a75.1.1.5")
+        if flags["missing_fips_encryption"]:
+            add_finding("missing_fips_encryption", "high",
+                        f"{label}: CJI is not protected with FIPS 140-3 AES-256 encryption in transit and at rest",
+                        "CJIS \u00a75.10.1.2")
+        if flags["missing_mfa"]:
+            add_finding("missing_mfa", "high",
+                        f"{label}: Advanced Authentication (MFA) is not enforced for CJI access",
+                        "CJIS \u00a75.6.2.2")
+        if flags["missing_fingerprint_bg"]:
+            add_finding("missing_fingerprint_bg", "high",
+                        f"{label}: state and national fingerprint-based background checks are not current",
+                        "CJIS \u00a75.12.1.1")
+        if flags["unreported_cji_incidents_flag"]:
+            add_finding("unreported_cji_incidents", "high",
+                        f"{label}: {incidents} CJI security incident(s) not reported to the CSA/ISO within 1 hour",
+                        "CJIS \u00a75.3.1")
+        if flags["stale_awareness_training"]:
+            detail = "has no recorded date" if train_age is None else f"was {train_age} days ago"
+            add_finding("stale_awareness_training", "medium",
+                        f"{label}: last biennial security awareness training {detail} (limit 730 days)",
+                        "CJIS \u00a75.2.1")
+        if flags["stale_triennial_audit"]:
+            detail = "has no recorded date" if audit_age is None else f"was {audit_age} days ago"
+            add_finding("stale_triennial_audit", "medium",
+                        f"{label}: last triennial CSA compliance audit {detail} (limit 1095 days)",
+                        "CJIS \u00a75.11.1.1")
+        if flags["invalid_justice_domain"]:
+            add_finding("invalid_justice_domain", "medium",
+                        f"{label}: justice domain is missing or not a recognized CJIS justice domain",
+                        "CJIS \u00a75.1.1.5")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "agency_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "system_name": name,
+            "justice_domain": dom,
+            "security_addendum_signed": add,
+            "fips_140_3_cji_encryption": fips,
+            "advanced_mfa_enforced": mfa,
+            "fingerprint_bg_checks_current": bg,
+            "last_security_awareness_date": r.get("last_security_awareness_date"),
+            "security_awareness_age_days": train_age,
+            "last_csa_triennial_audit_date": r.get("last_csa_triennial_audit_date"),
+            "csa_triennial_audit_age_days": audit_age,
+            "unreported_1h_cji_incidents": incidents,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        systems.append(item)
+
+    if domain_filter:
+        systems = [x for x in systems if x["justice_domain"] == domain_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    systems.sort(key=lambda x: (GOVCON_FBI_CJIS_V595_JUSTICE_SEVERITY_ORDER[x["status"]], x["agency_key"], x["id"]))
+
+    findings = [f for x in systems for f in x["findings"]]
+    n = len(systems)
+    compliant_n = sum(1 for x in systems if x["status"] == "compliant")
+    summary = {
+        "total_systems": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in systems if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in systems if x["status"] == "non_compliant"),
+        "missing_addendum_count": sum(1 for x in systems if x["missing_addendum"]),
+        "missing_fips_encryption_count": sum(1 for x in systems if x["missing_fips_encryption"]),
+        "missing_mfa_count": sum(1 for x in systems if x["missing_mfa"]),
+        "missing_fingerprint_bg_count": sum(1 for x in systems if x["missing_fingerprint_bg"]),
+        "stale_awareness_training_count": sum(1 for x in systems if x["stale_awareness_training"]),
+        "stale_triennial_audit_count": sum(1 for x in systems if x["stale_triennial_audit"]),
+        "total_unreported_cji_incidents": sum(x["unreported_1h_cji_incidents"] for x in systems),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in systems), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in systems if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"justice_domain": domain_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "systems": systems,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FBI_CJIS_V595_JUSTICE_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-fbi-cjis-v595-justice-audit")
+def api_contracts_govcon_fbi_cjis_v595_justice_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_fbi_cjis_v595_justice_audit(
+        org_id=org_id, justice_domain=p.get("justice_domain") or "", status=p.get("status") or ""))
+
+
+# ---------------- v29.80 GovCon IRS Publication 1075 (FTI) safeguards and state revenue/benefits contractor auditor ----------------
+GOVCON_IRS_PUB1075_FTI_TABLE = "k_govcon_irs_pub1075_fti_safeguards_audits"
+
+
+GOVCON_IRS_PUB1075_FTI_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_irs_pub1075_fti_safeguards_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    program_key TEXT NOT NULL,
+    contract_id INTEGER,
+    program_name TEXT NOT NULL,
+    agency_function TEXT NOT NULL,
+    exhibit_7_clause_flowdown INTEGER DEFAULT 1,
+    fti_segregated_and_encrypted INTEGER DEFAULT 1,
+    background_check_10yr_current INTEGER DEFAULT 1,
+    offshore_access_prohibited INTEGER DEFAULT 1,
+    last_annual_ssr_filing_date TEXT,
+    last_internal_inspection_date TEXT,
+    unreported_24h_fti_disclosures INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_irs_pub1075_fti_safeguards_audits_org_key
+    ON k_govcon_irs_pub1075_fti_safeguards_audits (org_id, program_key);
+"""
+
+
+GOVCON_IRS_PUB1075_FTI_FUNCTIONS = (
+    "state_tax_revenue", "child_support_enforcement", "human_services_benefits",
+    "workforce_unemployment", "higher_ed_aid_match",
+)
+
+
+GOVCON_IRS_PUB1075_FTI_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_IRS_PUB1075_FTI_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_IRS_PUB1075_FTI_ANNUAL_MAX_AGE_DAYS = 365
+
+
+GOVCON_IRS_PUB1075_FTI_CLAUSE_REFS = [
+    "Pub 1075 Exhibit 7", "Pub 1075 \u00a72.B", "Pub 1075 \u00a72.C.2", "Pub 1075 \u00a72.E.3",
+    "Pub 1075 \u00a72.D.1", "Pub 1075 \u00a72.D.4", "Pub 1075 \u00a72.E.6",
+]
+
+
+def ensure_govcon_irs_pub1075_fti_safeguards_audits_table() -> None:
+    """Create k_govcon_irs_pub1075_fti_safeguards_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_IRS_PUB1075_FTI_SCHEMA)
+    except Exception:
+        pass
+
+
+def _irs1075_norm(v) -> str:
+    """Normalize spellings (State Tax Revenue, state-tax-revenue, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _irs1075_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_irs_pub1075_fti_safeguards_audit(org_id=None, agency_function: str = "", status: str = "") -> dict:
+    """Audit state revenue, child-support, benefits, workforce and higher-ed aid contractor programs on GovCon
+    contracts against IRS Publication 1075 safeguards for Federal Tax Information (FTI): Exhibit 7 IRC
+    \u00a76103 safeguard contract language flowdown (Pub 1075 Exhibit 7), FIPS 140-3 encryption and logical FTI
+    segregation (Pub 1075 \u00a72.B / SC-28), 10-year FBI fingerprint and local law-enforcement background
+    checks (Pub 1075 \u00a72.C.2 / PS-3), US-only access with no offshore FTI handling (Pub 1075 \u00a72.E.3),
+    annual Safeguard Security Report to the IRS (Pub 1075 \u00a72.D.1), internal safeguard inspection
+    (Pub 1075 \u00a72.D.4), and 24-hour TIGTA and IRS Office of Safeguards unauthorized-disclosure reporting
+    (Pub 1075 \u00a72.E.6).
+
+    Non-compliant: Exhibit 7 clause flowdown missing, FTI not segregated and encrypted, 10-year background
+    checks not current, offshore access not prohibited, or one or more unreported 24-hour FTI disclosures.
+    At risk: last annual SSR filing missing or more than 365 days old, last internal inspection missing or
+    more than 365 days old, or an agency function outside
+    state_tax_revenue/child_support_enforcement/human_services_benefits/workforce_unemployment/higher_ed_aid_match.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    fn_filter = _irs1075_norm(agency_function)
+    if fn_filter not in GOVCON_IRS_PUB1075_FTI_FUNCTIONS:
+        fn_filter = ""
+    status_filter = _irs1075_norm(status)
+    if status_filter not in GOVCON_IRS_PUB1075_FTI_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, program_key, contract_id, program_name, agency_function, "
+            "exhibit_7_clause_flowdown, fti_segregated_and_encrypted, background_check_10yr_current, "
+            "offshore_access_prohibited, last_annual_ssr_filing_date, last_internal_inspection_date, "
+            "unreported_24h_fti_disclosures, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_irs_pub1075_fti_safeguards_audits WHERE org_id = ? ORDER BY program_key, id",
+            (org_filter,),
+        )
+
+    programs: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_key") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        fn = _irs1075_norm(r.get("agency_function"))
+        ex7 = _irs1075_flag(r.get("exhibit_7_clause_flowdown"), 1)
+        enc = _irs1075_flag(r.get("fti_segregated_and_encrypted"), 1)
+        bg = _irs1075_flag(r.get("background_check_10yr_current"), 1)
+        us = _irs1075_flag(r.get("offshore_access_prohibited"), 1)
+        disclosures = max(0, _ci_int(r.get("unreported_24h_fti_disclosures"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        ssr = _lof_date(r.get("last_annual_ssr_filing_date"))
+        ssr_age = (today - ssr).days if ssr is not None else None
+        ssr_stale = bool(ssr is None or ssr_age > GOVCON_IRS_PUB1075_FTI_ANNUAL_MAX_AGE_DAYS)
+        insp = _lof_date(r.get("last_internal_inspection_date"))
+        insp_age = (today - insp).days if insp is not None else None
+        insp_stale = bool(insp is None or insp_age > GOVCON_IRS_PUB1075_FTI_ANNUAL_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_exhibit_7": bool(ex7 == 0),
+            "missing_fti_encryption": bool(enc == 0),
+            "missing_10yr_bg": bool(bg == 0),
+            "offshore_violation": bool(us == 0),
+            "unreported_fti_disclosures_flag": bool(disclosures > 0),
+            "stale_ssr_filing": ssr_stale,
+            "stale_inspection": insp_stale,
+            "invalid_agency_function": bool(fn not in GOVCON_IRS_PUB1075_FTI_FUNCTIONS),
+        }
+        nc = bool(flags["missing_exhibit_7"] or flags["missing_fti_encryption"] or flags["missing_10yr_bg"]
+                  or flags["offshore_violation"] or flags["unreported_fti_disclosures_flag"])
+        ar = bool(flags["stale_ssr_filing"] or flags["stale_inspection"] or flags["invalid_agency_function"])
+
+        found: list[dict] = []
+
+        def add_finding(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "program_key": key, "program_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_exhibit_7"]:
+            add_finding("missing_exhibit_7", "high",
+                        f"{label}: Pub 1075 Exhibit 7 IRC \u00a76103 safeguard contract language is not flowed down",
+                        "Pub 1075 Exhibit 7")
+        if flags["missing_fti_encryption"]:
+            add_finding("missing_fti_encryption", "high",
+                        f"{label}: FTI is not logically segregated and protected with FIPS 140-3 encryption",
+                        "Pub 1075 \u00a72.B")
+        if flags["missing_10yr_bg"]:
+            add_finding("missing_10yr_bg", "high",
+                        f"{label}: 10-year FBI fingerprint and local law-enforcement background checks are not current",
+                        "Pub 1075 \u00a72.C.2")
+        if flags["offshore_violation"]:
+            add_finding("offshore_violation", "high",
+                        f"{label}: US-only access is not enforced; offshore FTI access or handling is not prohibited",
+                        "Pub 1075 \u00a72.E.3")
+        if flags["unreported_fti_disclosures_flag"]:
+            add_finding("unreported_fti_disclosures", "high",
+                        f"{label}: {disclosures} unauthorized FTI disclosure(s) not reported to TIGTA and the IRS Office of Safeguards within 24 hours",
+                        "Pub 1075 \u00a72.E.6")
+        if flags["stale_ssr_filing"]:
+            detail = "has no recorded date" if ssr_age is None else f"was {ssr_age} days ago"
+            add_finding("stale_ssr_filing", "medium",
+                        f"{label}: last annual Safeguard Security Report filing to the IRS {detail} (limit 365 days)",
+                        "Pub 1075 \u00a72.D.1")
+        if flags["stale_inspection"]:
+            detail = "has no recorded date" if insp_age is None else f"was {insp_age} days ago"
+            add_finding("stale_inspection", "medium",
+                        f"{label}: last internal safeguard inspection {detail} (limit 365 days)",
+                        "Pub 1075 \u00a72.D.4")
+        if flags["invalid_agency_function"]:
+            add_finding("invalid_agency_function", "medium",
+                        f"{label}: agency function is missing or not a recognized FTI-receiving agency function",
+                        "Pub 1075 Exhibit 7")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "program_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_name": name,
+            "agency_function": fn,
+            "exhibit_7_clause_flowdown": ex7,
+            "fti_segregated_and_encrypted": enc,
+            "background_check_10yr_current": bg,
+            "offshore_access_prohibited": us,
+            "last_annual_ssr_filing_date": r.get("last_annual_ssr_filing_date"),
+            "ssr_filing_age_days": ssr_age,
+            "last_internal_inspection_date": r.get("last_internal_inspection_date"),
+            "internal_inspection_age_days": insp_age,
+            "unreported_24h_fti_disclosures": disclosures,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        programs.append(item)
+
+    if fn_filter:
+        programs = [x for x in programs if x["agency_function"] == fn_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    programs.sort(key=lambda x: (GOVCON_IRS_PUB1075_FTI_SEVERITY_ORDER[x["status"]], x["program_key"], x["id"]))
+
+    findings = [f for x in programs for f in x["findings"]]
+    n = len(programs)
+    compliant_n = sum(1 for x in programs if x["status"] == "compliant")
+    summary = {
+        "total_programs": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in programs if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in programs if x["status"] == "non_compliant"),
+        "missing_exhibit_7_count": sum(1 for x in programs if x["missing_exhibit_7"]),
+        "missing_fti_encryption_count": sum(1 for x in programs if x["missing_fti_encryption"]),
+        "missing_10yr_bg_count": sum(1 for x in programs if x["missing_10yr_bg"]),
+        "offshore_violation_count": sum(1 for x in programs if x["offshore_violation"]),
+        "stale_ssr_filing_count": sum(1 for x in programs if x["stale_ssr_filing"]),
+        "stale_inspection_count": sum(1 for x in programs if x["stale_inspection"]),
+        "total_unreported_fti_disclosures": sum(x["unreported_24h_fti_disclosures"] for x in programs),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in programs), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in programs if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"agency_function": fn_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "programs": programs,
+        "findings": findings,
+        "clause_refs": list(GOVCON_IRS_PUB1075_FTI_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-irs-pub1075-fti-safeguards-audit")
+def api_contracts_govcon_irs_pub1075_fti_safeguards_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_irs_pub1075_fti_safeguards_audit(
+        org_id=org_id, agency_function=p.get("agency_function") or "", status=p.get("status") or ""))

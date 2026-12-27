@@ -1887,3 +1887,124 @@ def api_v1_cert_ct_radar_audit(request: Request, format: str = "json"):
             lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
         return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
     return res
+CERTSPOTTER_API_URL = "https://api.certspotter.com/v1/issuances"
+_CT_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+_CT_MAX_BYTES = 2 * 1024 * 1024
+
+
+def fetch_certspotter_ct_issuances(
+    domain: str,
+    *,
+    include_subdomains: bool = True,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch live Certificate Transparency issuances via SSLMate Cert Spotter v1 API (zero-key, SSRF-locked, 2 MiB max)."""
+    import json as _json
+    import urllib.parse as _up
+
+    dom = (domain or "").strip().lower().rstrip(".")
+    if not _CT_DOMAIN_RE.match(dom):
+        raise ValueError(f"Invalid CT lookup domain: {domain!r}")
+    params = {
+        "domain": dom,
+        "include_subdomains": "true" if include_subdomains else "false",
+        "expand": ["dns_names", "issuer"],
+    }
+    url = f"{CERTSPOTTER_API_URL}?{_up.urlencode(params, doseq=True)}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, list) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-CTRadar/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _CT_MAX_BYTES + 1]
+        if len(body) > _CT_MAX_BYTES:
+            raise ValueError("Cert Spotter response exceeded 2 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    issuances = []
+    for row in data or []:
+        iss = row.get("issuer") if isinstance(row.get("issuer"), dict) else {}
+        issuances.append({
+            "id": str(row.get("id") or ""),
+            "dns_names": [str(d).lower() for d in (row.get("dns_names") or [])],
+            "not_before": str(row.get("not_before") or ""),
+            "not_after": str(row.get("not_after") or ""),
+            "revoked": bool(row.get("revoked", False)),
+            "issuer_friendly": str(iss.get("friendly_name") or ""),
+        })
+    return {"domain": dom, "source_url": url, "count": len(issuances), "issuances": issuances}
+
+
+def audit_server_ct_log_shadow_certs(
+    domain: str,
+    *,
+    authorized_issuers: list[str] | None = None,
+    known_hosts: list[str] | None = None,
+    http_get=None,
+) -> dict:
+    """Audit live CT logs for shadow server subdomains, wildcard sprawl, and unauthorized CA issuances."""
+    res = fetch_certspotter_ct_issuances(domain, include_subdomains=True, http_get=http_get)
+    auth_iss = [x.strip().lower() for x in (authorized_issuers or []) if x.strip()]
+    known = {x.strip().lower().rstrip(".") for x in (known_hosts or []) if x.strip()}
+
+    findings = []
+    shadow_hosts: set[str] = set()
+    wildcards: set[str] = set()
+
+    for row in res["issuances"]:
+        if row["revoked"]:
+            continue
+        iss_name = row["issuer_friendly"].lower()
+        if auth_iss and iss_name and not any(a in iss_name for a in auth_iss):
+            findings.append({
+                "severity": "critical",
+                "type": "unauthorized_ca_issuance",
+                "cert_id": row["id"],
+                "issuer": row["issuer_friendly"],
+                "dns_names": row["dns_names"][:10],
+            })
+        for dn in row["dns_names"]:
+            if dn.startswith("*."):
+                wildcards.add(dn)
+            if known and dn not in known:
+                shadow_hosts.add(dn)
+
+    if wildcards:
+        findings.append({
+            "severity": "medium",
+            "type": "wildcard_certificate_sprawl",
+            "count": len(wildcards),
+            "dns_names": sorted(wildcards)[:20],
+        })
+    if shadow_hosts:
+        findings.append({
+            "severity": "high",
+            "type": "shadow_uninventoried_tls_hosts",
+            "count": len(shadow_hosts),
+            "dns_names": sorted(shadow_hosts)[:20],
+        })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.ct_log_posture.v1",
+        "domain": res["domain"],
+        "issuances_inspected": res["count"],
+        "shadow_host_count": len(shadow_hosts),
+        "wildcard_count": len(wildcards),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
