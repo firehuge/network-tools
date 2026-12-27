@@ -6868,6 +6868,144 @@ def v41_hitrust_srg_ffiec_rollups(org_id=None):
     return out
 
 
+V42_MILESTONE = "30.1.0-beta.1"
+V42_FRAMEWORKS_ADDED = [
+    "NIST SP 800-172 enhanced security requirements for protecting CUI and CMMC Level 3 (DIBCAC) APT-defense programs: current CMMC Level 2 C3PAO final certifications, current DIBCAC Level 3 assessments, dual-authorization for critical operations, hardware root-of-trust authentication, penetration-resistant enclave architecture, non-persistent isolated browsing, 24x7 SOC threat hunting, cyber threat intelligence integration, component provenance and firmware integrity checks, anti-tamper supply-chain controls, insider-threat screening, current APT tabletop readiness and closed Level 3 POA&M items",
+    "CMS Acceptable Risk Safeguards (ARS v5.1) and Minimum Acceptable Risk Standards for Exchanges (MARS-E v2.2) Federal Health Exchange and Medicaid contractor security programs: current CMS authority checks, current ARS and MARS-E security assessment reports, current system security plans, annual contingency plan tests, continuous monitoring, FIPS 140-3 encryption, multi-factor authentication, least-privilege access reviews, vulnerability remediation SLAs, incident reporting to CMS and closed POA&M findings",
+    "FAR 52.225 Buy American Act (BAA) and Trade Agreements Act (TAA) and DFARS 252.225 domestic-sourcing programs: current BAA and TAA certifications, country-of-origin tracking, domestic component content thresholds, designated-country end product checks, DFARS 252.225 specialty metals compliance, supplier country-of-origin attestations, customs and import documentation, subcontract flowdowns, false-claim screening and closed sourcing corrective actions",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V42_TABLES = {
+    "nist_800_172_cmmc_l3": "k_govcon_nist_800_172_cmmc_l3_audits",
+    "cms_marse_ars_health": "k_govcon_cms_marse_ars_health_audits",
+    "far52225_baa_taa_sourcing": "k_govcon_far52225_baa_taa_sourcing_audits",
+}
+V42_BUILDERS = {
+    "nist_800_172_cmmc_l3": "build_govcon_nist_800_172_cmmc_l3_audit",
+    "cms_marse_ars_health": "build_govcon_cms_marse_ars_health_audit",
+    "far52225_baa_taa_sourcing": "build_govcon_far52225_baa_taa_sourcing_audit",
+}
+V42_AUDIT_ENDPOINTS = {
+    "nist_800_172_cmmc_l3": "/api/v1/contracts/govcon-nist-800-172-cmmc-l3-audit",
+    "cms_marse_ars_health": "/api/v1/contracts/govcon-cms-marse-ars-health-audit",
+    "far52225_baa_taa_sourcing": "/api/v1/contracts/govcon-far52225-baa-taa-sourcing-audit",
+}
+# (output key, summary key, kind) per register. The v3130-v3150 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V42_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V42_CONTROL_PREFIXES = {
+    "nist_800_172_cmmc_l3": "CL3-",
+    "cms_marse_ars_health": "CMS-",
+    "far52225_baa_taa_sourcing": "TAA-",
+}
+
+
+def _v42_summary(group, org):
+    """Return the auditor summary for one v42 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V42_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V42_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v42_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v42_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v42_cmmc_l3_cms_baa_taa_rollups(org_id=None):
+    """Live 30.1.0-beta.1 rollups for the caller's organization: NIST SP 800-172 enhanced CUI protection and CMMC Level 3 (DIBCAC) APT-defense programs with status counts, portfolio value, at-risk value, APT-defense readiness and per-control failing and at-risk counts; CMS MARS-E v2.2 and ARS v5.1 Federal Health Exchange and Medicaid contractor security programs with status counts, portfolio value, at-risk value, health exchange readiness and per-control failing and at-risk counts; and FAR 52.225 BAA / TAA and DFARS 252.225 domestic-sourcing programs with status counts, portfolio value, at-risk value, sourcing readiness and per-control failing and at-risk counts; plus a combined v42_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V42_MILESTONE,
+        "cert_pack_tier": "v42",
+    }
+    blocks = {}
+    for group in V42_TABLES:
+        summ = _v42_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V42_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3130-v3150 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v42_control_counts(summ, V42_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V42_TABLES[group]))
+        block["audit_endpoint"] = V42_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V42_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V42_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v42_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V42_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V42_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V42_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V42_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v42_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V42_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V42_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -6922,6 +7060,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v39 = v39_sec_nis2_sbom_rollups(org_id)
     v40 = v40_privacy_isms_sled_rollups(org_id)
     v41 = v41_hitrust_srg_ffiec_rollups(org_id)
+    v42 = v42_cmmc_l3_cms_baa_taa_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -6999,6 +7138,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v39_milestone": V39_MILESTONE,
         "v40_milestone": V40_MILESTONE,
         "v41_milestone": V41_MILESTONE,
+        "v42_milestone": V42_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -7068,6 +7208,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v39_sec_nis2_sbom_rollups": v39,
         "v40_privacy_isms_sled_rollups": v40,
         "v41_hitrust_srg_ffiec_rollups": v41,
+        "v42_cmmc_l3_cms_baa_taa_rollups": v42,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

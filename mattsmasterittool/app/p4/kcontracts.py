@@ -694,6 +694,7 @@ def migrate():
         ensure_govcon_ffiec_occ_swift_cscf_bank_audits_table()
         ensure_govcon_nist_800_172_cmmc_l3_audits_table()
         ensure_govcon_cms_marse_ars_health_audits_table()
+        ensure_govcon_far52225_baa_taa_sourcing_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -67898,3 +67899,437 @@ def api_contracts_govcon_cms_marse_ars_health_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_cms_marse_ars_health_audit(
         org_id=org_id, cms_scope=p.get("cms_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v31.50 GovCon FAR 52.225 Buy American Act (BAA) / Trade Agreements Act (TAA) and DFARS 252.225 domestic-sourcing auditor ----------------
+GOVCON_FAR52225_BAA_TAA_SOURCING_TABLE = "k_govcon_far52225_baa_taa_sourcing_audits"
+
+
+GOVCON_FAR52225_BAA_TAA_SOURCING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_far52225_baa_taa_sourcing_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    sourcing_scope TEXT NOT NULL,
+    supply_chain_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    baa_domestic_content_threshold_met INTEGER DEFAULT 1,
+    baa_substantial_transformation_certified INTEGER DEFAULT 1,
+    taa_designated_country_coo_verified INTEGER DEFAULT 1,
+    specialty_metals_flowdown_enforced INTEGER DEFAULT 1,
+    berry_amendment_flowdown_enforced INTEGER DEFAULT 1,
+    baba_domestic_manufacturing_flowdown_enforced INTEGER DEFAULT 1,
+    prohibited_country_screening_current INTEGER DEFAULT 1,
+    ndaa_889_screening_current INTEGER DEFAULT 1,
+    section_848_screening_current INTEGER DEFAULT 1,
+    cots_exception_file_complete INTEGER DEFAULT 1,
+    nonavailability_waiver_file_complete INTEGER DEFAULT 1,
+    contracting_officer_df_file_complete INTEGER DEFAULT 1,
+    annual_supplier_coo_recertification_current INTEGER DEFAULT 1,
+    bom_origin_traceability_current INTEGER DEFAULT 1,
+    unverified_coo_skus INTEGER NOT NULL DEFAULT 0,
+    prohibited_country_findings INTEGER NOT NULL DEFAULT 0,
+    last_supplier_coo_audit_date TEXT,
+    last_bom_origin_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_far52225_baa_taa_sourcing_audits_org_key
+    ON k_govcon_far52225_baa_taa_sourcing_audits (org_id, program_code);
+"""
+
+
+GOVCON_FAR52225_BAA_TAA_SOURCING_SCOPES = (
+    "baa_domestic_end_product", "taa_designated_country", "dfars_specialty_metals_berry",
+    "baba_infrastructure_supply", "cots_hardware_reseller",
+)
+
+
+GOVCON_FAR52225_BAA_TAA_SOURCING_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FAR52225_BAA_TAA_SOURCING_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FAR52225_BAA_TAA_SOURCING_SUPPLIER_COO_AUDIT_MAX_AGE_DAYS = 365
+
+
+GOVCON_FAR52225_BAA_TAA_SOURCING_BOM_ORIGIN_REVIEW_MAX_AGE_DAYS = 180
+
+
+GOVCON_FAR52225_BAA_TAA_SOURCING_CONTROLS = (
+    ("TAA-01", "FAR 52.225-1 / 52.225-2 Buy American Act (BAA) 65% Domestic-Content Threshold & Substantial-Transformation Certification", "FAR 52.225-1"),
+    ("TAA-02", "FAR 52.225-5 Trade Agreements Act (TAA) Designated-Country Country-of-Origin (CoO) Verification", "FAR 52.225-5"),
+    ("TAA-03", "DFARS 252.225-7009 Specialty Metals, Berry Amendment & BABA Domestic-Manufacturing Flowdown Enforcement", "DFARS 252.225-7009"),
+    ("TAA-04", "Prohibited-Country, NDAA Section 889 & Section 848 Sub-Tier Hardware / Component Screening", "NDAA Section 889"),
+    ("TAA-05", "COTS Exception, Non-Availability Waiver & Contracting-Officer Determination-and-Findings (D&F) File Completeness", "FAR 52.225-2"),
+    ("TAA-06", "Annual Supplier CoO Re-Certification & Bill-of-Materials (BOM) Origin Traceability Audit Currency", "DFARS 252.225-7001"),
+)
+
+
+GOVCON_FAR52225_BAA_TAA_SOURCING_CLAUSE_REFS = [
+    "FAR 52.225-1", "FAR 52.225-2", "FAR 52.225-5", "DFARS 252.225-7001", "DFARS 252.225-7009",
+    "DFARS 252.225-7021", "BABA Pub. L. 117-58", "NDAA Section 889", "NDAA Section 848",
+]
+
+
+def ensure_govcon_far52225_baa_taa_sourcing_audits_table() -> None:
+    """Create k_govcon_far52225_baa_taa_sourcing_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FAR52225_BAA_TAA_SOURCING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _baa_taa_norm(v) -> str:
+    """Normalize spellings (BAA Domestic End Product, taa-designated-country, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _baa_taa_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_far52225_baa_taa_sourcing_audit(org_id=None, sourcing_scope: str = "", status: str = "") -> dict:
+    """Audit federal IT, hardware and defense sourcing programs against FAR 52.225-1, FAR 52.225-2,
+    FAR 52.225-5, DFARS 252.225-7001, DFARS 252.225-7009, DFARS 252.225-7021 and BABA Pub. L. 117-58
+    (public IDs only):
+    TAA-01 FAR 52.225-1 / 52.225-2 Buy American Act (BAA) 65% domestic-content threshold and
+    substantial-transformation certification; TAA-02 FAR 52.225-5 Trade Agreements Act (TAA)
+    designated-country country-of-origin (CoO) verification (zero unverified CoO SKUs); TAA-03 DFARS
+    252.225-7009 specialty metals, Berry Amendment and BABA domestic-manufacturing flowdown
+    enforcement; TAA-04 prohibited-country, NDAA Section 889 and Section 848 sub-tier hardware /
+    component screening (zero prohibited-country findings); TAA-05 COTS exception, non-availability
+    waiver and contracting-officer determination-and-findings (D&F) file completeness; TAA-06 annual
+    supplier CoO re-certification and bill-of-materials (BOM) origin traceability audit currency.
+
+    Non-compliant: any TAA-01..TAA-06 control flag failing, unverified CoO SKUs, or prohibited-country
+    findings.
+    At risk: last supplier CoO audit missing or more than 365 days old, last BOM origin review missing
+    or more than 180 days old, or a sourcing scope outside baa_domestic_end_product/
+    taa_designated_country/dfars_specialty_metals_berry/baba_infrastructure_supply/cots_hardware_reseller.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _baa_taa_norm(sourcing_scope)
+    if scope_filter not in GOVCON_FAR52225_BAA_TAA_SOURCING_SCOPES:
+        scope_filter = ""
+    status_filter = _baa_taa_norm(status)
+    if status_filter not in GOVCON_FAR52225_BAA_TAA_SOURCING_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, sourcing_scope, "
+            "supply_chain_lead, contract_value_usd, baa_domestic_content_threshold_met, "
+            "baa_substantial_transformation_certified, taa_designated_country_coo_verified, "
+            "specialty_metals_flowdown_enforced, berry_amendment_flowdown_enforced, "
+            "baba_domestic_manufacturing_flowdown_enforced, prohibited_country_screening_current, "
+            "ndaa_889_screening_current, section_848_screening_current, cots_exception_file_complete, "
+            "nonavailability_waiver_file_complete, contracting_officer_df_file_complete, "
+            "annual_supplier_coo_recertification_current, bom_origin_traceability_current, "
+            "unverified_coo_skus, prohibited_country_findings, last_supplier_coo_audit_date, "
+            "last_bom_origin_review_date, notes, updated_at "
+            "FROM k_govcon_far52225_baa_taa_sourcing_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _baa_taa_norm(r.get("sourcing_scope"))
+        baa_content = _baa_taa_flag(r.get("baa_domestic_content_threshold_met"), 1)
+        baa_transform = _baa_taa_flag(r.get("baa_substantial_transformation_certified"), 1)
+        taa_coo = _baa_taa_flag(r.get("taa_designated_country_coo_verified"), 1)
+        specialty = _baa_taa_flag(r.get("specialty_metals_flowdown_enforced"), 1)
+        berry = _baa_taa_flag(r.get("berry_amendment_flowdown_enforced"), 1)
+        baba = _baa_taa_flag(r.get("baba_domestic_manufacturing_flowdown_enforced"), 1)
+        prohibited_screen = _baa_taa_flag(r.get("prohibited_country_screening_current"), 1)
+        ndaa_889 = _baa_taa_flag(r.get("ndaa_889_screening_current"), 1)
+        section_848 = _baa_taa_flag(r.get("section_848_screening_current"), 1)
+        cots = _baa_taa_flag(r.get("cots_exception_file_complete"), 1)
+        waiver = _baa_taa_flag(r.get("nonavailability_waiver_file_complete"), 1)
+        df_file = _baa_taa_flag(r.get("contracting_officer_df_file_complete"), 1)
+        recert = _baa_taa_flag(r.get("annual_supplier_coo_recertification_current"), 1)
+        bom_trace = _baa_taa_flag(r.get("bom_origin_traceability_current"), 1)
+        unverified = max(0, _ci_int(r.get("unverified_coo_skus"), 0))
+        prohibited = max(0, _ci_int(r.get("prohibited_country_findings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        coo_audit = _lof_date(r.get("last_supplier_coo_audit_date"))
+        coo_audit_age = (today - coo_audit).days if coo_audit is not None else None
+        coo_audit_stale = bool(coo_audit is None
+                               or coo_audit_age > GOVCON_FAR52225_BAA_TAA_SOURCING_SUPPLIER_COO_AUDIT_MAX_AGE_DAYS)
+        bom_review = _lof_date(r.get("last_bom_origin_review_date"))
+        bom_review_age = (today - bom_review).days if bom_review is not None else None
+        bom_review_stale = bool(bom_review is None
+                                or bom_review_age > GOVCON_FAR52225_BAA_TAA_SOURCING_BOM_ORIGIN_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "baa_domestic_content_threshold_not_met": bool(baa_content == 0),
+            "baa_substantial_transformation_not_certified": bool(baa_transform == 0),
+            "taa_designated_country_coo_not_verified": bool(taa_coo == 0),
+            "unverified_coo_skus_present": bool(unverified > 0),
+            "specialty_metals_flowdown_not_enforced": bool(specialty == 0),
+            "berry_amendment_flowdown_not_enforced": bool(berry == 0),
+            "baba_domestic_manufacturing_flowdown_not_enforced": bool(baba == 0),
+            "prohibited_country_screening_not_current": bool(prohibited_screen == 0),
+            "ndaa_889_screening_not_current": bool(ndaa_889 == 0),
+            "section_848_screening_not_current": bool(section_848 == 0),
+            "prohibited_country_findings_present": bool(prohibited > 0),
+            "cots_exception_file_incomplete": bool(cots == 0),
+            "nonavailability_waiver_file_incomplete": bool(waiver == 0),
+            "contracting_officer_df_file_incomplete": bool(df_file == 0),
+            "annual_supplier_coo_recertification_not_current": bool(recert == 0),
+            "bom_origin_traceability_not_current": bool(bom_trace == 0),
+            "stale_supplier_coo_audit": coo_audit_stale,
+            "stale_bom_origin_review": bom_review_stale,
+            "invalid_sourcing_scope": bool(scope not in GOVCON_FAR52225_BAA_TAA_SOURCING_SCOPES),
+        }
+        nc_keys = (
+            "baa_domestic_content_threshold_not_met", "baa_substantial_transformation_not_certified",
+            "taa_designated_country_coo_not_verified", "unverified_coo_skus_present",
+            "specialty_metals_flowdown_not_enforced", "berry_amendment_flowdown_not_enforced",
+            "baba_domestic_manufacturing_flowdown_not_enforced",
+            "prohibited_country_screening_not_current", "ndaa_889_screening_not_current",
+            "section_848_screening_not_current", "prohibited_country_findings_present",
+            "cots_exception_file_incomplete", "nonavailability_waiver_file_incomplete",
+            "contracting_officer_df_file_incomplete",
+            "annual_supplier_coo_recertification_not_current", "bom_origin_traceability_not_current",
+        )
+        ar_keys = ("stale_supplier_coo_audit", "stale_bom_origin_review", "invalid_sourcing_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "TAA-01": ("fail" if any(flags[k] for k in nc_keys[0:2])
+                       else "at_risk" if flags["invalid_sourcing_scope"] else "pass"),
+            "TAA-02": "fail" if any(flags[k] for k in nc_keys[2:4]) else "pass",
+            "TAA-03": "fail" if any(flags[k] for k in nc_keys[4:7]) else "pass",
+            "TAA-04": "fail" if any(flags[k] for k in nc_keys[7:11]) else "pass",
+            "TAA-05": "fail" if any(flags[k] for k in nc_keys[11:14]) else "pass",
+            "TAA-06": ("fail" if any(flags[k] for k in nc_keys[14:16])
+                       else "at_risk" if (flags["stale_supplier_coo_audit"] or flags["stale_bom_origin_review"])
+                       else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["baa_domestic_content_threshold_not_met"]:
+            add_finding("baa_domestic_content_threshold_not_met", "high", "TAA-01",
+                        f"{label}: Buy American Act (BAA) 65% domestic-content threshold is not met",
+                        "FAR 52.225-1",
+                        "Meet the Buy American Act (BAA) 65% domestic-content threshold or document an applicable exception")
+        if flags["baa_substantial_transformation_not_certified"]:
+            add_finding("baa_substantial_transformation_not_certified", "high", "TAA-01",
+                        f"{label}: Buy American Act (BAA) substantial-transformation certification is missing",
+                        "FAR 52.225-2",
+                        "Obtain and file the Buy American Act (BAA) substantial-transformation certification")
+        if flags["taa_designated_country_coo_not_verified"]:
+            add_finding("taa_designated_country_coo_not_verified", "high", "TAA-02",
+                        f"{label}: Trade Agreements Act (TAA) designated-country country-of-origin (CoO) verification is not complete",
+                        "FAR 52.225-5",
+                        "Verify Trade Agreements Act (TAA) designated-country country of origin for every end product")
+        if flags["unverified_coo_skus_present"]:
+            add_finding("unverified_coo_skus_present", "high", "TAA-02",
+                        f"{label}: {unverified} SKU(s) with unverified country of origin (CoO)",
+                        "DFARS 252.225-7021",
+                        "Verify and record the country of origin for every unverified SKU")
+        if flags["specialty_metals_flowdown_not_enforced"]:
+            add_finding("specialty_metals_flowdown_not_enforced", "high", "TAA-03",
+                        f"{label}: DFARS 252.225-7009 specialty metals flowdown is not enforced",
+                        "DFARS 252.225-7009",
+                        "Enforce the DFARS 252.225-7009 specialty metals flowdown to sub-tier suppliers")
+        if flags["berry_amendment_flowdown_not_enforced"]:
+            add_finding("berry_amendment_flowdown_not_enforced", "high", "TAA-03",
+                        f"{label}: Berry Amendment domestic-sourcing flowdown is not enforced",
+                        "DFARS 252.225-7001",
+                        "Enforce the Berry Amendment domestic-sourcing flowdown to sub-tier suppliers")
+        if flags["baba_domestic_manufacturing_flowdown_not_enforced"]:
+            add_finding("baba_domestic_manufacturing_flowdown_not_enforced", "high", "TAA-03",
+                        f"{label}: BABA domestic-manufacturing flowdown is not enforced",
+                        "BABA Pub. L. 117-58",
+                        "Enforce the BABA Pub. L. 117-58 domestic-manufacturing flowdown for infrastructure supplies")
+        if flags["prohibited_country_screening_not_current"]:
+            add_finding("prohibited_country_screening_not_current", "high", "TAA-04",
+                        f"{label}: prohibited-country sub-tier hardware and component screening is not current",
+                        "DFARS 252.225-7001",
+                        "Refresh prohibited-country screening of sub-tier hardware and components")
+        if flags["ndaa_889_screening_not_current"]:
+            add_finding("ndaa_889_screening_not_current", "high", "TAA-04",
+                        f"{label}: NDAA Section 889 sub-tier hardware and component screening is not current",
+                        "NDAA Section 889",
+                        "Refresh NDAA Section 889 screening of sub-tier hardware and components")
+        if flags["section_848_screening_not_current"]:
+            add_finding("section_848_screening_not_current", "high", "TAA-04",
+                        f"{label}: NDAA Section 848 sub-tier hardware and component screening is not current",
+                        "NDAA Section 848",
+                        "Refresh NDAA Section 848 screening of sub-tier hardware and components")
+        if flags["prohibited_country_findings_present"]:
+            add_finding("prohibited_country_findings_present", "high", "TAA-04",
+                        f"{label}: {prohibited} prohibited-country finding(s) in sub-tier hardware or components",
+                        "NDAA Section 889",
+                        "Remove or replace prohibited-country sub-tier hardware and components and clear findings")
+        if flags["cots_exception_file_incomplete"]:
+            add_finding("cots_exception_file_incomplete", "high", "TAA-05",
+                        f"{label}: COTS exception file is incomplete",
+                        "FAR 52.225-5",
+                        "Complete the COTS exception file with supporting evidence")
+        if flags["nonavailability_waiver_file_incomplete"]:
+            add_finding("nonavailability_waiver_file_incomplete", "high", "TAA-05",
+                        f"{label}: non-availability waiver file is incomplete",
+                        "FAR 52.225-1",
+                        "Complete the non-availability waiver file with supporting evidence")
+        if flags["contracting_officer_df_file_incomplete"]:
+            add_finding("contracting_officer_df_file_incomplete", "high", "TAA-05",
+                        f"{label}: contracting-officer determination-and-findings (D&F) file is incomplete",
+                        "FAR 52.225-2",
+                        "Complete the contracting-officer determination-and-findings (D&F) file")
+        if flags["annual_supplier_coo_recertification_not_current"]:
+            add_finding("annual_supplier_coo_recertification_not_current", "high", "TAA-06",
+                        f"{label}: annual supplier country-of-origin (CoO) re-certification is not current",
+                        "DFARS 252.225-7021",
+                        "Collect the annual supplier country-of-origin (CoO) re-certification")
+        if flags["bom_origin_traceability_not_current"]:
+            add_finding("bom_origin_traceability_not_current", "high", "TAA-06",
+                        f"{label}: bill-of-materials (BOM) origin traceability is not current",
+                        "DFARS 252.225-7009",
+                        "Update bill-of-materials (BOM) origin traceability records")
+        if flags["stale_supplier_coo_audit"]:
+            detail = "has no recorded date" if coo_audit_age is None else f"was {coo_audit_age} days ago"
+            add_finding("stale_supplier_coo_audit", "medium", "TAA-06",
+                        f"{label}: last supplier country-of-origin (CoO) audit {detail} (limit 365 days)",
+                        "DFARS 252.225-7021",
+                        "Complete and record the annual supplier country-of-origin (CoO) audit at least every 365 days")
+        if flags["stale_bom_origin_review"]:
+            detail = "has no recorded date" if bom_review_age is None else f"was {bom_review_age} days ago"
+            add_finding("stale_bom_origin_review", "medium", "TAA-06",
+                        f"{label}: last bill-of-materials (BOM) origin review {detail} (limit 180 days)",
+                        "DFARS 252.225-7009",
+                        "Complete and record the bill-of-materials (BOM) origin review at least every 180 days")
+        if flags["invalid_sourcing_scope"]:
+            add_finding("invalid_sourcing_scope", "medium", "TAA-01",
+                        f"{label}: sourcing scope is missing or not a recognized FAR 52.225 / DFARS 252.225 sourcing scope",
+                        "FAR 52.225-1",
+                        "Set the sourcing scope to baa_domestic_end_product, taa_designated_country, "
+                        "dfars_specialty_metals_berry, baba_infrastructure_supply or cots_hardware_reseller")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "sourcing_scope": scope,
+            "supply_chain_lead": str(r.get("supply_chain_lead") or "").strip(),
+            "contract_value_usd": value,
+            "baa_domestic_content_threshold_met": baa_content,
+            "baa_substantial_transformation_certified": baa_transform,
+            "taa_designated_country_coo_verified": taa_coo,
+            "specialty_metals_flowdown_enforced": specialty,
+            "berry_amendment_flowdown_enforced": berry,
+            "baba_domestic_manufacturing_flowdown_enforced": baba,
+            "prohibited_country_screening_current": prohibited_screen,
+            "ndaa_889_screening_current": ndaa_889,
+            "section_848_screening_current": section_848,
+            "cots_exception_file_complete": cots,
+            "nonavailability_waiver_file_complete": waiver,
+            "contracting_officer_df_file_complete": df_file,
+            "annual_supplier_coo_recertification_current": recert,
+            "bom_origin_traceability_current": bom_trace,
+            "unverified_coo_skus": unverified,
+            "prohibited_country_findings": prohibited,
+            "last_supplier_coo_audit_date": r.get("last_supplier_coo_audit_date"),
+            "supplier_coo_audit_age_days": coo_audit_age,
+            "last_bom_origin_review_date": r.get("last_bom_origin_review_date"),
+            "bom_origin_review_age_days": bom_review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["sourcing_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_FAR52225_BAA_TAA_SOURCING_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_FAR52225_BAA_TAA_SOURCING_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"sourcing_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FAR52225_BAA_TAA_SOURCING_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far52225-baa-taa-sourcing-audit")
+def api_contracts_govcon_far52225_baa_taa_sourcing_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_far52225_baa_taa_sourcing_audit(
+        org_id=org_id, sourcing_scope=p.get("sourcing_scope") or "", status=p.get("status") or ""))

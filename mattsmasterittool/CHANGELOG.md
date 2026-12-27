@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 30.3.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon certification rollup & domestic-sourcing compliance:**
+  - Added the FAR 52.225 Buy American Act (BAA) / Trade Agreements Act (TAA) and DFARS 252.225 domestic-sourcing compliance auditor, and registered its table in the combined landmark GovCon rollup.
+  - Added Certification Pack v42 rolling up NIST SP 800-172 / CMMC Level 3 (DIBCAC) APT-defense, CMS MARS-E v2.2 / ARS v5.1 federal health exchange and Medicaid security, and FAR 52.225 BAA/TAA / DFARS 252.225 domestic-sourcing compliance plus refreshed executive and GTM docs.
+- **Server TLS compliance:**
+  - Added live, keyless Mozilla Server-Side TLS Guidelines v6.0 compliance auditing for server endpoints, flagging legacy TLS protocols, non-compliant cipher suites, and weak HSTS max-age settings.
+- **Firewall auditors:**
+  - Added FWV183A-FWV183D: live RIPE Stat DNS-chain resolution and NS perimeter, MediaMTX / Ant-Media / OvenMediaEngine / Wowza live-streaming, Stalwart / Mailcow / Mailu / Poste-io mail-stack, and Uptime-Kuma / Gatus / Statping / Kener synthetic-prober firewall auditors.
+
 ## 30.2.0-beta.1 (2026-12-27)
 
 ### Highlights

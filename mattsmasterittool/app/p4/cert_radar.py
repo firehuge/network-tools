@@ -2008,3 +2008,112 @@ def audit_server_ct_log_shadow_certs(
         "grade": grade,
         "findings": findings,
     }
+MOZILLA_TLS_GUIDELINES_URL = "https://ssl-config.mozilla.org/guidelines/latest.json"
+_MOZ_TLS_MAX_BYTES = 512 * 1024
+
+
+def fetch_mozilla_tls_guidelines(*, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official Mozilla Server-Side TLS Guidelines JSON (zero-key, SSRF-locked, 512 KiB max)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(MOZILLA_TLS_GUIDELINES_URL)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            MOZILLA_TLS_GUIDELINES_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-MozillaTLS/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _MOZ_TLS_MAX_BYTES + 1]
+        if len(body) > _MOZ_TLS_MAX_BYTES:
+            raise ValueError("Mozilla TLS guidelines response exceeded 512 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    cfgs = data.get("configurations") if isinstance(data.get("configurations"), dict) else {}
+    profiles = {}
+    for pname, cfg in cfgs.items():
+        if not isinstance(cfg, dict):
+            continue
+        ciphers_obj = cfg.get("ciphers") if isinstance(cfg.get("ciphers"), dict) else {}
+        iana = [str(c) for c in (ciphers_obj.get("iana") or [])]
+        openssl_c = [str(c) for c in (ciphers_obj.get("openssl") or [])]
+        profiles[str(pname).lower()] = {
+            "tls_versions": [str(v) for v in (cfg.get("tls_versions") or [])],
+            "allowed_ciphers": sorted(set(iana + openssl_c)),
+            "hsts_min_age": int(cfg.get("hsts_min_age") or 63072000),
+            "ocsp_staple": bool(cfg.get("ocsp_staple", False)),
+        }
+    return {
+        "source_url": MOZILLA_TLS_GUIDELINES_URL,
+        "version": str(data.get("version") or ""),
+        "profiles": profiles,
+    }
+
+
+def audit_server_tls_against_mozilla_guidelines(
+    server_endpoints: list[dict],
+    *,
+    profile: str = "intermediate",
+    http_get=None,
+) -> dict:
+    """Audit web/app server TLS protocols, ciphers, and HSTS against live Mozilla Server-Side TLS guidelines."""
+    guide = fetch_mozilla_tls_guidelines(http_get=http_get)
+    prof_key = (profile or "intermediate").strip().lower()
+    prof = guide["profiles"].get(prof_key)
+    if not prof:
+        raise ValueError(f"Unknown Mozilla TLS profile: {profile!r}")
+
+    allowed_protos = set(prof["tls_versions"])
+    allowed_ciphers = set(prof["allowed_ciphers"])
+    hsts_min = int(prof["hsts_min_age"])
+    findings = []
+
+    for ep in server_endpoints or []:
+        host = str(ep.get("host") or "")
+        protos = [str(x) for x in (ep.get("tls_versions") or [])]
+        bad_protos = [v for v in protos if v not in allowed_protos]
+        if bad_protos:
+            findings.append({
+                "severity": "critical" if any(v in ("SSLv3", "TLSv1.0", "TLSv1.1") for v in bad_protos) else "high",
+                "type": "disallowed_tls_protocol",
+                "host": host,
+                "disallowed_protocols": bad_protos,
+                "allowed_protocols": prof["tls_versions"],
+            })
+        ciphers = [str(x) for x in (ep.get("ciphers") or [])]
+        bad_ciphers = [c for c in ciphers if allowed_ciphers and c not in allowed_ciphers]
+        if bad_ciphers:
+            findings.append({
+                "severity": "high",
+                "type": "non_compliant_tls_cipher",
+                "host": host,
+                "non_compliant_ciphers": bad_ciphers[:10],
+            })
+        hsts = ep.get("hsts_max_age")
+        if hsts is not None and int(hsts) < hsts_min:
+            findings.append({
+                "severity": "medium",
+                "type": "weak_hsts_max_age",
+                "host": host,
+                "hsts_max_age": int(hsts),
+                "required_min": hsts_min,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.mozilla_tls_guidelines.v1",
+        "guidelines_version": guide["version"],
+        "profile": prof_key,
+        "endpoints_audited": len(server_endpoints or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
