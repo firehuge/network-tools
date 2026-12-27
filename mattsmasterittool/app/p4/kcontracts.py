@@ -740,6 +740,8 @@ def migrate():
         ensure_govcon_nist800150_stix_taxii_cti_audits_table()
         ensure_govcon_nist800172_enhanced_cui_apt_audits_table()
         ensure_govcon_nist800204_servicemesh_mtls_audits_table()
+        ensure_govcon_nist80081_dnssec_resilience_audits_table()
+        ensure_govcon_fips201_nist80073_piv_cac_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -86742,5 +86744,820 @@ def api_contracts_govcon_nist800204_servicemesh_mtls_audit(request: Request):
             render_govcon_nist800204_servicemesh_mtls_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800204-servicemesh-mtls-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v37.70 GovCon / Enterprise NIST SP 800-81-2 and CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience auditor ----------------
+GOVCON_NIST80081_DNSSEC_RESILIENCE_TABLE = "k_govcon_nist80081_dnssec_resilience_audits"
+
+
+GOVCON_NIST80081_DNSSEC_RESILIENCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80081_dnssec_resilience_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    dns_service_name TEXT,
+    dns_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    dnssec_ecdsa_p256_rsa_sha256_zone_signing_parent_ds_chain_nsec3_opt_out_enforced INTEGER DEFAULT 1,
+    recursive_dnssec_resolver_strict_signature_check_servfail_bogus_qname_minimization_enforced INTEGER DEFAULT 1,
+    rpz_protective_dns_sinkholing_restricted_tsig_signed_axfr_ixfr_zone_transfers_enforced INTEGER DEFAULT 1,
+    multi_provider_anycast_authoritative_dns_resilience_registrar_registry_lock_dot_doh_transport_enforced INTEGER DEFAULT 1,
+    signed_dns_zone_count REAL NOT NULL DEFAULT 0,
+    open_dnssec_chain_gap_count REAL NOT NULL DEFAULT 0,
+    last_automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep_date TEXT,
+    last_ksk_zsk_rollover_ceremony_secondary_dns_failover_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80081_dnssec_resilience_audits_org_key
+    ON k_govcon_nist80081_dnssec_resilience_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80081_DNSSEC_RESILIENCE_TIERS = (
+    "external_authoritative_anycast_zone", "enterprise_recursive_rpz_resolver",
+    "internal_split_horizon_ad_dns", "federal_dotgov_signed_zone",
+    "doh_dot_encrypted_resolver_edge",
+)
+
+
+GOVCON_NIST80081_DNSSEC_RESILIENCE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80081_DNSSEC_RESILIENCE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80081_DNSSEC_RESILIENCE_RRSIG_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80081_DNSSEC_RESILIENCE_ROLLOVER_FAILOVER_DRILL_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80081_DNSSEC_RESILIENCE_CONTROLS = (
+    ("DNS-C01", "DNSSEC ECDSA P-256 / RSA-SHA256 Zone Signing with Parent DS Chain Published and NSEC3 Opt-Out Hardened",
+     "NIST SP 800-81-2 / CISA BOD 18-01"),
+    ("DNS-C02", "Recursive Resolvers Enforce Strict DNSSEC Signature Checks (SERVFAIL on Bogus) and QNAME Minimization",
+     "NIST SP 800-81-2"),
+    ("DNS-C03", "Response Policy Zones (RPZ) Protective DNS Sinkholing and Restricted TSIG-Signed AXFR/IXFR Zone Transfers",
+     "NIST SP 800-81-2"),
+    ("DNS-C04", "Multi-Provider Anycast Authoritative DNS Resilience, Registrar-Lock / Registry-Lock and DoT/DoH Encrypted Transport",
+     "NIST SP 800-81-2"),
+    ("DNS-C05", "Automated DNSSEC RRSIG Expiry, DS-Record Chain and Zone-Transfer ACL Sweep Current (30 Days or Less)",
+     "NIST SP 800-81-2"),
+    ("DNS-C06", "KSK/ZSK Rollover Ceremony and Secondary-DNS Failover Drill Current (90 Days or Less)",
+     "NIST SP 800-81-2"),
+)
+
+GOVCON_NIST80081_DNSSEC_RESILIENCE_CLAUSE_REFS = [
+    "NIST SP 800-81-2 / CISA BOD 18-01",
+    "NIST SP 800-81-2",
+]
+
+
+def ensure_govcon_nist80081_dnssec_resilience_audits_table() -> None:
+    """Create k_govcon_nist80081_dnssec_resilience_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80081_DNSSEC_RESILIENCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dns3770_norm(v) -> str:
+    """Normalize spellings (External-Authoritative-Anycast-Zone, Enterprise Recursive RPZ Resolver, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _dns3770_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _dns3770_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _dns3770_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, dns_service_name, dns_tier, "
+        "contract_value_usd, dnssec_ecdsa_p256_rsa_sha256_zone_signing_parent_ds_chain_nsec3_opt_out_enforced, recursive_dnssec_resolver_strict_signature_check_servfail_bogus_qname_minimization_enforced, "
+        "rpz_protective_dns_sinkholing_restricted_tsig_signed_axfr_ixfr_zone_transfers_enforced, multi_provider_anycast_authoritative_dns_resilience_registrar_registry_lock_dot_doh_transport_enforced, "
+        "signed_dns_zone_count, open_dnssec_chain_gap_count, "
+        "last_automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep_date, last_ksk_zsk_rollover_ceremony_secondary_dns_failover_drill_date, notes, updated_at "
+        "FROM k_govcon_nist80081_dnssec_resilience_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80081_dnssec_resilience_audit(s, org_id, *, dns_tier=None, status=None,
+                                                 as_of=None) -> dict:
+    """Audit GovCon and enterprise DNS services
+    across external authoritative anycast zone, enterprise recursive RPZ resolver,
+    internal split-horizon AD DNS, federal .gov signed zone
+    and DoH/DoT encrypted resolver edge tiers for NIST SP 800-81-2 and
+    CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience
+    (public framework IDs and clause references only):
+    DNS-C01 DNSSEC ECDSA P-256 / RSA-SHA256 zone signing with parent DS chain published and NSEC3 opt-out hardened;
+    DNS-C02 recursive resolvers enforce strict DNSSEC signature checks (SERVFAIL on bogus) and QNAME minimization;
+    DNS-C03 response policy zones (RPZ) protective DNS sinkholing and restricted TSIG-signed AXFR/IXFR zone transfers;
+    DNS-C04 multi-provider anycast authoritative DNS resilience, registrar-lock / registry-lock and DoT/DoH encrypted transport;
+    DNS-C05 automated DNSSEC RRSIG expiry, DS-record chain and zone-transfer ACL sweep current (30 days or less);
+    DNS-C06 KSK/ZSK rollover ceremony and secondary-DNS failover drill current (90 days or less).
+
+    Non-compliant: DNSSEC ECDSA P-256 / RSA-SHA256 zone signing with parent DS chain published and NSEC3 opt-out hardened not enforced,
+    recursive resolver strict DNSSEC signature checks (SERVFAIL on bogus) and QNAME minimization not enforced,
+    RPZ protective DNS sinkholing and restricted TSIG-signed AXFR/IXFR zone transfers not enforced,
+    or multi-provider anycast authoritative DNS resilience, registrar-lock / registry-lock and DoT/DoH encrypted transport not enforced.
+    At risk: last automated DNSSEC RRSIG expiry, DS-record chain and zone-transfer ACL sweep missing or more than 30 days old,
+    last KSK/ZSK rollover ceremony and secondary-DNS failover drill missing or more than 90 days old,
+    or a DNS tier outside external_authoritative_anycast_zone/enterprise_recursive_rpz_resolver/
+    internal_split_horizon_ad_dns/federal_dotgov_signed_zone/doh_dot_encrypted_resolver_edge.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _dns3770_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _dns3770_norm(dns_tier)
+    if tier_filter not in GOVCON_NIST80081_DNSSEC_RESILIENCE_TIERS:
+        tier_filter = ""
+    status_filter = _dns3770_norm(status)
+    if status_filter not in GOVCON_NIST80081_DNSSEC_RESILIENCE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _dns3770_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("dns_service_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _dns3770_norm(r.get("dns_tier"))
+        zone_signing = _dns3770_flag(r.get("dnssec_ecdsa_p256_rsa_sha256_zone_signing_parent_ds_chain_nsec3_opt_out_enforced"), 1)
+        resolver_checks = _dns3770_flag(r.get("recursive_dnssec_resolver_strict_signature_check_servfail_bogus_qname_minimization_enforced"), 1)
+        rpz_transfers = _dns3770_flag(r.get("rpz_protective_dns_sinkholing_restricted_tsig_signed_axfr_ixfr_zone_transfers_enforced"), 1)
+        anycast_resilience = _dns3770_flag(r.get("multi_provider_anycast_authoritative_dns_resilience_registrar_registry_lock_dot_doh_transport_enforced"), 1)
+        signed_zones = round(max(0.0, _lof_float(r.get("signed_dns_zone_count"))), 2)
+        chain_gaps = round(max(0.0, _lof_float(r.get("open_dnssec_chain_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                              or sweep_age > GOVCON_NIST80081_DNSSEC_RESILIENCE_RRSIG_SWEEP_MAX_AGE_DAYS)
+        drill_date = _lof_date(r.get("last_ksk_zsk_rollover_ceremony_secondary_dns_failover_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_NIST80081_DNSSEC_RESILIENCE_ROLLOVER_FAILOVER_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "dnssec_ecdsa_p256_rsa_sha256_zone_signing_parent_ds_chain_nsec3_opt_out_not_enforced": bool(zone_signing == 0),
+            "recursive_dnssec_resolver_strict_signature_check_servfail_bogus_qname_minimization_not_enforced": bool(resolver_checks == 0),
+            "rpz_protective_dns_sinkholing_restricted_tsig_signed_axfr_ixfr_zone_transfers_not_enforced": bool(rpz_transfers == 0),
+            "multi_provider_anycast_authoritative_dns_resilience_registrar_registry_lock_dot_doh_transport_not_enforced": bool(anycast_resilience == 0),
+            "stale_automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep": sweep_stale,
+            "stale_ksk_zsk_rollover_ceremony_secondary_dns_failover_drill": drill_stale,
+            "invalid_dns_tier": bool(tier not in GOVCON_NIST80081_DNSSEC_RESILIENCE_TIERS),
+        }
+        nc_keys = (
+            "dnssec_ecdsa_p256_rsa_sha256_zone_signing_parent_ds_chain_nsec3_opt_out_not_enforced",
+            "recursive_dnssec_resolver_strict_signature_check_servfail_bogus_qname_minimization_not_enforced",
+            "rpz_protective_dns_sinkholing_restricted_tsig_signed_axfr_ixfr_zone_transfers_not_enforced",
+            "multi_provider_anycast_authoritative_dns_resilience_registrar_registry_lock_dot_doh_transport_not_enforced",
+        )
+        ar_keys = ("stale_automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep",
+                   "stale_ksk_zsk_rollover_ceremony_secondary_dns_failover_drill",
+                   "invalid_dns_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "DNS-C01": "fail" if flags["dnssec_ecdsa_p256_rsa_sha256_zone_signing_parent_ds_chain_nsec3_opt_out_not_enforced"] else "pass",
+            "DNS-C02": "fail" if flags["recursive_dnssec_resolver_strict_signature_check_servfail_bogus_qname_minimization_not_enforced"] else "pass",
+            "DNS-C03": "fail" if flags["rpz_protective_dns_sinkholing_restricted_tsig_signed_axfr_ixfr_zone_transfers_not_enforced"] else "pass",
+            "DNS-C04": "fail" if flags["multi_provider_anycast_authoritative_dns_resilience_registrar_registry_lock_dot_doh_transport_not_enforced"] else "pass",
+            "DNS-C05": "at_risk" if flags["stale_automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep"] else "pass",
+            "DNS-C06": ("at_risk" if (flags["stale_ksk_zsk_rollover_ceremony_secondary_dns_failover_drill"]
+                                      or flags["invalid_dns_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "dns_service_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["dnssec_ecdsa_p256_rsa_sha256_zone_signing_parent_ds_chain_nsec3_opt_out_not_enforced"]:
+            add_finding("dnssec_ecdsa_p256_rsa_sha256_zone_signing_parent_ds_chain_nsec3_opt_out_not_enforced", "high", "DNS-C01",
+                        f"{label}: DNSSEC ECDSA P-256 / RSA-SHA256 zone signing with parent DS chain published and NSEC3 opt-out hardened "
+                        f"is not enforced (signed DNS zones {signed_zones}; open DNSSEC chain gaps {chain_gaps})",
+                        "NIST SP 800-81-2 / CISA BOD 18-01",
+                        "Sign every zone with DNSSEC using ECDSA P-256 or RSA-SHA256, publish the DS record in the parent zone "
+                        "and harden NSEC3 against opt-out gaps")
+        if flags["recursive_dnssec_resolver_strict_signature_check_servfail_bogus_qname_minimization_not_enforced"]:
+            add_finding("recursive_dnssec_resolver_strict_signature_check_servfail_bogus_qname_minimization_not_enforced", "high", "DNS-C02",
+                        f"{label}: recursive resolver strict DNSSEC signature checks (SERVFAIL on bogus) and QNAME minimization "
+                        f"is not enforced",
+                        "NIST SP 800-81-2",
+                        "Enable strict DNSSEC signature checks on recursive resolvers so bogus answers return SERVFAIL "
+                        "and turn on QNAME minimization")
+        if flags["rpz_protective_dns_sinkholing_restricted_tsig_signed_axfr_ixfr_zone_transfers_not_enforced"]:
+            add_finding("rpz_protective_dns_sinkholing_restricted_tsig_signed_axfr_ixfr_zone_transfers_not_enforced", "high", "DNS-C03",
+                        f"{label}: response policy zones (RPZ) protective DNS sinkholing and restricted TSIG-signed AXFR/IXFR zone transfers "
+                        f"is not enforced",
+                        "NIST SP 800-81-2",
+                        "Load RPZ protective DNS feeds on recursive resolvers to sinkhole known-bad domains and restrict "
+                        "AXFR/IXFR zone transfers to named secondaries authenticated with TSIG")
+        if flags["multi_provider_anycast_authoritative_dns_resilience_registrar_registry_lock_dot_doh_transport_not_enforced"]:
+            add_finding("multi_provider_anycast_authoritative_dns_resilience_registrar_registry_lock_dot_doh_transport_not_enforced", "high", "DNS-C04",
+                        f"{label}: multi-provider anycast authoritative DNS resilience, registrar-lock / registry-lock and DoT/DoH encrypted transport "
+                        f"is not enforced",
+                        "NIST SP 800-81-2",
+                        "Serve authoritative zones from at least two independent anycast DNS providers, enable registrar-lock "
+                        "and registry-lock, and offer DoT/DoH encrypted transport on resolvers")
+        if flags["stale_automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("stale_automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep", "medium", "DNS-C05",
+                        f"{label}: last automated DNSSEC RRSIG expiry, DS-record chain and zone-transfer ACL sweep {detail} (limit 30 days)",
+                        "NIST SP 800-81-2",
+                        "Run and record an automated DNSSEC RRSIG expiry, DS-record chain and zone-transfer ACL sweep at least every 30 days")
+        if flags["stale_ksk_zsk_rollover_ceremony_secondary_dns_failover_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_ksk_zsk_rollover_ceremony_secondary_dns_failover_drill", "medium", "DNS-C06",
+                        f"{label}: last KSK/ZSK rollover ceremony and secondary-DNS failover drill {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-81-2",
+                        "Run and record a KSK/ZSK rollover ceremony and secondary-DNS failover drill at least every 90 days")
+        if flags["invalid_dns_tier"]:
+            add_finding("invalid_dns_tier", "medium", "DNS-C06",
+                        f"{label}: DNS tier is missing or not a recognized DNS tier",
+                        "NIST SP 800-81-2",
+                        "Set the DNS tier to external_authoritative_anycast_zone, enterprise_recursive_rpz_resolver, "
+                        "internal_split_horizon_ad_dns, federal_dotgov_signed_zone or "
+                        "doh_dot_encrypted_resolver_edge")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "dns_service_name": name,
+            "dns_tier": tier,
+            "contract_value_usd": value,
+            "dnssec_ecdsa_p256_rsa_sha256_zone_signing_parent_ds_chain_nsec3_opt_out_enforced": zone_signing,
+            "recursive_dnssec_resolver_strict_signature_check_servfail_bogus_qname_minimization_enforced": resolver_checks,
+            "rpz_protective_dns_sinkholing_restricted_tsig_signed_axfr_ixfr_zone_transfers_enforced": rpz_transfers,
+            "multi_provider_anycast_authoritative_dns_resilience_registrar_registry_lock_dot_doh_transport_enforced": anycast_resilience,
+            "signed_dns_zone_count": signed_zones,
+            "open_dnssec_chain_gap_count": chain_gaps,
+            "last_automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep_date": r.get("last_automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep_date"),
+            "automated_dnssec_rrsig_expiry_ds_record_chain_zone_transfer_acl_sweep_age_days": sweep_age,
+            "last_ksk_zsk_rollover_ceremony_secondary_dns_failover_drill_date": r.get("last_ksk_zsk_rollover_ceremony_secondary_dns_failover_drill_date"),
+            "ksk_zsk_rollover_ceremony_secondary_dns_failover_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["dns_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80081_DNSSEC_RESILIENCE_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80081_DNSSEC_RESILIENCE_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"dns_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80081_DNSSEC_RESILIENCE_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80081_dnssec_resilience_markdown(report: dict) -> str:
+    """Render the NIST SP 800-81-2 and CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-81-2 & CISA BOD 18-01 DNSSEC, RPZ & Authoritative DNS Resilience Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | DNS service | DNS tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('dns_service_name')} | {x.get('dns_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80081-dnssec-resilience-audit")
+def api_contracts_govcon_nist80081_dnssec_resilience_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80081_dnssec_resilience_audit(
+        None, org_id, dns_tier=p.get("dns_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80081_dnssec_resilience_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80081-dnssec-resilience-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v37.80 GovCon / Enterprise FIPS 201-3 and NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge auditor ----------------
+GOVCON_FIPS201_NIST80073_PIV_CAC_TABLE = "k_govcon_fips201_nist80073_piv_cac_audits"
+
+
+GOVCON_FIPS201_NIST80073_PIV_CAC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_fips201_nist80073_piv_cac_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    credential_system_name TEXT,
+    credential_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    fips201_ial3_identity_proofing_hardware_smart_card_keypair_pin_protected_private_key_non_exportability_enforced INTEGER DEFAULT 1,
+    realtime_ocsp_crl_revocation_checking_federal_pki_bridge_ca_path_verification_login_enforced INTEGER DEFAULT 1,
+    strict_piv_cac_hardware_credential_privileged_logical_access_zero_password_only_fallback_enforced INTEGER DEFAULT 1,
+    automated_offboarding_termination_credential_revocation_within_24_hours_badge_logical_access_sync_enforced INTEGER DEFAULT 1,
+    active_piv_cac_credential_count REAL NOT NULL DEFAULT 0,
+    open_credential_revocation_gap_count REAL NOT NULL DEFAULT 0,
+    last_active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep_date TEXT,
+    last_federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_fips201_nist80073_piv_cac_audits_org_key
+    ON k_govcon_fips201_nist80073_piv_cac_audits (org_id, record_code);
+"""
+
+
+GOVCON_FIPS201_NIST80073_PIV_CAC_TIERS = (
+    "federal_piv_card_issuance_tier", "dod_cac_pki_enclave_tier",
+    "piv_i_contractor_bridge_tier", "derived_piv_mobile_credential_tier",
+    "physical_pacs_badge_reader_tier",
+)
+
+
+GOVCON_FIPS201_NIST80073_PIV_CAC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FIPS201_NIST80073_PIV_CAC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FIPS201_NIST80073_PIV_CAC_CREDENTIAL_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_FIPS201_NIST80073_PIV_CAC_TRUST_STORE_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_FIPS201_NIST80073_PIV_CAC_CONTROLS = (
+    ("PIV-C01", "FIPS 201-3 Identity-Proofing (IAL3) and Hardware Smart-Card Keypair Issuance with PIN-Protected Private Key Non-Exportability",
+     "FIPS 201-3 / NIST SP 800-73"),
+    ("PIV-C02", "Real-Time OCSP/CRL Revocation Checking and Federal PKI Bridge CA Path Verification at Workstation/VPN/PACS Login",
+     "FIPS 201-3"),
+    ("PIV-C03", "Strict PIV/CAC Hardware-Credential Enforcement for Privileged and Logical Access with Zero Password-Only Fallback",
+     "OMB M-19-17 / FIPS 201-3"),
+    ("PIV-C04", "Automated Offboarding / Termination Credential Revocation within 24 Hours and Physical Badge-to-Logical-Access Sync",
+     "FIPS 201-3 / NIST SP 800-73"),
+    ("PIV-C05", "Active PIV/CAC Certificate-Expiry, CRL/OCSP Responder Health and Orphan-Badge Sweep Current (30 Days or Less)",
+     "FIPS 201-3 / NIST SP 800-73"),
+    ("PIV-C06", "Federal PKI Bridge Cross-Certification Trust-Store and PACS Reader Compliance Review Current (90 Days or Less)",
+     "FIPS 201-3"),
+)
+
+GOVCON_FIPS201_NIST80073_PIV_CAC_CLAUSE_REFS = [
+    "FIPS 201-3 / NIST SP 800-73",
+    "FIPS 201-3",
+    "OMB M-19-17 / FIPS 201-3",
+]
+
+
+def ensure_govcon_fips201_nist80073_piv_cac_audits_table() -> None:
+    """Create k_govcon_fips201_nist80073_piv_cac_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FIPS201_NIST80073_PIV_CAC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _piv3780_norm(v) -> str:
+    """Normalize spellings (Federal-PIV-Card-Issuance-Tier, DoD CAC PKI Enclave Tier, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _piv3780_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _piv3780_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _piv3780_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, credential_system_name, credential_tier, "
+        "contract_value_usd, fips201_ial3_identity_proofing_hardware_smart_card_keypair_pin_protected_private_key_non_exportability_enforced, realtime_ocsp_crl_revocation_checking_federal_pki_bridge_ca_path_verification_login_enforced, "
+        "strict_piv_cac_hardware_credential_privileged_logical_access_zero_password_only_fallback_enforced, automated_offboarding_termination_credential_revocation_within_24_hours_badge_logical_access_sync_enforced, "
+        "active_piv_cac_credential_count, open_credential_revocation_gap_count, "
+        "last_active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep_date, last_federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review_date, notes, updated_at "
+        "FROM k_govcon_fips201_nist80073_piv_cac_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_fips201_nist80073_piv_cac_audit(s, org_id, *, credential_tier=None, status=None,
+                                                 as_of=None) -> dict:
+    """Audit GovCon and enterprise PIV/CAC smart-card credential systems
+    across federal PIV card issuance, DoD CAC PKI enclave,
+    PIV-I contractor bridge, derived PIV mobile credential
+    and physical PACS badge reader tiers for FIPS 201-3 and
+    NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge trust
+    (public framework IDs and clause references only):
+    PIV-C01 FIPS 201-3 identity-proofing (IAL3) and hardware smart-card keypair issuance with PIN-protected private key non-exportability;
+    PIV-C02 real-time OCSP/CRL revocation checking and Federal PKI Bridge CA path verification at workstation/VPN/PACS login;
+    PIV-C03 strict PIV/CAC hardware-credential enforcement for privileged and logical access with zero password-only fallback;
+    PIV-C04 automated offboarding / termination credential revocation within 24 hours and physical badge-to-logical-access sync;
+    PIV-C05 active PIV/CAC certificate-expiry, CRL/OCSP responder health and orphan-badge sweep current (30 days or less);
+    PIV-C06 Federal PKI Bridge cross-certification trust-store and PACS reader compliance review current (90 days or less).
+
+    Non-compliant: FIPS 201-3 identity-proofing (IAL3) and hardware smart-card keypair issuance with PIN-protected private key non-exportability not enforced,
+    real-time OCSP/CRL revocation checking and Federal PKI Bridge CA path verification at workstation/VPN/PACS login not enforced,
+    strict PIV/CAC hardware-credential enforcement for privileged and logical access with zero password-only fallback not enforced,
+    or automated offboarding / termination credential revocation within 24 hours and physical badge-to-logical-access sync not enforced.
+    At risk: last active PIV/CAC certificate-expiry, CRL/OCSP responder health and orphan-badge sweep missing or more than 30 days old,
+    last Federal PKI Bridge cross-certification trust-store and PACS reader compliance review missing or more than 90 days old,
+    or a credential tier outside federal_piv_card_issuance_tier/dod_cac_pki_enclave_tier/
+    piv_i_contractor_bridge_tier/derived_piv_mobile_credential_tier/physical_pacs_badge_reader_tier.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _piv3780_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _piv3780_norm(credential_tier)
+    if tier_filter not in GOVCON_FIPS201_NIST80073_PIV_CAC_TIERS:
+        tier_filter = ""
+    status_filter = _piv3780_norm(status)
+    if status_filter not in GOVCON_FIPS201_NIST80073_PIV_CAC_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _piv3780_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("credential_system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _piv3780_norm(r.get("credential_tier"))
+        identity_proofing = _piv3780_flag(r.get("fips201_ial3_identity_proofing_hardware_smart_card_keypair_pin_protected_private_key_non_exportability_enforced"), 1)
+        revocation_checking = _piv3780_flag(r.get("realtime_ocsp_crl_revocation_checking_federal_pki_bridge_ca_path_verification_login_enforced"), 1)
+        hardware_enforcement = _piv3780_flag(r.get("strict_piv_cac_hardware_credential_privileged_logical_access_zero_password_only_fallback_enforced"), 1)
+        offboarding_revocation = _piv3780_flag(r.get("automated_offboarding_termination_credential_revocation_within_24_hours_badge_logical_access_sync_enforced"), 1)
+        active_credentials = round(max(0.0, _lof_float(r.get("active_piv_cac_credential_count"))), 2)
+        revocation_gaps = round(max(0.0, _lof_float(r.get("open_credential_revocation_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                              or sweep_age > GOVCON_FIPS201_NIST80073_PIV_CAC_CREDENTIAL_SWEEP_MAX_AGE_DAYS)
+        review_date = _lof_date(r.get("last_federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                           or review_age > GOVCON_FIPS201_NIST80073_PIV_CAC_TRUST_STORE_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "fips201_ial3_identity_proofing_hardware_smart_card_keypair_pin_protected_private_key_non_exportability_not_enforced": bool(identity_proofing == 0),
+            "realtime_ocsp_crl_revocation_checking_federal_pki_bridge_ca_path_verification_login_not_enforced": bool(revocation_checking == 0),
+            "strict_piv_cac_hardware_credential_privileged_logical_access_zero_password_only_fallback_not_enforced": bool(hardware_enforcement == 0),
+            "automated_offboarding_termination_credential_revocation_within_24_hours_badge_logical_access_sync_not_enforced": bool(offboarding_revocation == 0),
+            "stale_active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep": sweep_stale,
+            "stale_federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review": review_stale,
+            "invalid_credential_tier": bool(tier not in GOVCON_FIPS201_NIST80073_PIV_CAC_TIERS),
+        }
+        nc_keys = (
+            "fips201_ial3_identity_proofing_hardware_smart_card_keypair_pin_protected_private_key_non_exportability_not_enforced",
+            "realtime_ocsp_crl_revocation_checking_federal_pki_bridge_ca_path_verification_login_not_enforced",
+            "strict_piv_cac_hardware_credential_privileged_logical_access_zero_password_only_fallback_not_enforced",
+            "automated_offboarding_termination_credential_revocation_within_24_hours_badge_logical_access_sync_not_enforced",
+        )
+        ar_keys = ("stale_active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep",
+                   "stale_federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review",
+                   "invalid_credential_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PIV-C01": "fail" if flags["fips201_ial3_identity_proofing_hardware_smart_card_keypair_pin_protected_private_key_non_exportability_not_enforced"] else "pass",
+            "PIV-C02": "fail" if flags["realtime_ocsp_crl_revocation_checking_federal_pki_bridge_ca_path_verification_login_not_enforced"] else "pass",
+            "PIV-C03": "fail" if flags["strict_piv_cac_hardware_credential_privileged_logical_access_zero_password_only_fallback_not_enforced"] else "pass",
+            "PIV-C04": "fail" if flags["automated_offboarding_termination_credential_revocation_within_24_hours_badge_logical_access_sync_not_enforced"] else "pass",
+            "PIV-C05": "at_risk" if flags["stale_active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep"] else "pass",
+            "PIV-C06": ("at_risk" if (flags["stale_federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review"]
+                                      or flags["invalid_credential_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "credential_system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["fips201_ial3_identity_proofing_hardware_smart_card_keypair_pin_protected_private_key_non_exportability_not_enforced"]:
+            add_finding("fips201_ial3_identity_proofing_hardware_smart_card_keypair_pin_protected_private_key_non_exportability_not_enforced", "high", "PIV-C01",
+                        f"{label}: FIPS 201-3 identity-proofing (IAL3) and hardware smart-card keypair issuance with PIN-protected private key non-exportability "
+                        f"is not enforced (active PIV/CAC credentials {active_credentials}; open credential revocation gaps {revocation_gaps})",
+                        "FIPS 201-3 / NIST SP 800-73",
+                        "Identity-proof every cardholder to IAL3 and issue PIV/CAC keypairs on the smart card so the PIN-protected "
+                        "private keys cannot be exported from the hardware token")
+        if flags["realtime_ocsp_crl_revocation_checking_federal_pki_bridge_ca_path_verification_login_not_enforced"]:
+            add_finding("realtime_ocsp_crl_revocation_checking_federal_pki_bridge_ca_path_verification_login_not_enforced", "high", "PIV-C02",
+                        f"{label}: real-time OCSP/CRL revocation checking and Federal PKI Bridge CA path verification at workstation/VPN/PACS login "
+                        f"is not enforced",
+                        "FIPS 201-3",
+                        "Require real-time OCSP/CRL revocation checks and Federal PKI Bridge CA path verification "
+                        "at every workstation, VPN and PACS login")
+        if flags["strict_piv_cac_hardware_credential_privileged_logical_access_zero_password_only_fallback_not_enforced"]:
+            add_finding("strict_piv_cac_hardware_credential_privileged_logical_access_zero_password_only_fallback_not_enforced", "high", "PIV-C03",
+                        f"{label}: strict PIV/CAC hardware-credential enforcement for privileged and logical access with zero password-only fallback "
+                        f"is not enforced",
+                        "OMB M-19-17 / FIPS 201-3",
+                        "Require PIV/CAC hardware credentials for all privileged and logical access and remove every "
+                        "password-only fallback path")
+        if flags["automated_offboarding_termination_credential_revocation_within_24_hours_badge_logical_access_sync_not_enforced"]:
+            add_finding("automated_offboarding_termination_credential_revocation_within_24_hours_badge_logical_access_sync_not_enforced", "high", "PIV-C04",
+                        f"{label}: automated offboarding / termination credential revocation within 24 hours and physical badge-to-logical-access sync "
+                        f"is not enforced",
+                        "FIPS 201-3 / NIST SP 800-73",
+                        "Revoke PIV/CAC certificates and badges automatically within 24 hours of offboarding or termination "
+                        "and keep physical badge status synced with logical access")
+        if flags["stale_active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("stale_active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep", "medium", "PIV-C05",
+                        f"{label}: last active PIV/CAC certificate-expiry, CRL/OCSP responder health and orphan-badge sweep {detail} (limit 30 days)",
+                        "FIPS 201-3 / NIST SP 800-73",
+                        "Run and record an active PIV/CAC certificate-expiry, CRL/OCSP responder health and orphan-badge sweep at least every 30 days")
+        if flags["stale_federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("stale_federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review", "medium", "PIV-C06",
+                        f"{label}: last Federal PKI Bridge cross-certification trust-store and PACS reader compliance review {detail} "
+                        f"(limit 90 days)",
+                        "FIPS 201-3",
+                        "Run and record a Federal PKI Bridge cross-certification trust-store and PACS reader compliance review at least every 90 days")
+        if flags["invalid_credential_tier"]:
+            add_finding("invalid_credential_tier", "medium", "PIV-C06",
+                        f"{label}: credential tier is missing or not a recognized credential tier",
+                        "FIPS 201-3",
+                        "Set the credential tier to federal_piv_card_issuance_tier, dod_cac_pki_enclave_tier, "
+                        "piv_i_contractor_bridge_tier, derived_piv_mobile_credential_tier or "
+                        "physical_pacs_badge_reader_tier")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "credential_system_name": name,
+            "credential_tier": tier,
+            "contract_value_usd": value,
+            "fips201_ial3_identity_proofing_hardware_smart_card_keypair_pin_protected_private_key_non_exportability_enforced": identity_proofing,
+            "realtime_ocsp_crl_revocation_checking_federal_pki_bridge_ca_path_verification_login_enforced": revocation_checking,
+            "strict_piv_cac_hardware_credential_privileged_logical_access_zero_password_only_fallback_enforced": hardware_enforcement,
+            "automated_offboarding_termination_credential_revocation_within_24_hours_badge_logical_access_sync_enforced": offboarding_revocation,
+            "active_piv_cac_credential_count": active_credentials,
+            "open_credential_revocation_gap_count": revocation_gaps,
+            "last_active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep_date": r.get("last_active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep_date"),
+            "active_piv_cac_certificate_expiry_crl_ocsp_responder_health_orphan_badge_sweep_age_days": sweep_age,
+            "last_federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review_date": r.get("last_federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review_date"),
+            "federal_pki_bridge_cross_certification_trust_store_pacs_reader_compliance_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["credential_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_FIPS201_NIST80073_PIV_CAC_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_FIPS201_NIST80073_PIV_CAC_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"credential_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FIPS201_NIST80073_PIV_CAC_CLAUSE_REFS),
+    }
+
+
+def render_govcon_fips201_nist80073_piv_cac_markdown(report: dict) -> str:
+    """Render the FIPS 201-3 and NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# FIPS 201-3 & NIST SP 800-73 PIV/CAC Smart-Card Hardware Credential Lifecycle & PKI-Bridge Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Credential system | Credential tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('credential_system_name')} | {x.get('credential_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-fips201-nist80073-piv-cac-audit")
+def api_contracts_govcon_fips201_nist80073_piv_cac_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_fips201_nist80073_piv_cac_audit(
+        None, org_id, credential_tier=p.get("credential_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_fips201_nist80073_piv_cac_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-fips201-nist80073-piv-cac-audit.md"'},
         )
     return JSONResponse(report)

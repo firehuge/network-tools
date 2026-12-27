@@ -162842,6 +162842,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-fips201-nist80073-piv-cac-audit": {
+      "get": {
+        "description": "Audits k_govcon_fips201_nist80073_piv_cac_audits records from the caller organization for FIPS 201-3 and NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge trust across federal_piv_card_issuance_tier, dod_cac_pki_enclave_tier, piv_i_contractor_bridge_tier, derived_piv_mobile_credential_tier and physical_pacs_badge_reader_tier credential tiers: FIPS 201-3 identity-proofing (IAL3) and hardware smart-card keypair issuance with PIN-protected private key non-exportability not enforced (FIPS 201-3 / NIST SP 800-73), real-time OCSP/CRL revocation checking and Federal PKI Bridge CA path verification at workstation/VPN/PACS login not enforced (FIPS 201-3), strict PIV/CAC hardware-credential enforcement for privileged and logical access with zero password-only fallback not enforced (OMB M-19-17 / FIPS 201-3), or automated offboarding / termination credential revocation within 24 hours and physical badge-to-logical-access sync not enforced (FIPS 201-3 / NIST SP 800-73) are non-compliant; last active PIV/CAC certificate-expiry, CRL/OCSP responder health and orphan-badge sweep missing or older than 30 days, last Federal PKI Bridge cross-certification trust-store and PACS reader compliance review missing or older than 90 days, or a credential tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional credential_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconFips201Nist80073PivCacAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise FIPS 201-3 & NIST SP 800-73 PIV/CAC Smart-Card Hardware Credential Lifecycle & PKI-Bridge Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-gdpr-ccpa-cpra-privacy-audit": {
       "get": {
         "description": "Audits k_govcon_gdpr_ccpa_cpra_privacy_audits records from the caller organization for EU GDPR (Regulation 2016/679) and US state privacy (CCPA/CPRA) data-subject rights and cross-border transfers across enterprise and GovCon privacy programs: PRV-01 DSAR / consumer rights fulfillment SLA not met, intake not identity-verified, overdue DSAR backlog, or longest DSAR response above 30 days (GDPR Art. 12) / 45 days (CPRA section 1798.130); PRV-02 DPA, sub-processor register or cross-border transfer guardrails (GDPR Art. 28/46 SCCs, EU-US DPF, TIA) not current; PRV-03 72-hour supervisory breach notification playbook not active (GDPR Art. 33/34); PRV-04 Art. 30 RoPA not current or Art. 35 DPIA / CPRA risk assessment not signed off; PRV-05 retention schedule not enforced or right-to-erasure deletions not verified as propagated to backups and processors (GDPR Art. 17, CPRA section 1798.105); or PRV-06 Global Privacy Control opt-out, cookie consent or sensitive-PI limits not enforced (CPRA section 1798.121, ePrivacy) are non-compliant; last 72-hour breach-notice drill missing or older than 365 days, last annual privacy program review missing or older than 365 days, or a jurisdiction scope outside eu_gdpr/us_ccpa_cpra/dual_eu_us/uk_gdpr/global_multinational is at risk. Read-only; returns empty zeros when the table is absent. Optional jurisdiction_scope (eu_gdpr, us_ccpa_cpra, dual_eu_us, uk_gdpr, global_multinational) and status (compliant, at_risk, non_compliant) filters.",
@@ -165557,6 +165625,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-57 & KMIP 2.1 Enterprise Cryptographic Key-Management, HSM Quorum & Dual-Control Escrow Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist80081-dnssec-resilience-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80081_dnssec_resilience_audits records from the caller organization for NIST SP 800-81-2 and CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience across external_authoritative_anycast_zone, enterprise_recursive_rpz_resolver, internal_split_horizon_ad_dns, federal_dotgov_signed_zone and doh_dot_encrypted_resolver_edge DNS tiers: DNSSEC ECDSA P-256 / RSA-SHA256 zone signing with parent DS chain published and NSEC3 opt-out hardened not enforced (NIST SP 800-81-2 / CISA BOD 18-01), recursive resolver strict DNSSEC signature checks (SERVFAIL on bogus) and QNAME minimization not enforced (NIST SP 800-81-2), response policy zones (RPZ) protective DNS sinkholing and restricted TSIG-signed AXFR/IXFR zone transfers not enforced (NIST SP 800-81-2), or multi-provider anycast authoritative DNS resilience, registrar-lock / registry-lock and DoT/DoH encrypted transport not enforced (NIST SP 800-81-2) are non-compliant; last automated DNSSEC RRSIG expiry, DS-record chain and zone-transfer ACL sweep missing or older than 30 days, last KSK/ZSK rollover ceremony and secondary-DNS failover drill missing or older than 90 days, or a DNS tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional dns_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist80081DnssecResilienceAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-81-2 & CISA BOD 18-01 DNSSEC, RPZ & Authoritative DNS Resilience Auditor",
         "tags": [
           "Contracts"
         ]
@@ -227733,6 +227869,111 @@
         ]
       }
     },
+    "/api/v1/network/fw-crowdstrike-sentinelone-carbonblack-edr/audit": {
+      "post": {
+        "operationId": "auditFwCrowdstrikeSentineloneCarbonblackEdr",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Platform vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit CrowdStrike SentinelOne Carbon Black EDR-XDR Egress FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-cyberark-delinea-beyondtrust-pam-vault/audit": {
       "post": {
         "operationId": "auditFwCyberarkDelineaBeyondtrustPamVault",
@@ -228196,6 +228437,111 @@
           }
         ],
         "summary": "Audit FUXA OpenSCADA Web-HMI Modbus OT FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-gigamon-ixia-netscout-npb-tap/audit": {
+      "post": {
+        "operationId": "auditFwGigamonIxiaNetscoutNpbTap",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Platform vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Gigamon Ixia NetScout NPB TAP-Fabric FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -232633,6 +232979,232 @@
           }
         ],
         "summary": "Audit Live PeeringDB Network ASN Policy and IRR AS-SET FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-peeringdb-org-entity/audit": {
+      "post": {
+        "operationId": "auditFwPeeringdbOrgEntity",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "city": {
+                      "description": "Organization headquarters city",
+                      "type": "string"
+                    },
+                    "country": {
+                      "description": "ISO-3166 country code",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "https_website": {
+                      "description": "Organization website uses HTTPS",
+                      "type": "boolean"
+                    },
+                    "org_id": {
+                      "description": "PeeringDB organization identifier",
+                      "type": "integer"
+                    },
+                    "org_name": {
+                      "description": "Registered PeeringDB organization name",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "source_mode": {
+                      "description": "Live API or offline payload",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "PeeringDB record status",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Live PeeringDB Organization Entity FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-proofpoint-mimecast-barracuda-seg/audit": {
+      "post": {
+        "operationId": "auditFwProofpointMimecastBarracudaSeg",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Platform vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Proofpoint Mimecast Barracuda SEG SMTP-TLS FW Posture",
         "tags": [
           "Firewall"
         ]

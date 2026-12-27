@@ -2526,3 +2526,139 @@ def audit_fedora_epel_server_fleet_lifecycle(
         "grade": grade,
         "findings": findings,
     }
+
+
+_ARCH_PKG_RE = r"^[a-z0-9][a-z0-9@._+-]{0,127}$"
+_ARCH_API_MAX_BYTES = 512 * 1024  # 512 KiB bounded read
+
+
+def _parse_arch_ver(ver: str) -> tuple[int, int, int]:
+    """Parse an Arch Linux pkgver (e.g. '4.1.1-1' or '1:2.3.4-2') into (major, minor, patch)."""
+    import re as _re
+    cleaned = str(ver or "").strip()
+    if ":" in cleaned:
+        cleaned = cleaned.split(":", 1)[1]
+    cleaned = cleaned.split("-")[0]
+    nums = [int(x) for x in _re.findall(r"\d+", cleaned)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_archlinux_package_metadata(
+    package_name: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Arch Linux Package Search v2 metadata (zero-key, SSRF-locked, 512 KiB)."""
+    import json as _json
+    import re as _re
+
+    pkg = str(package_name or "").strip().lower()
+    if not pkg or ".." in pkg or not _re.match(_ARCH_PKG_RE, pkg):
+        raise ValueError(f"Invalid Arch Linux package name: {package_name!r}")
+    url = f"https://archlinux.org/packages/search/json/?name={pkg}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-ArchPkgAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _ARCH_API_MAX_BYTES + 1]
+        if len(body) > _ARCH_API_MAX_BYTES:
+            raise ValueError("Arch Linux package API response exceeded 512 KiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list) or not results:
+        raise ValueError(f"No Arch Linux package found for {pkg!r}")
+    entry = next((e for e in results if isinstance(e, dict) and e.get("repo") in ("core", "extra")), results[0])
+    pkgver = str(entry.get("pkgver") or "")
+    pkgrel = str(entry.get("pkgrel") or "")
+    latest_full = f"{pkgver}-{pkgrel}" if pkgrel else pkgver
+    return {
+        "package": str(entry.get("pkgname") or pkg),
+        "repo": str(entry.get("repo") or ""),
+        "arch": str(entry.get("arch") or ""),
+        "pkgver": pkgver,
+        "latest_version": latest_full,
+        "flag_date": str(entry.get("flag_date") or ""),
+        "last_update": str(entry.get("last_update") or ""),
+        "source_url": url,
+    }
+
+
+def audit_archlinux_server_packages_drift(
+    packages: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit Arch Linux servers & containers for upstream out-of-date flags and package version drift."""
+    _fetch = fetcher or fetch_archlinux_package_metadata
+    cache: dict[str, dict] = {}
+    findings: list[dict] = []
+
+    for item in packages or []:
+        host = str(item.get("host") or "unknown-arch-host")
+        pkg = str(item.get("package") or "").strip().lower()
+        ver = str(item.get("version") or "").strip()
+        if not pkg or not ver:
+            continue
+        if pkg not in cache:
+            cache[pkg] = _fetch(pkg)
+        meta = cache[pkg]
+        latest = str(meta.get("pkgver") or meta.get("latest_version") or "")
+        if meta.get("flag_date"):
+            findings.append({
+                "severity": "high",
+                "type": "archlinux_package_flagged_out_of_date",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_version": latest,
+                "flag_date": str(meta.get("flag_date") or ""),
+            })
+        if not latest:
+            continue
+        iv = _parse_arch_ver(ver)
+        lv = _parse_arch_ver(latest)
+        if iv[0] < lv[0]:
+            findings.append({
+                "severity": "critical",
+                "type": "major_archlinux_package_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+        elif iv < lv:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_archlinux_package_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.archlinux_pkg_drift.v1",
+        "packages_audited": len(packages or []),
+        "packages_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

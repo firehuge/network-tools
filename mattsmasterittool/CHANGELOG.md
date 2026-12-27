@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [33.4.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon DNSSEC, RPZ and authoritative DNS resilience auditor:**
+  - Added the NIST SP 800-81-2 and CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon PIV/CAC smart-card credential lifecycle auditor:**
+  - Added the FIPS 201-3 and NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Arch Linux package drift auditing:**
+  - Added live, keyless official Arch Linux Package Search v2 auditing of Arch Linux servers and containers, flagging upstream out-of-date packages and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV214A-FWV214D: live PeeringDB organization entity, CrowdStrike Falcon / SentinelOne / Carbon Black EDR-XDR agent egress, Proofpoint / Mimecast / Barracuda secure email gateway, and Gigamon / Keysight Ixia / NetScout network packet broker TAP-fabric firewall auditors.
+
 ## [33.3.0-beta.1] - 2026-12-27
 
 ### Highlights
