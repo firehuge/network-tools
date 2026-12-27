@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 28.8.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon HIPAA, prohibited-technology and labor-compliance auditors:**
+  - Added the HIPAA Security Rule (45 CFR 164.308 to 164.316), HITECH breach notification and business associate agreement and PHI controls auditor.
+  - Added the FAR 52.204-25 (Section 889), 52.204-27 (TikTok), 52.204-30 (FASCSA) and 52.204-23 (Kaspersky) prohibited-technology representation and flowdown auditor.
+  - Added the Service Contract Act (FAR Subpart 22.10), Davis-Bacon (FAR Subpart 22.4, WH-347 certified payroll) and OFCCP/VEVRAA labor-compliance auditor.
+- **Server SBOM drift checks for four more ecosystems:**
+  - Extended the live zero-key SBOM registry drift check to the Go module proxy, crates.io, HashiCorp Checkpoint and the Kubernetes stable release feed.
+- **Firewall suites FWV171A-D:**
+  - Added the live zero-key RIPE Stat BGP looking glass and multi-vantage route consistency auditor, plus Apollo Router, ConnectRPC and gRPC-Web GraphQL federation gateway, StarRocks, Apache Doris and DuckDB-Flight lakehouse query engine, and Firezone, Netmaker and wg-easy WireGuard mesh controller firewall auditors.
+  - Registered 1,036 modules.
+
 ## 28.7.0-beta.1 (2026-12-27)
 
 ### Highlights

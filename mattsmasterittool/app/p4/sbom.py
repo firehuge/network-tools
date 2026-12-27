@@ -886,7 +886,16 @@ CREATE TABLE IF NOT EXISTS sbom_registry_drift (
 CREATE INDEX IF NOT EXISTS idx_sbom_drift_org ON sbom_registry_drift(org_id, status);
 """
 
-_DRIFT_ALLOWED_HOSTS = frozenset({"pypi.org", "registry.npmjs.org"})
+_DRIFT_ALLOWED_HOSTS = frozenset({
+    "pypi.org",
+    "registry.npmjs.org",
+    "proxy.golang.org",
+    "crates.io",
+    "checkpoint-api.hashicorp.com",
+    "dl.k8s.io",
+})
+_DRIFT_ECOSYSTEMS = frozenset({"pypi", "npm", "golang", "cargo", "hashicorp", "kubernetes"})
+_HASHICORP_PRODUCTS = frozenset({"terraform", "vault", "consul", "nomad", "packer", "boundary", "vagrant"})
 _DRIFT_MAX_BYTES = 2 * 1024 * 1024
 
 
@@ -896,33 +905,48 @@ def ensure_drift_schema() -> None:
         c.executescript(_DRIFT_SCHEMA)
 
 
+def _encode_go_module_path(mod: str) -> str:
+    return "".join(f"!{ch.lower()}" if "A" <= ch <= "Z" else ch for ch in mod)
+
+
 def fetch_registry_latest(ecosystem: str, pkg_name: str, *, base_url: str = "", timeout: int = 10) -> dict:
-    """Fetch latest version and license metadata for a PyPI or npm package over allow-listed HTTPS."""
+    """Fetch latest version and license metadata across PyPI, npm, Go proxy, crates.io, HashiCorp, or Kubernetes over allow-listed HTTPS."""
     import re
     import urllib.parse
     import httpx
 
     eco = (ecosystem or "").strip().lower()
     pkg = (pkg_name or "").strip()
-    if eco not in ("pypi", "npm"):
-        raise ValueError("ecosystem must be 'pypi' or 'npm'")
+    if eco not in _DRIFT_ECOSYSTEMS:
+        raise ValueError("ecosystem must be one of: pypi, npm, golang, cargo, hashicorp, kubernetes")
     if not re.fullmatch(r"[@A-Za-z0-9._/-]{1,120}", pkg) or ".." in pkg:
         raise ValueError("invalid package name")
 
     if eco == "pypi":
         url = (base_url or "https://pypi.org").rstrip("/") + f"/pypi/{urllib.parse.quote(pkg, safe='')}/json"
-    else:
+    elif eco == "npm":
         url = (base_url or "https://registry.npmjs.org").rstrip("/") + f"/{urllib.parse.quote(pkg, safe='@/')}/latest"
+    elif eco == "golang":
+        url = (base_url or "https://proxy.golang.org").rstrip("/") + f"/{urllib.parse.quote(_encode_go_module_path(pkg), safe='/!')}/@latest"
+    elif eco == "cargo":
+        url = (base_url or "https://crates.io").rstrip("/") + f"/api/v1/crates/{urllib.parse.quote(pkg, safe='')}"
+    elif eco == "hashicorp":
+        prod = pkg.lower()
+        if prod not in _HASHICORP_PRODUCTS:
+            raise ValueError("unsupported HashiCorp product")
+        url = (base_url or "https://checkpoint-api.hashicorp.com").rstrip("/") + f"/v1/check/{prod}"
+    else:
+        url = (base_url or "https://dl.k8s.io").rstrip("/") + "/release/stable.txt"
 
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _DRIFT_ALLOWED_HOSTS:
-        raise ValueError("Registry URL must be on https://pypi.org or https://registry.npmjs.org")
+        raise ValueError("Registry URL host is not allow-listed")
 
     with httpx.Client(timeout=timeout, follow_redirects=False) as client:
         with client.stream(
             "GET",
             url,
-            headers={"Accept": "application/json", "User-Agent": "MMIT-SBOM-Drift/1.0"},
+            headers={"Accept": "application/json, text/plain", "User-Agent": "MMIT-SBOM-Drift/1.0"},
         ) as resp:
             resp.raise_for_status()
             buf = bytearray()
@@ -930,15 +954,28 @@ def fetch_registry_latest(ecosystem: str, pkg_name: str, *, base_url: str = "", 
                 buf.extend(chunk)
                 if len(buf) > _DRIFT_MAX_BYTES:
                     raise ValueError("Registry response exceeded 2 MiB safety limit")
-            payload = json.loads(buf.decode("utf-8", errors="replace"))
+            text_body = buf.decode("utf-8", errors="replace").strip()
 
+    if eco == "kubernetes":
+        return {"latest_version": text_body.splitlines()[0].strip() if text_body else "", "license": "Apache-2.0"}
+    payload = json.loads(text_body)
     if eco == "pypi":
         info = payload.get("info") or {}
         lic = str(info.get("license_expression") or info.get("license") or "")[:80].splitlines()[0] if (info.get("license_expression") or info.get("license")) else ""
         return {"latest_version": str(info.get("version") or ""), "license": lic}
-    lic_raw = payload.get("license")
-    lic = lic_raw.get("type", "") if isinstance(lic_raw, dict) else str(lic_raw or "")
-    return {"latest_version": str(payload.get("version") or ""), "license": lic[:80]}
+    if eco == "npm":
+        lic_raw = payload.get("license")
+        lic = lic_raw.get("type", "") if isinstance(lic_raw, dict) else str(lic_raw or "")
+        return {"latest_version": str(payload.get("version") or ""), "license": lic[:80]}
+    if eco == "golang":
+        return {"latest_version": str(payload.get("Version") or ""), "license": ""}
+    if eco == "cargo":
+        crate = payload.get("crate") or {}
+        ver = str(crate.get("newest_version") or crate.get("max_stable_version") or crate.get("max_version") or "")
+        versions = payload.get("versions") or []
+        lic = str((versions[0] or {}).get("license") or "") if versions and isinstance(versions[0], dict) else ""
+        return {"latest_version": ver, "license": lic[:80]}
+    return {"latest_version": str(payload.get("current_version") or ""), "license": "BSL-1.1"}
 
 
 def check_registry_drift(

@@ -161822,6 +161822,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-hipaa-baa-phi-controls-audit": {
+      "get": {
+        "description": "Audits k_govcon_hipaa_baa_phi_controls records from the caller organization for HIPAA Security Rule and HITECH breach notification controls: business associate agreement not executed for a business associate or subcontractor business associate, PHI not encrypted with AES-256 at rest, PHI not protected with TLS 1.2 or higher in transit, open PHI breaches whose HHS notification is past the 60-day limit, security risk analysis missing or older than 365 days, audit log retention under 6 years, and open PHI breaches notified to HHS within 60 days (45 CFR 164.308, 45 CFR 164.312, 45 CFR 164.316, 45 CFR 164.404 to 164.408). Read-only; returns empty zeros when the table is absent. Optional entity_role (health_entity, business_associate, subcontractor_ba, health_clearinghouse) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconHipaaBaaPhiControlsAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon HIPAA Security Rule (45 CFR 164.308-164.316), HITECH Breach Notification (45 CFR 164.404-164.408), BAA Execution & PHI Access/Encryption Controls Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-itar-ear-export-control-audit": {
       "get": {
         "description": "Audits k_govcon_itar_ear_export_programs rows from the caller's organization for export control readiness: DDTC registration lapsed or expiring within 45 days, Technology Control Plan missing or not reviewed within 12 months, foreign persons with technical-data access lacking a DDTC or BIS license or exemption (deemed export), TAA / MLA or BIS export license expired or expiring within 60 days, missing ITAR Part 130 political contribution or fee disclosure, and open Voluntary Self-Disclosures (22 CFR Parts 120-130, 22 CFR 127.12, 15 CFR Parts 730-774, 15 CFR 734.13, 15 CFR 764.5). Optional control_regime (itar, ear, dual_itar_ear) and status (compliant, at_risk, non_compliant) filters.",
@@ -162230,6 +162298,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-sca-davis-bacon-ofccp-labor-audit": {
+      "get": {
+        "description": "Audits k_govcon_sca_dba_ofccp_labor_audits records from the caller organization for SCA, Davis-Bacon and OFCCP / VEVRAA labor compliance: health and welfare fringe benefit rate not met, underpaid workers, back-wages exposure, Davis-Bacon weekly WH-347 certified payroll not current (FAR 22.4 / 29 CFR 5.5), DOL wage determination revision not current (FAR 22.10), OFCCP affirmative action program certification missing or older than 365 days (41 CFR 60-2), and VETS-4212 annual report not filed for the current year (41 CFR 61-300). Read-only; returns empty zeros when the table is absent. Optional labor_statute (sca, davis_bacon, sca_and_ofccp, ofccp_only) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconScaDavisBaconOfccpLaborAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon Service Contract Act (FAR Subpart 22.10 / SCA Wage Determination), Davis-Bacon (FAR Subpart 22.4 / WH-347 Certified Payroll) & EEO/VEVRAA/OFCCP Labor-Compliance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-sca-dba-prevailing-wage-audit": {
       "get": {
         "description": "Audits k_govcon_prevailing_wage_contracts rows from the caller's organization for prevailing-wage base-rate underpayment, health and welfare fringe-benefit shortfall, outdated wage determination revisions, overdue WH-347 certified payroll filings, missing DOL jobsite posters, missing subcontractor labor-standards flow-down and open DOL Wage and Hour Division findings with estimated back wages (Service Contract Act FAR 52.222-41, Davis-Bacon Act FAR 52.222-6, 29 CFR Part 4, 29 CFR Parts 1, 3 and 5). Optional statute (SCA, DBA, DUAL) and status (compliant, at_risk, non_compliant) filters.",
@@ -162361,6 +162497,74 @@
           }
         ],
         "summary": "Enterprise GovCon Service Contract Act (SCA / FAR 52.222-41 / 29 CFR Part 4) & Davis-Bacon Act (DBA / FAR 52.222-6) Wage Determination, Health & Welfare (H&W) Fringe Benefit, SF 1444 Conformance, WH-347 Certified Payroll & FAR 52.222-43 Price-Adjustment Compliance auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-sec889-fascsa-prohibited-tech-audit": {
+      "get": {
+        "description": "Audits k_govcon_sec889_fascsa_prohibited_tech_attestations records from the caller organization for prohibited-technology representations and flowdowns: Section 889 Part A not met (FAR 52.204-25(b)(1)), Section 889 Part B not met (FAR 52.204-25(b)(2)), FASCSA order hits or suppliers not screened against FASCSA orders (FAR 52.204-30), ByteDance / TikTok prohibition not met (FAR 52.204-27), Kaspersky prohibition not met (FAR 52.204-23), SAM annual representation missing or older than 365 days, and non-prime suppliers without a signed subcontract flowdown clause. Read-only; returns empty zeros when the table is absent. Optional supplier_tier (prime, tier1_sub, tier2_sub, oem_vendor, saas_provider) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconSec889FascsaProhibitedTechAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon FAR 52.204-25 (Section 889), 52.204-27 (ByteDance/TikTok), 52.204-30 (FASCSA Orders) & 52.204-23 (Kaspersky) Supply-Chain Prohibited-Tech Representation & Flowdown Auditor",
         "tags": [
           "Contracts"
         ]
@@ -191617,6 +191821,127 @@
         ]
       }
     },
+    "/api/v1/network/apollo-router4000-connectrpc-graphql-fed-fw-sec/audit": {
+      "post": {
+        "operationId": "auditApolloRouter4000ConnectrpcGraphqlFedFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "admin_port_exposed": {
+                      "description": "Whether admin/control port is exposed beyond management allowlist",
+                      "type": "boolean"
+                    },
+                    "backend_isolated": {
+                      "description": "Whether subgraphs, backend storage, or peer subnets are segmented",
+                      "type": "boolean"
+                    },
+                    "cluster": {
+                      "description": "Target service cluster or controller FQDN",
+                      "type": "string"
+                    },
+                    "engine": {
+                      "description": "Gateway, lakehouse, or WireGuard mesh engine audited",
+                      "type": "string"
+                    },
+                    "finding": {
+                      "description": "Concise technical finding and firewall remediation guidance",
+                      "type": "string"
+                    },
+                    "interbroker_mtls": {
+                      "description": "Whether mTLS is enforced across internal control/data planes",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or VIP endpoint address",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed firewall risk score from 0 (hardened) to 100 (critical)",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Normalized severity bucket (PASS, LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    },
+                    "strong_auth_enforced": {
+                      "description": "Whether strong OIDC/JWT/certificate authentication is mandatory",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Apollo Router 4000 / ConnectRPC / gRPC-Web GraphQL Federation API Gateway Firewall Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/appid-l7-identity-firewall/audit": {
       "post": {
         "description": "Audits PAN-OS App-ID/User-ID, FortiGate App-Control/FSSO, and Cisco FTD AVC/ISE SGT for elimination of port-only application-any rules, User-ID/SGT binding, application-default enforcement, Tor/RMM blocking, TLS decryption, and SIEM logging.",
@@ -218347,6 +218672,127 @@
         ]
       }
     },
+    "/api/v1/network/firezone-netmaker-wgeasy51821-mesh-ctrl-fw-sec/audit": {
+      "post": {
+        "operationId": "auditFirezoneNetmakerWgeasy51821MeshCtrlFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "admin_port_exposed": {
+                      "description": "Whether admin/control port is exposed beyond management allowlist",
+                      "type": "boolean"
+                    },
+                    "backend_isolated": {
+                      "description": "Whether subgraphs, backend storage, or peer subnets are segmented",
+                      "type": "boolean"
+                    },
+                    "cluster": {
+                      "description": "Target service cluster or controller FQDN",
+                      "type": "string"
+                    },
+                    "engine": {
+                      "description": "Gateway, lakehouse, or WireGuard mesh engine audited",
+                      "type": "string"
+                    },
+                    "finding": {
+                      "description": "Concise technical finding and firewall remediation guidance",
+                      "type": "string"
+                    },
+                    "interbroker_mtls": {
+                      "description": "Whether mTLS is enforced across internal control/data planes",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or VIP endpoint address",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed firewall risk score from 0 (hardened) to 100 (critical)",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Normalized severity bucket (PASS, LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    },
+                    "strong_auth_enforced": {
+                      "description": "Whether strong OIDC/JWT/certificate authentication is mandatory",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Firezone / Netmaker / wg-easy 51821 WireGuard Mesh Controller Firewall Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/flink6123-debezium8083-schemareg8081-fw-sec/audit": {
       "post": {
         "operationId": "auditFlink6123Debezium8083Schemareg8081FwSec",
@@ -245018,6 +245464,123 @@
           }
         ],
         "summary": "Audit Live RIPE Stat Announced Prefixes & BGP Route-Leak/Hijack Visibility Firewall Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/live-ripe-looking-glass-bgp-consistency-fw-sec/audit": {
+      "post": {
+        "operationId": "auditLiveRipeLookingGlassBgpConsistencyFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "as_path_max_len": {
+                      "description": "Maximum observed AS-path length across vantage points",
+                      "type": "integer"
+                    },
+                    "distinct_origins": {
+                      "description": "Number of distinct originating ASNs seen across collectors",
+                      "type": "integer"
+                    },
+                    "finding": {
+                      "description": "Concise technical finding and BGP firewall remediation summary",
+                      "type": "string"
+                    },
+                    "live_http_status": {
+                      "description": "HTTP status code from live RIPE Stat Looking Glass lookup (0 when offline)",
+                      "type": "integer"
+                    },
+                    "moas_authorized": {
+                      "description": "Whether Multi-Origin AS (MOAS) is explicitly authorized in policy",
+                      "type": "boolean"
+                    },
+                    "prefix": {
+                      "description": "IPv4 or IPv6 CIDR prefix audited",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed multi-vantage BGP route risk score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "rrc_count": {
+                      "description": "Number of global RIPE RIS Route Collectors observing the prefix",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Normalized severity bucket (PASS, LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Live RIPE Stat BGP Looking Glass & Multi-Vantage Route Consistency Firewall Posture",
         "tags": [
           "Firewall"
         ]
@@ -280847,6 +281410,127 @@
           }
         ],
         "summary": "Audit SSL-VPN/remote-access gateways for FIDO2/WebAuthn + device-cert auth, disabled legacy web-bookmark portals, CISA KEV 24h SLA & SIEM alerts",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/starrocks9030-doris-duckdb-flight-lakehouse-fw-sec/audit": {
+      "post": {
+        "operationId": "auditStarrocks9030DorisDuckdbFlightLakehouseFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "admin_port_exposed": {
+                      "description": "Whether admin/control port is exposed beyond management allowlist",
+                      "type": "boolean"
+                    },
+                    "backend_isolated": {
+                      "description": "Whether subgraphs, backend storage, or peer subnets are segmented",
+                      "type": "boolean"
+                    },
+                    "cluster": {
+                      "description": "Target service cluster or controller FQDN",
+                      "type": "string"
+                    },
+                    "engine": {
+                      "description": "Gateway, lakehouse, or WireGuard mesh engine audited",
+                      "type": "string"
+                    },
+                    "finding": {
+                      "description": "Concise technical finding and firewall remediation guidance",
+                      "type": "string"
+                    },
+                    "interbroker_mtls": {
+                      "description": "Whether mTLS is enforced across internal control/data planes",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or VIP endpoint address",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed firewall risk score from 0 (hardened) to 100 (critical)",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Normalized severity bucket (PASS, LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    },
+                    "strong_auth_enforced": {
+                      "description": "Whether strong OIDC/JWT/certificate authentication is mandatory",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit StarRocks 9030 / Apache Doris / DuckDB-Flight Lakehouse Query Engine Firewall Posture",
         "tags": [
           "Firewall"
         ]

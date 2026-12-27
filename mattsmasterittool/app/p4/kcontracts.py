@@ -668,6 +668,9 @@ def migrate():
         ensure_govcon_sec508_vpat_acrs_table()
         ensure_govcon_sox404_asc606_controls_table()
         ensure_govcon_ofac_fcpa_cfius_screenings_table()
+        ensure_govcon_hipaa_baa_phi_controls_table()
+        ensure_govcon_sec889_fascsa_prohibited_tech_table()
+        ensure_govcon_sca_dba_ofccp_labor_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -60019,3 +60022,724 @@ def api_contracts_govcon_ofac_fcpa_cfius_screening_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_ofac_fcpa_cfius_screening_audit(
         org_id=org_id, entity_role=p.get("entity_role") or "", status=p.get("status") or ""))
+
+
+# ---------------- v28.00 GovCon HIPAA Security Rule, HITECH Breach Notification, BAA Execution and PHI Controls auditor ----------------
+GOVCON_HIPAA_BAA_PHI_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_hipaa_baa_phi_controls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    control_key TEXT NOT NULL,
+    contract_id INTEGER,
+    program_name TEXT NOT NULL,
+    entity_role TEXT NOT NULL,
+    baa_executed INTEGER DEFAULT 0,
+    baa_signed_date TEXT,
+    phi_at_rest_aes256 INTEGER DEFAULT 0,
+    phi_in_transit_tls12_plus INTEGER DEFAULT 0,
+    sra_last_completed_date TEXT,
+    audit_log_retention_years INTEGER DEFAULT 0,
+    open_phi_breaches INTEGER DEFAULT 0,
+    breach_hhs_notified_within_60d INTEGER DEFAULT 1,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_hipaa_baa_phi_controls_org_key
+    ON k_govcon_hipaa_baa_phi_controls (org_id, control_key);
+"""
+
+
+GOVCON_HIPAA_ENTITY_ROLES = ("health_entity", "business_associate", "subcontractor_ba", "health_clearinghouse")
+
+
+GOVCON_HIPAA_BAA_REQUIRED_ROLES = ("business_associate", "subcontractor_ba")
+
+
+GOVCON_HIPAA_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_HIPAA_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_HIPAA_SRA_MAX_AGE_DAYS = 365
+
+
+GOVCON_HIPAA_MIN_RETENTION_YEARS = 6
+
+
+GOVCON_HIPAA_CLAUSE_REFS = [
+    "45 CFR 164.308", "45 CFR 164.312", "45 CFR 164.316", "45 CFR 164.404", "45 CFR 164.406", "45 CFR 164.408",
+]
+
+
+def ensure_govcon_hipaa_baa_phi_controls_table() -> None:
+    """Create k_govcon_hipaa_baa_phi_controls if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_HIPAA_BAA_PHI_SCHEMA)
+    except Exception:
+        pass
+
+
+def _hipaa_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_").replace(".", "_")
+
+
+def build_govcon_hipaa_baa_phi_controls_audit(org_id=None, entity_role: str = "", status: str = "") -> dict:
+    """Audit GovCon HIPAA Security Rule, HITECH breach notification, BAA execution and PHI access and encryption controls.
+
+    Non-compliant: business associate agreement not executed for a business associate or subcontractor business
+    associate, PHI not encrypted with AES-256 at rest, PHI not protected with TLS 1.2 or higher in transit, or open PHI
+    breaches whose HHS notification is past the 60-day limit. At risk: security risk analysis missing or more than 365
+    days old, audit log retention under 6 years, or open PHI breaches notified to HHS within 60 days
+    (45 CFR 164.308, 164.312, 164.316, 164.404 to 164.408). Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    role_filter = _hipaa_norm(entity_role)
+    if role_filter not in GOVCON_HIPAA_ENTITY_ROLES:
+        role_filter = ""
+    status_filter = _hipaa_norm(status)
+    if status_filter not in GOVCON_HIPAA_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, control_key, contract_id, program_name, entity_role, baa_executed, baa_signed_date, "
+            "phi_at_rest_aes256, phi_in_transit_tls12_plus, sra_last_completed_date, audit_log_retention_years, "
+            "open_phi_breaches, breach_hhs_notified_within_60d, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_hipaa_baa_phi_controls WHERE org_id = ? ORDER BY control_key, id",
+            (org_filter,),
+        )
+
+    programs: list[dict] = []
+    for r in rows:
+        key = str(r.get("control_key") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        role = _hipaa_norm(r.get("entity_role"))
+        baa_done = 1 if _ci_int(r.get("baa_executed"), 0) else 0
+        rest_ok = 1 if _ci_int(r.get("phi_at_rest_aes256"), 0) else 0
+        transit_ok = 1 if _ci_int(r.get("phi_in_transit_tls12_plus"), 0) else 0
+        retention = max(0, _ci_int(r.get("audit_log_retention_years"), 0))
+        breaches = max(0, _ci_int(r.get("open_phi_breaches"), 0))
+        notified = 1 if _ci_int(r.get("breach_hhs_notified_within_60d"), 1) else 0
+        value = _lof_float(r.get("contract_value_usd"))
+
+        sra = _lof_date(r.get("sra_last_completed_date"))
+        sra_age = (today - sra).days if sra is not None else None
+        sra_stale = bool(sra is None or sra_age > GOVCON_HIPAA_SRA_MAX_AGE_DAYS)
+
+        flags = {
+            "missing_baa": bool(role in GOVCON_HIPAA_BAA_REQUIRED_ROLES and baa_done == 0),
+            "phi_at_rest_unencrypted": bool(rest_ok == 0),
+            "phi_in_transit_unencrypted": bool(transit_ok == 0),
+            "overdue_breach_notification": bool(breaches > 0 and notified == 0),
+            "sra_stale": sra_stale,
+            "short_retention": bool(retention < GOVCON_HIPAA_MIN_RETENTION_YEARS),
+            "open_breach_notified_within_60d": bool(breaches > 0 and notified == 1),
+        }
+        flags["unencrypted_phi"] = bool(flags["phi_at_rest_unencrypted"] or flags["phi_in_transit_unencrypted"])
+        nc_keys = ("missing_baa", "phi_at_rest_unencrypted", "phi_in_transit_unencrypted", "overdue_breach_notification")
+        ar_keys = ("sra_stale", "short_retention", "open_breach_notified_within_60d")
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "control_key": key, "program_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["missing_baa"]:
+            add("missing_baa", "high",
+                f"{label}: {role} handles PHI without an executed business associate agreement",
+                "45 CFR 164.308")
+        if flags["phi_at_rest_unencrypted"]:
+            add("phi_at_rest_unencrypted", "high",
+                f"{label}: PHI at rest is not encrypted with AES-256",
+                "45 CFR 164.312")
+        if flags["phi_in_transit_unencrypted"]:
+            add("phi_in_transit_unencrypted", "high",
+                f"{label}: PHI in transit is not protected with TLS 1.2 or higher",
+                "45 CFR 164.312")
+        if flags["overdue_breach_notification"]:
+            add("overdue_breach_notification", "high",
+                f"{label}: {breaches} open PHI breach(es) without HHS breach notification within 60 days",
+                "45 CFR 164.408")
+        if flags["sra_stale"]:
+            detail = "has no recorded date" if sra_age is None else f"is {sra_age} days old"
+            add("sra_stale", "medium",
+                f"{label}: security risk analysis {detail} (refresh limit 365 days)",
+                "45 CFR 164.308")
+        if flags["short_retention"]:
+            add("short_retention", "medium",
+                f"{label}: audit log and policy documentation retention of {retention} year(s) is under 6 years",
+                "45 CFR 164.316")
+        if flags["open_breach_notified_within_60d"]:
+            add("open_breach_notified_within_60d", "medium",
+                f"{label}: {breaches} open PHI breach(es) notified to HHS within 60 days; remediation still open",
+                "45 CFR 164.404")
+
+        if any(flags[k] for k in nc_keys):
+            state = "non_compliant"
+        elif any(flags[k] for k in ar_keys):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "control_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_name": name,
+            "entity_role": role,
+            "baa_executed": baa_done,
+            "baa_signed_date": r.get("baa_signed_date"),
+            "phi_at_rest_aes256": rest_ok,
+            "phi_in_transit_tls12_plus": transit_ok,
+            "sra_last_completed_date": r.get("sra_last_completed_date"),
+            "sra_age_days": sra_age,
+            "audit_log_retention_years": retention,
+            "open_phi_breaches": breaches,
+            "breach_hhs_notified_within_60d": notified,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        programs.append(item)
+
+    if role_filter:
+        programs = [x for x in programs if x["entity_role"] == role_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    programs.sort(key=lambda x: (GOVCON_HIPAA_SEVERITY_ORDER[x["status"]], x["control_key"], x["id"]))
+
+    findings = [f for x in programs for f in x["findings"]]
+    n = len(programs)
+    compliant_n = sum(1 for x in programs if x["status"] == "compliant")
+    summary = {
+        "total_programs": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in programs if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in programs if x["status"] == "non_compliant"),
+        "missing_baa_count": sum(1 for x in programs if x["missing_baa"]),
+        "unencrypted_phi_count": sum(1 for x in programs if x["unencrypted_phi"]),
+        "stale_sra_count": sum(1 for x in programs if x["sra_stale"]),
+        "short_retention_count": sum(1 for x in programs if x["short_retention"]),
+        "open_phi_breaches_total": sum(x["open_phi_breaches"] for x in programs),
+        "overdue_breach_notifications": sum(1 for x in programs if x["overdue_breach_notification"]),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in programs), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in programs if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"entity_role": role_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "programs": programs,
+        "findings": findings,
+        "clause_refs": list(GOVCON_HIPAA_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-hipaa-baa-phi-controls-audit")
+def api_contracts_govcon_hipaa_baa_phi_controls_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_hipaa_baa_phi_controls_audit(
+        org_id=org_id, entity_role=p.get("entity_role") or "", status=p.get("status") or ""))
+
+
+# ---------------- v28.10 GovCon FAR 52.204-25 (Section 889), 52.204-27 (TikTok), 52.204-30 (FASCSA orders) and 52.204-23 (Kaspersky) prohibited-tech representation and flowdown auditor ----------------
+# NOTE: k_govcon_sec889_fascsa_attestations already belongs to the v25.60 Section 889 / FASCSA supply-chain auditor
+# (different columns, and its tests pin the exact column list), so this auditor keeps its own table.
+GOVCON_FPR_PROHIBITED_TECH_TABLE = "k_govcon_sec889_fascsa_prohibited_tech_attestations"
+
+
+GOVCON_FPR_PROHIBITED_TECH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_sec889_fascsa_prohibited_tech_attestations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    attestation_key TEXT NOT NULL,
+    contract_id INTEGER,
+    vendor_name TEXT NOT NULL,
+    supplier_tier TEXT NOT NULL,
+    sec889_part_a_compliant INTEGER DEFAULT 0,
+    sec889_part_b_compliant INTEGER DEFAULT 0,
+    fascsa_order_screened INTEGER DEFAULT 0,
+    fascsa_hits INTEGER DEFAULT 0,
+    tiktok_52_204_27_compliant INTEGER DEFAULT 0,
+    kaspersky_52_204_23_compliant INTEGER DEFAULT 0,
+    sam_annual_rep_date TEXT,
+    sub_flowdown_clause_signed INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_sec889_fascsa_prohibited_tech_attestations_org_key
+    ON k_govcon_sec889_fascsa_prohibited_tech_attestations (org_id, attestation_key);
+"""
+
+
+GOVCON_FPR_SUPPLIER_TIERS = ("prime", "tier1_sub", "tier2_sub", "oem_vendor", "saas_provider")
+
+
+GOVCON_FPR_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FPR_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FPR_SAM_REP_MAX_AGE_DAYS = 365
+
+
+GOVCON_FPR_CLAUSE_REFS = [
+    "FAR 52.204-23", "FAR 52.204-25(b)(1)", "FAR 52.204-25(b)(2)", "FAR 52.204-27", "FAR 52.204-30",
+]
+
+
+def ensure_govcon_sec889_fascsa_prohibited_tech_table() -> None:
+    """Create k_govcon_sec889_fascsa_prohibited_tech_attestations if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FPR_PROHIBITED_TECH_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fpr_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_").replace(".", "_")
+
+
+def build_govcon_sec889_fascsa_prohibited_tech_audit(org_id=None, supplier_tier: str = "", status: str = "") -> dict:
+    """Audit GovCon supplier representations for prohibited technology and flowdowns.
+
+    Non-compliant: Section 889 Part A not met (prohibited telecom delivered, FAR 52.204-25(b)(1)), Section 889 Part B
+    not met (prohibited telecom used, FAR 52.204-25(b)(2)), one or more FASCSA order hits (FAR 52.204-30), TikTok /
+    ByteDance prohibition not met (FAR 52.204-27), or Kaspersky prohibition not met (FAR 52.204-23). At risk: FASCSA
+    orders not screened, SAM annual representation missing or more than 365 days old, or a non-prime supplier without a
+    signed subcontract flowdown clause. Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _fpr_norm(supplier_tier)
+    if tier_filter not in GOVCON_FPR_SUPPLIER_TIERS:
+        tier_filter = ""
+    status_filter = _fpr_norm(status)
+    if status_filter not in GOVCON_FPR_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, attestation_key, contract_id, vendor_name, supplier_tier, sec889_part_a_compliant, "
+            "sec889_part_b_compliant, fascsa_order_screened, fascsa_hits, tiktok_52_204_27_compliant, "
+            "kaspersky_52_204_23_compliant, sam_annual_rep_date, sub_flowdown_clause_signed, contract_value_usd, "
+            "notes, updated_at "
+            "FROM k_govcon_sec889_fascsa_prohibited_tech_attestations WHERE org_id = ? ORDER BY attestation_key, id",
+            (org_filter,),
+        )
+
+    suppliers: list[dict] = []
+    for r in rows:
+        key = str(r.get("attestation_key") or "").strip()
+        vendor = str(r.get("vendor_name") or "").strip()
+        label = f"{key} ({vendor})".strip()
+        tier = _fpr_norm(r.get("supplier_tier"))
+        part_a = 1 if _ci_int(r.get("sec889_part_a_compliant"), 0) else 0
+        part_b = 1 if _ci_int(r.get("sec889_part_b_compliant"), 0) else 0
+        screened = 1 if _ci_int(r.get("fascsa_order_screened"), 0) else 0
+        hits = max(0, _ci_int(r.get("fascsa_hits"), 0))
+        tiktok_ok = 1 if _ci_int(r.get("tiktok_52_204_27_compliant"), 0) else 0
+        kaspersky_ok = 1 if _ci_int(r.get("kaspersky_52_204_23_compliant"), 0) else 0
+        flowdown = 1 if _ci_int(r.get("sub_flowdown_clause_signed"), 0) else 0
+        value = _lof_float(r.get("contract_value_usd"))
+
+        sam = _lof_date(r.get("sam_annual_rep_date"))
+        sam_age = (today - sam).days if sam is not None else None
+        sam_stale = bool(sam is None or sam_age > GOVCON_FPR_SAM_REP_MAX_AGE_DAYS)
+
+        flags = {
+            "sec889_part_a_violation": bool(part_a == 0),
+            "sec889_part_b_violation": bool(part_b == 0),
+            "fascsa_hit": bool(hits > 0),
+            "tiktok_violation": bool(tiktok_ok == 0),
+            "kaspersky_violation": bool(kaspersky_ok == 0),
+            "fascsa_unscreened": bool(screened == 0),
+            "stale_sam_rep": sam_stale,
+            "missing_flowdown": bool(tier != "prime" and flowdown == 0),
+        }
+        flags["sec889_violation"] = bool(flags["sec889_part_a_violation"] or flags["sec889_part_b_violation"])
+        flags["tiktok_or_kaspersky_violation"] = bool(flags["tiktok_violation"] or flags["kaspersky_violation"])
+        nc_keys = ("sec889_part_a_violation", "sec889_part_b_violation", "fascsa_hit", "tiktok_violation",
+                   "kaspersky_violation")
+        ar_keys = ("fascsa_unscreened", "stale_sam_rep", "missing_flowdown")
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "attestation_key": key, "vendor_name": vendor,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["sec889_part_a_violation"]:
+            add("sec889_part_a_violation", "high",
+                f"{label}: Section 889 Part A representation not met; prohibited telecom may be delivered",
+                "FAR 52.204-25(b)(1)")
+        if flags["sec889_part_b_violation"]:
+            add("sec889_part_b_violation", "high",
+                f"{label}: Section 889 Part B representation not met; prohibited telecom may be used",
+                "FAR 52.204-25(b)(2)")
+        if flags["fascsa_hit"]:
+            add("fascsa_hit", "high",
+                f"{label}: {hits} FASCSA order hit(s) on supplied products or services",
+                "FAR 52.204-30")
+        if flags["tiktok_violation"]:
+            add("tiktok_violation", "high",
+                f"{label}: ByteDance / TikTok prohibition representation not met",
+                "FAR 52.204-27")
+        if flags["kaspersky_violation"]:
+            add("kaspersky_violation", "high",
+                f"{label}: Kaspersky prohibition representation not met",
+                "FAR 52.204-23")
+        if flags["fascsa_unscreened"]:
+            add("fascsa_unscreened", "medium",
+                f"{label}: supplier not screened against FASCSA orders",
+                "FAR 52.204-30")
+        if flags["stale_sam_rep"]:
+            detail = "has no recorded date" if sam_age is None else f"is {sam_age} days old"
+            add("stale_sam_rep", "medium",
+                f"{label}: SAM annual representation {detail} (refresh limit 365 days)",
+                "FAR 52.204-25(b)(1)")
+        if flags["missing_flowdown"]:
+            add("missing_flowdown", "medium",
+                f"{label}: {tier or 'non-prime'} supplier has no signed subcontract flowdown clause",
+                "FAR 52.204-25(b)(2)")
+
+        if any(flags[k] for k in nc_keys):
+            state = "non_compliant"
+        elif any(flags[k] for k in ar_keys):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "attestation_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "vendor_name": vendor,
+            "supplier_tier": tier,
+            "sec889_part_a_compliant": part_a,
+            "sec889_part_b_compliant": part_b,
+            "fascsa_order_screened": screened,
+            "fascsa_hits": hits,
+            "tiktok_52_204_27_compliant": tiktok_ok,
+            "kaspersky_52_204_23_compliant": kaspersky_ok,
+            "sam_annual_rep_date": r.get("sam_annual_rep_date"),
+            "sam_rep_age_days": sam_age,
+            "sub_flowdown_clause_signed": flowdown,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        suppliers.append(item)
+
+    if tier_filter:
+        suppliers = [x for x in suppliers if x["supplier_tier"] == tier_filter]
+    if status_filter:
+        suppliers = [x for x in suppliers if x["status"] == status_filter]
+    suppliers.sort(key=lambda x: (GOVCON_FPR_SEVERITY_ORDER[x["status"]], x["attestation_key"], x["id"]))
+
+    findings = [f for x in suppliers for f in x["findings"]]
+    n = len(suppliers)
+    compliant_n = sum(1 for x in suppliers if x["status"] == "compliant")
+    summary = {
+        "total_suppliers": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in suppliers if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in suppliers if x["status"] == "non_compliant"),
+        "sec889_violations": sum(1 for x in suppliers if x["sec889_violation"]),
+        "fascsa_hit_count": sum(1 for x in suppliers if x["fascsa_hit"]),
+        "fascsa_unscreened_count": sum(1 for x in suppliers if x["fascsa_unscreened"]),
+        "tiktok_or_kaspersky_violations": sum(1 for x in suppliers if x["tiktok_or_kaspersky_violation"]),
+        "stale_sam_rep_count": sum(1 for x in suppliers if x["stale_sam_rep"]),
+        "missing_flowdown_count": sum(1 for x in suppliers if x["missing_flowdown"]),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in suppliers), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in suppliers if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"supplier_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "suppliers": suppliers,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FPR_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-sec889-fascsa-prohibited-tech-audit")
+def api_contracts_govcon_sec889_fascsa_prohibited_tech_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_sec889_fascsa_prohibited_tech_audit(
+        org_id=org_id, supplier_tier=p.get("supplier_tier") or "", status=p.get("status") or ""))
+
+
+# ---------------- v28.20 GovCon Service Contract Act (FAR Subpart 22.10), Davis-Bacon (FAR Subpart 22.4 / WH-347) and EEO / VEVRAA / OFCCP labor-compliance auditor ----------------
+# NOTE: k_govcon_sca_dba_wage_audits already belongs to the earlier SCA / DBA prevailing-wage auditor, so this
+# labor-compliance auditor keeps its own table.
+GOVCON_LBR_TABLE = "k_govcon_sca_dba_ofccp_labor_audits"
+
+
+GOVCON_LBR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_sca_dba_ofccp_labor_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    audit_key TEXT NOT NULL,
+    contract_id INTEGER,
+    program_name TEXT NOT NULL,
+    labor_statute TEXT NOT NULL,
+    wd_number TEXT,
+    wd_revision_current INTEGER DEFAULT 1,
+    hw_fringe_compliant INTEGER DEFAULT 1,
+    wh347_certified_payroll_current INTEGER DEFAULT 1,
+    ofccp_aap_last_certified_date TEXT,
+    vets4212_filed_current_year INTEGER DEFAULT 1,
+    underpaid_workers_count INTEGER DEFAULT 0,
+    back_wages_exposure_usd REAL DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_sca_dba_ofccp_labor_audits_org_key
+    ON k_govcon_sca_dba_ofccp_labor_audits (org_id, audit_key);
+"""
+
+
+GOVCON_LBR_STATUTES = ("sca", "davis_bacon", "sca_and_ofccp", "ofccp_only")
+
+
+GOVCON_LBR_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_LBR_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_LBR_AAP_MAX_AGE_DAYS = 365
+
+
+GOVCON_LBR_CLAUSE_REFS = ["FAR 22.10", "FAR 22.4 / 29 CFR 5.5", "41 CFR 60-2", "41 CFR 61-300"]
+
+
+def ensure_govcon_sca_dba_ofccp_labor_audits_table() -> None:
+    """Create k_govcon_sca_dba_ofccp_labor_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_LBR_SCHEMA)
+    except Exception:
+        pass
+
+
+def _lbr_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_").replace(".", "_")
+
+
+def _lbr_wage_ref(statute: str) -> str:
+    return "FAR 22.4 / 29 CFR 5.5" if statute == "davis_bacon" else "FAR 22.10"
+
+
+def build_govcon_sca_davis_bacon_ofccp_labor_audit(org_id=None, labor_statute: str = "", status: str = "") -> dict:
+    """Audit GovCon labor programs for SCA, Davis-Bacon and OFCCP / VEVRAA labor compliance.
+
+    Non-compliant: health and welfare fringe rate not met, one or more underpaid workers, back-wages exposure above
+    zero, or a Davis-Bacon program whose weekly WH-347 certified payroll is not current. At risk: DOL wage
+    determination revision not current, VETS-4212 annual filing missing for the current year, or OFCCP affirmative
+    action program certification missing or more than 365 days old. Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    statute_filter = _lbr_norm(labor_statute)
+    if statute_filter not in GOVCON_LBR_STATUTES:
+        statute_filter = ""
+    status_filter = _lbr_norm(status)
+    if status_filter not in GOVCON_LBR_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, audit_key, contract_id, program_name, labor_statute, wd_number, wd_revision_current, "
+            "hw_fringe_compliant, wh347_certified_payroll_current, ofccp_aap_last_certified_date, "
+            "vets4212_filed_current_year, underpaid_workers_count, back_wages_exposure_usd, contract_value_usd, "
+            "notes, updated_at "
+            "FROM k_govcon_sca_dba_ofccp_labor_audits WHERE org_id = ? ORDER BY audit_key, id",
+            (org_filter,),
+        )
+
+    programs: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        statute = _lbr_norm(r.get("labor_statute"))
+        wd_number = str(r.get("wd_number") or "").strip()
+        wd_current = 1 if _ci_int(r.get("wd_revision_current"), 1) else 0
+        hw_ok = 1 if _ci_int(r.get("hw_fringe_compliant"), 1) else 0
+        wh347_ok = 1 if _ci_int(r.get("wh347_certified_payroll_current"), 1) else 0
+        vets_ok = 1 if _ci_int(r.get("vets4212_filed_current_year"), 1) else 0
+        underpaid = max(0, _ci_int(r.get("underpaid_workers_count"), 0))
+        back_wages = max(0.0, _lof_float(r.get("back_wages_exposure_usd")))
+        value = _lof_float(r.get("contract_value_usd"))
+        is_dba = statute == "davis_bacon"
+        wage_ref = _lbr_wage_ref(statute)
+
+        aap = _lof_date(r.get("ofccp_aap_last_certified_date"))
+        aap_age = (today - aap).days if aap is not None else None
+        aap_stale = bool(aap is None or aap_age > GOVCON_LBR_AAP_MAX_AGE_DAYS)
+
+        flags = {
+            "hw_fringe_deficiency": bool(hw_ok == 0),
+            "underpaid_workers": bool(underpaid > 0),
+            "back_wages_exposure": bool(back_wages > 0),
+            "missing_wh347": bool(is_dba and wh347_ok == 0),
+            "stale_wd": bool(wd_current == 0),
+            "stale_ofccp_aap": aap_stale,
+            "missing_vets4212": bool(vets_ok == 0),
+        }
+        nc_keys = ("hw_fringe_deficiency", "underpaid_workers", "back_wages_exposure", "missing_wh347")
+        ar_keys = ("stale_wd", "stale_ofccp_aap", "missing_vets4212")
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "audit_key": key, "program_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["hw_fringe_deficiency"]:
+            add("hw_fringe_deficiency", "high",
+                f"{label}: health and welfare fringe benefit rate not met",
+                wage_ref)
+        if flags["underpaid_workers"]:
+            add("underpaid_workers", "high",
+                f"{label}: {underpaid} worker(s) paid below the wage determination rate",
+                wage_ref)
+        if flags["back_wages_exposure"]:
+            add("back_wages_exposure", "high",
+                f"{label}: back-wages exposure of {back_wages:.2f} USD",
+                wage_ref)
+        if flags["missing_wh347"]:
+            add("missing_wh347", "high",
+                f"{label}: weekly WH-347 certified payroll not filed on time for Davis-Bacon work",
+                "FAR 22.4 / 29 CFR 5.5")
+        if flags["stale_wd"]:
+            wd_label = f" {wd_number}" if wd_number else ""
+            add("stale_wd", "medium",
+                f"{label}: DOL wage determination{wd_label} revision not current",
+                wage_ref)
+        if flags["stale_ofccp_aap"]:
+            detail = "has no recorded certification date" if aap_age is None else f"was last certified {aap_age} days ago"
+            add("stale_ofccp_aap", "medium",
+                f"{label}: OFCCP affirmative action program {detail} (annual limit 365 days)",
+                "41 CFR 60-2")
+        if flags["missing_vets4212"]:
+            add("missing_vets4212", "medium",
+                f"{label}: VETS-4212 annual report not filed for the current year",
+                "41 CFR 61-300")
+
+        if any(flags[k] for k in nc_keys):
+            state = "non_compliant"
+        elif any(flags[k] for k in ar_keys):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "audit_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_name": name,
+            "labor_statute": statute,
+            "wd_number": wd_number,
+            "wd_revision_current": wd_current,
+            "hw_fringe_compliant": hw_ok,
+            "wh347_certified_payroll_current": wh347_ok,
+            "ofccp_aap_last_certified_date": r.get("ofccp_aap_last_certified_date"),
+            "ofccp_aap_age_days": aap_age,
+            "vets4212_filed_current_year": vets_ok,
+            "underpaid_workers_count": underpaid,
+            "back_wages_exposure_usd": back_wages,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        programs.append(item)
+
+    if statute_filter:
+        programs = [x for x in programs if x["labor_statute"] == statute_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    programs.sort(key=lambda x: (GOVCON_LBR_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    findings = [f for x in programs for f in x["findings"]]
+    n = len(programs)
+    compliant_n = sum(1 for x in programs if x["status"] == "compliant")
+    summary = {
+        "total_programs": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in programs if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in programs if x["status"] == "non_compliant"),
+        "stale_wd_count": sum(1 for x in programs if x["stale_wd"]),
+        "hw_fringe_deficiencies": sum(1 for x in programs if x["hw_fringe_deficiency"]),
+        "missing_wh347_count": sum(1 for x in programs if x["missing_wh347"]),
+        "stale_ofccp_aap_count": sum(1 for x in programs if x["stale_ofccp_aap"]),
+        "missing_vets4212_count": sum(1 for x in programs if x["missing_vets4212"]),
+        "total_underpaid_workers": sum(x["underpaid_workers_count"] for x in programs),
+        "total_back_wages_exposure_usd": round(sum(x["back_wages_exposure_usd"] for x in programs), 2),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in programs), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in programs if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"labor_statute": statute_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "programs": programs,
+        "findings": findings,
+        "clause_refs": list(GOVCON_LBR_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-sca-davis-bacon-ofccp-labor-audit")
+def api_contracts_govcon_sca_davis_bacon_ofccp_labor_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_sca_davis_bacon_ofccp_labor_audit(
+        org_id=org_id, labor_statute=p.get("labor_statute") or "", status=p.get("status") or ""))
