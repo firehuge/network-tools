@@ -6332,3 +6332,149 @@ def audit_server_pubdev_dependencies_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+_KERNEL_ORG_RELEASES_URL = "https://www.kernel.org/releases.json"
+_KERNEL_ORG_MAX_BYTES = 256 * 1024  # 256 KiB bounded read
+
+
+def _parse_kernel_ver(ver: str) -> tuple[int, int, int]:
+    """Parse a Linux kernel version (e.g. '6.12.21-1-lts' or '7.4') into (major, minor, patch)."""
+    import re as _re
+    cleaned = str(ver or "").strip().split("-")[0].lstrip("vV")
+    nums = [int(x) for x in _re.findall(r"\d+", cleaned)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_kernel_org_releases(
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official kernel.org Linux kernel mainline, stable & longterm releases (zero-key, SSRF-locked)."""
+    import json as _json
+
+    url = _KERNEL_ORG_RELEASES_URL
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-KernelAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _KERNEL_ORG_MAX_BYTES + 1]
+        if len(body) > _KERNEL_ORG_MAX_BYTES:
+            raise ValueError("kernel.org releases response exceeded 256 KiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    releases = payload.get("releases") if isinstance(payload, dict) else None
+    if not isinstance(releases, list) or not releases:
+        raise ValueError("Unexpected kernel.org releases.json response")
+
+    mainline = ""
+    active_branches: dict[str, str] = {}
+    longterm_branches: dict[str, str] = {}
+    eol_branches: list[str] = []
+
+    for rel in releases:
+        if not isinstance(rel, dict):
+            continue
+        moniker = str(rel.get("moniker") or "").strip().lower()
+        ver = str(rel.get("version") or "").strip()
+        iseol = bool(rel.get("iseol", False))
+        if not ver:
+            continue
+        maj, minor, _ = _parse_kernel_ver(ver)
+        branch = f"{maj}.{minor}"
+        if moniker == "mainline" and not mainline:
+            mainline = ver
+        if iseol:
+            if branch not in eol_branches:
+                eol_branches.append(branch)
+        else:
+            if branch not in active_branches or _parse_kernel_ver(ver) > _parse_kernel_ver(active_branches[branch]):
+                active_branches[branch] = ver
+            if moniker == "longterm":
+                if branch not in longterm_branches or _parse_kernel_ver(ver) > _parse_kernel_ver(longterm_branches[branch]):
+                    longterm_branches[branch] = ver
+
+    return {
+        "mainline": mainline,
+        "active_branches": active_branches,
+        "longterm_branches": longterm_branches,
+        "eol_branches": sorted(eol_branches, key=_parse_kernel_ver, reverse=True),
+        "total_releases": len(releases),
+        "source_url": url,
+    }
+
+
+def audit_linux_server_kernel_currency(
+    servers: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit Linux server fleets' kernel versions against official kernel.org active LTS/stable branches."""
+    meta = (fetcher or fetch_kernel_org_releases)()
+    active_branches: dict[str, str] = dict(meta.get("active_branches") or {})
+    eol_set = set(meta.get("eol_branches") or [])
+    findings: list[dict] = []
+
+    for item in servers or []:
+        host = str(item.get("host") or "unknown-linux-server")
+        ver = str(item.get("kernel") or item.get("version") or "").strip()
+        if not ver:
+            continue
+        if "-rc" in ver.lower():
+            findings.append({
+                "severity": "high",
+                "type": "rc_kernel_deployed_in_fleet",
+                "host": host,
+                "installed_kernel": ver,
+            })
+            continue
+        iv = _parse_kernel_ver(ver)
+        branch = f"{iv[0]}.{iv[1]}"
+        if branch in eol_set or (active_branches and branch not in active_branches):
+            findings.append({
+                "severity": "critical",
+                "type": "eol_linux_kernel_branch",
+                "host": host,
+                "installed_kernel": ver,
+                "branch": branch,
+            })
+            continue
+        target = active_branches.get(branch) or ""
+        if target:
+            tv = _parse_kernel_ver(target)
+            if iv < tv:
+                lag = tv[2] - iv[2]
+                findings.append({
+                    "severity": "high" if lag >= 10 else "medium",
+                    "type": "outdated_linux_kernel_point_release",
+                    "host": host,
+                    "installed_kernel": ver,
+                    "latest_in_branch": target,
+                    "point_releases_behind": max(1, lag),
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.kernel_org_lts_currency.v1",
+        "servers_audited": len(servers or []),
+        "mainline": str(meta.get("mainline") or ""),
+        "longterm_branches": dict(meta.get("longterm_branches") or {}),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

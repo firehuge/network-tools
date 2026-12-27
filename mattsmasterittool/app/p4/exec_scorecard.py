@@ -8945,6 +8945,144 @@ def v56_tls_forensics_keymgmt_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V57_MILESTONE = "33.1.0-beta.1"
+V57_FRAMEWORKS_ADDED = [
+    "NIST SP 800-150 and OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, ISAC exchange and IOC ingestion readiness programs: OASIS STIX 2.1 / TAXII 2.1 TLS 1.3 authenticated bidirectional feed transport, Traffic Light Protocol (TLP 2.0) handling, marking enforcement and PII/CUI redaction before outbound sharing, automated IOC observable enrichment, deduplication and false-positive confidence gating into SIEM/EDR/FW, formal ISAC/ISAO/CISA sharing agreement, legal counsel clearance and trust-group governance, STIX/TAXII feed health, IOC freshness and blocklist-sync audit current, and TLP handling compliance and PII/CUI sanitization review current",
+    "NIST SP 800-172 enhanced security requirements for protecting high-value CUI and APT-resilient enclave programs: dual-person authorization and hardware cryptographic token enforcement for high-value CUI access, cryptographic domain separation, non-persistent VDI/jump-host sessions and hardware-enforced enclave isolation, automated software-integrity allowlisting, hardware root-of-trust attestation and memory-safe execution guards, 24x7 SOC threat-hunting, cyber-deception telemetry and adversary-resilient containment playbooks, enhanced CUI enclave boundary and dual-authorization access audit current, and adversary-emulation APT tabletop and enclave containment readiness exercise current",
+    "NIST SP 800-204 microservices, service-mesh mTLS and east-west workload authorization programs: strict mTLS (STRICT mode) on all east-west service-to-service hops with short-lived SPIFFE/SPIRE SVIDs, default-deny L7 east-west authorization policy per microservice, egress gateway and ingress API-gateway schema and rate-limit enforcement with zero plaintext bypass paths, signed control-plane configuration, Envoy/proxy CVE pinning and tamper-evident L7 access telemetry export, automated mTLS certificate-rotation and east-west policy-drift audit current, and mesh control-plane CA failover and lateral-movement chaos-test review current",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V57_TABLES = {
+    "nist800150_stix_taxii_cti": "k_govcon_nist800150_stix_taxii_cti_audits",
+    "nist800172_enhanced_cui_apt": "k_govcon_nist800172_enhanced_cui_apt_audits",
+    "nist800204_servicemesh_mtls": "k_govcon_nist800204_servicemesh_mtls_audits",
+}
+V57_BUILDERS = {
+    "nist800150_stix_taxii_cti": "build_govcon_nist800150_stix_taxii_cti_audit",
+    "nist800172_enhanced_cui_apt": "build_govcon_nist800172_enhanced_cui_apt_audit",
+    "nist800204_servicemesh_mtls": "build_govcon_nist800204_servicemesh_mtls_audit",
+}
+V57_AUDIT_ENDPOINTS = {
+    "nist800150_stix_taxii_cti": "/api/v1/contracts/govcon-nist800150-stix-taxii-cti-audit",
+    "nist800172_enhanced_cui_apt": "/api/v1/contracts/govcon-nist800172-enhanced-cui-apt-audit",
+    "nist800204_servicemesh_mtls": "/api/v1/contracts/govcon-nist800204-servicemesh-mtls-audit",
+}
+# (output key, summary key, kind) per register. The v3730-v3750 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V57_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V57_CONTROL_PREFIXES = {
+    "nist800150_stix_taxii_cti": "CTI-",
+    "nist800172_enhanced_cui_apt": "ECU-",
+    "nist800204_servicemesh_mtls": "MSH-",
+}
+
+
+def _v57_summary(group, org):
+    """Return the auditor summary for one v57 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V57_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V57_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v57_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v57_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v57_cti_cui_mesh_rollups(org_id=None):
+    """Live 33.1.0-beta.1 rollups for the caller's organization: NIST SP 800-150 and OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, ISAC exchange and IOC ingestion readiness programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-172 enhanced security requirements for protecting high-value CUI and APT-resilient enclave programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-204 microservices, service-mesh mTLS and east-west workload authorization programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v57_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V57_MILESTONE,
+        "cert_pack_tier": "v57",
+    }
+    blocks = {}
+    for group in V57_TABLES:
+        summ = _v57_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V57_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3730-v3750 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v57_control_counts(summ, V57_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V57_TABLES[group]))
+        block["audit_endpoint"] = V57_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V57_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V57_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v57_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V57_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V57_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V57_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V57_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v57_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V57_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V57_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -9014,6 +9152,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v54 = v54_iscm_continuity_patch_rollups(org_id)
     v55 = v55_physical_mdm_firmware_rollups(org_id)
     v56 = v56_tls_forensics_keymgmt_rollups(org_id)
+    v57 = v57_cti_cui_mesh_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -9106,6 +9245,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v54_milestone": V54_MILESTONE,
         "v55_milestone": V55_MILESTONE,
         "v56_milestone": V56_MILESTONE,
+        "v57_milestone": V57_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -9190,6 +9330,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v54_iscm_continuity_patch_rollups": v54,
         "v55_physical_mdm_firmware_rollups": v55,
         "v56_tls_forensics_keymgmt_rollups": v56,
+        "v57_cti_cui_mesh_rollups": v57,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -9865,7 +10006,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55 and v56 rollups in the Markdown export (v56 follows v55).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56 and v57 rollups in the Markdown export (v57 follows v56).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -9912,6 +10053,11 @@ def render_certification_pack_markdown(rep):
          (("nist80052_bod1801_tls_email", "NIST SP 800-52 Rev 2 / CISA BOD 18-01 enterprise TLS 1.3, email DMARC/STARTTLS and cipher-suite compliance"),
           ("nist80086_iso27037_forensics_custody", "NIST SP 800-86 / ISO/IEC 27037 digital forensics, chain-of-custody and e-evidence preservation"),
           ("nist80057_kmip_hsm_keymgmt", "NIST SP 800-57 / KMIP 2.1 cryptographic key-management, HSM quorum and dual-control escrow"))),
+        ("v57", "v57_cti_cui_mesh_rollups",
+         "NIST SP 800-150 / OASIS STIX/TAXII 2.1 Cyber Threat Intelligence Sharing, NIST SP 800-172 Enhanced CUI & APT-Resilient Enclaves & NIST SP 800-204 Microservices & Service-Mesh mTLS Rollup",
+         (("nist800150_stix_taxii_cti", "NIST SP 800-150 / OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, ISAC exchange and IOC ingestion readiness"),
+          ("nist800172_enhanced_cui_apt", "NIST SP 800-172 enhanced security requirements for protecting high-value CUI and APT-resilient enclaves"),
+          ("nist800204_servicemesh_mtls", "NIST SP 800-204 microservices, service-mesh mTLS and east-west workload authorization"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

@@ -739,6 +739,7 @@ def migrate():
         ensure_govcon_nist80057_kmip_hsm_keymgmt_audits_table()
         ensure_govcon_nist800150_stix_taxii_cti_audits_table()
         ensure_govcon_nist800172_enhanced_cui_apt_audits_table()
+        ensure_govcon_nist800204_servicemesh_mtls_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -86332,5 +86333,414 @@ def api_contracts_govcon_nist800172_enhanced_cui_apt_audit(request: Request):
             render_govcon_nist800172_enhanced_cui_apt_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800172-enhanced-cui-apt-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v37.50 GovCon / Enterprise NIST SP 800-204 microservices, service-mesh mTLS and east-west workload authorization auditor ----------------
+GOVCON_NIST800204_SERVICEMESH_MTLS_TABLE = "k_govcon_nist800204_servicemesh_mtls_audits"
+
+
+GOVCON_NIST800204_SERVICEMESH_MTLS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800204_servicemesh_mtls_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    service_mesh_name TEXT,
+    mesh_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    strict_mtls_east_west_short_lived_spiffe_spire_svids_enforced INTEGER DEFAULT 1,
+    default_deny_l7_east_west_authorization_policy_jwt_spiffe_id_binding_enforced INTEGER DEFAULT 1,
+    egress_gateway_ingress_api_gateway_schema_rate_limit_zero_plaintext_bypass_enforced INTEGER DEFAULT 1,
+    signed_mesh_control_plane_configuration_envoy_proxy_cve_pinning_tamper_evident_l7_access_telemetry_export_enforced INTEGER DEFAULT 1,
+    protected_mesh_workload_count REAL NOT NULL DEFAULT 0,
+    open_east_west_authorization_gap_count REAL NOT NULL DEFAULT 0,
+    last_automated_mtls_certificate_rotation_east_west_policy_drift_audit_date TEXT,
+    last_mesh_control_plane_ca_failover_lateral_movement_chaos_test_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800204_servicemesh_mtls_audits_org_key
+    ON k_govcon_nist800204_servicemesh_mtls_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800204_SERVICEMESH_MTLS_TIERS = (
+    "istio_envoy_strict_mtls_mesh", "linkerd_rust_proxy_mesh",
+    "cilium_ebpf_l7_workload_mesh", "consul_connect_spiffe_mesh",
+    "federal_api_gateway_ingress_mesh",
+)
+
+
+GOVCON_NIST800204_SERVICEMESH_MTLS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800204_SERVICEMESH_MTLS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800204_SERVICEMESH_MTLS_ROTATION_DRIFT_AUDIT_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800204_SERVICEMESH_MTLS_CA_FAILOVER_CHAOS_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800204_SERVICEMESH_MTLS_CONTROLS = (
+    ("MSH-C01", "Strict mTLS (STRICT Mode) on All East-West Service-to-Service Hops with Short-Lived SPIFFE/SPIRE SVIDs",
+     "NIST SP 800-204A / 800-204B"),
+    ("MSH-C02", "Default-Deny L7 East-West Authorization Policy (AuthorizationPolicy / JWT + SPIFFE ID Binding) per Microservice",
+     "NIST SP 800-204B"),
+    ("MSH-C03", "Egress Gateway and Ingress API-Gateway Schema and Rate-Limit Enforcement with Zero Plaintext Bypass Paths",
+     "NIST SP 800-204"),
+    ("MSH-C04", "Signed Control-Plane Configuration, Envoy/Proxy CVE Pinning and Tamper-Evident L7 Access Telemetry Export",
+     "NIST SP 800-204A"),
+    ("MSH-C05", "Automated mTLS Certificate-Rotation and East-West Policy-Drift Audit Current (30 Days or Less)",
+     "NIST SP 800-204"),
+    ("MSH-C06", "Mesh Control-Plane CA Failover and Lateral-Movement Chaos-Test Review Current (90 Days or Less)",
+     "NIST SP 800-204"),
+)
+
+GOVCON_NIST800204_SERVICEMESH_MTLS_CLAUSE_REFS = [
+    "NIST SP 800-204A / 800-204B",
+    "NIST SP 800-204B",
+    "NIST SP 800-204",
+    "NIST SP 800-204A",
+]
+
+
+def ensure_govcon_nist800204_servicemesh_mtls_audits_table() -> None:
+    """Create k_govcon_nist800204_servicemesh_mtls_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800204_SERVICEMESH_MTLS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _msh3750_norm(v) -> str:
+    """Normalize spellings (Istio-Envoy-Strict-mTLS-Mesh, Linkerd Rust Proxy Mesh, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _msh3750_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _msh3750_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _msh3750_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, service_mesh_name, mesh_tier, "
+        "contract_value_usd, strict_mtls_east_west_short_lived_spiffe_spire_svids_enforced, default_deny_l7_east_west_authorization_policy_jwt_spiffe_id_binding_enforced, "
+        "egress_gateway_ingress_api_gateway_schema_rate_limit_zero_plaintext_bypass_enforced, signed_mesh_control_plane_configuration_envoy_proxy_cve_pinning_tamper_evident_l7_access_telemetry_export_enforced, "
+        "protected_mesh_workload_count, open_east_west_authorization_gap_count, "
+        "last_automated_mtls_certificate_rotation_east_west_policy_drift_audit_date, last_mesh_control_plane_ca_failover_lateral_movement_chaos_test_review_date, notes, updated_at "
+        "FROM k_govcon_nist800204_servicemesh_mtls_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800204_servicemesh_mtls_audit(s, org_id, *, mesh_tier=None, status=None,
+                                                 as_of=None) -> dict:
+    """Audit GovCon and enterprise microservice service meshes
+    across istio envoy strict mTLS mesh, linkerd rust proxy mesh,
+    cilium ebpf L7 workload mesh, consul connect SPIFFE mesh
+    and federal API gateway ingress mesh tiers for NIST SP 800-204
+    microservices, service-mesh mTLS and east-west workload authorization
+    (public framework IDs and clause references only):
+    MSH-C01 strict mTLS (STRICT mode) on all east-west service-to-service hops with short-lived SPIFFE/SPIRE SVIDs;
+    MSH-C02 default-deny L7 east-west authorization policy (AuthorizationPolicy / JWT + SPIFFE ID binding) per microservice;
+    MSH-C03 egress gateway and ingress API-gateway schema and rate-limit enforcement with zero plaintext bypass paths;
+    MSH-C04 signed control-plane configuration, Envoy/proxy CVE pinning and tamper-evident L7 access telemetry export;
+    MSH-C05 automated mTLS certificate-rotation and east-west policy-drift audit current (30 days or less);
+    MSH-C06 mesh control-plane CA failover and lateral-movement chaos-test review current (90 days or less).
+
+    Non-compliant: strict mTLS (STRICT mode) on all east-west service-to-service hops with short-lived SPIFFE/SPIRE SVIDs not enforced,
+    default-deny L7 east-west authorization policy (AuthorizationPolicy / JWT + SPIFFE ID binding) per microservice not enforced,
+    egress gateway and ingress API-gateway schema and rate-limit enforcement with zero plaintext bypass paths not enforced,
+    or signed control-plane configuration, Envoy/proxy CVE pinning and tamper-evident L7 access telemetry export not enforced.
+    At risk: last automated mTLS certificate-rotation and east-west policy-drift audit missing or more than 30 days old,
+    last mesh control-plane CA failover and lateral-movement chaos-test review missing or more than 90 days old,
+    or a mesh tier outside istio_envoy_strict_mtls_mesh/linkerd_rust_proxy_mesh/
+    cilium_ebpf_l7_workload_mesh/consul_connect_spiffe_mesh/federal_api_gateway_ingress_mesh.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _msh3750_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _msh3750_norm(mesh_tier)
+    if tier_filter not in GOVCON_NIST800204_SERVICEMESH_MTLS_TIERS:
+        tier_filter = ""
+    status_filter = _msh3750_norm(status)
+    if status_filter not in GOVCON_NIST800204_SERVICEMESH_MTLS_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _msh3750_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("service_mesh_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _msh3750_norm(r.get("mesh_tier"))
+        strict_mtls = _msh3750_flag(r.get("strict_mtls_east_west_short_lived_spiffe_spire_svids_enforced"), 1)
+        default_deny = _msh3750_flag(r.get("default_deny_l7_east_west_authorization_policy_jwt_spiffe_id_binding_enforced"), 1)
+        gateway_limits = _msh3750_flag(r.get("egress_gateway_ingress_api_gateway_schema_rate_limit_zero_plaintext_bypass_enforced"), 1)
+        signed_config = _msh3750_flag(r.get("signed_mesh_control_plane_configuration_envoy_proxy_cve_pinning_tamper_evident_l7_access_telemetry_export_enforced"), 1)
+        protected_workloads = round(max(0.0, _lof_float(r.get("protected_mesh_workload_count"))), 2)
+        authorization_gaps = round(max(0.0, _lof_float(r.get("open_east_west_authorization_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        rotation_date = _lof_date(r.get("last_automated_mtls_certificate_rotation_east_west_policy_drift_audit_date"))
+        rotation_age = (today - rotation_date).days if rotation_date is not None else None
+        rotation_stale = bool(rotation_date is None
+                              or rotation_age > GOVCON_NIST800204_SERVICEMESH_MTLS_ROTATION_DRIFT_AUDIT_MAX_AGE_DAYS)
+        chaos_date = _lof_date(r.get("last_mesh_control_plane_ca_failover_lateral_movement_chaos_test_review_date"))
+        chaos_age = (today - chaos_date).days if chaos_date is not None else None
+        chaos_stale = bool(chaos_date is None
+                           or chaos_age > GOVCON_NIST800204_SERVICEMESH_MTLS_CA_FAILOVER_CHAOS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "strict_mtls_east_west_short_lived_spiffe_spire_svids_not_enforced": bool(strict_mtls == 0),
+            "default_deny_l7_east_west_authorization_policy_jwt_spiffe_id_binding_not_enforced": bool(default_deny == 0),
+            "egress_gateway_ingress_api_gateway_schema_rate_limit_zero_plaintext_bypass_not_enforced": bool(gateway_limits == 0),
+            "signed_mesh_control_plane_configuration_envoy_proxy_cve_pinning_tamper_evident_l7_access_telemetry_export_not_enforced": bool(signed_config == 0),
+            "stale_automated_mtls_certificate_rotation_east_west_policy_drift_audit": rotation_stale,
+            "stale_mesh_control_plane_ca_failover_lateral_movement_chaos_test_review": chaos_stale,
+            "invalid_mesh_tier": bool(tier not in GOVCON_NIST800204_SERVICEMESH_MTLS_TIERS),
+        }
+        nc_keys = (
+            "strict_mtls_east_west_short_lived_spiffe_spire_svids_not_enforced",
+            "default_deny_l7_east_west_authorization_policy_jwt_spiffe_id_binding_not_enforced",
+            "egress_gateway_ingress_api_gateway_schema_rate_limit_zero_plaintext_bypass_not_enforced",
+            "signed_mesh_control_plane_configuration_envoy_proxy_cve_pinning_tamper_evident_l7_access_telemetry_export_not_enforced",
+        )
+        ar_keys = ("stale_automated_mtls_certificate_rotation_east_west_policy_drift_audit",
+                   "stale_mesh_control_plane_ca_failover_lateral_movement_chaos_test_review",
+                   "invalid_mesh_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "MSH-C01": "fail" if flags["strict_mtls_east_west_short_lived_spiffe_spire_svids_not_enforced"] else "pass",
+            "MSH-C02": "fail" if flags["default_deny_l7_east_west_authorization_policy_jwt_spiffe_id_binding_not_enforced"] else "pass",
+            "MSH-C03": "fail" if flags["egress_gateway_ingress_api_gateway_schema_rate_limit_zero_plaintext_bypass_not_enforced"] else "pass",
+            "MSH-C04": "fail" if flags["signed_mesh_control_plane_configuration_envoy_proxy_cve_pinning_tamper_evident_l7_access_telemetry_export_not_enforced"] else "pass",
+            "MSH-C05": "at_risk" if flags["stale_automated_mtls_certificate_rotation_east_west_policy_drift_audit"] else "pass",
+            "MSH-C06": ("at_risk" if (flags["stale_mesh_control_plane_ca_failover_lateral_movement_chaos_test_review"]
+                                      or flags["invalid_mesh_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "service_mesh_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["strict_mtls_east_west_short_lived_spiffe_spire_svids_not_enforced"]:
+            add_finding("strict_mtls_east_west_short_lived_spiffe_spire_svids_not_enforced", "high", "MSH-C01",
+                        f"{label}: strict mTLS (STRICT mode) on all east-west service-to-service hops with short-lived SPIFFE/SPIRE SVIDs "
+                        f"is not enforced (protected mesh workloads {protected_workloads}; open east-west authorization gaps {authorization_gaps})",
+                        "NIST SP 800-204A / 800-204B",
+                        "Set the mesh peer authentication policy to STRICT mode on every east-west hop and issue "
+                        "short-lived SPIFFE/SPIRE SVIDs to each workload")
+        if flags["default_deny_l7_east_west_authorization_policy_jwt_spiffe_id_binding_not_enforced"]:
+            add_finding("default_deny_l7_east_west_authorization_policy_jwt_spiffe_id_binding_not_enforced", "high", "MSH-C02",
+                        f"{label}: default-deny L7 east-west authorization policy (AuthorizationPolicy / JWT + SPIFFE ID binding) per microservice "
+                        f"is not enforced",
+                        "NIST SP 800-204B",
+                        "Apply a default-deny L7 east-west authorization policy to each microservice and bind "
+                        "accepted JWTs to the caller SPIFFE ID")
+        if flags["egress_gateway_ingress_api_gateway_schema_rate_limit_zero_plaintext_bypass_not_enforced"]:
+            add_finding("egress_gateway_ingress_api_gateway_schema_rate_limit_zero_plaintext_bypass_not_enforced", "high", "MSH-C03",
+                        f"{label}: egress gateway and ingress API-gateway schema and rate-limit enforcement with zero plaintext bypass paths "
+                        f"is not enforced",
+                        "NIST SP 800-204",
+                        "Route all north-south traffic through the egress gateway and ingress API gateway, enforce "
+                        "request schema checks and rate limits, and close every plaintext bypass path")
+        if flags["signed_mesh_control_plane_configuration_envoy_proxy_cve_pinning_tamper_evident_l7_access_telemetry_export_not_enforced"]:
+            add_finding("signed_mesh_control_plane_configuration_envoy_proxy_cve_pinning_tamper_evident_l7_access_telemetry_export_not_enforced", "high", "MSH-C04",
+                        f"{label}: signed control-plane configuration, Envoy/proxy CVE pinning and tamper-evident L7 access telemetry export "
+                        f"is not enforced",
+                        "NIST SP 800-204A",
+                        "Sign mesh control-plane configuration, pin Envoy/proxy versions to CVE-patched releases and export "
+                        "L7 access telemetry to tamper-evident storage")
+        if flags["stale_automated_mtls_certificate_rotation_east_west_policy_drift_audit"]:
+            detail = "has no recorded date" if rotation_age is None else f"was {rotation_age} days ago"
+            add_finding("stale_automated_mtls_certificate_rotation_east_west_policy_drift_audit", "medium", "MSH-C05",
+                        f"{label}: last automated mTLS certificate-rotation and east-west policy-drift audit {detail} (limit 30 days)",
+                        "NIST SP 800-204",
+                        "Run and record an automated mTLS certificate-rotation and east-west policy-drift audit at least every 30 days")
+        if flags["stale_mesh_control_plane_ca_failover_lateral_movement_chaos_test_review"]:
+            detail = "has no recorded date" if chaos_age is None else f"was {chaos_age} days ago"
+            add_finding("stale_mesh_control_plane_ca_failover_lateral_movement_chaos_test_review", "medium", "MSH-C06",
+                        f"{label}: last mesh control-plane CA failover and lateral-movement chaos-test review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-204",
+                        "Run and record a mesh control-plane CA failover and lateral-movement chaos-test review at least every 90 days")
+        if flags["invalid_mesh_tier"]:
+            add_finding("invalid_mesh_tier", "medium", "MSH-C06",
+                        f"{label}: mesh tier is missing or not a recognized service-mesh tier",
+                        "NIST SP 800-204",
+                        "Set the mesh tier to istio_envoy_strict_mtls_mesh, linkerd_rust_proxy_mesh, "
+                        "cilium_ebpf_l7_workload_mesh, consul_connect_spiffe_mesh or "
+                        "federal_api_gateway_ingress_mesh")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "service_mesh_name": name,
+            "mesh_tier": tier,
+            "contract_value_usd": value,
+            "strict_mtls_east_west_short_lived_spiffe_spire_svids_enforced": strict_mtls,
+            "default_deny_l7_east_west_authorization_policy_jwt_spiffe_id_binding_enforced": default_deny,
+            "egress_gateway_ingress_api_gateway_schema_rate_limit_zero_plaintext_bypass_enforced": gateway_limits,
+            "signed_mesh_control_plane_configuration_envoy_proxy_cve_pinning_tamper_evident_l7_access_telemetry_export_enforced": signed_config,
+            "protected_mesh_workload_count": protected_workloads,
+            "open_east_west_authorization_gap_count": authorization_gaps,
+            "last_automated_mtls_certificate_rotation_east_west_policy_drift_audit_date": r.get("last_automated_mtls_certificate_rotation_east_west_policy_drift_audit_date"),
+            "automated_mtls_certificate_rotation_east_west_policy_drift_audit_age_days": rotation_age,
+            "last_mesh_control_plane_ca_failover_lateral_movement_chaos_test_review_date": r.get("last_mesh_control_plane_ca_failover_lateral_movement_chaos_test_review_date"),
+            "mesh_control_plane_ca_failover_lateral_movement_chaos_test_review_age_days": chaos_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["mesh_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800204_SERVICEMESH_MTLS_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800204_SERVICEMESH_MTLS_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"mesh_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800204_SERVICEMESH_MTLS_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800204_servicemesh_mtls_markdown(report: dict) -> str:
+    """Render the NIST SP 800-204 microservices, service-mesh mTLS and east-west workload authorization audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-204 Microservices, Service-Mesh mTLS & East-West Workload Authorization Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Service mesh | Mesh tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('service_mesh_name')} | {x.get('mesh_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800204-servicemesh-mtls-audit")
+def api_contracts_govcon_nist800204_servicemesh_mtls_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800204_servicemesh_mtls_audit(
+        None, org_id, mesh_tier=p.get("mesh_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800204_servicemesh_mtls_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800204-servicemesh-mtls-audit.md"'},
         )
     return JSONResponse(report)

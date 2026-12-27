@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [33.3.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon microservices and service-mesh mTLS auditor:**
+  - Added the NIST SP 800-204 microservices, service-mesh mTLS and east-west workload authorization auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v57:**
+  - Added Certification Pack v57 rollups for NIST SP 800-150 / OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, NIST SP 800-172 enhanced CUI and APT-resilient enclaves, and NIST SP 800-204 microservices and service-mesh mTLS, with refreshed backlog and buyer docs.
+- **Server Linux kernel lifecycle auditing:**
+  - Added live, keyless official kernel.org auditing of Linux server kernel versions against the active long-term and stable branches, flagging end-of-life branches, release-candidate kernels and outdated point releases.
+- **Firewall auditors:**
+  - Added FWV213A-FWV213D: live IANA RDAP object-tag bootstrap, CyberArk / Delinea / BeyondTrust PAM vault, ServiceNow MID Server / BMC Helix / Ivanti ITSM, and Splunk / IBM QRadar / ArcSight / LogRhythm SIEM-ingest firewall auditors.
+
 ## [33.2.0-beta.1] - 2026-12-27
 
 ### Highlights
