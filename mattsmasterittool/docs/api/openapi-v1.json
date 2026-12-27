@@ -158393,6 +158393,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-dfars244-cpsr-purchasing-audit": {
+      "get": {
+        "description": "Audits k_govcon_dfars244_cpsr_files rows from the caller's organization for purchasing system review readiness: missing written justification for sole-source or limited-source subcontracts, missing price or cost reasonableness analysis, missing commercial item determinations, missing consent to subcontract before award (FAR 52.244-2), incomplete FAR and DFARS flowdown checklists, missing small business sourcing records, open DCMA purchasing system corrective action requests with payment withhold exposure (DFARS 252.242-7005), and purchasing file reviews overdue or due within 30 days (DFARS 252.244-7001, FAR Subpart 44.3). Optional subcontract_type (ffp, cpff, t_and_m, commercial_item), status (compliant, at_risk, non_compliant) and consent_required (true, false, 1, 0) filters.",
+        "operationId": "getGovconDfars244CpsrPurchasingAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon Contractor Purchasing System Review (CPSR / DFARS 252.244-7001 / FAR Subpart 44.3) Subcontract File & Consent-to-Subcontract auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-evms-eia748-cpi-spi-ibr-audit": {
       "get": {
         "description": "Audits k_govcon_evms_programs rows from the caller's organization for unapproved over-target baselines, missing DCMA EVMS validation on contracts at or above 50 million USD, CPI below 0.85, SPI below 0.85, overdue integrated baseline reviews, estimate-at-completion overruns of 10 percent or more, missing variance analysis reports, delinquent IPMDAR submissions, depleted management reserve and CPI/SPI watchlist performance (ANSI/EIA-748-D, DFARS 252.234-7002, DCMA EVMS, DoD IPMDAR).",
@@ -199521,6 +199589,112 @@
         ]
       }
     },
+    "/api/v1/network/cyberark1858-delinea-vaultwarden-pam-vault-fw-sec/audit": {
+      "post": {
+        "operationId": "auditCyberark1858DelineaVaultwardenPamVaultFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cyberark_vault_1858_component_only": {
+                      "description": "True when CyberArk Vault TCP 1858 is restricted to PVWA/CPM/PSM/DR IPs",
+                      "type": "boolean"
+                    },
+                    "delinea_vaultwarden_admin_blocked_wan": {
+                      "description": "True when Delinea and Vaultwarden /admin endpoints are blocked on WAN",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Tier-0 PAM-vault firewall hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "pam_vault_probes_critical_siem_alert": {
+                      "description": "True when unauthorized Tier-0 vault port probes trigger critical SIEM alerts",
+                      "type": "boolean"
+                    },
+                    "pam_vault_zero_wan_and_ad_isolation": {
+                      "description": "True when credential vault subnets are non-AD with zero direct WAN access",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "vault_backup_replication_encrypted_pinned": {
+                      "description": "True when vault DR replication is pinned to explicit DR peer IPs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Tier-0 credential-vault firewalls for CyberArk Vault TCP 1858 isolation, PVWA/CPM/PSM component segmentation, Delinea/Vaultwarden admin-endpoint lockdown, and zero outbound WAN egress from credential vaults",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/daytime13-time37-sysstat11-netstat15-fw-sec/audit": {
       "post": {
         "operationId": "auditDaytime13Time37Sysstat11Netstat15FwSec",
@@ -212384,6 +212558,112 @@
         ]
       }
     },
+    "/api/v1/network/guacamole4822-horizon8443-jump-vdi-fw-sec/audit": {
+      "post": {
+        "operationId": "auditGuacamole4822Horizon8443JumpVdiFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device_name": {
+                      "description": "DMZ or jump-gateway firewall hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "guacamole_web_8080_mfa_sso_gated": {
+                      "description": "True when Guacamole web UI is published only via HTTPS MFA/SSO proxy",
+                      "type": "boolean"
+                    },
+                    "guacd_4822_loopback_or_internal_only": {
+                      "description": "True when guacd TCP 4822 is blocked from WAN and campus zones",
+                      "type": "boolean"
+                    },
+                    "horizon_uag_8443_dmz_isolated": {
+                      "description": "True when Horizon UAG admin 9443 is blocked on WAN and Blast 8443 is DMZ-segmented",
+                      "type": "boolean"
+                    },
+                    "jump_gw_backend_egress_least_privilege": {
+                      "description": "True when jump gateways enforce least-privilege egress to approved target CIDRs",
+                      "type": "boolean"
+                    },
+                    "jump_gw_bruteforce_logged_siem": {
+                      "description": "True when jump-gateway auth failures and 4822/9443 probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit jump-host and DMZ firewalls for Apache Guacamole guacd 4822/web 8080 and VMware Horizon Unified Access Gateway 8443 isolation, enforcing MFA SSO, zero direct guacd exposure, and strict backend target ACLs",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/gue-fou-rfc8086-udp-encap-sec/audit": {
       "post": {
         "operationId": "auditGueFouRfc8086UdpEncap",
@@ -221346,6 +221626,112 @@
           }
         ],
         "summary": "Audit IKEv2 Multiple Key Exchanges (RFC 9370) hybrid ML-KEM PFS & Child-SA rekey guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/influxdb8086-victoriametrics8428-tsdb-fw-sec/audit": {
+      "post": {
+        "operationId": "auditInfluxdb8086Victoriametrics8428TsdbFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device_name": {
+                      "description": "Observability/TSDB-plane firewall hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "graphite_2003_statsd_8125_plaintext_locked": {
+                      "description": "True when Graphite 2003 and StatsD 8125 are restricted to telemetry VLAN",
+                      "type": "boolean"
+                    },
+                    "influxdb_8086_tls_and_subnet_isolated": {
+                      "description": "True when InfluxDB 8086 is isolated from WAN/campus and enforces HTTPS",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "tsdb_admin_delete_endpoints_blocked": {
+                      "description": "True when TSDB admin/delete APIs are restricted to SRE PAW subnets",
+                      "type": "boolean"
+                    },
+                    "tsdb_port_probes_logged_siem": {
+                      "description": "True when unauthorized TSDB port probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "victoriametrics_8428_8480_segmented": {
+                      "description": "True when VictoriaMetrics 8428/8480/8481 write/read paths are segmented",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit observability-plane firewalls for InfluxDB HTTP 8086, VictoriaMetrics 8428/8480, and Graphite plaintext 2003/2004 isolation, enforcing TLS write tokens, read/write VRF separation, and zero WAN exposure",
         "tags": [
           "Firewall"
         ]
@@ -259899,6 +260285,112 @@
           }
         ],
         "summary": "Enterprise SOCKS5 (RFC 1928) & Explicit HTTP CONNECT Egress Proxy Anti-Pivot Firewall Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/solr8983-qdrant6333-milvus19530-vector-fw-sec/audit": {
+      "post": {
+        "operationId": "auditSolr8983Qdrant6333Milvus19530VectorFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device_name": {
+                      "description": "Search/RAG-tier firewall hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "milvus_19530_9091_meilisearch_7700_locked": {
+                      "description": "True when Milvus 19530/9091 and Meilisearch 7700 are blocked from untrusted zones",
+                      "type": "boolean"
+                    },
+                    "qdrant_6333_6334_rag_subnet_only": {
+                      "description": "True when Qdrant 6333/6334 are isolated strictly to RAG/AI subnets",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "solr_8983_isolated_app_tier_only": {
+                      "description": "True when Apache Solr 8983 is isolated to app-tier subnets with TLS",
+                      "type": "boolean"
+                    },
+                    "vector_db_outbound_egress_blocked": {
+                      "description": "True when vector/search DB nodes are blocked from arbitrary outbound WAN egress",
+                      "type": "boolean"
+                    },
+                    "vector_search_probes_logged_siem": {
+                      "description": "True when unauthorized vector/search port probes are logged to SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RAG/search-tier firewalls for Apache Solr 8983 (Log4Shell/ConfigSet RCE), Qdrant HTTP 6333/gRPC 6334, Milvus 19530, and Meilisearch 7700 isolation with TLS, API-key enforcement, and zero WAN exposure",
         "tags": [
           "Firewall"
         ]

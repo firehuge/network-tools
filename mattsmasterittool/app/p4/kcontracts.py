@@ -650,6 +650,7 @@ def migrate():
         ensure_govcon_ctip_compliance_plans_table()
         ensure_govcon_lof_burn_rate_watches_table()
         ensure_govcon_far1914_subcontract_limits_table()
+        ensure_govcon_dfars244_cpsr_files_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -54602,3 +54603,296 @@ def api_contracts_govcon_far1914_subcontract_limits_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_far1914_subcontract_limits_audit(
         org_id=org_id, work_category=p.get("work_category") or "", status=p.get("status") or ""))
+
+
+# ---------------- v25.30 enterprise GovCon contractor purchasing system review (CPSR, DFARS 252.244-7001, FAR Subpart 44.3) subcontract file and consent-to-subcontract auditor ----------------
+GOVCON_DFARS244_CPSR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_dfars244_cpsr_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    po_ref TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    subcontractor_name TEXT NOT NULL,
+    subcontract_type TEXT NOT NULL DEFAULT 'ffp',
+    award_value_usd REAL NOT NULL DEFAULT 0.0,
+    competition_mode TEXT NOT NULL DEFAULT 'full_open',
+    sole_source_ja_on_file INTEGER NOT NULL DEFAULT 1,
+    price_cost_analysis_complete INTEGER NOT NULL DEFAULT 1,
+    commercial_item_det_on_file INTEGER NOT NULL DEFAULT 1,
+    consent_required INTEGER NOT NULL DEFAULT 0,
+    consent_granted INTEGER NOT NULL DEFAULT 0,
+    required_flowdowns_complete INTEGER NOT NULL DEFAULT 1,
+    small_biz_source_documented INTEGER NOT NULL DEFAULT 1,
+    open_dcma_car_count INTEGER NOT NULL DEFAULT 0,
+    withhold_risk_pct REAL NOT NULL DEFAULT 0.0,
+    last_file_audit_date TEXT,
+    next_cpsr_review_due TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_dfars244_cpsr_files_org_po
+    ON k_govcon_dfars244_cpsr_files (org_id, po_ref);
+"""
+
+
+GOVCON_DFARS244_SUBCONTRACT_TYPES = ("ffp", "cpff", "t_and_m", "commercial_item")
+
+
+GOVCON_DFARS244_COMPETITION_MODES = ("full_open", "limited_sources", "sole_source")
+
+
+GOVCON_DFARS244_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_DFARS244_DUE_SOON_DAYS = 30
+
+
+GOVCON_DFARS244_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_DFARS244_NONCOMPLIANT_FLAGS = (
+    "missing_sole_source_ja", "missing_price_cost_analysis", "missing_commercial_item_det",
+    "missing_aco_consent", "incomplete_flowdowns", "open_dcma_car", "cpsr_review_overdue",
+)
+
+
+GOVCON_DFARS244_AT_RISK_FLAGS = ("missing_small_biz_sourcing", "cpsr_review_due_soon")
+
+
+GOVCON_DFARS244_CLAUSE_REFS = ["DFARS 252.244-7001", "FAR Subpart 44.3", "FAR 52.244-2", "DFARS 252.242-7005"]
+
+
+def ensure_govcon_dfars244_cpsr_files_table() -> None:
+    """Create k_govcon_dfars244_cpsr_files if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_DFARS244_CPSR_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dfars244_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("&", "_and_")
+
+
+def _dfars244_bool_filter(v):
+    s = str(v or "").strip().lower()
+    if s in ("true", "1", "yes"):
+        return 1
+    if s in ("false", "0", "no"):
+        return 0
+    return None
+
+
+def _dfars244_int(v, default: int = 0) -> int:
+    try:
+        return int(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_govcon_dfars244_cpsr_purchasing_audit(org_id=None, subcontract_type: str = "", status: str = "",
+                                                consent_required: str = "") -> dict:
+    """Audit GovCon subcontract and purchase order files for contractor purchasing system review readiness: missing justification for sole-source or limited-source awards, missing price or cost reasonableness analysis, missing commercial item determinations, missing consent to subcontract before award, incomplete flowdown checklists, missing small business sourcing records, open DCMA purchasing system corrective action requests, and purchasing reviews overdue or due within 30 days (DFARS 252.244-7001, FAR Subpart 44.3, FAR 52.244-2, DFARS 252.242-7005)."""
+    ensure_govcon_dfars244_cpsr_files_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    soon_limit = today + dt.timedelta(days=GOVCON_DFARS244_DUE_SOON_DAYS)
+    org_filter = _lof_org_int(org_id)
+    type_filter = _dfars244_norm(subcontract_type)
+    if type_filter not in GOVCON_DFARS244_SUBCONTRACT_TYPES:
+        type_filter = ""
+    status_filter = _dfars244_norm(status)
+    if status_filter not in GOVCON_DFARS244_STATUSES:
+        status_filter = ""
+    consent_filter = _dfars244_bool_filter(consent_required)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, po_ref, program_name, subcontractor_name, subcontract_type, "
+            "award_value_usd, competition_mode, sole_source_ja_on_file, price_cost_analysis_complete, "
+            "commercial_item_det_on_file, consent_required, consent_granted, required_flowdowns_complete, "
+            "small_biz_source_documented, open_dcma_car_count, withhold_risk_pct, last_file_audit_date, "
+            "next_cpsr_review_due, notes, created_at FROM k_govcon_dfars244_cpsr_files "
+            "WHERE org_id = ? ORDER BY po_ref, id",
+            (org_filter,),
+        )
+
+    files: list[dict] = []
+    for r in rows:
+        po = str(r.get("po_ref") or "").strip()
+        sub_name = str(r.get("subcontractor_name") or "").strip()
+        label = f"{po} ({sub_name})".strip()
+        stype = _dfars244_norm(r.get("subcontract_type")) or "ffp"
+        comp_mode = _dfars244_norm(r.get("competition_mode")) or "full_open"
+        value = _lof_float(r.get("award_value_usd"))
+        ja_ok = _lof_flag(r.get("sole_source_ja_on_file"), 1)
+        price_ok = _lof_flag(r.get("price_cost_analysis_complete"), 1)
+        cid_ok = _lof_flag(r.get("commercial_item_det_on_file"), 1)
+        consent_req = _lof_flag(r.get("consent_required"), 0)
+        consent_ok = _lof_flag(r.get("consent_granted"), 0)
+        flow_ok = _lof_flag(r.get("required_flowdowns_complete"), 1)
+        sb_ok = _lof_flag(r.get("small_biz_source_documented"), 1)
+        car_n = max(0, _dfars244_int(r.get("open_dcma_car_count"), 0))
+        withhold_pct = _lof_float(r.get("withhold_risk_pct"))
+        due_raw = str(r.get("next_cpsr_review_due") or "").strip()
+        due_d = _lof_date(due_raw)
+        days_until_review = (due_d - today).days if due_d is not None else None
+
+        flags = {
+            "missing_sole_source_ja": bool(comp_mode in ("sole_source", "limited_sources") and ja_ok == 0),
+            "missing_price_cost_analysis": bool(price_ok == 0),
+            "missing_commercial_item_det": bool(stype == "commercial_item" and cid_ok == 0),
+            "missing_aco_consent": bool(consent_req == 1 and consent_ok == 0),
+            "incomplete_flowdowns": bool(flow_ok == 0),
+            "missing_small_biz_sourcing": bool(sb_ok == 0),
+            "open_dcma_car": bool(car_n > 0),
+            "cpsr_review_overdue": bool(due_d is not None and due_d < today),
+            "cpsr_review_due_soon": bool(due_d is not None and today <= due_d <= soon_limit),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "po_ref": po, "subcontractor_name": sub_name,
+                          "message": message, "clause_ref": clause_ref})
+
+        cpsr_ref = "DFARS 252.244-7001 Contractor Purchasing System Administration; FAR Subpart 44.3"
+        if flags["missing_sole_source_ja"]:
+            add("missing_sole_source_ja", "high",
+                f"{label}: {comp_mode} subcontract has no written justification for other than full and open competition on file",
+                cpsr_ref)
+        if flags["missing_price_cost_analysis"]:
+            add("missing_price_cost_analysis", "high",
+                f"{label}: price or cost reasonableness analysis is not complete",
+                "FAR 15.404-3; DFARS 252.244-7001(c)(10)")
+        if flags["missing_commercial_item_det"]:
+            add("missing_commercial_item_det", "high",
+                f"{label}: commercial item subcontract has no commercial item determination on file",
+                "FAR 12.102; " + cpsr_ref)
+        if flags["missing_aco_consent"]:
+            add("missing_aco_consent", "critical",
+                f"{label}: consent to subcontract is needed but was not granted by the administrative contracting officer before award",
+                "FAR 52.244-2 Subcontracts")
+        if flags["incomplete_flowdowns"]:
+            add("incomplete_flowdowns", "high",
+                f"{label}: the FAR and DFARS flowdown checklist is not signed as complete",
+                cpsr_ref)
+        if flags["missing_small_biz_sourcing"]:
+            add("missing_small_biz_sourcing", "medium",
+                f"{label}: small business sourcing documentation is missing",
+                "DFARS 252.244-7001(c)(17)")
+        if flags["open_dcma_car"]:
+            add("open_dcma_car", "critical",
+                f"{label}: {car_n} open DCMA purchasing system corrective action request(s), a system deficiency with payment withhold exposure",
+                "DFARS 252.242-7005 Contractor Business Systems")
+        if flags["cpsr_review_overdue"]:
+            add("cpsr_review_overdue", "high",
+                f"{label}: next purchasing system file review was due {due_raw} and is overdue",
+                "FAR Subpart 44.3")
+        if flags["cpsr_review_due_soon"]:
+            add("cpsr_review_due_soon", "low",
+                f"{label}: next purchasing system file review is due {due_raw} (in {days_until_review} days)",
+                "FAR Subpart 44.3")
+
+        if any(flags[k] for k in GOVCON_DFARS244_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_DFARS244_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        exposure = round(value * withhold_pct / 100.0, 2) if (comp == "non_compliant" or car_n > 0) else 0.0
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "po_ref": po,
+            "program_name": str(r.get("program_name") or "").strip(),
+            "subcontractor_name": sub_name,
+            "subcontract_type": stype,
+            "award_value_usd": value,
+            "competition_mode": comp_mode,
+            "sole_source_ja_on_file": ja_ok,
+            "price_cost_analysis_complete": price_ok,
+            "commercial_item_det_on_file": cid_ok,
+            "consent_required": consent_req,
+            "consent_granted": consent_ok,
+            "required_flowdowns_complete": flow_ok,
+            "small_biz_source_documented": sb_ok,
+            "open_dcma_car_count": car_n,
+            "withhold_risk_pct": withhold_pct,
+            "last_file_audit_date": str(r.get("last_file_audit_date") or "").strip() or None,
+            "next_cpsr_review_due": due_raw or None,
+            "days_until_review_due": days_until_review,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+            "withhold_exposure_usd": exposure,
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["compliance_status"] = comp
+        files.append(item)
+
+    if type_filter:
+        files = [x for x in files if x["subcontract_type"] == type_filter]
+    if status_filter:
+        files = [x for x in files if x["compliance_status"] == status_filter]
+    if consent_filter is not None:
+        files = [x for x in files if x["consent_required"] == consent_filter]
+    files.sort(key=lambda x: (GOVCON_DFARS244_SEVERITY_ORDER[x["compliance_status"]], x["po_ref"], x["id"]))
+
+    findings = [f for x in files for f in x["findings"]]
+    n = len(files)
+    compliant_n = sum(1 for x in files if x["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for x in files if x["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for x in files if x["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_files": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "missing_consent_count": sum(1 for x in files if x["missing_aco_consent"]),
+        "missing_price_analysis_count": sum(1 for x in files if x["missing_price_cost_analysis"]),
+        "missing_ja_count": sum(1 for x in files if x["missing_sole_source_ja"]),
+        "incomplete_flowdowns_count": sum(1 for x in files if x["incomplete_flowdowns"]),
+        "open_car_total": sum(x["open_dcma_car_count"] for x in files),
+        "total_subcontract_value_usd": round(sum(x["award_value_usd"] for x in files), 2),
+        "at_risk_subcontract_value_usd": round(
+            sum(x["award_value_usd"] for x in files if x["compliance_status"] != "compliant"), 2),
+        "dfars242_withhold_exposure_usd": round(sum(x["withhold_exposure_usd"] for x in files), 2),
+        "cpsr_approval_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "clause_refs": list(GOVCON_DFARS244_CLAUSE_REFS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"subcontract_type": type_filter or None, "status": status_filter or None,
+                    "consent_required": None if consent_filter is None else bool(consent_filter)},
+        "summary": summary,
+        "files": files,
+        "findings": findings,
+        "clause_refs": list(GOVCON_DFARS244_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-dfars244-cpsr-purchasing-audit")
+def api_contracts_govcon_dfars244_cpsr_purchasing_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_dfars244_cpsr_purchasing_audit(
+        org_id=org_id, subcontract_type=p.get("subcontract_type") or "", status=p.get("status") or "",
+        consent_required=p.get("consent_required") or ""))

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 26.9.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Enterprise Firewall Suite `FWV156A`-`FWV156D` (`v2660-fw-solr8983-influx8086-guac4822-cyberark1858-suite`):**
+  - Added Apache Solr (`8983`), Qdrant (`6333`/`6334`), Milvus (`19530`) and Meilisearch (`7700`) vector and search-engine FW; InfluxDB (`8086`), VictoriaMetrics (`8428`) and Graphite (`2003`) time-series telemetry FW; Apache Guacamole (`4822`/`8080`) and VMware Horizon Unified Access Gateway (`8443`) jump-gateway FW; and CyberArk Digital Vault (`1858`), Delinea and Vaultwarden Tier-0 PAM vault FW. Enterprise modules: `974`.
+- **GovCon Contractor Purchasing System Review Auditor (`v2530-govcon-dfars244-cpsr-purchasing-audit`):**
+  - Added the DFARS 252.244-7001 / FAR Subpart 44.3 / FAR 52.244-2 contractor purchasing system review subcontract file and consent-to-subcontract auditor, with seeded demo records `CPR-01`..`CPR-06` and `GET /api/v1/contracts/govcon-dfars244-cpsr-purchasing-audit`.
+
 ## 26.8.0-beta.1 (2026-12-27)
 
 ### Highlights
