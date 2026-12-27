@@ -201,8 +201,7 @@ def set_steps(cid, owner, *, security_sensitive=False, require_customer=None, as
     aids += [int(r["ref_id"]) for r in _ten.q_raw("SELECT ref_id FROM change_items WHERE change_id=? AND kind='asset'", (cid,))]
     aog = []
     if aids:
-        ph = ",".join("?" for _ in set(aids))
-        for r in _ten.q_raw(f"SELECT DISTINCT owner_group FROM assets WHERE id IN ({ph}) AND owner_group IS NOT NULL AND owner_group!=''", tuple(sorted(set(aids)))):
+        for r in _ten.q_raw("SELECT DISTINCT owner_group FROM assets WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) AND owner_group IS NOT NULL AND owner_group!=''", (json.dumps(sorted(set(int(x) for x in aids))),)):
             if r["owner_group"] not in aog: aog.append(r["owner_group"])
     if not security_sensitive and c.get("ticket_id"):
         trows = _ten.q_raw("SELECT t.form_data, cat.security_sensitive, cat.item_key FROM tickets t JOIN catalog cat ON cat.id=t.catalog_id WHERE t.id=?", (c["ticket_id"],))
@@ -273,7 +272,20 @@ def after_transition(c, new, who, close_code="", close_notes=""):
         merged = dict(c, **sets)
         if pir_needed(merged) and not c.get("pir_ts"): sets["pir_status"] = "Required"
     if sets:
-        ex("UPDATE changes SET " + ", ".join(f"{k}=?" for k in sets) + " WHERE id=?", (*sets.values(), cid))
+        m = {
+            "submitted_ts": sets.get("submitted_ts", c.get("submitted_ts")),
+            "actual_start": sets.get("actual_start", c.get("actual_start")),
+            "retro": sets.get("retro", c.get("retro")),
+            "closed_ts": sets.get("closed_ts", c.get("closed_ts")),
+            "actual_end": sets.get("actual_end", c.get("actual_end")),
+            "close_code": sets.get("close_code", c.get("close_code")),
+            "close_notes": sets.get("close_notes", c.get("close_notes")),
+            "pir_status": sets.get("pir_status", c.get("pir_status")),
+        }
+        ex(
+            "UPDATE changes SET submitted_ts=?, actual_start=?, retro=?, closed_ts=?, actual_end=?, close_code=?, close_notes=?, pir_status=? WHERE id=?",
+            (m["submitted_ts"], m["actual_start"], m["retro"], m["closed_ts"], m["actual_end"], m["close_code"], m["close_notes"], m["pir_status"], cid),
+        )
     if new == "Completed":
         try:
             from . import auto_evidence

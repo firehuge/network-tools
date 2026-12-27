@@ -665,6 +665,8 @@ def migrate():
         ensure_govcon_capture_gate_color_teams_table()
         ensure_govcon_protest_oci_key_personnel_table()
         ensure_govcon_eia748_evm_programs_table()
+        ensure_govcon_sec508_vpat_acrs_table()
+        ensure_govcon_sox404_asc606_controls_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -59149,3 +59151,563 @@ def api_contracts_govcon_eia748_evm_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_eia748_evm_audit(
         org_id=org_id, contract_type=p.get("contract_type") or "", status=p.get("status") or ""))
+
+
+# ---------------- v27.50 GovCon Section 508 (FAR Subpart 39.2 / 36 CFR Part 1194), WCAG 2.1 Level AA and VPAT 2.5 Accessibility Conformance Report (ACR) ICT accessibility auditor ----------------
+GOVCON_SEC508_VPAT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_sec508_vpat_acrs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    acr_key TEXT NOT NULL,
+    contract_id INTEGER,
+    product_name TEXT NOT NULL,
+    ict_category TEXT NOT NULL,
+    vpat_edition TEXT NOT NULL,
+    acr_published_date TEXT,
+    wcag_level TEXT NOT NULL,
+    conformance_rating TEXT NOT NULL,
+    open_sev1_defects INTEGER DEFAULT 0,
+    open_sev2_defects INTEGER DEFAULT 0,
+    assistive_tech_tested INTEGER DEFAULT 0,
+    far39_exception_type TEXT DEFAULT 'none',
+    exception_signed_by_co INTEGER DEFAULT 0,
+    remediation_plan_due TEXT,
+    contract_value_usd REAL DEFAULT 0,
+    agency_name TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_sec508_vpat_acrs_org_key
+    ON k_govcon_sec508_vpat_acrs (org_id, acr_key);
+"""
+
+
+GOVCON_SEC508_ICT_CATEGORIES = (
+    "web_portal", "saas_app", "document_suite", "mobile_app", "hardware_kiosk", "authoring_tool",
+)
+
+
+GOVCON_SEC508_VPAT_CURRENT = ("vpat_2_5rev508", "vpat_2_4rev508")
+
+
+GOVCON_SEC508_EXCEPTION_TYPES = ("undue_burden", "fundamental_alteration", "best_meets")
+
+
+GOVCON_SEC508_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_SEC508_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_SEC508_VPAT_MAX_AGE_DAYS = 365
+
+
+GOVCON_SEC508_VPAT_EXPIRING_DAYS = 60
+
+
+GOVCON_SEC508_CLAUSE_REFS = [
+    "FAR Subpart 39.2", "FAR 39.203", "FAR 39.204", "36 CFR Part 1194", "WCAG 2.1 Level AA", "VPAT 2.5 Rev 508",
+]
+
+
+def ensure_govcon_sec508_vpat_acrs_table() -> None:
+    """Create k_govcon_sec508_vpat_acrs if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SEC508_VPAT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sec508_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_").replace(".", "_")
+
+
+def build_govcon_sec508_vpat_wcag_audit(org_id=None, ict_category: str = "", status: str = "") -> dict:
+    """Audit GovCon ICT products for Section 508 (FAR Subpart 39.2, 36 CFR Part 1194) and WCAG 2.1 Level AA accessibility: missing or untested VPAT accessibility conformance report, VPAT edition older than 2.4, WCAG level below AA, does not support rating or open severity 1 defects without a Contracting Officer signed FAR 39.204 exception, partially supports rating with open severity 2 defects or a missing or overdue remediation plan, VPAT older than 365 days or due for annual refresh within 60 days, and assistive technology testing (JAWS, NVDA, VoiceOver plus keyboard only) not performed. Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    cat_filter = _sec508_norm(ict_category)
+    if cat_filter not in GOVCON_SEC508_ICT_CATEGORIES:
+        cat_filter = ""
+    status_filter = _sec508_norm(status)
+    if status_filter not in GOVCON_SEC508_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, acr_key, contract_id, product_name, ict_category, vpat_edition, acr_published_date, "
+            "wcag_level, conformance_rating, open_sev1_defects, open_sev2_defects, assistive_tech_tested, "
+            "far39_exception_type, exception_signed_by_co, remediation_plan_due, contract_value_usd, agency_name, "
+            "notes, updated_at FROM k_govcon_sec508_vpat_acrs WHERE org_id = ? ORDER BY acr_key, id",
+            (org_filter,),
+        )
+
+    products: list[dict] = []
+    for r in rows:
+        key = str(r.get("acr_key") or "").strip()
+        name = str(r.get("product_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        cat = _sec508_norm(r.get("ict_category"))
+        edition_raw = str(r.get("vpat_edition") or "").strip()
+        edition = _sec508_norm(edition_raw)
+        wcag = str(r.get("wcag_level") or "").strip().upper()
+        rating = _sec508_norm(r.get("conformance_rating"))
+        sev1 = max(0, _ci_int(r.get("open_sev1_defects"), 0))
+        sev2 = max(0, _ci_int(r.get("open_sev2_defects"), 0))
+        at_tested = 1 if _ci_int(r.get("assistive_tech_tested"), 0) else 0
+        exc_type = _sec508_norm(r.get("far39_exception_type")) or "none"
+        exc_signed = 1 if _ci_int(r.get("exception_signed_by_co"), 0) else 0
+        value = _lof_float(r.get("contract_value_usd"))
+
+        published = _lof_date(r.get("acr_published_date"))
+        age_days = (today - published).days if published is not None else None
+        vpat_expired = bool(published is None or age_days > GOVCON_SEC508_VPAT_MAX_AGE_DAYS)
+        vpat_expiring = bool(
+            published is not None and not vpat_expired
+            and age_days >= GOVCON_SEC508_VPAT_MAX_AGE_DAYS - GOVCON_SEC508_VPAT_EXPIRING_DAYS
+        )
+        plan_due = _lof_date(r.get("remediation_plan_due"))
+        plan_missing = plan_due is None
+        plan_overdue = bool(plan_due is not None and plan_due < today)
+        plan_active = bool(plan_due is not None and plan_due >= today)
+
+        vpat_missing = edition in ("", "none")
+        vpat_old = (not vpat_missing) and edition not in GOVCON_SEC508_VPAT_CURRENT
+        valid_exception = bool(exc_type in GOVCON_SEC508_EXCEPTION_TYPES and exc_signed == 1)
+        exception_with_roadmap = bool(valid_exception and plan_active)
+
+        flags = {
+            "vpat_missing_or_untested": bool(vpat_missing or rating in ("", "untested")),
+            "vpat_edition_older_than_2_4": bool(vpat_old),
+            "wcag_level_below_aa": bool(wcag != "AA"),
+            "does_not_support_without_exception": bool(rating == "does_not_support" and not valid_exception),
+            "open_sev1_without_exception": bool(sev1 > 0 and not valid_exception),
+            "partially_supports_with_sev2_or_plan_gap": bool(
+                rating == "partially_supports" and (sev2 > 0 or plan_missing or plan_overdue)),
+            "partially_supports_without_exception": bool(
+                rating == "partially_supports" and not (sev2 > 0 or plan_missing or plan_overdue)
+                and not exception_with_roadmap),
+            "supports_with_open_sev2": bool(rating == "supports" and sev2 > 0),
+            "vpat_expired_over_365_days": bool(vpat_expired and not vpat_missing),
+            "vpat_expiring_within_60_days": bool(vpat_expiring and not vpat_missing),
+            "assistive_tech_not_tested": bool(at_tested == 0),
+            "exception_without_active_remediation": bool(
+                valid_exception and not plan_active and (rating != "supports" or sev1 > 0)),
+        }
+        nc_keys = ("vpat_missing_or_untested", "vpat_edition_older_than_2_4", "wcag_level_below_aa",
+                   "does_not_support_without_exception", "open_sev1_without_exception")
+        ar_keys = ("partially_supports_with_sev2_or_plan_gap", "partially_supports_without_exception",
+                   "supports_with_open_sev2", "vpat_expired_over_365_days", "vpat_expiring_within_60_days",
+                   "assistive_tech_not_tested", "exception_without_active_remediation")
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "acr_key": key, "product_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["vpat_missing_or_untested"]:
+            add("vpat_missing_or_untested", "high",
+                f"{label}: no current VPAT accessibility conformance report on file or conformance is untested",
+                "FAR 39.203")
+        if flags["vpat_edition_older_than_2_4"]:
+            add("vpat_edition_older_than_2_4", "high",
+                f"{label}: VPAT edition {edition_raw or 'none'} is older than VPAT 2.4 Rev 508",
+                "VPAT 2.5 Rev 508")
+        if flags["wcag_level_below_aa"]:
+            add("wcag_level_below_aa", "high",
+                f"{label}: conformance is reported at WCAG level {wcag or 'none'}, below WCAG 2.1 Level AA",
+                "WCAG 2.1 Level AA")
+        if flags["does_not_support_without_exception"]:
+            add("does_not_support_without_exception", "high",
+                f"{label}: conformance rating is does not support and no Contracting Officer signed "
+                "FAR 39.204 exception is on file",
+                "FAR 39.204")
+        if flags["open_sev1_without_exception"]:
+            add("open_sev1_without_exception", "high",
+                f"{label}: {sev1} open severity 1 accessibility defect(s) and no Contracting Officer signed "
+                "FAR 39.204 exception is on file",
+                "36 CFR Part 1194")
+        if flags["partially_supports_with_sev2_or_plan_gap"]:
+            why = []
+            if sev2 > 0:
+                why.append(f"{sev2} open severity 2 defect(s)")
+            if plan_missing:
+                why.append("no remediation plan due date")
+            if plan_overdue:
+                why.append("remediation plan overdue")
+            add("partially_supports_with_sev2_or_plan_gap", "medium",
+                f"{label}: conformance rating is partially supports with " + ", ".join(why),
+                "36 CFR Part 1194")
+        if flags["partially_supports_without_exception"]:
+            add("partially_supports_without_exception", "medium",
+                f"{label}: conformance rating is partially supports and no Contracting Officer signed "
+                "FAR 39.204 exception with an active remediation plan is on file",
+                "FAR Subpart 39.2")
+        if flags["supports_with_open_sev2"]:
+            add("supports_with_open_sev2", "medium",
+                f"{label}: conformance rating is supports but {sev2} severity 2 accessibility defect(s) remain open",
+                "WCAG 2.1 Level AA")
+        if flags["vpat_expired_over_365_days"]:
+            detail = "has no published date" if age_days is None else f"is {age_days} days old"
+            add("vpat_expired_over_365_days", "medium",
+                f"{label}: VPAT accessibility conformance report {detail} (annual refresh limit 365 days)",
+                "FAR 39.203")
+        if flags["vpat_expiring_within_60_days"]:
+            add("vpat_expiring_within_60_days", "medium",
+                f"{label}: VPAT accessibility conformance report is {age_days} days old and its annual refresh "
+                "is due within 60 days",
+                "FAR 39.203")
+        if flags["assistive_tech_not_tested"]:
+            add("assistive_tech_not_tested", "medium",
+                f"{label}: assistive technology testing (JAWS, NVDA, VoiceOver and keyboard only) not performed",
+                "36 CFR Part 1194")
+        if flags["exception_without_active_remediation"]:
+            add("exception_without_active_remediation", "medium",
+                f"{label}: Contracting Officer signed FAR 39.204 exception has no active remediation plan",
+                "FAR 39.204")
+
+        if any(flags[k] for k in nc_keys):
+            state = "non_compliant"
+        elif any(flags[k] for k in ar_keys):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "acr_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "product_name": name,
+            "ict_category": cat,
+            "vpat_edition": edition_raw,
+            "acr_published_date": r.get("acr_published_date"),
+            "vpat_age_days": age_days,
+            "wcag_level": wcag,
+            "conformance_rating": rating,
+            "open_sev1_defects": sev1,
+            "open_sev2_defects": sev2,
+            "assistive_tech_tested": at_tested,
+            "far39_exception_type": exc_type,
+            "exception_signed_by_co": exc_signed,
+            "valid_far39_exception": valid_exception,
+            "remediation_plan_due": r.get("remediation_plan_due"),
+            "remediation_plan_active": plan_active,
+            "contract_value_usd": value,
+            "agency_name": str(r.get("agency_name") or ""),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        products.append(item)
+
+    if cat_filter:
+        products = [x for x in products if x["ict_category"] == cat_filter]
+    if status_filter:
+        products = [x for x in products if x["status"] == status_filter]
+    products.sort(key=lambda x: (GOVCON_SEC508_SEVERITY_ORDER[x["status"]], x["acr_key"], x["id"]))
+
+    findings = [f for x in products for f in x["findings"]]
+    n = len(products)
+    compliant_n = sum(1 for x in products if x["status"] == "compliant")
+    summary = {
+        "total_products": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in products if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in products if x["status"] == "non_compliant"),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in products), 2),
+        "at_risk_value_usd": round(
+            sum(x["contract_value_usd"] for x in products if x["status"] != "compliant"), 2),
+        "open_sev1_defects": sum(x["open_sev1_defects"] for x in products),
+        "open_sev2_defects": sum(x["open_sev2_defects"] for x in products),
+        "expired_vpat_count": sum(1 for x in products if x["vpat_expired_over_365_days"]
+                                  or (x["vpat_age_days"] is None)),
+        "valid_far39_exceptions": sum(1 for x in products if x["valid_far39_exception"]),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"ict_category": cat_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "products": products,
+        "findings": findings,
+        "clause_refs": list(GOVCON_SEC508_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-section508-vpat-wcag-audit")
+def api_contracts_govcon_section508_vpat_wcag_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_sec508_vpat_wcag_audit(
+        org_id=org_id, ict_category=p.get("ict_category") or "", status=p.get("status") or ""))
+
+
+# ---------------- v27.60 GovCon SOX 404 ITGC and ASC 606 Revenue Recognition / Contract Backlog Controls auditor ----------------
+GOVCON_SOX404_ASC606_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_sox404_asc606_controls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    control_key TEXT NOT NULL,
+    contract_id INTEGER,
+    system_or_program TEXT NOT NULL,
+    control_domain TEXT NOT NULL,
+    sox_control_id TEXT NOT NULL,
+    asc606_step TEXT NOT NULL,
+    sod_conflicts INTEGER DEFAULT 0,
+    unapproved_prod_changes INTEGER DEFAULT 0,
+    quarterly_access_review_date TEXT,
+    eac_variance_pct REAL DEFAULT 0.0,
+    deficiency_class TEXT NOT NULL,
+    remediation_due_date TEXT,
+    external_audit_tested INTEGER DEFAULT 0,
+    backlog_revenue_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_sox404_asc606_controls_org_key
+    ON k_govcon_sox404_asc606_controls (org_id, control_key);
+"""
+
+
+GOVCON_SOX404_DOMAINS = (
+    "itgc_access", "itgc_change", "itgc_ops", "asc606_revrec", "asc606_eac_backlog", "sod_billing",
+)
+
+
+GOVCON_SOX404_STEPS = (
+    "step1_contract", "step2_obligations", "step3_price", "step4_assign", "step5_recognize", "itgc_foundation",
+)
+
+
+GOVCON_SOX404_DEFICIENCY_CLASSES = ("none", "control_deficiency", "significant_deficiency", "material_weakness")
+
+
+GOVCON_SOX404_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_SOX404_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_SOX404_ACCESS_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_SOX404_EAC_VARIANCE_LIMIT_PCT = 5.0
+
+
+GOVCON_SOX404_CLAUSE_REFS = [
+    "SOX 404", "PCAOB AS 2201", "ASC 606", "ASC 606-10-25", "COSO 2013",
+]
+
+
+def ensure_govcon_sox404_asc606_controls_table() -> None:
+    """Create k_govcon_sox404_asc606_controls if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SOX404_ASC606_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sox404_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_").replace(".", "_")
+
+
+def build_govcon_sox404_asc606_revenue_controls_audit(org_id=None, control_domain: str = "", status: str = "") -> dict:
+    """Audit GovCon SOX Section 404 ITGC and ASC 606 revenue recognition / contract backlog controls: material weakness in internal control over financial reporting, segregation of duties conflicts, unapproved production changes without remediation, significant or control deficiencies, absolute EAC variance of 5 percent or more, quarterly access review missing or older than 90 days, and controls not tested by the external auditor (SOX 404, PCAOB AS 2201, ASC 606). Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    domain_filter = _sox404_norm(control_domain)
+    if domain_filter not in GOVCON_SOX404_DOMAINS:
+        domain_filter = ""
+    status_filter = _sox404_norm(status)
+    if status_filter not in GOVCON_SOX404_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, control_key, contract_id, system_or_program, control_domain, sox_control_id, "
+            "asc606_step, sod_conflicts, unapproved_prod_changes, quarterly_access_review_date, eac_variance_pct, "
+            "deficiency_class, remediation_due_date, external_audit_tested, backlog_revenue_usd, notes, updated_at "
+            "FROM k_govcon_sox404_asc606_controls WHERE org_id = ? ORDER BY control_key, id",
+            (org_filter,),
+        )
+
+    controls: list[dict] = []
+    for r in rows:
+        key = str(r.get("control_key") or "").strip()
+        name = str(r.get("system_or_program") or "").strip()
+        label = f"{key} ({name})".strip()
+        domain = _sox404_norm(r.get("control_domain"))
+        step = _sox404_norm(r.get("asc606_step"))
+        sod = max(0, _ci_int(r.get("sod_conflicts"), 0))
+        unapproved = max(0, _ci_int(r.get("unapproved_prod_changes"), 0))
+        eac_var = _lof_float(r.get("eac_variance_pct"))
+        deficiency = _sox404_norm(r.get("deficiency_class")) or "none"
+        tested = 1 if _ci_int(r.get("external_audit_tested"), 0) else 0
+        backlog = _lof_float(r.get("backlog_revenue_usd"))
+
+        review = _lof_date(r.get("quarterly_access_review_date"))
+        review_age = (today - review).days if review is not None else None
+        review_overdue = bool(review is None or review_age > GOVCON_SOX404_ACCESS_REVIEW_MAX_AGE_DAYS)
+
+        remediation_due = _lof_date(r.get("remediation_due_date"))
+        remediation_active = bool(remediation_due is not None and remediation_due >= today)
+        remediation_overdue = bool(remediation_due is not None and remediation_due < today)
+
+        flags = {
+            "material_weakness": bool(deficiency == "material_weakness"),
+            "sod_conflicts_open": bool(sod > 0),
+            "unapproved_prod_changes_without_remediation": bool(unapproved > 0 and not remediation_active),
+            "unapproved_prod_changes_with_remediation": bool(unapproved > 0 and remediation_active),
+            "significant_deficiency": bool(deficiency == "significant_deficiency"),
+            "control_deficiency": bool(deficiency == "control_deficiency"),
+            "eac_variance_at_or_above_5_pct": bool(abs(eac_var) >= GOVCON_SOX404_EAC_VARIANCE_LIMIT_PCT),
+            "quarterly_access_review_overdue": bool(review_overdue),
+            "external_audit_not_tested": bool(tested == 0),
+            "remediation_overdue": bool(remediation_overdue and deficiency != "none"),
+        }
+        nc_keys = ("material_weakness", "sod_conflicts_open", "unapproved_prod_changes_without_remediation")
+        ar_keys = ("unapproved_prod_changes_with_remediation", "significant_deficiency", "control_deficiency",
+                   "eac_variance_at_or_above_5_pct", "quarterly_access_review_overdue", "external_audit_not_tested",
+                   "remediation_overdue")
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "control_key": key, "system_or_program": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["material_weakness"]:
+            add("material_weakness", "high",
+                f"{label}: deficiency classified as a material weakness in internal control over financial reporting",
+                "PCAOB AS 2201")
+        if flags["sod_conflicts_open"]:
+            add("sod_conflicts_open", "high",
+                f"{label}: {sod} open segregation of duties conflict(s) in financial transaction processing",
+                "SOX 404")
+        if flags["unapproved_prod_changes_without_remediation"]:
+            add("unapproved_prod_changes_without_remediation", "high",
+                f"{label}: {unapproved} unapproved production change(s) with no active remediation plan",
+                "SOX 404")
+        if flags["unapproved_prod_changes_with_remediation"]:
+            add("unapproved_prod_changes_with_remediation", "medium",
+                f"{label}: {unapproved} unapproved production change(s) with remediation due {remediation_due.isoformat()}",
+                "SOX 404")
+        if flags["significant_deficiency"]:
+            add("significant_deficiency", "medium",
+                f"{label}: deficiency classified as a significant deficiency",
+                "PCAOB AS 2201")
+        if flags["control_deficiency"]:
+            add("control_deficiency", "medium",
+                f"{label}: deficiency classified as a control deficiency",
+                "PCAOB AS 2201")
+        if flags["eac_variance_at_or_above_5_pct"]:
+            add("eac_variance_at_or_above_5_pct", "medium",
+                f"{label}: EAC variance of {eac_var:.1f} percent is at or above the 5 percent threshold, "
+                "which may misstate over-time revenue and contract backlog",
+                "ASC 606-10-25")
+        if flags["quarterly_access_review_overdue"]:
+            detail = "has no recorded date" if review_age is None else f"is {review_age} days old"
+            add("quarterly_access_review_overdue", "medium",
+                f"{label}: quarterly access review {detail} (quarterly limit 90 days)",
+                "SOX 404")
+        if flags["external_audit_not_tested"]:
+            add("external_audit_not_tested", "medium",
+                f"{label}: control not yet tested by the external auditor",
+                "PCAOB AS 2201")
+        if flags["remediation_overdue"]:
+            add("remediation_overdue", "medium",
+                f"{label}: remediation for the recorded deficiency was due {remediation_due.isoformat()} and is overdue",
+                "COSO 2013")
+
+        if any(flags[k] for k in nc_keys):
+            state = "non_compliant"
+        elif any(flags[k] for k in ar_keys):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "control_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "system_or_program": name,
+            "control_domain": domain,
+            "sox_control_id": str(r.get("sox_control_id") or "").strip(),
+            "asc606_step": step,
+            "sod_conflicts": sod,
+            "unapproved_prod_changes": unapproved,
+            "quarterly_access_review_date": r.get("quarterly_access_review_date"),
+            "access_review_age_days": review_age,
+            "eac_variance_pct": eac_var,
+            "deficiency_class": deficiency,
+            "remediation_due_date": r.get("remediation_due_date"),
+            "remediation_active": remediation_active,
+            "external_audit_tested": tested,
+            "backlog_revenue_usd": backlog,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        controls.append(item)
+
+    if domain_filter:
+        controls = [x for x in controls if x["control_domain"] == domain_filter]
+    if status_filter:
+        controls = [x for x in controls if x["status"] == status_filter]
+    controls.sort(key=lambda x: (GOVCON_SOX404_SEVERITY_ORDER[x["status"]], x["control_key"], x["id"]))
+
+    findings = [f for x in controls for f in x["findings"]]
+    n = len(controls)
+    compliant_n = sum(1 for x in controls if x["status"] == "compliant")
+    summary = {
+        "total_controls": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in controls if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in controls if x["status"] == "non_compliant"),
+        "material_weaknesses": sum(1 for x in controls if x["material_weakness"]),
+        "significant_deficiencies": sum(1 for x in controls if x["significant_deficiency"]),
+        "total_sod_conflicts": sum(x["sod_conflicts"] for x in controls),
+        "total_unapproved_changes": sum(x["unapproved_prod_changes"] for x in controls),
+        "overdue_access_reviews": sum(1 for x in controls if x["quarterly_access_review_overdue"]),
+        "total_backlog_revenue_usd": round(sum(x["backlog_revenue_usd"] for x in controls), 2),
+        "at_risk_revenue_usd": round(
+            sum(x["backlog_revenue_usd"] for x in controls if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"control_domain": domain_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "controls": controls,
+        "findings": findings,
+        "clause_refs": list(GOVCON_SOX404_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-sox404-asc606-revenue-controls-audit")
+def api_contracts_govcon_sox404_asc606_revenue_controls_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_sox404_asc606_revenue_controls_audit(
+        org_id=org_id, control_domain=p.get("control_domain") or "", status=p.get("status") or ""))

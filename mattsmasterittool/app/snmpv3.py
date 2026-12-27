@@ -106,9 +106,11 @@ def poll_answered_recently(c, aid, hours=24) -> bool:
     tabs = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if "metrics" not in tabs: return False
     mc = {r[1] for r in c.execute("PRAGMA table_info(metrics)")}
-    roll = " AND COALESCE(rollup,0)=0" if "rollup" in mc else ""
-    rows = c.execute(f"SELECT raw FROM metrics WHERE asset_id=? AND source='snmp'{roll} AND ts >= datetime('now','localtime',?)",
-                     (aid, f"-{int(hours)} hours")).fetchall()
+    rows = (
+        c.execute("SELECT raw FROM metrics WHERE asset_id=? AND source='snmp' AND COALESCE(rollup,0)=0 AND ts >= datetime('now','localtime',?)", (aid, f"-{int(hours)} hours")).fetchall()
+        if "rollup" in mc else
+        c.execute("SELECT raw FROM metrics WHERE asset_id=? AND source='snmp' AND ts >= datetime('now','localtime',?)", (aid, f"-{int(hours)} hours")).fetchall()
+    )
     for (raw_,) in rows:
         try: d = json.loads(raw_ or "{}")
         except ValueError: continue
@@ -168,13 +170,15 @@ def _settle_trap_only(c):
     tabs = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     ac = {r[1] for r in c.execute("PRAGMA table_info(assets)")}
     if not {"snmp_trap_v3", "snmp_trap_cred_id", "snmp_cred_id"} <= ac: return
-    no_demo = " AND COALESCE(demo,0)=0" if "demo" in ac else ""
-    no_agent = " AND NOT EXISTS(SELECT 1 FROM agents g WHERE g.asset_id=assets.id AND g.revoked=0)" if "agents" in tabs else ""
-    no_dev = " AND NOT EXISTS(SELECT 1 FROM device_creds d WHERE d.asset_id=assets.id AND d.enabled=1 AND d.method IN ('api','ssh'))" if "device_creds" in tabs else ""
-    for (aid,) in c.execute(
-            "SELECT id FROM assets WHERE ((snmp_trap_v3 IS NOT NULL AND snmp_trap_v3!='') OR snmp_trap_cred_id IS NOT NULL)"
-            " AND (snmp_v3 IS NULL OR snmp_v3='') AND snmp_cred_id IS NULL" + no_demo
-            + no_agent + no_dev).fetchall():
+    agent_ids = {r[0] for r in c.execute("SELECT asset_id FROM agents WHERE revoked=0")} if "agents" in tabs else set()
+    dev_ids = {r[0] for r in c.execute("SELECT asset_id FROM device_creds WHERE enabled=1 AND method IN ('api','ssh')")} if "device_creds" in tabs else set()
+    cand_rows = (
+        c.execute("SELECT id FROM assets WHERE ((snmp_trap_v3 IS NOT NULL AND snmp_trap_v3!='') OR snmp_trap_cred_id IS NOT NULL) AND (snmp_v3 IS NULL OR snmp_v3='') AND snmp_cred_id IS NULL AND COALESCE(demo,0)=0").fetchall()
+        if "demo" in ac else
+        c.execute("SELECT id FROM assets WHERE ((snmp_trap_v3 IS NOT NULL AND snmp_trap_v3!='') OR snmp_trap_cred_id IS NOT NULL) AND (snmp_v3 IS NULL OR snmp_v3='') AND snmp_cred_id IS NULL").fetchall()
+    )
+    for (aid,) in cand_rows:
+        if aid in agent_ids or aid in dev_ids: continue
         c.execute("UPDATE assets SET status='unknown' WHERE id=? AND status IN ('down','up','warn')", (aid,))
         if {"asset_id", "resolved_ts"} <= acols:
             n = c.execute("UPDATE alerts SET resolved_ts=? WHERE asset_id=? AND kind='DEVICE_DOWN' AND resolved_ts IS NULL", (now(), aid)).rowcount

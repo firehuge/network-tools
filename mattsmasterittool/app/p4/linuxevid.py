@@ -31,8 +31,11 @@ def _ai_on():
 def _roles(domain): return NET_ROLES if domain == "network" else ROLES
 
 def _rows(asset_id=None, domain="linux"):
-    where = "WHERE r.id IN (SELECT MAX(id) FROM linux_evid_results GROUP BY asset_id, rule) AND COALESCE(r.domain,'linux')=?" + (" AND r.asset_id=?" if asset_id else "")
-    rows = q(f"SELECT r.*, a.name AS asset FROM linux_evid_results r JOIN assets a ON a.id=r.asset_id {where} ORDER BY a.name COLLATE NOCASE, r.rule", (domain, asset_id) if asset_id else (domain,))
+    rows = (
+        q("SELECT r.*, a.name AS asset FROM linux_evid_results r JOIN assets a ON a.id=r.asset_id WHERE r.id IN (SELECT MAX(id) FROM linux_evid_results GROUP BY asset_id, rule) AND COALESCE(r.domain,'linux')=? AND r.asset_id=? ORDER BY a.name COLLATE NOCASE, r.rule", (domain, asset_id))
+        if asset_id else
+        q("SELECT r.*, a.name AS asset FROM linux_evid_results r JOIN assets a ON a.id=r.asset_id WHERE r.id IN (SELECT MAX(id) FROM linux_evid_results GROUP BY asset_id, rule) AND COALESCE(r.domain,'linux')=? ORDER BY a.name COLLATE NOCASE, r.rule", (domain,))
+    )
     vis = {a["id"] for a in q("SELECT id FROM assets")}   # scoped to the signed-in tenant by the database scope hook
     rows = [r for r in rows if r["asset_id"] in vis]
     _excs = {}

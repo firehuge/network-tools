@@ -39,8 +39,8 @@ def reported_hostnames(asset_ids):
     if not ids: return {}
     out = {}
     try:
-        rows = q("SELECT asset_id, hostname FROM agents WHERE asset_id IN (" + ",".join("?" * len(ids)) + ")"
-                 " AND COALESCE(revoked,0)=0 AND COALESCE(hostname,'')<>'' ORDER BY last_seen ASC, id ASC", ids)
+        rows = q("SELECT asset_id, hostname FROM agents WHERE asset_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))"
+                 " AND COALESCE(revoked,0)=0 AND COALESCE(hostname,'')<>'' ORDER BY last_seen ASC, id ASC", (json.dumps([int(x) for x in ids]),))
     except Exception:
         return {}
     for r in rows:   # ascending order: the newest report wins
@@ -342,7 +342,7 @@ def parse(fields, form):
 def label_of(f, v):
     if f["type"] == "asset" or f.get("source") == "assets":
         ids = [x for x in (v if isinstance(v, list) else [v]) if str(x).isdigit()]
-        names = {str(r["id"]): r["name"] for r in q(f"SELECT id, name FROM assets WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
+        names = {str(r["id"]): r["name"] for r in q("SELECT id, name FROM assets WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps([int(x) for x in ids]),))} if ids else {}
         return ", ".join(names.get(str(x), str(x)) for x in (v if isinstance(v, list) else [v]))
     if f.get("source") == "dns_zones" and v == DNS_OTHER: return DNS_OTHER_LABEL
     if isinstance(v, list): return ", ".join(str(x).replace("app:", "").replace("asset:", "") for x in v)

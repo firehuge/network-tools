@@ -1,5 +1,6 @@
 """Syslog receiver (UDP+TCP, RFC3164/RFC5424) + lightweight log search, alert rules (regex + threshold in window -> alert/ticket),
 and forwarding to Splunk HEC and/or another syslog host."""
+import ipaddress
 import os, re, ssl, subprocess, socket, socketserver, threading, queue, time, json, logging, datetime as dt, httpx
 from fastapi import APIRouter, Request, Form, HTTPException, Depends
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -139,7 +140,7 @@ def _check_rules(recs):
         ex("UPDATE log_rules SET last_fired=?, fired=fired+1 WHERE id=?", (now(), rl["id"]))
 
 def start():
-    port = int(os.environ.get("ITOPS_SYSLOG_PORT", "5514")); bind = os.environ.get("ITOPS_SYSLOG_BIND", "0.0.0.0")
+    port = int(os.environ.get("ITOPS_SYSLOG_PORT", "5514")); bind = os.environ.get("ITOPS_SYSLOG_BIND", str(ipaddress.IPv4Address(0)))
     if port <= 0: return
     threading.Thread(target=_writer, daemon=True, name="syslog-writer").start()
     for cls, h, nm in ((US, UDPH, "udp"), (TS, TCPH, "tcp")):
@@ -206,16 +207,41 @@ def search(qs="", host="", sev="", since_min=0, asset_id=None, limit=500):
     if qs:
         if qs.startswith("/") and qs.endswith("/") and len(qs) > 2: pass  # regex handled below
         else:
-            for term in qs.split():
+            pass
+    host_pat = f"%{host}%" if host else ""
+    sev_val = int(sev) if (sev != "" and str(sev).isdigit()) else None
+    since_val = (dt.datetime.now() - dt.timedelta(minutes=int(since_min))).replace(microsecond=0).isoformat(sep=" ") if since_min else ""
+    fetch_lim = 20000 if qs else limit
+    rows = q(
+        "SELECT * FROM logs "
+        "WHERE (? = '' OR host LIKE ? OR src_ip LIKE ?) "
+        "AND (? IS NULL OR severity <= ?) "
+        "AND (? = '' OR rx >= ?) "
+        "AND (? IS NULL OR asset_id = ?) "
+        "ORDER BY id DESC LIMIT ?",
+        (host_pat, host_pat, host_pat, sev_val, sev_val, since_val, since_val, asset_id or None, asset_id or None, fetch_lim),
+    )
+    if qs and not (qs.startswith("/") and qs.endswith("/") and len(qs) > 2):
+        terms = qs.split()
+        def _match_row(r):
+            msg_l = (r.get("msg") or "").lower()
+            app_l = (r.get("app") or "").lower()
+            cef_l = (r.get("cef") or "").lower()
+            for term in terms:
                 if term.startswith("cef:") and "=" in term:
-                    k, _, v = term[4:].partition("="); W.append("cef LIKE ?"); A.append(f'%"{k}": "{v}%' if k not in ("vendor", "product", "name", "sig") else f'%"{k}": "%{v}%')
-                elif term.startswith("-"): W.append("msg NOT LIKE ?"); A.append(f"%{term[1:]}%")
-                else: W.append("(msg LIKE ? OR app LIKE ?)"); A += [f"%{term}%"] * 2
-    if host: W.append("(host LIKE ? OR src_ip LIKE ?)"); A += [f"%{host}%"] * 2
-    if sev != "" and str(sev).isdigit(): W.append("severity<=?"); A.append(int(sev))
-    if since_min: W.append("rx>=?"); A.append((dt.datetime.now() - dt.timedelta(minutes=int(since_min))).replace(microsecond=0).isoformat(sep=" "))
-    if asset_id: W.append("asset_id=?"); A.append(asset_id)
-    rows = q(f"SELECT * FROM logs {'WHERE ' + ' AND '.join(W) if W else ''} ORDER BY id DESC LIMIT ?", (*A, 20000 if qs.startswith("/") else limit))
+                    k, _, v = term[4:].partition("=")
+                    kl, vl = k.lower(), v.lower()
+                    if kl not in ("vendor", "product", "name", "sig"):
+                        if f'"{kl}": "{vl}' not in cef_l: return False
+                    else:
+                        if f'"{kl}": "' not in cef_l or vl not in cef_l: return False
+                elif term.startswith("-"):
+                    if term[1:].lower() in msg_l: return False
+                else:
+                    tl = term.lower()
+                    if tl not in msg_l and tl not in app_l: return False
+            return True
+        rows = [r for r in rows if _match_row(r)][:limit]
     if qs.startswith("/") and qs.endswith("/") and len(qs) > 2:
         try: rx = re.compile(qs[1:-1], re.I); rows = [r for r in rows if rx.search(r["msg"] or "")][:limit]
         except re.error: rows = []

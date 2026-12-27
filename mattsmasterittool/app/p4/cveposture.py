@@ -4,6 +4,7 @@ Tenant-isolated. Read-only view — nothing installs patches automatically.
 Links into findings remediation and POA&M.
 """
 from __future__ import annotations
+import json
 import datetime as dt
 from fastapi import APIRouter, Request, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
@@ -43,14 +44,15 @@ def build_posture(org_id: int):
     if aids:
         ph = ",".join("?" * len(aids))
         # Vulnscan findings (richer: kev, cvss, age, pkg, fixed)
+        aids_j = json.dumps([int(x) for x in aids])
         vs = ten.q_raw(
-            f"""SELECT f.id, f.asset_id, f.cve, f.pkg, f.installed, f.fixed, f.cvss, f.epss, f.kev,
-                       f.priority, f.risk, f.status, f.first_seen, f.last_seen, t.host
-                FROM vs_findings f
-                LEFT JOIN vs_targets t ON t.id=f.target_id
-                WHERE f.status='Open' AND f.asset_id IN ({ph})
-                ORDER BY f.kev DESC, f.cvss DESC, f.first_seen""",
-            tuple(aids))
+            """SELECT f.id, f.asset_id, f.cve, f.pkg, f.installed, f.fixed, f.cvss, f.epss, f.kev,
+                      f.priority, f.risk, f.status, f.first_seen, f.last_seen, t.host
+               FROM vs_findings f
+               LEFT JOIN vs_targets t ON t.id=f.target_id
+               WHERE f.status='Open' AND f.asset_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+               ORDER BY f.kev DESC, f.cvss DESC, f.first_seen""",
+            (aids_j,))
         seen = set()
         for f in vs:
             key = (f["asset_id"], f["cve"], f.get("pkg") or "")
@@ -66,12 +68,12 @@ def build_posture(org_id: int):
             })
         # asset_cves not already covered by vs_findings
         ac = ten.q_raw(
-            f"""SELECT ac.asset_id, ac.cve_id, ac.status, ac.confidence, c.cvss, c.severity, c.kev, c.summary
-                FROM asset_cves ac
-                LEFT JOIN cves c ON c.cve_id=ac.cve_id
-                WHERE ac.asset_id IN ({ph}) AND COALESCE(ac.status,'Open')='Open'
-                ORDER BY COALESCE(c.kev,0) DESC, COALESCE(c.cvss,0) DESC""",
-            tuple(aids))
+            """SELECT ac.asset_id, ac.cve_id, ac.status, ac.confidence, c.cvss, c.severity, c.kev, c.summary
+               FROM asset_cves ac
+               LEFT JOIN cves c ON c.cve_id=ac.cve_id
+               WHERE ac.asset_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) AND COALESCE(ac.status,'Open')='Open'
+               ORDER BY COALESCE(c.kev,0) DESC, COALESCE(c.cvss,0) DESC""",
+            (aids_j,))
         for r in ac:
             if (r["asset_id"], r["cve_id"]) in seen: continue
             rows.append({

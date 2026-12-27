@@ -5,6 +5,7 @@ boots and runs normally when boto3 is not installed. Stores target configuration
 echoing credentials in HTML or API), persistent scan runs, and findings mapped to NIST
 800-53 and CIS AWS Benchmark control IDs (IDs only, no licensed benchmark text)."""
 from __future__ import annotations
+import json
 import datetime as dt, json, logging
 from fastapi import APIRouter, Request, Depends, HTTPException, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -466,9 +467,9 @@ def posture_page(request: Request, service: str = "", status: str = "", severity
         targets = ten.q_raw("SELECT * FROM aws_posture_targets ORDER BY id DESC")
         runs = ten.q_raw("SELECT * FROM aws_posture_runs ORDER BY id DESC LIMIT 50")
     else:
-        ids = ",".join(str(int(i)) for i in sorted(allowed)) or "NULL"
-        targets = ten.q_raw(f"SELECT * FROM aws_posture_targets WHERE org_id IN ({ids}) ORDER BY id DESC")
-        runs = ten.q_raw(f"SELECT * FROM aws_posture_runs WHERE org_id IN ({ids}) ORDER BY id DESC LIMIT 50")
+        ids_j = json.dumps([int(i) for i in sorted(allowed)])
+        targets = ten.q_raw("SELECT * FROM aws_posture_targets WHERE org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY id DESC", (ids_j,))
+        runs = ten.q_raw("SELECT * FROM aws_posture_runs WHERE org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY id DESC LIMIT 50", (ids_j,))
 
     # Findings from latest completed run per target (or filtered target)
     latest_run_ids = {}
@@ -482,17 +483,16 @@ def posture_page(request: Request, service: str = "", status: str = "", severity
 
     findings = []
     if rids:
-        rid_sql = ",".join(str(int(i)) for i in rids)
-        sql = f"SELECT * FROM aws_posture_findings WHERE run_id IN ({rid_sql})"
-        args = []
-        if service in SERVICES:
-            sql += " AND service=?"; args.append(service)
-        if status in ("pass", "fail"):
-            sql += " AND status=?"; args.append(status)
-        if severity in ("critical", "high", "medium", "low"):
-            sql += " AND severity=?"; args.append(severity)
-        sql += " ORDER BY CASE status WHEN 'fail' THEN 0 ELSE 1 END, CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, id DESC LIMIT 500"
-        findings = ten.q_raw(sql, tuple(args))
+        svc_f = service if service in SERVICES else ""
+        st_f = status if status in ("pass", "fail") else ""
+        sev_f = severity if severity in ("critical", "high", "medium", "low") else ""
+        findings = ten.q_raw(
+            "SELECT * FROM aws_posture_findings "
+            "WHERE run_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) "
+            "AND (? = '' OR service=?) AND (? = '' OR status=?) AND (? = '' OR severity=?) "
+            "ORDER BY CASE status WHEN 'fail' THEN 0 ELSE 1 END, CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, id DESC LIMIT 500",
+            (json.dumps([int(i) for i in rids]), svc_f, svc_f, st_f, st_f, sev_f, sev_f),
+        )
 
     tot_pass = sum(r["passed"] for r in runs if r["id"] in rids)
     tot_fail = sum(r["failed"] for r in runs if r["id"] in rids)
@@ -580,18 +580,26 @@ def _org_in(tok) -> str:
 def api_posture_runs(request: Request):
     from . import apiq
     tok = ten.api_auth(request, "compliance:read")
-    cols = ", ".join(c[0] for c in COLS_POSTURE_RUNS)
-    sql = f"SELECT {cols} FROM aws_posture_runs WHERE org_id IS NOT NULL AND {_org_in(tok)}"
-    return apiq.listing(request, tok, "aws posture runs", sql, [], COLS_POSTURE_RUNS)
+    allowed_j = json.dumps([int(i) for i in sorted(tok.get("allowed") or [])])
+    sql = (
+        "SELECT id, target_id, org_id, account_id, region, status, total_checks, passed, failed, "
+        "critical_failed, high_failed, triggered_by, started_at, finished_at "
+        "FROM aws_posture_runs WHERE org_id IS NOT NULL AND org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))"
+    )
+    return apiq.listing(request, tok, "aws posture runs", sql, [allowed_j], COLS_POSTURE_RUNS)
 
 
 @router.get("/api/v1/cloud/aws/findings")
 def api_posture_findings(request: Request):
     from . import apiq
     tok = ten.api_auth(request, "compliance:read")
-    cols = ", ".join(c[0] for c in COLS_POSTURE_FINDINGS)
-    sql = f"SELECT {cols} FROM aws_posture_findings WHERE org_id IS NOT NULL AND {_org_in(tok)}"
-    return apiq.listing(request, tok, "aws posture findings", sql, [], COLS_POSTURE_FINDINGS)
+    allowed_j = json.dumps([int(i) for i in sorted(tok.get("allowed") or [])])
+    sql = (
+        "SELECT id, run_id, target_id, org_id, service, check_id, title, resource_id, status, "
+        "severity, detail, remediation, nist_controls, cis_controls, checked_at "
+        "FROM aws_posture_findings WHERE org_id IS NOT NULL AND org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))"
+    )
+    return apiq.listing(request, tok, "aws posture findings", sql, [allowed_j], COLS_POSTURE_FINDINGS)
 
 
 # ── Pillar 96: AWS Cloud Security Posture & Account Compliance Auditor ────────

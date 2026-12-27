@@ -1,5 +1,6 @@
 """ISSO closed-loop remediation: finding -> ticket -> change -> fix job -> verification rescan -> ISSO sign-off,
 plus manual-fix / risk-acceptance / POA&M dispositions, lifecycle timelines, evidence packages and POA&M export."""
+import json
 import os, io, json, zipfile, datetime as dt
 from .db import q, ex, now, conn, DATA_DIR
 from . import scanner, alerts
@@ -68,7 +69,7 @@ def agg_lifecycle(fs):
 def verification_scan(cid, who, finding_ids=None):
     """Targeted rescan of the change's affected assets, only the scan types that can re-check its linked findings."""
     fs = q("SELECT f.* FROM change_findings x JOIN findings f ON f.id=x.finding_id WHERE x.change_id=?", (cid,)) if finding_ids is None else \
-         q(f"SELECT * FROM findings WHERE id IN ({','.join('?' * len(finding_ids))})", finding_ids)
+         q("SELECT * FROM findings WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps([int(x) for x in finding_ids]),))
     fs = [f for f in fs if f["status"] in ("Open", "Pending Verification", "Fixed") and f["isso_status"] not in ("Verified",)]
     types = sorted({RESCAN[f["source"]] for f in fs if f["source"] in RESCAN})
     assets = sorted({f["asset_id"] for f in fs if f["source"] in RESCAN})
@@ -90,7 +91,7 @@ def after_scan(jid):
     ids = opts.get("verify_findings") or []
     if not ids: return
     fixed = still = 0
-    for f in q(f"SELECT * FROM findings WHERE id IN ({','.join('?' * len(ids))})", ids):
+    for f in q("SELECT * FROM findings WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps([int(x) for x in ids]),)):
         if r["status"] != "Done":
             ex("UPDATE findings SET verify_result='Scan failed', verify_ts=? WHERE id=?", (now(), f["id"])); continue
         if f["status"] == "Pending Verification" and (f["last_job"] or 0) != jid:

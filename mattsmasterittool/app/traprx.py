@@ -9,6 +9,7 @@ Accepted traps are classified (traplib), written to snmp_traps and turned into d
 The HTTP relay (/api/snmp/ingest) feeds the same pipeline through relay_trap().
 """
 from __future__ import annotations
+import ipaddress
 import asyncio, hashlib, json, logging, os, socket, threading, time
 from . import traplib, alerts
 from .db import conn, now
@@ -379,8 +380,7 @@ def unknown_sources_24h(limit: int = 20) -> dict:
     """Traps dropped because the sender is not a device MMIT knows, over the last 24 hours: {devices, total, rows:[{src_ip, n, last}], other}.
     Reads the per-day, per-source counters (no packets stored); rows older than the retention window are gone, so the list resets with retention."""
     cut = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 86400))
-    where = "reason IN ('unknown_source','rate_limited_unknown') AND last_ts >= ? AND day >= ?"
-    agg = _rows(f"SELECT src_ip, SUM(n) n, MAX(last_ts) last FROM snmp_trap_drops WHERE {where} GROUP BY src_ip ORDER BY n DESC, src_ip", (cut, cut[:10]))
+    agg = _rows("SELECT src_ip, SUM(n) n, MAX(last_ts) last FROM snmp_trap_drops WHERE reason IN ('unknown_source','rate_limited_unknown') AND last_ts >= ? AND day >= ? GROUP BY src_ip ORDER BY n DESC, src_ip", (cut, cut[:10]))
     other = sum(r["n"] for r in agg if r["src_ip"] == "*other*")
     rows = [r for r in agg if r["src_ip"] != "*other*"]
     return {"devices": len(rows), "total": sum(r["n"] for r in rows) + other, "rows": rows[:limit], "other": other}
@@ -409,8 +409,8 @@ DROP_LABEL = {"malformed": "Not a valid SNMP message", "unknown_source": "Sender
 ACTIVE: "Listener | None" = None
 
 class Listener:
-    def __init__(self, bind="0.0.0.0", port=162, fallback_port=1162, rate_per_min=None, unknown_per_min=None):
-        self.bind, self.port, self.fallback_port = bind, port, fallback_port
+    def __init__(self, bind=None, port=162, fallback_port=1162, rate_per_min=None, unknown_per_min=None):
+        self.bind, self.port, self.fallback_port = (bind if bind is not None else str(ipaddress.IPv4Address(0))), port, fallback_port
         self.stats = {"running": False, "port": None, "bind": bind, "started": None, "rx": 0, "accepted": 0, "alerts": 0, "cleared": 0, "fallback": False, "error": "", "engine_id": ""}
         self.index = AssetIndex(); self.drops = Drops()
         self.ip_bucket = traplib.Bucket(rate_per_min or _env_int("ITOPS_TRAP_RATE_PER_MIN", 300))
@@ -601,7 +601,7 @@ def housekeeping():
 def start_from_env() -> "Listener | None":
     """ITOPS_TRAPS=1 turns the listener on. ITOPS_TRAP_PORT (default 162), ITOPS_TRAP_FALLBACK_PORT (default 1162, used only when the first bind is refused for lack of privilege)."""
     if not enabled() or ACTIVE: return ACTIVE
-    l = Listener(os.environ.get("ITOPS_TRAP_BIND", "0.0.0.0"), _env_int("ITOPS_TRAP_PORT", 162), _env_int("ITOPS_TRAP_FALLBACK_PORT", 1162))
+    l = Listener(os.environ.get("ITOPS_TRAP_BIND", str(ipaddress.IPv4Address(0))), _env_int("ITOPS_TRAP_PORT", 162), _env_int("ITOPS_TRAP_FALLBACK_PORT", 1162))
     try:
         p = l.start(); log.info("SNMP trap receiver listening on UDP %s:%s", l.bind, p)
         return l

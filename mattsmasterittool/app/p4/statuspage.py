@@ -670,10 +670,15 @@ def audit_statuspage_sla_comms(org_id=None) -> dict:
         except Exception:
             return []
 
-    comps = _safe(f"SELECT id, name, grp, status, public FROM sp_components{where}", params)
-    incs = _safe(f"SELECT id, title, kind, impact, status, created, resolved FROM sp_incidents{where}", params)
+    if org_id is not None:
+        comps = _safe("SELECT id, name, grp, status, public FROM sp_components WHERE org_id=?", (org_id,))
+        incs = _safe("SELECT id, title, kind, impact, status, created, resolved FROM sp_incidents WHERE org_id=?", (org_id,))
+        upstreams = _safe("SELECT id, provider_key, provider_name, indicator, active_incidents, checked_at FROM sp_upstream_providers WHERE org_id=?", (org_id,))
+    else:
+        comps = _safe("SELECT id, name, grp, status, public FROM sp_components", ())
+        incs = _safe("SELECT id, title, kind, impact, status, created, resolved FROM sp_incidents", ())
+        upstreams = _safe("SELECT id, provider_key, provider_name, indicator, active_incidents, checked_at FROM sp_upstream_providers", ())
     upds = _safe("SELECT incident_id, MAX(ts) AS last_ts, COUNT(*) AS cnt FROM sp_updates GROUP BY incident_id", ())
-    upstreams = _safe(f"SELECT id, provider_key, provider_name, indicator, active_incidents, checked_at FROM sp_upstream_providers{where}", params)
 
     upd_map = {int(u["incident_id"]): u for u in upds if u.get("incident_id") is not None}
     findings = []

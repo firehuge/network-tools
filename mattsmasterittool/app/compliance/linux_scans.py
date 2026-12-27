@@ -50,8 +50,11 @@ def record(asset_id, job_id, pid, title, ds, passed, failed, notchecked, score, 
 
 def profile_rows(asset_id=None):
     ensure()
-    rows = q("SELECT p.*, a.name AS asset FROM linux_scan_profiles p JOIN assets a ON a.id=p.asset_id" + (" WHERE p.asset_id=?" if asset_id else "") +
-             " ORDER BY a.name COLLATE NOCASE, p.profile_title COLLATE NOCASE", (asset_id,) if asset_id else ())
+    rows = (
+        q("SELECT p.*, a.name AS asset FROM linux_scan_profiles p JOIN assets a ON a.id=p.asset_id WHERE p.asset_id=? ORDER BY a.name COLLATE NOCASE, p.profile_title COLLATE NOCASE", (asset_id,))
+        if asset_id else
+        q("SELECT p.*, a.name AS asset FROM linux_scan_profiles p JOIN assets a ON a.id=p.asset_id ORDER BY a.name COLLATE NOCASE, p.profile_title COLLATE NOCASE")
+    )
     for r in rows: r["fail_list"] = json.loads(r["fail_rules"] or "[]")
     return rows
 
@@ -142,8 +145,11 @@ def prune_artifacts(asset_id, pid, keep=ART_KEEP):
 
 def artifacts(asset_id=None, limit=60):
     ensure()
-    return q("SELECT x.*, a.name AS asset, p.profile_title FROM linux_scan_artifacts x JOIN assets a ON a.id=x.asset_id LEFT JOIN linux_scan_profiles p ON p.asset_id=x.asset_id AND p.profile_id=x.profile_id"
-             + (" WHERE x.asset_id=?" if asset_id else "") + " ORDER BY x.id DESC LIMIT ?", ((asset_id,) if asset_id else ()) + (limit,))
+    return (
+        q("SELECT x.*, a.name AS asset, p.profile_title FROM linux_scan_artifacts x JOIN assets a ON a.id=x.asset_id LEFT JOIN linux_scan_profiles p ON p.asset_id=x.asset_id AND p.profile_id=x.profile_id WHERE x.asset_id=? ORDER BY x.id DESC LIMIT ?", (asset_id, limit))
+        if asset_id else
+        q("SELECT x.*, a.name AS asset, p.profile_title FROM linux_scan_artifacts x JOIN assets a ON a.id=x.asset_id LEFT JOIN linux_scan_profiles p ON p.asset_id=x.asset_id AND p.profile_id=x.profile_id ORDER BY x.id DESC LIMIT ?", (limit,))
+    )
 
 def artifact(aid):
     ensure(); r = q("SELECT * FROM linux_scan_artifacts WHERE id=?", (aid,), one=True)

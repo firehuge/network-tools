@@ -2,6 +2,7 @@
 
 Discovery performs a read-only TLS handshake on ports already recorded in asset_ports / monitoring — never port-scans.
 Inventory UI does not auto-renew or email; renew/ACME remain explicit admin actions."""
+import json
 import os, ssl, socket, json, datetime as dt
 from cryptography import x509
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
@@ -75,10 +76,35 @@ def upsert(d, chain=None, **kw):
     vals = {k: d.get(k) for k in CERT_COLS}; vals.update(kw)
     if chain is not None: vals["chain"] = " ⟶ ".join(c["cn"] for c in chain)
     vals.setdefault("name", d.get("cn")); vals["status"] = "Weak" if weak(vals) else "OK"
+    _ALL_CERT_COLS = (
+        "name", "host", "port", "subject", "sans", "issuer", "serial", "key_type", "key_size",
+        "sig_alg", "not_before", "not_after", "chain", "pem", "key_pem", "csr_pem", "source",
+        "asset_id", "owner_group", "auto_renew", "renew_days", "deploy_hook", "status",
+        "last_scan", "note", "demo", "org_id", "fingerprint", "target", "binding", "mon_key",
+        "mon_tier", "mon_alert_id", "last_seen", "check_error", "cert_role", "mon_quiet", "cert_use",
+    )
     if row:
         vals.pop("name", None) if not kw.get("name") else None
-        ex(f"UPDATE certs SET {', '.join(k + '=?' for k in vals)} WHERE id=?", list(vals.values()) + [row["id"]]); return row["id"]
-    return ex(f"INSERT INTO certs({','.join(vals)}) VALUES({','.join('?' * len(vals))})", list(vals.values()))
+        cur = q("SELECT * FROM certs WHERE id=?", (row["id"],), one=True) or {}
+        merged = {col: vals[col] if col in vals else cur.get(col) for col in _ALL_CERT_COLS}
+        ex(
+            "UPDATE certs SET name=?, host=?, port=?, subject=?, sans=?, issuer=?, serial=?, key_type=?, key_size=?, "
+            "sig_alg=?, not_before=?, not_after=?, chain=?, pem=?, key_pem=?, csr_pem=?, source=?, "
+            "asset_id=?, owner_group=?, auto_renew=?, renew_days=?, deploy_hook=?, status=?, "
+            "last_scan=?, note=?, demo=?, org_id=?, fingerprint=?, target=?, binding=?, mon_key=?, "
+            "mon_tier=?, mon_alert_id=?, last_seen=?, check_error=?, cert_role=?, mon_quiet=?, cert_use=? WHERE id=?",
+            [merged[col] for col in _ALL_CERT_COLS] + [row["id"]],
+        )
+        return row["id"]
+    return ex(
+        "INSERT INTO certs(name, host, port, subject, sans, issuer, serial, key_type, key_size, "
+        "sig_alg, not_before, not_after, chain, pem, key_pem, csr_pem, source, "
+        "asset_id, owner_group, auto_renew, renew_days, deploy_hook, status, "
+        "last_scan, note, demo, org_id, fingerprint, target, binding, mon_key, "
+        "mon_tier, mon_alert_id, last_seen, check_error, cert_role, mon_quiet, cert_use) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [vals.get(col) for col in _ALL_CERT_COLS],
+    )
 
 def scan_targets(targets):
     """targets: list of (host, port, asset_id[, org_id]). Returns (ok, errors). Read-only TLS handshake only."""
@@ -101,9 +127,8 @@ def known_tls_targets(asset_ids=None):
         return []
     sql = """SELECT a.id aid, a.ip, a.org_id, p.port FROM assets a
              JOIN asset_ports p ON p.asset_id=a.id AND p.proto='tcp'
-             WHERE a.ip IS NOT NULL AND a.ip!='' AND COALESCE(a.demo,0)=0 AND p.port IN (%s)""" % (
-        ",".join(str(x) for x in sorted(TLS_KNOWN_PORTS)))
-    args = ()
+             WHERE a.ip IS NOT NULL AND a.ip!='' AND COALESCE(a.demo,0)=0 AND p.port IN (SELECT CAST(value AS INTEGER) FROM json_each(?))"""
+    args = (json.dumps(sorted(TLS_KNOWN_PORTS)),)
     if asset_ids is not None:
         sql += " AND a.id IN (%s)" % (",".join("?" * len(asset_ids)))
         args = tuple(asset_ids)

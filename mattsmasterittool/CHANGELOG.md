@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 28.5.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon accessibility and financial controls auditors:**
+  - Added the Section 508 (FAR Subpart 39.2 / 36 CFR Part 1194), WCAG 2.1 Level AA and VPAT 2.5 accessibility conformance report auditor for ICT products.
+  - Added the SOX 404 IT general controls and ASC 606 revenue recognition and contract backlog controls auditor.
+- **Firewall suites FWV168A-D:**
+  - Added the live zero-key ARIN RDAP ASN ownership and egress allowlist firewall auditor, plus MetalLB, Cilium Hubble and kube-vip Kubernetes speaker, Coraza, ModSecurity, open-appsec and BunkerWeb web application firewall control plane, and StrongSwan, Libreswan and Tailscale DERP IPsec firewall auditors.
+- **Static analysis hardening for server, compliance and platform modules:**
+  - Removed the remaining medium-severity findings in the AWS posture, certificates, status page, supply chain, trap receiver, Linux scans, forms, change control, CVE posture, Linux evidence, syslog, remediation and SNMPv3 modules by replacing dynamically built SQL with fixed queries and bound parameters.
+  - Registered 1,024 modules.
+
 ## 28.4.0-beta.1 (2026-12-27)
 
 ### Highlights

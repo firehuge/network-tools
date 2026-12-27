@@ -266,9 +266,14 @@ def audit_supply_chain_ndaa_taa(org_id=None) -> dict:
         except Exception:
             return []
 
-    reviews = _safe(f"SELECT id, vendor_id, score, rating, next_due FROM sc_reviews{where}", params)
-    artifacts = _safe(f"SELECT id, vendor_id, kind, product, filename, sha256, hits, expires FROM sc_artifacts{where}", params)
-    waivers = _safe(f"SELECT id, subject, rule, expires, status, requested_by, decided_by, esign_id FROM sc_waivers{where}", params)
+    if org_id is not None:
+        reviews = _safe("SELECT id, vendor_id, score, rating, next_due FROM sc_reviews WHERE org_id=?", (org_id,))
+        artifacts = _safe("SELECT id, vendor_id, kind, product, filename, sha256, hits, expires FROM sc_artifacts WHERE org_id=?", (org_id,))
+        waivers = _safe("SELECT id, subject, rule, expires, status, requested_by, decided_by, esign_id FROM sc_waivers WHERE org_id=?", (org_id,))
+    else:
+        reviews = _safe("SELECT id, vendor_id, score, rating, next_due FROM sc_reviews", ())
+        artifacts = _safe("SELECT id, vendor_id, kind, product, filename, sha256, hits, expires FROM sc_artifacts", ())
+        waivers = _safe("SELECT id, subject, rule, expires, status, requested_by, decided_by, esign_id FROM sc_waivers", ())
 
     findings = []
     score = 100
