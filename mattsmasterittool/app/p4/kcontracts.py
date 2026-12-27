@@ -734,6 +734,8 @@ def migrate():
         ensure_govcon_nist80053_tia942_datacenter_physical_audits_table()
         ensure_govcon_nist800124_cisa_mdm_endpoint_audits_table()
         ensure_govcon_nist800193_tpm2_firmware_rot_audits_table()
+        ensure_govcon_nist80052_bod1801_tls_email_audits_table()
+        ensure_govcon_nist80086_iso27037_forensics_custody_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -84293,5 +84295,812 @@ def api_contracts_govcon_nist800193_tpm2_firmware_rot_audit(request: Request):
             render_govcon_nist800193_tpm2_firmware_rot_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800193-tpm2-firmware-rot-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v36.90 GovCon / Enterprise NIST SP 800-52 Rev 2 and CISA BOD 18-01 enterprise TLS 1.3, email DMARC/STARTTLS and cipher-suite compliance auditor ----------------
+GOVCON_NIST80052_BOD1801_TLS_EMAIL_TABLE = "k_govcon_nist80052_bod1801_tls_email_audits"
+
+
+GOVCON_NIST80052_BOD1801_TLS_EMAIL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80052_bod1801_tls_email_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    service_name TEXT,
+    transport_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    tls12_tls13_legacy_protocol_disablement_enforced INTEGER DEFAULT 1,
+    fips_aead_cipher_suite_enforced INTEGER DEFAULT 1,
+    https_hsts_preload_enforced INTEGER DEFAULT 1,
+    dmarc_reject_spf_dkim_starttls_enforced INTEGER DEFAULT 1,
+    managed_endpoint_count REAL NOT NULL DEFAULT 0,
+    legacy_protocol_endpoint_count REAL NOT NULL DEFAULT 0,
+    last_external_tls_certificate_expiry_scan_date TEXT,
+    last_dmarc_mta_sts_aggregate_report_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80052_bod1801_tls_email_audits_org_key
+    ON k_govcon_nist80052_bod1801_tls_email_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80052_BOD1801_TLS_EMAIL_TIERS = (
+    "public_web_https_service", "enterprise_email_smtp_service",
+    "api_gateway_tls_service", "federal_civilian_tls_service",
+    "dod_mission_tls_service",
+)
+
+
+GOVCON_NIST80052_BOD1801_TLS_EMAIL_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80052_BOD1801_TLS_EMAIL_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80052_BOD1801_TLS_EMAIL_TLS_SCAN_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80052_BOD1801_TLS_EMAIL_DMARC_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80052_BOD1801_TLS_EMAIL_CONTROLS = (
+    ("TLS-C01", "TLS 1.2/1.3 Enforcement and Legacy SSLv3/TLS 1.0/1.1 Disablement",
+     "NIST SP 800-52 Rev 2"),
+    ("TLS-C02", "FIPS-Approved AEAD Cipher-Suite Enforcement (Zero RC4/3DES/CBC-SHA1)",
+     "NIST SP 800-52 Rev 2"),
+    ("TLS-C03", "HTTPS HSTS Preload Enforcement (max-age 31536000 or Greater)",
+     "CISA BOD 18-01"),
+    ("TLS-C04", "DMARC p=reject, SPF/DKIM Alignment and SMTP STARTTLS Enforcement",
+     "CISA BOD 18-01"),
+    ("TLS-C05", "Automated External TLS and Certificate-Expiry Scan Current (30 Days or Less)",
+     "NIST SP 800-52 Rev 2 & CISA BOD 18-01"),
+    ("TLS-C06", "DMARC/MTA-STS Aggregate Report Review Current (90 Days or Less)",
+     "NIST SP 800-52 Rev 2 & CISA BOD 18-01"),
+)
+
+GOVCON_NIST80052_BOD1801_TLS_EMAIL_CLAUSE_REFS = [
+    "NIST SP 800-52 Rev 2",
+    "CISA BOD 18-01",
+    "NIST SP 800-52 Rev 2 & CISA BOD 18-01",
+]
+
+
+def ensure_govcon_nist80052_bod1801_tls_email_audits_table() -> None:
+    """Create k_govcon_nist80052_bod1801_tls_email_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80052_BOD1801_TLS_EMAIL_SCHEMA)
+    except Exception:
+        pass
+
+
+def _tls3690_norm(v) -> str:
+    """Normalize spellings (API-Gateway-TLS-Service, Public Web HTTPS Service, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _tls3690_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _tls3690_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _tls3690_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, service_name, transport_tier, "
+        "contract_value_usd, tls12_tls13_legacy_protocol_disablement_enforced, fips_aead_cipher_suite_enforced, "
+        "https_hsts_preload_enforced, dmarc_reject_spf_dkim_starttls_enforced, "
+        "managed_endpoint_count, legacy_protocol_endpoint_count, "
+        "last_external_tls_certificate_expiry_scan_date, last_dmarc_mta_sts_aggregate_report_review_date, notes, updated_at "
+        "FROM k_govcon_nist80052_bod1801_tls_email_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80052_bod1801_tls_email_audit(s, org_id, *, transport_tier=None, status=None,
+                                                   as_of=None) -> dict:
+    """Audit GovCon and enterprise TLS and email transport services
+    across public web HTTPS, enterprise email SMTP,
+    API gateway TLS, federal civilian TLS and dod mission
+    TLS service tiers for NIST SP 800-52 Rev 2 and CISA BOD 18-01 enterprise TLS 1.3,
+    email DMARC/STARTTLS and cipher-suite compliance readiness
+    (public framework IDs and clause references only):
+    TLS-C01 TLS 1.2/1.3 enforcement and legacy SSLv3/TLS 1.0/1.1 disablement;
+    TLS-C02 FIPS-approved AEAD cipher-suite enforcement (zero RC4/3DES/CBC-SHA1);
+    TLS-C03 HTTPS HSTS preload enforcement (max-age 31536000 or greater);
+    TLS-C04 DMARC p=reject, SPF/DKIM alignment and SMTP STARTTLS enforcement;
+    TLS-C05 automated external TLS and certificate-expiry scan current (30 days or less);
+    TLS-C06 DMARC/MTA-STS aggregate report review current (90 days or less).
+
+    Non-compliant: TLS 1.2/1.3 enforcement and legacy SSLv3/TLS 1.0/1.1 disablement not enforced,
+    FIPS-approved AEAD cipher-suite enforcement not enforced, HTTPS HSTS preload enforcement
+    not enforced, or DMARC p=reject, SPF/DKIM alignment and SMTP STARTTLS enforcement not enforced.
+    At risk: last automated external TLS and certificate-expiry scan missing or more than 30 days old,
+    last DMARC/MTA-STS aggregate report review missing or more than 90 days old, or a transport tier
+    outside public_web_https_service/enterprise_email_smtp_service/
+    api_gateway_tls_service/federal_civilian_tls_service/dod_mission_tls_service.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _tls3690_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _tls3690_norm(transport_tier)
+    if tier_filter not in GOVCON_NIST80052_BOD1801_TLS_EMAIL_TIERS:
+        tier_filter = ""
+    status_filter = _tls3690_norm(status)
+    if status_filter not in GOVCON_NIST80052_BOD1801_TLS_EMAIL_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _tls3690_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("service_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _tls3690_norm(r.get("transport_tier"))
+        tls_versions = _tls3690_flag(r.get("tls12_tls13_legacy_protocol_disablement_enforced"), 1)
+        aead_ciphers = _tls3690_flag(r.get("fips_aead_cipher_suite_enforced"), 1)
+        hsts_preload = _tls3690_flag(r.get("https_hsts_preload_enforced"), 1)
+        dmarc_starttls = _tls3690_flag(r.get("dmarc_reject_spf_dkim_starttls_enforced"), 1)
+        endpoints = round(max(0.0, _lof_float(r.get("managed_endpoint_count"))), 2)
+        legacy_endpoints = round(max(0.0, _lof_float(r.get("legacy_protocol_endpoint_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        scan_date = _lof_date(r.get("last_external_tls_certificate_expiry_scan_date"))
+        scan_age = (today - scan_date).days if scan_date is not None else None
+        scan_stale = bool(scan_date is None
+                          or scan_age > GOVCON_NIST80052_BOD1801_TLS_EMAIL_TLS_SCAN_MAX_AGE_DAYS)
+        review_date = _lof_date(r.get("last_dmarc_mta_sts_aggregate_report_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80052_BOD1801_TLS_EMAIL_DMARC_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "tls12_tls13_legacy_protocol_disablement_not_enforced": bool(tls_versions == 0),
+            "fips_aead_cipher_suite_not_enforced": bool(aead_ciphers == 0),
+            "https_hsts_preload_not_enforced": bool(hsts_preload == 0),
+            "dmarc_reject_spf_dkim_starttls_not_enforced": bool(dmarc_starttls == 0),
+            "stale_external_tls_certificate_expiry_scan": scan_stale,
+            "stale_dmarc_mta_sts_aggregate_report_review": review_stale,
+            "invalid_transport_tier": bool(tier not in GOVCON_NIST80052_BOD1801_TLS_EMAIL_TIERS),
+        }
+        nc_keys = (
+            "tls12_tls13_legacy_protocol_disablement_not_enforced",
+            "fips_aead_cipher_suite_not_enforced",
+            "https_hsts_preload_not_enforced",
+            "dmarc_reject_spf_dkim_starttls_not_enforced",
+        )
+        ar_keys = ("stale_external_tls_certificate_expiry_scan", "stale_dmarc_mta_sts_aggregate_report_review",
+                   "invalid_transport_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "TLS-C01": "fail" if flags["tls12_tls13_legacy_protocol_disablement_not_enforced"] else "pass",
+            "TLS-C02": "fail" if flags["fips_aead_cipher_suite_not_enforced"] else "pass",
+            "TLS-C03": "fail" if flags["https_hsts_preload_not_enforced"] else "pass",
+            "TLS-C04": "fail" if flags["dmarc_reject_spf_dkim_starttls_not_enforced"] else "pass",
+            "TLS-C05": "at_risk" if flags["stale_external_tls_certificate_expiry_scan"] else "pass",
+            "TLS-C06": ("at_risk" if (flags["stale_dmarc_mta_sts_aggregate_report_review"]
+                                      or flags["invalid_transport_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "service_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["tls12_tls13_legacy_protocol_disablement_not_enforced"]:
+            add_finding("tls12_tls13_legacy_protocol_disablement_not_enforced", "high", "TLS-C01",
+                        f"{label}: TLS 1.2/1.3 enforcement and legacy SSLv3/TLS 1.0/1.1 disablement is not enforced "
+                        f"(managed endpoints {endpoints}; legacy-protocol endpoints {legacy_endpoints})",
+                        "NIST SP 800-52 Rev 2",
+                        "Enforce TLS 1.2 or TLS 1.3 and disable SSLv3, TLS 1.0 and TLS 1.1 on every managed endpoint")
+        if flags["fips_aead_cipher_suite_not_enforced"]:
+            add_finding("fips_aead_cipher_suite_not_enforced", "high", "TLS-C02",
+                        f"{label}: FIPS-approved AEAD cipher-suite enforcement (zero RC4/3DES/CBC-SHA1) is not enforced",
+                        "NIST SP 800-52 Rev 2",
+                        "Restrict cipher suites to FIPS-approved AEAD suites and remove RC4, 3DES and CBC-SHA1 suites")
+        if flags["https_hsts_preload_not_enforced"]:
+            add_finding("https_hsts_preload_not_enforced", "high", "TLS-C03",
+                        f"{label}: HTTPS HSTS preload enforcement (max-age 31536000 or greater) is not enforced",
+                        "CISA BOD 18-01",
+                        "Serve HTTPS with an HSTS header using max-age of at least 31536000 and includeSubDomains, and submit the domain for HSTS preload")
+        if flags["dmarc_reject_spf_dkim_starttls_not_enforced"]:
+            add_finding("dmarc_reject_spf_dkim_starttls_not_enforced", "high", "TLS-C04",
+                        f"{label}: DMARC p=reject, SPF/DKIM alignment and SMTP STARTTLS enforcement is not enforced",
+                        "CISA BOD 18-01",
+                        "Publish DMARC with p=reject, align SPF and DKIM, and enforce SMTP STARTTLS on inbound and outbound mail")
+        if flags["stale_external_tls_certificate_expiry_scan"]:
+            detail = "has no recorded date" if scan_age is None else f"was {scan_age} days ago"
+            add_finding("stale_external_tls_certificate_expiry_scan", "medium", "TLS-C05",
+                        f"{label}: last automated external TLS and certificate-expiry scan {detail} (limit 30 days)",
+                        "NIST SP 800-52 Rev 2 & CISA BOD 18-01",
+                        "Run and record an automated external TLS and certificate-expiry scan at least every 30 days")
+        if flags["stale_dmarc_mta_sts_aggregate_report_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("stale_dmarc_mta_sts_aggregate_report_review", "medium", "TLS-C06",
+                        f"{label}: last DMARC/MTA-STS aggregate report review {detail} (limit 90 days)",
+                        "NIST SP 800-52 Rev 2 & CISA BOD 18-01",
+                        "Review and record DMARC and MTA-STS aggregate reports at least every 90 days")
+        if flags["invalid_transport_tier"]:
+            add_finding("invalid_transport_tier", "medium", "TLS-C06",
+                        f"{label}: transport tier is missing or not a recognized TLS and email transport tier",
+                        "NIST SP 800-52 Rev 2 & CISA BOD 18-01",
+                        "Set the transport tier to public_web_https_service, enterprise_email_smtp_service, "
+                        "api_gateway_tls_service, federal_civilian_tls_service or "
+                        "dod_mission_tls_service")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "service_name": name,
+            "transport_tier": tier,
+            "contract_value_usd": value,
+            "tls12_tls13_legacy_protocol_disablement_enforced": tls_versions,
+            "fips_aead_cipher_suite_enforced": aead_ciphers,
+            "https_hsts_preload_enforced": hsts_preload,
+            "dmarc_reject_spf_dkim_starttls_enforced": dmarc_starttls,
+            "managed_endpoint_count": endpoints,
+            "legacy_protocol_endpoint_count": legacy_endpoints,
+            "last_external_tls_certificate_expiry_scan_date": r.get("last_external_tls_certificate_expiry_scan_date"),
+            "external_tls_certificate_expiry_scan_age_days": scan_age,
+            "last_dmarc_mta_sts_aggregate_report_review_date": r.get("last_dmarc_mta_sts_aggregate_report_review_date"),
+            "dmarc_mta_sts_aggregate_report_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["transport_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80052_BOD1801_TLS_EMAIL_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80052_BOD1801_TLS_EMAIL_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"transport_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80052_BOD1801_TLS_EMAIL_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80052_bod1801_tls_email_markdown(report: dict) -> str:
+    """Render the NIST SP 800-52 Rev 2 and CISA BOD 18-01 enterprise TLS 1.3, email DMARC/STARTTLS and cipher-suite compliance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-52 Rev 2 & CISA BOD 18-01 Enterprise TLS 1.3, Email DMARC/STARTTLS & Cipher-Suite Compliance Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Service | Transport tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('service_name')} | {x.get('transport_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80052-bod1801-tls-email-audit")
+def api_contracts_govcon_nist80052_bod1801_tls_email_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80052_bod1801_tls_email_audit(
+        None, org_id, transport_tier=p.get("transport_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80052_bod1801_tls_email_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80052-bod1801-tls-email-audit.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v37.00 GovCon / Enterprise NIST SP 800-86 and ISO/IEC 27037 digital forensics, chain-of-custody and e-evidence preservation readiness auditor ----------------
+GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_TABLE = "k_govcon_nist80086_iso27037_forensics_custody_audits"
+
+
+GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80086_iso27037_forensics_custody_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    evidence_source_name TEXT,
+    evidence_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    write_blocked_bitstream_imaging_sha256_hash_verified INTEGER DEFAULT 1,
+    tamper_evident_custody_ledger_dual_witness_enforced INTEGER DEFAULT 1,
+    worm_immutable_legal_hold_vault_trusted_timestamps_enforced INTEGER DEFAULT 1,
+    forensic_analyst_role_separation_clean_room_kit_inventory_verified INTEGER DEFAULT 1,
+    preserved_artifact_count REAL NOT NULL DEFAULT 0,
+    unverified_hash_artifact_count REAL NOT NULL DEFAULT 0,
+    last_evidence_locker_integrity_hash_reverification_audit_date TEXT,
+    last_tabletop_custody_courtroom_admissibility_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80086_iso27037_forensics_custody_audits_org_key
+    ON k_govcon_nist80086_iso27037_forensics_custody_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_TIERS = (
+    "disk_and_volatile_memory_acquisition", "cloud_and_container_artifact_preservation",
+    "network_pcap_and_siem_log_vault", "mobile_and_endpoint_forensic_imaging",
+    "litigation_hold_and_legal_custody_vault",
+)
+
+
+GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_LOCKER_AUDIT_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_TABLETOP_DRILL_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_CONTROLS = (
+    ("DFC-C01", "Write-Blocked Bit-Stream Forensic Imaging and SHA-256 Hash Verification at Collection",
+     "NIST SP 800-86 / ISO/IEC 27037"),
+    ("DFC-C02", "Tamper-Evident Chain-of-Custody Ledger with Dual-Witness Handoff Signatures",
+     "ISO/IEC 27037"),
+    ("DFC-C03", "WORM / Immutable Legal-Hold Evidence Vault with Synchronized NTP/RFC 3161 Trusted Timestamps",
+     "NIST SP 800-86"),
+    ("DFC-C04", "Trained Forensic Analyst Role Separation and Clean-Room Acquisition Kit Inventory",
+     "ISO/IEC 27037"),
+    ("DFC-C05", "Evidence-Locker Integrity and Hash Re-Verification Audit Current (30 Days or Less)",
+     "NIST SP 800-86 / ISO/IEC 27037"),
+    ("DFC-C06", "Tabletop Chain-of-Custody and Courtroom-Admissibility Readiness Drill Current (90 Days or Less)",
+     "NIST SP 800-86 / ISO/IEC 27037"),
+)
+
+GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_CLAUSE_REFS = [
+    "NIST SP 800-86 / ISO/IEC 27037",
+    "ISO/IEC 27037",
+    "NIST SP 800-86",
+]
+
+
+def ensure_govcon_nist80086_iso27037_forensics_custody_audits_table() -> None:
+    """Create k_govcon_nist80086_iso27037_forensics_custody_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dfc3700_norm(v) -> str:
+    """Normalize spellings (Network-PCAP-and-SIEM-Log-Vault, Disk and Volatile Memory Acquisition, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _dfc3700_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _dfc3700_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _dfc3700_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, evidence_source_name, evidence_tier, "
+        "contract_value_usd, write_blocked_bitstream_imaging_sha256_hash_verified, tamper_evident_custody_ledger_dual_witness_enforced, "
+        "worm_immutable_legal_hold_vault_trusted_timestamps_enforced, forensic_analyst_role_separation_clean_room_kit_inventory_verified, "
+        "preserved_artifact_count, unverified_hash_artifact_count, "
+        "last_evidence_locker_integrity_hash_reverification_audit_date, last_tabletop_custody_courtroom_admissibility_drill_date, notes, updated_at "
+        "FROM k_govcon_nist80086_iso27037_forensics_custody_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80086_iso27037_forensics_custody_audit(s, org_id, *, evidence_tier=None, status=None,
+                                                            as_of=None) -> dict:
+    """Audit GovCon and enterprise digital forensics and e-evidence preservation sources
+    across disk and volatile memory acquisition, cloud and container artifact preservation,
+    network PCAP and SIEM log vault, mobile and endpoint forensic
+    imaging and litigation hold and legal custody vault evidence tiers for NIST SP 800-86 and
+    ISO/IEC 27037 digital forensics, chain-of-custody and e-evidence preservation readiness
+    (public framework IDs and clause references only):
+    DFC-C01 write-blocked bit-stream forensic imaging and SHA-256 hash verification at collection;
+    DFC-C02 tamper-evident chain-of-custody ledger with dual-witness handoff signatures;
+    DFC-C03 WORM / immutable legal-hold evidence vault with synchronized NTP/RFC 3161 trusted timestamps;
+    DFC-C04 trained forensic analyst role separation and clean-room acquisition kit inventory;
+    DFC-C05 evidence-locker integrity and hash re-verification audit current (30 days or less);
+    DFC-C06 tabletop chain-of-custody and courtroom-admissibility readiness drill current (90 days or less).
+
+    Non-compliant: write-blocked bit-stream forensic imaging and SHA-256 hash verification at collection
+    not verified, tamper-evident chain-of-custody ledger with dual-witness handoff signatures not enforced,
+    WORM / immutable legal-hold evidence vault with synchronized NTP/RFC 3161 trusted timestamps not enforced,
+    or trained forensic analyst role separation and clean-room acquisition kit inventory not verified.
+    At risk: last evidence-locker integrity and hash re-verification audit missing or more than 30 days old,
+    last tabletop chain-of-custody and courtroom-admissibility readiness drill missing or more than 90 days old,
+    or an evidence tier outside disk_and_volatile_memory_acquisition/cloud_and_container_artifact_preservation/
+    network_pcap_and_siem_log_vault/mobile_and_endpoint_forensic_imaging/litigation_hold_and_legal_custody_vault.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _dfc3700_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _dfc3700_norm(evidence_tier)
+    if tier_filter not in GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_TIERS:
+        tier_filter = ""
+    status_filter = _dfc3700_norm(status)
+    if status_filter not in GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _dfc3700_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("evidence_source_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _dfc3700_norm(r.get("evidence_tier"))
+        imaging_hash = _dfc3700_flag(r.get("write_blocked_bitstream_imaging_sha256_hash_verified"), 1)
+        custody_ledger = _dfc3700_flag(r.get("tamper_evident_custody_ledger_dual_witness_enforced"), 1)
+        worm_vault = _dfc3700_flag(r.get("worm_immutable_legal_hold_vault_trusted_timestamps_enforced"), 1)
+        analyst_kits = _dfc3700_flag(r.get("forensic_analyst_role_separation_clean_room_kit_inventory_verified"), 1)
+        artifacts = round(max(0.0, _lof_float(r.get("preserved_artifact_count"))), 2)
+        unverified_artifacts = round(max(0.0, _lof_float(r.get("unverified_hash_artifact_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        locker_date = _lof_date(r.get("last_evidence_locker_integrity_hash_reverification_audit_date"))
+        locker_age = (today - locker_date).days if locker_date is not None else None
+        locker_stale = bool(locker_date is None
+                            or locker_age > GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_LOCKER_AUDIT_MAX_AGE_DAYS)
+        drill_date = _lof_date(r.get("last_tabletop_custody_courtroom_admissibility_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_TABLETOP_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "write_blocked_bitstream_imaging_sha256_hash_not_verified": bool(imaging_hash == 0),
+            "tamper_evident_custody_ledger_dual_witness_not_enforced": bool(custody_ledger == 0),
+            "worm_immutable_legal_hold_vault_trusted_timestamps_not_enforced": bool(worm_vault == 0),
+            "forensic_analyst_role_separation_clean_room_kit_inventory_not_verified": bool(analyst_kits == 0),
+            "stale_evidence_locker_integrity_hash_reverification_audit": locker_stale,
+            "stale_tabletop_custody_courtroom_admissibility_drill": drill_stale,
+            "invalid_evidence_tier": bool(tier not in GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_TIERS),
+        }
+        nc_keys = (
+            "write_blocked_bitstream_imaging_sha256_hash_not_verified",
+            "tamper_evident_custody_ledger_dual_witness_not_enforced",
+            "worm_immutable_legal_hold_vault_trusted_timestamps_not_enforced",
+            "forensic_analyst_role_separation_clean_room_kit_inventory_not_verified",
+        )
+        ar_keys = ("stale_evidence_locker_integrity_hash_reverification_audit",
+                   "stale_tabletop_custody_courtroom_admissibility_drill",
+                   "invalid_evidence_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "DFC-C01": "fail" if flags["write_blocked_bitstream_imaging_sha256_hash_not_verified"] else "pass",
+            "DFC-C02": "fail" if flags["tamper_evident_custody_ledger_dual_witness_not_enforced"] else "pass",
+            "DFC-C03": "fail" if flags["worm_immutable_legal_hold_vault_trusted_timestamps_not_enforced"] else "pass",
+            "DFC-C04": "fail" if flags["forensic_analyst_role_separation_clean_room_kit_inventory_not_verified"] else "pass",
+            "DFC-C05": "at_risk" if flags["stale_evidence_locker_integrity_hash_reverification_audit"] else "pass",
+            "DFC-C06": ("at_risk" if (flags["stale_tabletop_custody_courtroom_admissibility_drill"]
+                                      or flags["invalid_evidence_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "evidence_source_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["write_blocked_bitstream_imaging_sha256_hash_not_verified"]:
+            add_finding("write_blocked_bitstream_imaging_sha256_hash_not_verified", "high", "DFC-C01",
+                        f"{label}: write-blocked bit-stream forensic imaging and SHA-256 hash verification at collection "
+                        f"is not verified (preserved artifacts {artifacts}; unverified-hash artifacts {unverified_artifacts})",
+                        "NIST SP 800-86 / ISO/IEC 27037",
+                        "Acquire every evidence source through a hardware or software write blocker as a bit-stream image "
+                        "and record SHA-256 hashes at collection")
+        if flags["tamper_evident_custody_ledger_dual_witness_not_enforced"]:
+            add_finding("tamper_evident_custody_ledger_dual_witness_not_enforced", "high", "DFC-C02",
+                        f"{label}: tamper-evident chain-of-custody ledger with dual-witness handoff signatures is not enforced",
+                        "ISO/IEC 27037",
+                        "Keep a tamper-evident chain-of-custody ledger and require dual-witness signatures on every evidence handoff")
+        if flags["worm_immutable_legal_hold_vault_trusted_timestamps_not_enforced"]:
+            add_finding("worm_immutable_legal_hold_vault_trusted_timestamps_not_enforced", "high", "DFC-C03",
+                        f"{label}: WORM / immutable legal-hold evidence vault with synchronized NTP/RFC 3161 trusted timestamps "
+                        f"is not enforced",
+                        "NIST SP 800-86",
+                        "Store preserved evidence in a WORM or otherwise immutable legal-hold vault stamped with "
+                        "NTP-synchronized RFC 3161 trusted timestamps")
+        if flags["forensic_analyst_role_separation_clean_room_kit_inventory_not_verified"]:
+            add_finding("forensic_analyst_role_separation_clean_room_kit_inventory_not_verified", "high", "DFC-C04",
+                        f"{label}: trained forensic analyst role separation and clean-room acquisition kit inventory "
+                        f"is not verified",
+                        "ISO/IEC 27037",
+                        "Separate trained forensic analyst roles from case handling and keep an inventoried clean-room "
+                        "acquisition kit")
+        if flags["stale_evidence_locker_integrity_hash_reverification_audit"]:
+            detail = "has no recorded date" if locker_age is None else f"was {locker_age} days ago"
+            add_finding("stale_evidence_locker_integrity_hash_reverification_audit", "medium", "DFC-C05",
+                        f"{label}: last evidence-locker integrity and hash re-verification audit {detail} (limit 30 days)",
+                        "NIST SP 800-86 / ISO/IEC 27037",
+                        "Audit evidence-locker integrity and re-verify stored evidence hashes at least every 30 days")
+        if flags["stale_tabletop_custody_courtroom_admissibility_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_tabletop_custody_courtroom_admissibility_drill", "medium", "DFC-C06",
+                        f"{label}: last tabletop chain-of-custody and courtroom-admissibility readiness drill {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-86 / ISO/IEC 27037",
+                        "Run and record a tabletop chain-of-custody and courtroom-admissibility readiness drill at least every 90 days")
+        if flags["invalid_evidence_tier"]:
+            add_finding("invalid_evidence_tier", "medium", "DFC-C06",
+                        f"{label}: evidence tier is missing or not a recognized digital forensics evidence tier",
+                        "NIST SP 800-86 / ISO/IEC 27037",
+                        "Set the evidence tier to disk_and_volatile_memory_acquisition, cloud_and_container_artifact_preservation, "
+                        "network_pcap_and_siem_log_vault, mobile_and_endpoint_forensic_imaging or "
+                        "litigation_hold_and_legal_custody_vault")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "evidence_source_name": name,
+            "evidence_tier": tier,
+            "contract_value_usd": value,
+            "write_blocked_bitstream_imaging_sha256_hash_verified": imaging_hash,
+            "tamper_evident_custody_ledger_dual_witness_enforced": custody_ledger,
+            "worm_immutable_legal_hold_vault_trusted_timestamps_enforced": worm_vault,
+            "forensic_analyst_role_separation_clean_room_kit_inventory_verified": analyst_kits,
+            "preserved_artifact_count": artifacts,
+            "unverified_hash_artifact_count": unverified_artifacts,
+            "last_evidence_locker_integrity_hash_reverification_audit_date": r.get("last_evidence_locker_integrity_hash_reverification_audit_date"),
+            "evidence_locker_integrity_hash_reverification_audit_age_days": locker_age,
+            "last_tabletop_custody_courtroom_admissibility_drill_date": r.get("last_tabletop_custody_courtroom_admissibility_drill_date"),
+            "tabletop_custody_courtroom_admissibility_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["evidence_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"evidence_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80086_ISO27037_FORENSICS_CUSTODY_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80086_iso27037_forensics_custody_markdown(report: dict) -> str:
+    """Render the NIST SP 800-86 and ISO/IEC 27037 digital forensics, chain-of-custody and e-evidence preservation readiness audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-86 & ISO/IEC 27037 Digital Forensics, Chain-of-Custody & e-Evidence Preservation Readiness Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Evidence source | Evidence tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('evidence_source_name')} | {x.get('evidence_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80086-iso27037-forensics-custody-audit")
+def api_contracts_govcon_nist80086_iso27037_forensics_custody_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80086_iso27037_forensics_custody_audit(
+        None, org_id, evidence_tier=p.get("evidence_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80086_iso27037_forensics_custody_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80086-iso27037-forensics-custody-audit.md"'},
         )
     return JSONResponse(report)

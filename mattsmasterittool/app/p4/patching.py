@@ -2247,3 +2247,148 @@ def audit_server_homebrew_formulae_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+_WP_VERSION_CHECK_URL = "https://api.wordpress.org/core/version-check/1.7/"
+_WP_API_MAX_BYTES = 256 * 1024  # 256 KiB bounded read
+
+
+def _parse_wp_semver(ver: str) -> tuple[int, int, int]:
+    """Parse a WordPress/PHP/MySQL version string into a comparable (major, minor, patch) tuple."""
+    import re as _re
+    cleaned = str(ver or "").strip().lstrip("vV")
+    nums = [int(x) for x in _re.findall(r"\d+", cleaned)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_wordpress_core_releases(
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official WordPress.org Core version-check v1.7 releases & PHP/MySQL floors (zero-key, SSRF-locked)."""
+    import json as _json
+
+    url = _WP_VERSION_CHECK_URL
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-WordPressAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _WP_API_MAX_BYTES + 1]
+        if len(body) > _WP_API_MAX_BYTES:
+            raise ValueError("WordPress.org version-check response exceeded 256 KiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    offers = payload.get("offers") if isinstance(payload, dict) else None
+    if not isinstance(offers, list) or not offers:
+        raise ValueError("Unexpected WordPress.org version-check response")
+
+    branch_latest: dict[str, str] = {}
+    latest_version = ""
+    min_php = ""
+    min_mysql = ""
+    for offer in offers:
+        if not isinstance(offer, dict):
+            continue
+        cur = str(offer.get("current") or "").strip()
+        if not cur:
+            continue
+        maj, minor, _ = _parse_wp_semver(cur)
+        branch = f"{maj}.{minor}"
+        if branch not in branch_latest or _parse_wp_semver(cur) > _parse_wp_semver(branch_latest[branch]):
+            branch_latest[branch] = cur
+        if not latest_version or _parse_wp_semver(cur) > _parse_wp_semver(latest_version):
+            latest_version = cur
+            min_php = str(offer.get("php_version") or min_php)
+            min_mysql = str(offer.get("mysql_version") or min_mysql)
+
+    return {
+        "latest_version": latest_version,
+        "min_php_version": min_php,
+        "min_mysql_version": min_mysql,
+        "supported_branches": sorted(branch_latest.keys(), key=_parse_wp_semver, reverse=True),
+        "branch_latest": branch_latest,
+        "source_url": url,
+    }
+
+
+def audit_wordpress_server_fleet_currency(
+    sites: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit WordPress web-server fleets for unsupported core branches, patch lag & PHP/MySQL floor violations."""
+    meta = (fetcher or fetch_wordpress_core_releases)()
+    latest = str(meta.get("latest_version") or "")
+    min_php = str(meta.get("min_php_version") or "")
+    min_mysql = str(meta.get("min_mysql_version") or "")
+    branch_latest: dict[str, str] = dict(meta.get("branch_latest") or {})
+    findings: list[dict] = []
+
+    for item in sites or []:
+        host = str(item.get("host") or item.get("site") or "unknown-wp-server")
+        ver = str(item.get("version") or "").strip()
+        php_ver = str(item.get("php_version") or "").strip()
+        mysql_ver = str(item.get("mysql_version") or "").strip()
+        if ver:
+            iv = _parse_wp_semver(ver)
+            branch = f"{iv[0]}.{iv[1]}"
+            if branch_latest and branch not in branch_latest:
+                findings.append({
+                    "severity": "critical",
+                    "type": "unsupported_wordpress_core_branch",
+                    "host": host,
+                    "installed_version": ver,
+                    "latest_version": latest,
+                })
+            else:
+                target = branch_latest.get(branch) or latest
+                if target and iv < _parse_wp_semver(target):
+                    findings.append({
+                        "severity": "high",
+                        "type": "outdated_wordpress_core_patch",
+                        "host": host,
+                        "installed_version": ver,
+                        "target_version": target,
+                    })
+        if php_ver and min_php and _parse_wp_semver(php_ver) < _parse_wp_semver(min_php):
+            findings.append({
+                "severity": "high",
+                "type": "unsupported_php_for_wordpress_core",
+                "host": host,
+                "php_version": php_ver,
+                "min_php_version": min_php,
+            })
+        if mysql_ver and min_mysql and _parse_wp_semver(mysql_ver) < _parse_wp_semver(min_mysql):
+            findings.append({
+                "severity": "medium",
+                "type": "unsupported_mysql_for_wordpress_core",
+                "host": host,
+                "mysql_version": mysql_ver,
+                "min_mysql_version": min_mysql,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.wordpress_core_currency.v1",
+        "sites_audited": len(sites or []),
+        "latest_version": latest,
+        "supported_branches": list(meta.get("supported_branches") or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

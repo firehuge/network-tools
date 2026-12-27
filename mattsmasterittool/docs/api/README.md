@@ -2002,8 +2002,10 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/govcon-nist800218a-owasp-llm-ai-audit` | `compliance:read` | GovCon/Enterprise NIST SP 800-218A (SSDF for GenAI) & OWASP Top 10 for LLM Applications Enterprise AI/Model Security Auditor |
 | `GET /api/v1/contracts/govcon-nist80034-iso27031-ict-continuity-audit` | `compliance:read` | GovCon/Enterprise NIST SP 800-34 & ISO/IEC 27031 ICT Contingency Planning, Failover Exercise & Cyber-Resilience Continuity Auditor |
 | `GET /api/v1/contracts/govcon-nist80040-cisa-bod1902-patch-sla-audit` | `compliance:read` | GovCon/Enterprise NIST SP 800-40 Rev 4 & CISA BOD 19-02 Enterprise Patch Management & Vulnerability Remediation SLA Auditor |
+| `GET /api/v1/contracts/govcon-nist80052-bod1801-tls-email-audit` | `compliance:read` | GovCon/Enterprise NIST SP 800-52 Rev 2 & CISA BOD 18-01 Enterprise TLS 1.3, Email DMARC/STARTTLS & Cipher-Suite Compliance Auditor |
 | `GET /api/v1/contracts/govcon-nist80053-tia942-datacenter-physical-audit` | `compliance:read` | GovCon/Enterprise NIST SP 800-53 Rev 5 (PE) & TIA-942 / Uptime Tier III Physical Data-Center & Environmental Security Auditor |
 | `GET /api/v1/contracts/govcon-nist80082-cisa-ics-ot-purdue-audit` | `compliance:read` | GovCon/Enterprise NIST SP 800-82 Rev 3 & CISA ICS/OT Purdue-Model Critical-Infra Control-System Segmentation Auditor |
+| `GET /api/v1/contracts/govcon-nist80086-iso27037-forensics-custody-audit` | `compliance:read` | GovCon/Enterprise NIST SP 800-86 & ISO/IEC 27037 Digital Forensics, Chain-of-Custody & e-Evidence Preservation Readiness Auditor |
 | `GET /api/v1/contracts/govcon-nist80088-itad-media-sanitization-audit` | `compliance:read` | GovCon/Enterprise NIST SP 800-88 Rev 1 & DoD 5220.22-M Media Sanitization & ITAD Asset Disposal Auditor |
 | `GET /api/v1/contracts/govcon-nrc-10cfr7354-doe205-audit` | `compliance:read` | NRC 10 CFR 73.54 Nuclear Cyber Protection & DOE O 205.1D National-Lab / Critical-Energy Security Auditor |
 | `GET /api/v1/contracts/govcon-nydfs-part500-finserv-audit` | `compliance:read` | GovCon NYDFS 23 NYCRR Part 500 (Second Amendment) Financial-Services & Insurer Cyber Compliance Auditor |
@@ -2488,6 +2490,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/foundationdb4500-garages3-rustfs-quorum-fw-sec/audit` | `compliance:read` | Audit FoundationDB 4500 / Garage S3 3903 / RustFS Distributed Storage Quorum Firewall Posture |
 | `POST /api/v1/network/freeipa-samba-ad-openldap-kdc-dir-fw-sec/audit` | `compliance:read` | Audit Linux/Unix directory firewalls for FreeIPA 88/464/8443 isolation, OpenLDAP cleartext 389 blocking, Samba AD DC RPC/replication scoping, and Kerberos KDC WAN containment |
 | `POST /api/v1/network/ftp-bounce-rfc2577-alg-sec/audit` | `compliance:read` | Audit perimeter firewalls for FTP Bounce (RFC 2577) third-party PORT/EPRT blocking, passive-port bounds, and SFTP/FTPS migration |
+| `POST /api/v1/network/fw-akeneo-pimcore-ergonode-pim-dam/audit` | `compliance:read` | Audit Akeneo Pimcore Ergonode Enterprise PIM DAM FW Posture |
 | `POST /api/v1/network/fw-apnic-rdap-delegation/audit` | `compliance:read` | Audit Live APNIC RDAP IP Delegation and Abuse-Entity FW Posture |
 | `POST /api/v1/network/fw-bacula-bareos-urbackup-backup-agent/audit` | `compliance:read` | Audit Bacula Bareos UrBackup Enterprise Backup FW Posture |
 | `POST /api/v1/network/fw-baikal-radicale-cgit-kallithea-dav-scm/audit` | `compliance:read` | Audit Baikal Radicale CalDAV cgit Kallithea Git-Web FW Posture |
@@ -2500,6 +2503,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/fw-google-doh-caa-dnssec/audit` | `compliance:read` | Audit Live Google DoH CAA Certificate-Issuance and DNSSEC AD-Flag FW Posture |
 | `POST /api/v1/network/fw-ha-stateful-failover-parity/audit` | `compliance:read` | Audit firewall HA clusters for encrypted HA1/HA2 sync links, OS/content parity, link/path monitoring & quarterly stateful failover drills |
 | `POST /api/v1/network/fw-ha-statesync-splitbrain-failover-sec/audit` | `compliance:read` | Audit perimeter/core firewall HA pairs for encrypted HA control/state-sync + backup heartbeat, 100% OS/content/config-hash parity, quarterly live failover drills & power/uplink diversity |
+| `POST /api/v1/network/fw-iana-rdap-asn-bootstrap-rir/audit` | `compliance:read` | Audit Live IANA RDAP ASN Bootstrap RIR Allocation FW Posture |
 | `POST /api/v1/network/fw-iana-rdap-ipv4-bootstrap-rir/audit` | `compliance:read` | Audit Live IANA RDAP IPv4 Bootstrap RIR Delegation FW Posture |
 | `POST /api/v1/network/fw-k3s-rke2-microk8s-k0s-edge-kubernetes/audit` | `compliance:read` | Audit K3s RKE2 MicroK8s k0s Edge Kubernetes FW Posture |
 | `POST /api/v1/network/fw-kanidm-lldap-glauth-lightweight-ldap/audit` | `compliance:read` | Audit Kanidm LLDAP GLAuth Lightweight Directory FW Posture |
@@ -2517,8 +2521,10 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/fw-opencti-misp-thehive-threat-intel-soc/audit` | `compliance:read` | Audit OpenCTI MISP TheHive Threat-Intel SOC FW Posture |
 | `POST /api/v1/network/fw-openemr-openmrs-bahmni-gnuhealth-ehr/audit` | `compliance:read` | Audit OpenEMR OpenMRS Bahmni GNU Health Clinical EHR FW Posture |
 | `POST /api/v1/network/fw-openems-evcc-emhass-microgrid-der-ot/audit` | `compliance:read` | Audit OpenEMS EVCC EMHASS Microgrid DER OT FW Posture |
+| `POST /api/v1/network/fw-openfga-cerbos-spicedb-authz-pdp/audit` | `compliance:read` | Audit OpenFGA Cerbos SpiceDB ReBAC Authorization-PDP FW Posture |
 | `POST /api/v1/network/fw-opengrok-zoekt-pterodactyl-pelican-panel/audit` | `compliance:read` | Audit OpenGrok Zoekt Pterodactyl Pelican Wings FW Posture |
 | `POST /api/v1/network/fw-openkm-seeddms-logicaldoc-edms-ocr/audit` | `compliance:read` | Audit OpenKM SeedDMS LogicalDOC EDMS OCR FW Posture |
+| `POST /api/v1/network/fw-openmetadata-datahub-amundsen-catalog/audit` | `compliance:read` | Audit OpenMetadata DataHub Amundsen Data-Catalog FW Posture |
 | `POST /api/v1/network/fw-opennebula-cloudstack-ovirt-kvm-hypervisor/audit` | `compliance:read` | Audit OpenNebula CloudStack oVirt KVM Hypervisor FW Posture |
 | `POST /api/v1/network/fw-openwisp-uisp-libreqos-wisp-controller/audit` | `compliance:read` | Audit OpenWISP UISP LibreQoS WISP Controller FW Posture |
 | `POST /api/v1/network/fw-outbound-tls-decrypt-privacy-sec/audit` | `compliance:read` | Audit outbound SSL/TLS 1.3 forward-proxy decryption gateways for uncategorized/high-risk inspection, dedicated HSM sub-CA, HIPAA/banking privacy bypass lists & weak-TLS blocking |

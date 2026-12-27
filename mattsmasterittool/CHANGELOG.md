@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [33.0.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon enterprise TLS 1.3 and email DMARC / STARTTLS auditor:**
+  - Added the NIST SP 800-52 Rev 2 and CISA BOD 18-01 enterprise TLS 1.3, email DMARC / STARTTLS and cipher-suite compliance auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon digital forensics and chain-of-custody auditor:**
+  - Added the NIST SP 800-86 and ISO/IEC 27037 digital forensics, chain-of-custody and e-evidence preservation readiness auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server WordPress Core currency auditing:**
+  - Added live, keyless official WordPress.org Core version-check v1.7 auditing of WordPress web-server fleets, flagging unsupported core branches, branch patch lag and PHP or MySQL minimum-floor violations.
+- **Firewall auditors:**
+  - Added FWV210A-FWV210D: live IANA RDAP ASN bootstrap RIR allocation and HTTPS enforcement, OpenFGA / Cerbos / SpiceDB / Ory Keto ReBAC authorization-PDP, OpenMetadata / DataHub / Amundsen / Marquez enterprise data-catalog and lineage, and Akeneo / Pimcore / Ergonode enterprise PIM and DAM firewall auditors.
+
 ## 32.9.0-beta.1 (2026-12-27)
 
 ### Highlights
