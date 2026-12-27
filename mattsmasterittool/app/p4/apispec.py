@@ -849,6 +849,10 @@ from . import fw_enterprise_live_ripe_rpki_roa_bgp_origin_fw_auditor as FWV165A
 from . import fw_enterprise_cockroach_26257_yugabyte_5433_tidb_distsql_fw_auditor as FWV165B
 from . import fw_enterprise_pritunl_openvpn_as_943_softether_vpn_admin_fw_auditor as FWV165C
 from . import fw_enterprise_questdb_8812_pinot_druid_8888_realtime_olap_fw_auditor as FWV165D
+from . import fw_enterprise_live_peeringdb_ebgp_maxprefix_ixp_fw_auditor as FWV166A
+from . import fw_enterprise_camunda_zeebe_26500_windmill_kestra_orch_fw_auditor as FWV166B
+from . import fw_enterprise_emqx_1883_hivemq_vernemq_mosquitto_mqtt_fw_auditor as FWV166C
+from . import fw_enterprise_meilisearch_7700_typesense_8108_vespa_search_fw_auditor as FWV166D
 from . import fw_public_dns_caa_bimi_mta_sts_tls_rpt_perimeter_auditor as FWV13D
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
@@ -3752,6 +3756,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/cockroach26257-yugabyte5433-tidb-distsql-fw-sec/audit"): _I("auditCockroach26257Yugabyte5433TidbDistsqlFwSec", "Audit distributed-SQL firewalls for CockroachDB TCP 26257/8080 isolation, YugabyteDB YSQL 5433/7100 Raft containment, TiDB PD/TiKV 2379/20160 lockdown, and zero WAN database exposure", "compliance:read", "Firewall", FWV165B.COLS_COCKROACH26257_YUGABYTE5433_TIDB_DISTSQL_FW_SEC),
     ("POST", "/api/v1/network/pritunl-openvpn-as943-softether-vpn-admin-fw-sec/audit"): _I("auditPritunlOpenvpnAs943SoftetherVpnAdminFwSec", "Audit OSS and commercial VPN-gateway firewalls for OpenVPN Access Server Admin TCP 943 separation, Pritunl web-admin OOB isolation, SoftEther TCP 5555 lockdown, and split-tunnel/lateral-movement containment", "compliance:read", "Firewall", FWV165C.COLS_PRITUNL_OPENVPN_AS943_SOFTETHER_VPN_ADMIN_FW_SEC),
     ("POST", "/api/v1/network/questdb8812-pinot-druid8888-realtime-olap-fw-sec/audit"): _I("auditQuestdb8812PinotDruid8888RealtimeOlapFwSec", "Audit real-time OLAP analytics firewalls for QuestDB PGWire 8812/ILP 9009 isolation, Apache Druid Router 8888/Coordinator 8081 containment, Apache Pinot Controller 9000 lockdown, and analytics exfil blocking", "compliance:read", "Firewall", FWV165D.COLS_QUESTDB8812_PINOT_DRUID8888_REALTIME_OLAP_FW_SEC),
+    ("POST", "/api/v1/network/live-peeringdb-ebgp-maxprefix-ixp-fw-sec/audit"): _I("auditLivePeeringdbEbgpMaxprefixIxpFwSec", "Audit IXP and eBGP perimeter firewalls for IRR AS-SET prefix-list filtering, PeeringDB-calibrated max-prefix limits, and bogon/management isolation with live zero-key PeeringDB ASN verification", "compliance:read", "Firewall", FWV166A.COLS_LIVE_PEERINGDB_EBGP_MAXPREFIX_IXP_FW_SEC),
+    ("POST", "/api/v1/network/camunda-zeebe26500-windmill-kestra-orch-fw-sec/audit"): _I("auditCamundaZeebe26500WindmillKestraOrchFwSec", "Audit workflow-orchestrator firewalls for Camunda Zeebe Gateway 26500/Cluster 26501-26502 isolation, Windmill worker-runner egress containment, Kestra executor 8080/8081 lockdown, and arbitrary-script RCE blast-radius controls", "compliance:read", "Firewall", FWV166B.COLS_CAMUNDA_ZEEBE26500_WINDMILL_KESTRA_ORCH_FW_SEC),
+    ("POST", "/api/v1/network/emqx1883-hivemq-vernemq-mosquitto-mqtt-fw-sec/audit"): _I("auditEmqx1883HivemqVernemqMosquittoMqttFwSec", "Audit IoT and industrial MQTT-broker firewalls for cleartext TCP 1883 blocking, mandatory MQTTS 8883 mTLS enforcement, EMQX Dashboard 18083 OOB isolation, and OT/IT broker lateral-movement containment", "compliance:read", "Firewall", FWV166C.COLS_EMQX1883_HIVEMQ_VERNEMQ_MOSQUITTO_MQTT_FW_SEC),
+    ("POST", "/api/v1/network/meilisearch7700-typesense8108-vespa-search-fw-sec/audit"): _I("auditMeilisearch7700Typesense8108VespaSearchFwSec", "Audit instant full-text and hybrid search-engine firewalls for Meilisearch 7700 master-key API isolation, Typesense 8108/8107 peering containment, Vespa Config-Server 19071 lockdown, and index-dump exfiltration prevention", "compliance:read", "Firewall", FWV166D.COLS_MEILISEARCH7700_TYPESENSE8108_VESPA_SEARCH_FW_SEC),
     ("GET", "/api/v1/compliance/server-ops-nispom-fcl-cv-sva-or-reinvest-audit"): _O("serverOpsNispomFclCvSvaOrReinvestAudit", "Live Server NISPOM FCL Continuous Vetting, Overdue Reinvestigations, DCSA SVA Rating & FSO Cert Audit.", "compliance:read", "Compliance"),
     ("GET", "/api/v1/compliance/server-ops-nispom-insider-kmp-scif-travel-audit"): _O("serverOpsNispomInsiderKmpScifTravelAudit", "Live Server NISPOM Insider Threat, KMP Currency, SCIF Accreditation, Foreign Travel & Self-Inspection Audit.", "compliance:read", "Compliance"),
     ("GET", "/api/v1/compliance/server-ops-oci-co-disclosure-firewall-nda-audit"): _O("serverOpsOciCoDisclosureFirewallNdaAudit", "Live Server FAR 9.5 OCI CO Disclosure, Plan Approval, Enclave Firewall & NDA Attestations Audit.", "compliance:read", "Compliance"),
@@ -6942,6 +6950,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/cockroach26257-yugabyte5433-tidb-distsql-fw-sec/audit"): {c[0]: True for c in FWV165B.COLS_COCKROACH26257_YUGABYTE5433_TIDB_DISTSQL_FW_SEC},
     ("POST", "/api/v1/network/pritunl-openvpn-as943-softether-vpn-admin-fw-sec/audit"): {c[0]: True for c in FWV165C.COLS_PRITUNL_OPENVPN_AS943_SOFTETHER_VPN_ADMIN_FW_SEC},
     ("POST", "/api/v1/network/questdb8812-pinot-druid8888-realtime-olap-fw-sec/audit"): {c[0]: True for c in FWV165D.COLS_QUESTDB8812_PINOT_DRUID8888_REALTIME_OLAP_FW_SEC},
+    ("POST", "/api/v1/network/live-peeringdb-ebgp-maxprefix-ixp-fw-sec/audit"): {c[0]: True for c in FWV166A.COLS_LIVE_PEERINGDB_EBGP_MAXPREFIX_IXP_FW_SEC},
+    ("POST", "/api/v1/network/camunda-zeebe26500-windmill-kestra-orch-fw-sec/audit"): {c[0]: True for c in FWV166B.COLS_CAMUNDA_ZEEBE26500_WINDMILL_KESTRA_ORCH_FW_SEC},
+    ("POST", "/api/v1/network/emqx1883-hivemq-vernemq-mosquitto-mqtt-fw-sec/audit"): {c[0]: True for c in FWV166C.COLS_EMQX1883_HIVEMQ_VERNEMQ_MOSQUITTO_MQTT_FW_SEC},
+    ("POST", "/api/v1/network/meilisearch7700-typesense8108-vespa-search-fw-sec/audit"): {c[0]: True for c in FWV166D.COLS_MEILISEARCH7700_TYPESENSE8108_VESPA_SEARCH_FW_SEC},
     ("GET", "/api/v1/compliance/server-ops-nispom-fcl-cv-sva-or-reinvest-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},
     ("GET", "/api/v1/compliance/server-ops-nispom-insider-kmp-scif-travel-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},
     ("GET", "/api/v1/compliance/server-ops-oci-co-disclosure-firewall-nda-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},

@@ -78,8 +78,16 @@ def _vis_assets(u, org=""):
     if org and u.get("is_platform_admin") and str(org).isdigit() and int(org): rows = [r for r in rows if str(r["org_id"]) == str(org)]
     return {r["id"] for r in rows}
 
+# Static SQL per allowed framework filter (callers pass one of these fixed keys).
+_FW_SQL = {
+    "kind='cis'": "SELECT id, key, name, kind FROM frameworks WHERE kind='cis' ORDER BY name COLLATE NOCASE",
+    "kind='stig'": "SELECT id, key, name, kind FROM frameworks WHERE kind='stig' ORDER BY name COLLATE NOCASE",
+    "key='fips:140-3'": "SELECT id, key, name, kind FROM frameworks WHERE key='fips:140-3' ORDER BY name COLLATE NOCASE",
+    "key LIKE 'nist:800-53%'": "SELECT id, key, name, kind FROM frameworks WHERE key LIKE 'nist:800-53%' ORDER BY name COLLATE NOCASE",
+}
+
 def _fw(where, args=()):
-    return [dict(r) for r in q("SELECT id, key, name, kind FROM frameworks WHERE " + where + " ORDER BY name COLLATE NOCASE", args)]
+    return [dict(r) for r in q(_FW_SQL[where], args)]
 
 def _coverage(u, scope, framework="", kind=""):
     """A/B/C coverage from B-08 when that module is present; None otherwise."""
@@ -95,14 +103,14 @@ def _fw_numbers(u, fws, vis, scope):
     """Imported count, assigned assets and checklist results for a set of frameworks, restricted to the assets the user can see."""
     ids = [f["id"] for f in fws]; out = dict(imported=len(fws), assets=0, passed=0, failed=0, na=0, total=0, cat={1: 0, 2: 0, 3: 0}, stale=0, assets_with_results=0)
     if not ids or scope != "assets": return out
-    ph = ",".join("?" * len(ids)); per = {}
-    for r in q(f"SELECT asset_id, framework_id FROM asset_frameworks WHERE framework_id IN ({ph})", ids):
+    ids_json = json.dumps(list(ids)); per = {}
+    for r in q("SELECT asset_id, framework_id FROM asset_frameworks WHERE framework_id IN (SELECT value FROM json_each(?))", (ids_json,)):
         if r["asset_id"] in vis: per.setdefault(r["framework_id"], set()).add(r["asset_id"])
     out["assets"] = len({a for s in per.values() for a in s})
-    nctl = {r["framework_id"]: r["n"] for r in q(f"SELECT framework_id, COUNT(*) n FROM fw_controls WHERE framework_id IN ({ph}) GROUP BY framework_id", ids)}
+    nctl = {r["framework_id"]: r["n"] for r in q("SELECT framework_id, COUNT(*) n FROM fw_controls WHERE framework_id IN (SELECT value FROM json_each(?)) GROUP BY framework_id", (ids_json,))}
     out["total"] = sum(nctl.get(f, 0) * len(a) for f, a in per.items())
     seen = set()
-    for r in q(f"SELECT c.asset_id, fc.framework_id, fc.severity sev, c.status st, COUNT(*) n FROM checklist c JOIN fw_controls fc ON fc.id=c.control_pk WHERE fc.framework_id IN ({ph}) GROUP BY c.asset_id, fc.framework_id, fc.severity, c.status", ids):
+    for r in q("SELECT c.asset_id, fc.framework_id, fc.severity sev, c.status st, COUNT(*) n FROM checklist c JOIN fw_controls fc ON fc.id=c.control_pk WHERE fc.framework_id IN (SELECT value FROM json_each(?)) GROUP BY c.asset_id, fc.framework_id, fc.severity, c.status", (ids_json,)):
         if r["asset_id"] not in per.get(r["framework_id"], ()): continue
         seen.add(r["asset_id"])
         if r["st"] == "NotAFinding": out["passed"] += r["n"]

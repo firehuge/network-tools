@@ -93,9 +93,13 @@ def build(u, org_id, system_id=None, since="", until="", include_artifacts=True,
     files["stig/attestations.csv"] = _csv(att, ["id", "asset_id", "ctrl_id", "framework_key", "status", "state", "proposed_by", "proposed_ts",
                                                "decided_by", "decided_ts", "expires", "evidence_sha", "esign_id", "reason"])
     # change + config
-    per = lambda col: (f" AND {col} >= ?" if since else "") + (f" AND {col} <= ?" if until else "")
+    # Static SQL per (since, until) combination: index 0 = no period, 1 = since only, 2 = until only, 3 = both.
+    pk = (1 if since else 0) + (2 if until else 0)
     pargs = [x for x in (since, (until + " 23:59:59") if until else "") if x]
-    ch = q("SELECT id, title, change_type, risk, requester, start, end, status, ticket_id FROM changes WHERE org_id=? AND COALESCE(demo,0)=0" + per("start") + " ORDER BY id", (org_id, *pargs))
+    ch = q(("SELECT id, title, change_type, risk, requester, start, end, status, ticket_id FROM changes WHERE org_id=? AND COALESCE(demo,0)=0 ORDER BY id",
+            "SELECT id, title, change_type, risk, requester, start, end, status, ticket_id FROM changes WHERE org_id=? AND COALESCE(demo,0)=0 AND start >= ? ORDER BY id",
+            "SELECT id, title, change_type, risk, requester, start, end, status, ticket_id FROM changes WHERE org_id=? AND COALESCE(demo,0)=0 AND start <= ? ORDER BY id",
+            "SELECT id, title, change_type, risk, requester, start, end, status, ticket_id FROM changes WHERE org_id=? AND COALESCE(demo,0)=0 AND start >= ? AND start <= ? ORDER BY id")[pk], (org_id, *pargs))
     files["change/changes.csv"] = _csv(ch, ["id", "title", "change_type", "risk", "requester", "start", "end", "status", "ticket_id"])
     refs = {("change", str(c["id"])) for c in ch} | {("cisattest", str(a["id"])) for a in att}
     try:
@@ -115,9 +119,15 @@ def build(u, org_id, system_id=None, since="", until="", include_artifacts=True,
     led = [dict(r) for r in q("SELECT * FROM esign ORDER BY id") if (r["kind"], str(r["ref"])) in refs]
     files["change/approvals-ledger.json"] = _j({"public_key_pem": approvals.pubkey_pem().decode(), "records": led})
     v = approvals.verify(); files["change/verify.json"] = _j({"ledger_ok": v["ok"], "records_in_ledger": v["records"], "head": v["head"], "problems": v["problems"][:20]})
-    dr = q("SELECT d.id, d.asset_id, d.version_id, d.baseline_id, d.ts, d.added, d.removed, d.status, d.change_id, d.expected, d.who, d.resolved_ts, d.note FROM cfg_drift d WHERE d.asset_id IN (SELECT id FROM assets WHERE org_id=?)" + per("d.ts") + " ORDER BY d.id", (org_id, *pargs))
+    dr = q(("SELECT d.id, d.asset_id, d.version_id, d.baseline_id, d.ts, d.added, d.removed, d.status, d.change_id, d.expected, d.who, d.resolved_ts, d.note FROM cfg_drift d WHERE d.asset_id IN (SELECT id FROM assets WHERE org_id=?) ORDER BY d.id",
+            "SELECT d.id, d.asset_id, d.version_id, d.baseline_id, d.ts, d.added, d.removed, d.status, d.change_id, d.expected, d.who, d.resolved_ts, d.note FROM cfg_drift d WHERE d.asset_id IN (SELECT id FROM assets WHERE org_id=?) AND d.ts >= ? ORDER BY d.id",
+            "SELECT d.id, d.asset_id, d.version_id, d.baseline_id, d.ts, d.added, d.removed, d.status, d.change_id, d.expected, d.who, d.resolved_ts, d.note FROM cfg_drift d WHERE d.asset_id IN (SELECT id FROM assets WHERE org_id=?) AND d.ts <= ? ORDER BY d.id",
+            "SELECT d.id, d.asset_id, d.version_id, d.baseline_id, d.ts, d.added, d.removed, d.status, d.change_id, d.expected, d.who, d.resolved_ts, d.note FROM cfg_drift d WHERE d.asset_id IN (SELECT id FROM assets WHERE org_id=?) AND d.ts >= ? AND d.ts <= ? ORDER BY d.id")[pk], (org_id, *pargs))
     files["change/drift.csv"] = _csv(dr, ["id", "asset_id", "version_id", "baseline_id", "ts", "added", "removed", "status", "change_id", "expected", "who", "resolved_ts", "note"])
-    cv = q("SELECT id, asset_id, ts, sha, size, source, who, baseline, change_id FROM cfg_versions WHERE asset_id IN (SELECT id FROM assets WHERE org_id=?)" + per("ts") + " ORDER BY id", (org_id, *pargs))
+    cv = q(("SELECT id, asset_id, ts, sha, size, source, who, baseline, change_id FROM cfg_versions WHERE asset_id IN (SELECT id FROM assets WHERE org_id=?) ORDER BY id",
+            "SELECT id, asset_id, ts, sha, size, source, who, baseline, change_id FROM cfg_versions WHERE asset_id IN (SELECT id FROM assets WHERE org_id=?) AND ts >= ? ORDER BY id",
+            "SELECT id, asset_id, ts, sha, size, source, who, baseline, change_id FROM cfg_versions WHERE asset_id IN (SELECT id FROM assets WHERE org_id=?) AND ts <= ? ORDER BY id",
+            "SELECT id, asset_id, ts, sha, size, source, who, baseline, change_id FROM cfg_versions WHERE asset_id IN (SELECT id FROM assets WHERE org_id=?) AND ts >= ? AND ts <= ? ORDER BY id")[pk], (org_id, *pargs))
     files["change/config-hashes.csv"] = _csv(cv, ["id", "asset_id", "ts", "sha", "size", "source", "who", "baseline", "change_id"])
     # network-device firmware / patching (org-scoped; versions, statuses and plan state only, never credentials)
     try:

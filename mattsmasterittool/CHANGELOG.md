@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 28.2.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Static analysis hardening for project management, milestones, compliance workspace, opportunity radar and evidence packages:**
+  - Removed the remaining medium-severity findings in the project management, milestones, compliance workspace, opportunity radar and evidence package modules by replacing dynamically built SQL with fixed queries and bound parameters, and by using verified HTTPS connections for outbound opportunity radar lookups.
+- **Static analysis hardening for the main application and secondary application routes:**
+  - Removed the remaining medium-severity findings in the main application and secondary application route modules by replacing dynamically built SQL with fixed queries and bound parameters, using a fixed address for the default sort key, and sending vendor webhooks only over HTTP or HTTPS.
+- **Enterprise Firewall Suite FWV166A-FWV166D:**
+  - Added the live zero-key PeeringDB eBGP maximum-prefix, IRR and IXP perimeter firewall auditor.
+  - Added the Camunda Zeebe (26500), Windmill and Kestra workflow-orchestration firewall auditor; the EMQX (1883-8883), HiveMQ, VerneMQ and Mosquitto industrial MQTT firewall auditor; and the Meilisearch (7700), Typesense (8108) and Vespa search-engine firewall auditor.
+  - Registered 1,016 modules.
+
 ## 28.1.0-beta.1 (2026-12-27)
 
 ### Highlights

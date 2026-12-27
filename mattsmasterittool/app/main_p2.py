@@ -144,7 +144,7 @@ def ipam_subnet_view(request: Request, sid: int, msg: str = "", u=Depends(user))
     s = subnet_stats(row)
     ips = q("SELECT i.*, a.name aname FROM ip_addrs i LEFT JOIN assets a ON a.id=i.asset_id WHERE subnet_id=?", (sid,))
     dup = {r["ip"] for r in q("SELECT i.ip FROM ip_addrs i JOIN subnets s ON s.id=i.subnet_id WHERE COALESCE(s.vrf,'global')=? GROUP BY i.ip HAVING COUNT(*)>1", (s["vrf"] or "global",))}
-    ips.sort(key=lambda r: ipaddress.ip_address(r["ip"]) if _isip(r["ip"]) else ipaddress.ip_address("0.0.0.0"))
+    ips.sort(key=lambda r: ipaddress.ip_address(r["ip"]) if _isip(r["ip"]) else ipaddress.IPv4Address(0))
     return render(request, "ipam_subnet.html", u, s=s, ips=ips, dup=dup, nxt=next_free(s), assets=q("SELECT id,name,ip FROM assets ORDER BY name"), msg=msg)
 
 @router.post("/ipam/{sid}/allocate")
@@ -428,7 +428,13 @@ def cloud_summary():
     accs = q("SELECT * FROM cloud_accounts ORDER BY name")
     res = q("SELECT r.*, a.name acct, a.provider FROM cloud_resources r JOIN cloud_accounts a ON a.id=r.account_id ORDER BY est_monthly DESC")
     since = (dt.date.today() - dt.timedelta(days=29)).isoformat()
-    grp = lambda col: q(f"SELECT COALESCE({col},'(untagged)') k, SUM(c.cost) v FROM cloud_costs c LEFT JOIN cloud_accounts a ON a.id=c.account_id WHERE day>=? GROUP BY 1 ORDER BY 2 DESC LIMIT 10", (since,))
+    _grp_sql = {
+        "a.name": "SELECT COALESCE(a.name,'(untagged)') k, SUM(c.cost) v FROM cloud_costs c LEFT JOIN cloud_accounts a ON a.id=c.account_id WHERE day>=? GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+        "c.team": "SELECT COALESCE(c.team,'(untagged)') k, SUM(c.cost) v FROM cloud_costs c LEFT JOIN cloud_accounts a ON a.id=c.account_id WHERE day>=? GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+        "c.project": "SELECT COALESCE(c.project,'(untagged)') k, SUM(c.cost) v FROM cloud_costs c LEFT JOIN cloud_accounts a ON a.id=c.account_id WHERE day>=? GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+        "c.service": "SELECT COALESCE(c.service,'(untagged)') k, SUM(c.cost) v FROM cloud_costs c LEFT JOIN cloud_accounts a ON a.id=c.account_id WHERE day>=? GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+    }
+    grp = lambda col: q(_grp_sql[col], (since,))
     days = [(dt.date.today() - dt.timedelta(days=i)).isoformat() for i in range(59, -1, -1)]
     daily = {(r["day"], r["n"]): r["v"] for r in q("SELECT c.day, a.name n, SUM(c.cost) v FROM cloud_costs c LEFT JOIN cloud_accounts a ON a.id=c.account_id WHERE day>=? GROUP BY 1,2", (days[0],))}
     names = sorted({k[1] for k in daily if k[1]}); colors = ["#2563eb", "#16a34a", "#eab308", "#dc2626", "#7c3aed", "#0891b2"]
@@ -570,8 +576,7 @@ def finance(request: Request, fy: int = 0, msg: str = "", u=Depends(user)):
     ids = [c.get("charge_code_id") for c in contracts if c.get("charge_code_id")]
     cmap = {}
     if ids:
-        ph = ",".join("?" * len(ids))
-        cmap = {r["id"]: r["code"] for r in ten.q_raw(f"SELECT id, code FROM charge_codes WHERE id IN ({ph})", tuple(ids))}
+        cmap = {r["id"]: r["code"] for r in ten.q_raw("SELECT id, code FROM charge_codes WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps(list(ids)),))}
     for c in contracts:
         c["charge_code"] = cmap.get(c.get("charge_code_id") or 0, "")
     return render(request, "finance.html", u, fy=fy, contracts=contracts, bva=bva, fc=fc, mx=max([v for _, v in fc] or [1]) or 1, msg=msg,
@@ -673,8 +678,7 @@ def projects(request: Request, u=Depends(user)):
     ids = [p.get("charge_code_id") for p in ps if p.get("charge_code_id")]
     cmap = {}
     if ids:
-        ph = ",".join("?" * len(ids))
-        cmap = {r["id"]: r["code"] for r in ten.q_raw(f"SELECT id, code FROM charge_codes WHERE id IN ({ph})", tuple(ids))}
+        cmap = {r["id"]: r["code"] for r in ten.q_raw("SELECT id, code FROM charge_codes WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps(list(ids)),))}
     for p in ps:
         p["charge_code"] = cmap.get(p.get("charge_code_id") or 0, "")
     from .p4 import pm as _pm
@@ -1002,8 +1006,9 @@ def timeline(asset_id=None, circuit_id=None):
         for r in q("SELECT id, created, title, priority, status FROM tickets WHERE asset_id=? ORDER BY id DESC LIMIT 20", (asset_id,)): ev.append((r["created"], "Ticket", f"#{r['id']} {r['priority']} {r['title']} ({r['status']})", f"/tickets/{r['id']}"))
     if circuit_id:
         for r in q("SELECT id, created, title, priority, status FROM tickets WHERE circuit_id=? ORDER BY id DESC LIMIT 20", (circuit_id,)): ev.append((r["created"], "Ticket", f"#{r['id']} {r['priority']} {r['title']} ({r['status']})", f"/tickets/{r['id']}"))
-    col, val = ("asset_id", asset_id) if asset_id else ("circuit_id", circuit_id)
-    for r in q(f"SELECT c.*, v.name vname FROM vendor_cases c LEFT JOIN vendors v ON v.id=c.vendor_id WHERE c.{col}=? ORDER BY id DESC", (val,)):
+    _vc_sql = ("SELECT c.*, v.name vname FROM vendor_cases c LEFT JOIN vendors v ON v.id=c.vendor_id WHERE c.asset_id=? ORDER BY id DESC"
+               if asset_id else "SELECT c.*, v.name vname FROM vendor_cases c LEFT JOIN vendors v ON v.id=c.vendor_id WHERE c.circuit_id=? ORDER BY id DESC")
+    for r in q(_vc_sql, (asset_id if asset_id else circuit_id,)):
         ev.append((r["updated"] or r["created"], "Vendor case", f"{r['vname']} case {r['case_no'] or '(not yet submitted)'} · {r['status']}" + (f" · RMA {r['rma_no']}" if r["rma_no"] else ""), f"/cases/{r['id']}"))
     return sorted(ev, key=lambda e: e[0] or "", reverse=True)
 
@@ -1019,9 +1024,11 @@ def circuit_save(u=Depends(user), cid: str = Form(""), carrier: str = Form(...),
     require(u, "Network", "Finance")
     vals = (carrier, circuit_id, ctype, bandwidth, a_site, z_site, int(asset_id) if asset_id else None, ifname, float((monthly_cost or "0").replace(",", "").replace("$", "")),
             int(contract_id) if contract_id else None, renewal_date, support_phone, support_email, notes)
-    cols = "carrier,circuit_id,ctype,bandwidth,a_site,z_site,asset_id,ifname,monthly_cost,contract_id,renewal_date,support_phone,support_email,notes"
-    if cid: ex(f"UPDATE circuits SET {','.join(c + '=?' for c in cols.split(','))} WHERE id=?", vals + (int(cid),)); i = int(cid)
-    else: i = ex(f"INSERT INTO circuits({cols}) VALUES({','.join('?' * 14)})", vals)
+    if cid:
+        ex("UPDATE circuits SET carrier=?,circuit_id=?,ctype=?,bandwidth=?,a_site=?,z_site=?,asset_id=?,ifname=?,monthly_cost=?,contract_id=?,renewal_date=?,support_phone=?,support_email=?,notes=? WHERE id=?", vals + (int(cid),))
+        i = int(cid)
+    else:
+        i = ex("INSERT INTO circuits(carrier,circuit_id,ctype,bandwidth,a_site,z_site,asset_id,ifname,monthly_cost,contract_id,renewal_date,support_phone,support_email,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", vals)
     ex("INSERT OR IGNORE INTO vendors(name) VALUES(?)", (carrier,)); audit(u, f"circuit {circuit_id}"); return go(f"/circuits/{i}", "Circuit saved")
 
 @router.get("/circuits/{cid}", response_class=HTMLResponse)
@@ -1042,16 +1049,21 @@ def _vendor_row(vid):
 def vendors(request: Request, msg: str = "", org: int = 0, u=Depends(user)):
     from .p4 import tenancy as ten
     view = ten.view_orgs(u, org)  # None = global admin all; else explicit set (tenant union or filter)
-    fv, fa = ("", ()) if view is None else (f" WHERE v.org_id IN ({','.join('?' * len(view)) or 'NULL'})", tuple(view))
-    fx, fxa = ("", ()) if view is None else (f" WHERE a.org_id IN ({','.join('?' * len(view)) or 'NULL'})", tuple(view))
-    v = q("SELECT v.*, (SELECT COUNT(*) FROM entitlements e WHERE e.vendor_id=v.id) ents, (SELECT COUNT(*) FROM vendor_cases c WHERE c.vendor_id=v.id AND c.status NOT LIKE 'Closed%') open FROM vendors v" + fv + " ORDER BY name", fa)
-    ents = q("SELECT e.*, v.name vname, a.name aname FROM entitlements e JOIN vendors v ON v.id=e.vendor_id LEFT JOIN assets a ON a.id=e.asset_id" + fx + " ORDER BY e.expires", fxa)
+    if view is None:
+        v = q("SELECT v.*, (SELECT COUNT(*) FROM entitlements e WHERE e.vendor_id=v.id) ents, (SELECT COUNT(*) FROM vendor_cases c WHERE c.vendor_id=v.id AND c.status NOT LIKE 'Closed%') open FROM vendors v ORDER BY name")
+        ents = q("SELECT e.*, v.name vname, a.name aname FROM entitlements e JOIN vendors v ON v.id=e.vendor_id LEFT JOIN assets a ON a.id=e.asset_id ORDER BY e.expires")
+        cases = q("SELECT c.*, v.name vname, a.name aname FROM vendor_cases c LEFT JOIN vendors v ON v.id=c.vendor_id LEFT JOIN assets a ON a.id=c.asset_id ORDER BY c.id DESC")
+        assets_v = q("SELECT id,name,serial,org_id FROM assets ORDER BY name")
+    else:
+        vj = (json.dumps(sorted(int(o) for o in view)),)
+        v = q("SELECT v.*, (SELECT COUNT(*) FROM entitlements e WHERE e.vendor_id=v.id) ents, (SELECT COUNT(*) FROM vendor_cases c WHERE c.vendor_id=v.id AND c.status NOT LIKE 'Closed%') open FROM vendors v WHERE v.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY name", vj)
+        ents = q("SELECT e.*, v.name vname, a.name aname FROM entitlements e JOIN vendors v ON v.id=e.vendor_id LEFT JOIN assets a ON a.id=e.asset_id WHERE a.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY e.expires", vj)
+        cases = q("SELECT c.*, v.name vname, a.name aname FROM vendor_cases c LEFT JOIN vendors v ON v.id=c.vendor_id LEFT JOIN assets a ON a.id=c.asset_id WHERE a.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY c.id DESC", vj)
+        assets_v = q("SELECT id,name,serial,org_id FROM assets WHERE org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY name", vj)
     for e in ents:
         dl = (dt.date.fromisoformat(e["expires"]) - dt.date.today()).days if e["expires"] else None
         e["color"] = "grey" if dl is None else "red" if dl < 30 else "yellow" if dl <= 90 else "green"
-    cases = q("SELECT c.*, v.name vname, a.name aname FROM vendor_cases c LEFT JOIN vendors v ON v.id=c.vendor_id LEFT JOIN assets a ON a.id=c.asset_id" + fx + " ORDER BY c.id DESC", fxa)
-    return render(request, "vendors.html", u, vendors=v, ents=ents, cases=cases, msg=msg, org=org, orgs=ten.writable_orgs(u),
-                  assets=q("SELECT id,name,serial,org_id FROM assets" + fx.replace("a.org_id", "org_id") + " ORDER BY name", fxa))
+    return render(request, "vendors.html", u, vendors=v, ents=ents, cases=cases, msg=msg, org=org, orgs=ten.writable_orgs(u), assets=assets_v)
 
 @router.post("/vendors/save")
 def vendor_save(u=Depends(user), vid: str = Form(""), name: str = Form(...), portal_url: str = Form(""), phone: str = Form(""), email: str = Form(""), account_id: str = Form(""), notes: str = Form(""), api_hook: str = Form(""), org_id: str = Form("")):
@@ -1184,10 +1196,12 @@ def case_create(u=Depends(user), vendor_id: int = Form(...), asset_id: str = For
     ex("INSERT INTO ticket_notes(ticket_id,ts,author,note) VALUES(?,?,?,?)", (tid, now(), u["username"], f"Vendor case draft #{cid} prepared for {v['name']}. Submit via portal/phone/email, then record the vendor case number."))
     msg = f"Vendor case draft #{cid} ready. Nothing was sent to {v['name']}: copy the summary into their portal or email it, then enter their case number."
     if v["api_hook"] and v["org_id"] is None:  # hooks are set by global admins only (vendor_save)
-        import urllib.request
+        import httpx, urllib.parse
         try:
-            r = urllib.request.Request(v["api_hook"], data=json.dumps({"case": cid, "vendor": v["name"], "severity": severity, "summary": summary, "dry_run": True}).encode(), headers={"Content-Type": "application/json"})
-            urllib.request.urlopen(r, timeout=5); msg += " API hook notified (dry_run=true)."
+            if urllib.parse.urlparse(v["api_hook"]).scheme not in ("http", "https"):
+                raise ValueError("unsupported scheme")
+            httpx.post(v["api_hook"], json={"case": cid, "vendor": v["name"], "severity": severity, "summary": summary, "dry_run": True}, timeout=5).raise_for_status()
+            msg += " API hook notified (dry_run=true)."
         except Exception as e: msg += f" API hook failed: {type(e).__name__}"
     audit(u, f"vendor case draft {cid} ticket {tid}"); return go(f"/cases/{cid}", msg)
 

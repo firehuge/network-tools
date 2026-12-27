@@ -1247,6 +1247,17 @@ def attach_incumbent_data(
 
 
 
+def _https_only_open(req, timeout: float = 15.0):
+    """Open a urllib Request only when its URL uses the https scheme.
+
+    The scheme is checked immediately before the connection is opened, so file:/, ftp:/, http:/ or custom-scheme
+    URLs are refused with ValueError. Only an HTTPS-capable opener is built."""
+    url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
+    if urllib.parse.urlparse(url).scheme != "https":
+        raise ValueError("source_url_not_https")
+    return urllib.request.build_opener(urllib.request.HTTPSHandler()).open(req, timeout=timeout)
+
+
 GRANTS_GOV_SEARCH2_URL = "https://api.grants.gov/v1/api/search2"
 
 
@@ -1326,7 +1337,7 @@ def sync_grants_gov_live(
             headers={"Content-Type": "application/json", "User-Agent": "MMIT-Opportunity-Radar/0.68"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _https_only_open(req, timeout) as resp:
             raw_payload = json.loads(resp.read().decode("utf-8", errors="replace"))
     parsed = parse_grants_gov_payload(raw_payload)
     res = ingest_opportunity_batch(int(org_id), parsed, actor=actor) if parsed else {"ingested": 0, "deduped": 0, "items": []}
@@ -1413,7 +1424,7 @@ def sync_federal_register_live(
             headers={"Accept": "application/json", "User-Agent": "MMIT-Opportunity-Radar/0.69"},
             method="GET",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _https_only_open(req, timeout) as resp:
             raw_payload = json.loads(resp.read().decode("utf-8", errors="replace"))
     parsed = parse_federal_register_payload(raw_payload)
     res = ingest_opportunity_batch(int(org_id), parsed, actor=actor) if parsed else {"ingested": 0, "deduped": 0, "items": []}
@@ -1448,7 +1459,7 @@ def lookup_usaspending_live(keyword: str, naics: str = "", timeout: float = 8.0)
         headers={"Content-Type": "application/json", "User-Agent": "MMIT-Opportunity-Radar/0.63"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _https_only_open(req, timeout) as resp:
         data = json.loads(resp.read().decode("utf-8", errors="replace"))
     out: list[dict[str, Any]] = []
     for r in data.get("results") or []:
@@ -1691,10 +1702,9 @@ def list_radar_items(
     org_ids = [int(target_org)] if target_org is not None else sorted(int(o) for o in allowed_orgs)
     if not org_ids:
         return {"records": [], "summary": _empty_summary()}
-    ph = ",".join("?" for _ in org_ids)
     raw_rows = _q_all(
-        f"SELECT * FROM opp_radar_items WHERE org_id IN ({ph}) ORDER BY fit_score DESC, response_due ASC, id DESC",
-        org_ids,
+        "SELECT * FROM opp_radar_items WHERE org_id IN (SELECT value FROM json_each(?)) ORDER BY fit_score DESC, response_due ASC, id DESC",
+        (json.dumps(org_ids),),
     )
     all_dec = [_decorate_item(r, today_utc=today_utc) for r in raw_rows]
 

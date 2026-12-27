@@ -612,7 +612,9 @@ def global_search(request: Request, u=Depends(user)):
         if __import__("app.nav", fromlist=["x"]).is_business_only(u):   # E-00: business fields only, and no lookup by IP / serial
             from . import bizassets as _bz
             res["Devices"] = _bz.search_rows(term)
-        tsql = "SELECT id, title, status, priority, ticket_key FROM tickets WHERE (title LIKE ? OR id=? OR ticket_key=?)" + (" AND requester=?" if _nav.is_customer_only(u) else "") + " ORDER BY id DESC LIMIT 25"
+        tsql = ("SELECT id, title, status, priority, ticket_key FROM tickets WHERE (title LIKE ? OR id=? OR ticket_key=?) AND requester=? ORDER BY id DESC LIMIT 25"
+                if _nav.is_customer_only(u) else
+                "SELECT id, title, status, priority, ticket_key FROM tickets WHERE (title LIKE ? OR id=? OR ticket_key=?) ORDER BY id DESC LIMIT 25")
         res["Tickets"] = [dict(href=f"/tickets/{r['id']}", title=f"{r['ticket_key'] or 'TKT%07d' % r['id']} {r['title']}", sub=f"{r['priority']} · {r['status']}")
                           for r in q(tsql, (like, num, kterm) + ((u["username"],) if _nav.is_customer_only(u) else ()))]
         res["Changes"] = [dict(href=f"/changes/{r['id']}", title=f"{r['change_key'] or 'CHG%07d' % r['id']} {r['title']}", sub=r["status"])
@@ -693,9 +695,13 @@ def assets(request: Request, s: str = "", msg: str = "", u=Depends(user)):
     from . import monlist as _ml
     not_polled = [r for r in (_ml.derive(x) for x in q(_ml.SQL)) if r["status"] == "Not polled"]
     only_np = request.query_params.get("not_polled") == "1"
+    base_args = []
     if only_np:
-        base = "SELECT * FROM (" + base + ") a WHERE a.id IN (" + (",".join(str(int(r["id"])) for r in not_polled) or "NULL") + ")"
-    L = listview.build(request, base, [], ASSET_COLS, "name", "asc", me=u["username"])
+        base = ("SELECT a.*, (SELECT COUNT(*) FROM asset_cves ac JOIN cves c ON c.cve_id=ac.cve_id WHERE ac.asset_id=a.id AND ac.status='Open') vulns, "
+                "(SELECT COUNT(*) FROM asset_cves ac JOIN cves c ON c.cve_id=ac.cve_id WHERE ac.asset_id=a.id AND c.kev=1 AND ac.status='Open') kev "
+                "FROM assets a WHERE a.id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))")
+        base_args = [json.dumps([int(r["id"]) for r in not_polled])]
+    L = listview.build(request, base, base_args, ASSET_COLS, "name", "asc", me=u["username"])
     ids = [r["id"] for r in L["rows"]]
     live = {r["id"]: r for r in (_ml.derive(x) for x in q(_ml.SQL + f" WHERE a.id IN ({','.join('?' * len(ids))})", ids))} if ids else {}
     try: last_sync = (q("SELECT MAX(finished) f FROM cmdb_sync_runs WHERE status='done'", one=True) or {}).get("f")   # B-70: sync folded into All assets
@@ -803,11 +809,11 @@ async def asset_save(request: Request, u=Depends(user)):
         if not q("SELECT id FROM assets WHERE id=?", (aid,), one=True): raise HTTPException(404, "Asset not found")
         if not u.get("is_platform_admin") and not _ten.can_write_tenant(u, q("SELECT org_id FROM assets WHERE id=?", (aid,), one=True)["org_id"]):
             raise HTTPException(403, "Read-only tenant role")
-        ex(f"UPDATE assets SET {', '.join(k + '=?' for k in ASSET_FIELDS)} WHERE id=?", vals + [aid])
+        ex("UPDATE assets SET name=?, type=?, vendor=?, model=?, os_version=?, serial=?, ip=?, site=?, owner_group=?, eol_date=?, cost=?, hw_eol_date=?, os_eol_date=? WHERE id=?", vals + [aid])
     else:
         oid = _ten.require_create_org(u, f.get("org_id")) if not u.get("is_platform_admin") else (int(f["org_id"]) if f.get("org_id") else None)
         if not u.get("is_platform_admin") and oid is None: raise HTTPException(400, "org_id is required")
-        aid = ex(f"INSERT INTO assets({','.join(ASSET_FIELDS)},agent_token,org_id) VALUES({','.join('?' * len(ASSET_FIELDS))},?,?)", vals + [secrets.token_hex(16), oid])
+        aid = ex("INSERT INTO assets(name,type,vendor,model,os_version,serial,ip,site,owner_group,eol_date,cost,hw_eol_date,os_eol_date,agent_token,org_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", vals + [secrets.token_hex(16), oid])
     from . import snmpv3 as _v3
     try:
         _v3.save_asset_snmp(aid, f, org_id=None)
@@ -823,13 +829,13 @@ async def asset_save(request: Request, u=Depends(user)):
         row = q("SELECT * FROM assets WHERE id=?", (aid,), one=True) or {}
         today = __import__("datetime").date.today().isoformat()
         # typed dates that changed vs stored meta → mark as manual (do not invent sources)
-        for col, src, tier, chk in (
-            ("hw_eol_date", "hw_eol_source", "hw_eol_tier", "hw_eol_checked_at"),
-            ("os_eol_date", "os_eol_source", "os_eol_tier", "os_eol_checked_at"),
+        for col, tier, upd_sql in (
+            ("hw_eol_date", "hw_eol_tier", "UPDATE assets SET hw_eol_source=?, hw_eol_tier=?, hw_eol_checked_at=? WHERE id=?"),
+            ("os_eol_date", "os_eol_tier", "UPDATE assets SET os_eol_source=?, os_eol_tier=?, os_eol_checked_at=? WHERE id=?"),
         ):
             newd = (f.get(col) or "").strip() or None
-            if newd and newd != (row.get(col) or None if False else row.get(col)) and not row.get(tier):
-                ex(f"UPDATE assets SET {src}=?, {tier}=?, {chk}=? WHERE id=?", ("manual entry", "manual", today, aid))
+            if newd and newd != row.get(col) and not row.get(tier):
+                ex(upd_sql, ("manual entry", "manual", today, aid))
         row = q("SELECT * FROM assets WHERE id=?", (aid,), one=True) or {}
         ov = _lc.overall_eol(row)
         if ov:
@@ -871,7 +877,7 @@ async def asset_import(file: UploadFile = File(...), u=Depends(user)):
         vals = [r.get(k) or None for k in ASSET_FIELDS]
         try: vals[ASSET_FIELDS.index("cost")] = float((r.get("cost") or "0").replace("$", "").replace(",", ""))
         except ValueError: vals[ASSET_FIELDS.index("cost")] = 0
-        ex(f"INSERT INTO assets({','.join(ASSET_FIELDS)},agent_token) VALUES({','.join('?' * len(ASSET_FIELDS))},?)", vals + [secrets.token_hex(16)]); n += 1
+        ex("INSERT INTO assets(name,type,vendor,model,os_version,serial,ip,site,owner_group,eol_date,cost,hw_eol_date,os_eol_date,agent_token) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", vals + [secrets.token_hex(16)]); n += 1
     audit(u, f"imported {n} assets"); return RedirectResponse(f"/assets?imported={n}", 303)
 
 @app.get("/assets.template.csv")
@@ -1024,20 +1030,29 @@ TICKET_STATES = ["New", "In Progress", "Waiting", "Resolved", "Closed"]
 TICKET_COLS = [("number", "Number"), ("ticket_type", "Type"), ("title", "Short description"), ("status", "State", "enum"), ("priority", "Priority", "enum", ("P1", "P2", "P3", "P4")), ("group_name", "Assignment group"), ("assignee", "Assigned to"), ("updated", "Updated", "datetime")]
 @app.get("/tickets", response_class=HTMLResponse)
 def tickets(request: Request, group: str = "", view: str = "list", msg: str = "", u=Depends(user)):
-    sql, args = "SELECT * FROM tickets WHERE 1=1", []
-    if _nav.is_customer_only(u): sql += " AND requester=?"; args.append(u["username"])
-    gq = request.query_params.get("queue") == "group" and not _nav.is_customer_only(u)
+    cust_only = _nav.is_customer_only(u)
+    req_u = u["username"] if cust_only else ""
+    gq = request.query_params.get("queue") == "group" and not cust_only
+    gs_j = ""
     if gq:
         from .p4 import itsmpolish as _pol
-        w, a = _pol.group_unassigned_sql(u); sql += w; args += a
+        gs_j = json.dumps(list(_pol.my_groups(u) or []))
     if view == "cards":
-        if group: sql += " AND group_name=?"; args.append(group)
-        rows = q(sql + " ORDER BY status IN ('Resolved','Closed'), priority, due", args)
+        if gq:
+            rows = q("SELECT * FROM tickets WHERE (?='' OR requester=?) AND (?='' OR group_name=?) AND status NOT IN ('Resolved','Closed') AND COALESCE(assignee,'')='' AND group_name IN (SELECT value FROM json_each(?)) ORDER BY status IN ('Resolved','Closed'), priority, due", (req_u, req_u, group, group, gs_j))
+        else:
+            rows = q("SELECT * FROM tickets WHERE (?='' OR requester=?) AND (?='' OR group_name=?) ORDER BY status IN ('Resolved','Closed'), priority, due", (req_u, req_u, group, group))
         queue = q("SELECT group_name, COUNT(*) n, AVG((julianday('now','localtime')-julianday(created))*24) age FROM tickets WHERE status NOT IN ('Resolved','Closed') GROUP BY group_name")
         return render(request, "tickets.html", u, rows=rows, group=group, queue=queue, states=TICKET_STATES, msg=msg, gq=gq)
     from . import listview
-    base = ("SELECT t.*, COALESCE(t.ticket_key, printf('TKT%07d', t.id)) number, COALESCE((SELECT MAX(ts) FROM ticket_notes n WHERE n.ticket_id=t.id), t.created) updated FROM ("
-            + sql + ") t")
+    if gq:
+        base = ("SELECT t.*, COALESCE(t.ticket_key, printf('TKT%07d', t.id)) number, COALESCE((SELECT MAX(ts) FROM ticket_notes n WHERE n.ticket_id=t.id), t.created) updated "
+                "FROM tickets t WHERE (?='' OR t.requester=?) AND t.status NOT IN ('Resolved','Closed') AND COALESCE(t.assignee,'')='' AND t.group_name IN (SELECT value FROM json_each(?))")
+        args = [req_u, req_u, gs_j]
+    else:
+        base = ("SELECT t.*, COALESCE(t.ticket_key, printf('TKT%07d', t.id)) number, COALESCE((SELECT MAX(ts) FROM ticket_notes n WHERE n.ticket_id=t.id), t.created) updated "
+                "FROM tickets t WHERE (?='' OR t.requester=?)")
+        args = [req_u, req_u]
     if group and not request.query_params.get("f_group_name"):
         return RedirectResponse("/tickets?f_group_name=" + __import__("urllib.parse").parse.quote("=" + group), 303)
     L = listview.build(request, base, args, TICKET_COLS, "updated", me=u["username"])
@@ -1051,7 +1066,7 @@ def _assignable_users(u):
     from .p4 import tenancy as ten
     allowed = sorted((ten.scope_for_user(u["username"]) or {}).get("allowed") or [])
     if not allowed: return [{"username": u["username"], "name": u.get("name")}]
-    return ten.q_raw(f"SELECT DISTINCT x.username, x.name FROM users x JOIN org_members m ON m.username=x.username WHERE m.org_id IN ({','.join('?' * len(allowed))}) ORDER BY x.username", tuple(allowed))
+    return ten.q_raw("SELECT DISTINCT x.username, x.name FROM users x JOIN org_members m ON m.username=x.username WHERE m.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY x.username", (json.dumps(allowed),))
 
 TICKET_PRIORITIES = [("P1", "P1 — Critical: service down, no workaround"), ("P2", "P2 — High: major impact"), ("P3", "P3 — Moderate"), ("P4", "P4 — Low / request")]
 @app.get("/tickets/new", response_class=HTMLResponse)
@@ -1469,18 +1484,18 @@ def backup(u=Depends(user)):
 @app.post("/demo/wipe")
 def wipe_demo(u=Depends(user)):
     require(u, "Admin")
-    for t in ("tickets", "changes"): ex(f"DELETE FROM {t} WHERE demo=1")
+    for sql_d in ("DELETE FROM tickets WHERE demo=1", "DELETE FROM changes WHERE demo=1"): ex(sql_d)
     ids = [a["id"] for a in q("SELECT id FROM assets WHERE demo=1")]
     for i in ids: ex("DELETE FROM asset_cves WHERE asset_id=?", (i,)); ex("DELETE FROM compliance WHERE asset_id=?", (i,)); ex("DELETE FROM metrics WHERE asset_id=?", (i,))
     for i in ids:
-        for t in ("entitlements", "switch_ports", "findings", "device_creds", "agents"): ex(f"DELETE FROM {t} WHERE asset_id=?", (i,))
+        for sql_d in ("DELETE FROM entitlements WHERE asset_id=?", "DELETE FROM switch_ports WHERE asset_id=?", "DELETE FROM findings WHERE asset_id=?", "DELETE FROM device_creds WHERE asset_id=?", "DELETE FROM agents WHERE asset_id=?"): ex(sql_d, (i,))
         ex("DELETE FROM vendor_cases WHERE asset_id=?", (i,)); ex("UPDATE ip_addrs SET asset_id=NULL WHERE asset_id=?", (i,))
     ex("DELETE FROM assets WHERE demo=1"); ex("DELETE FROM cves WHERE source='demo'")
     for sid in [r["id"] for r in q("SELECT id FROM subnets WHERE demo=1")]: ex("DELETE FROM ip_addrs WHERE subnet_id=?", (sid,))
     ex("DELETE FROM subnets WHERE demo=1"); ex("DELETE FROM ip_addrs WHERE note LIKE 'DEMO%'")
     for pid in [r["id"] for r in q("SELECT id FROM projects WHERE demo=1")]:
         ex("DELETE FROM raci WHERE project_id=?", (pid,)); ex("DELETE FROM tasks WHERE project_id=?", (pid,))
-    for t in ("projects", "certs", "contracts", "circuits", "cloud_costs", "cloud_resources", "cloud_accounts"): ex(f"DELETE FROM {t} WHERE demo=1")
+    for sql_d in ("DELETE FROM projects WHERE demo=1", "DELETE FROM certs WHERE demo=1", "DELETE FROM contracts WHERE demo=1", "DELETE FROM circuits WHERE demo=1", "DELETE FROM cloud_costs WHERE demo=1", "DELETE FROM cloud_resources WHERE demo=1", "DELETE FROM cloud_accounts WHERE demo=1"): ex(sql_d)
     ex("DELETE FROM entitlements WHERE contract_id LIKE 'DEMO%'")
     for un in [r["username"] for r in q("SELECT username FROM users WHERE username LIKE '%.demo'")]: ex("DELETE FROM users WHERE username=?", (un,))
     audit(u, "wiped demo data"); return RedirectResponse("/", 303)

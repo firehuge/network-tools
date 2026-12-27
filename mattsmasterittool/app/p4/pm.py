@@ -338,11 +338,12 @@ def task_delete(tid: int, u=Depends(user)):
         k = todo.pop()
         for r in q("SELECT id FROM tasks WHERE parent_id=?", (k,)):
             if r["id"] not in ids: ids.add(r["id"]); todo.append(r["id"])
-    ph = ",".join("?" * len(ids)); a = tuple(ids)
+    ids_json = json.dumps(sorted(ids))
     with conn() as c:
-        for sql in (f"DELETE FROM pm_deps WHERE pred_id IN ({ph}) OR succ_id IN ({ph})", f"DELETE FROM pm_links WHERE task_id IN ({ph})", f"DELETE FROM raci WHERE task_id IN ({ph})",
-                    f"DELETE FROM pm_gates WHERE task_id IN ({ph})", f"DELETE FROM tasks WHERE id IN ({ph})"):   # time is never deleted (E-07: timesheets are append-only)
-            c.execute(sql, a + a if sql.count(ph) == 2 else a)
+        c.execute("DELETE FROM pm_deps WHERE pred_id IN (SELECT value FROM json_each(?)) OR succ_id IN (SELECT value FROM json_each(?))", (ids_json, ids_json))
+        for sql in ("DELETE FROM pm_links WHERE task_id IN (SELECT value FROM json_each(?))", "DELETE FROM raci WHERE task_id IN (SELECT value FROM json_each(?))",
+                    "DELETE FROM pm_gates WHERE task_id IN (SELECT value FROM json_each(?))", "DELETE FROM tasks WHERE id IN (SELECT value FROM json_each(?))"):   # time is never deleted (E-07: timesheets are append-only)
+            c.execute(sql, (ids_json,))
     renumber(pid); log(u, pid, "task deleted", f"{t['wbs']} {t['name']} (+{len(ids) - 1} subtasks)")
     return go(f"/projects/{pid}", f"Deleted {t['name']}" + (f" and {len(ids) - 1} subtask(s)" if len(ids) > 1 else ""))
 

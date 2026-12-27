@@ -162,8 +162,7 @@ def source_items(kind):
         from .lifecycle import overall_eol
         cols = _cols("assets")
         if not cols: return out
-        sel = ", ".join(c for c in ("id", "name", "type", "vendor", "model", "eol_date", "hw_eol_date", "os_eol_date", "is_virtual", "org_id", "status") if c in cols)
-        for a in _raw(f"SELECT {sel} FROM assets WHERE COALESCE(demo,0)=0"):
+        for a in _raw("SELECT * FROM assets WHERE COALESCE(demo,0)=0"):
             if str(a.get("status") or "").lower() in ("retired", "disposed", "decommissioned"): continue
             d = _day(overall_eol(a) or a.get("eol_date"))
             if d: out.append((a["id"], a.get("org_id"), d, f"End of life: {a.get('name') or 'asset ' + str(a['id'])} ({' '.join(x for x in (a.get('vendor'), a.get('model')) if x) or 'unknown model'})"))
@@ -176,16 +175,23 @@ def source_items(kind):
     elif kind == "cert":
         cols = _cols("certs")
         if not cols: return out
-        quiet = "COALESCE(mon_quiet,0)=0 AND " if "mon_quiet" in cols else ""
-        for c in _raw(f"SELECT id, name, subject, host, not_after, org_id FROM certs WHERE {quiet}not_after IS NOT NULL AND not_after!=''"):
+        if "mon_quiet" in cols:
+            cert_rows = _raw("SELECT id, name, subject, host, not_after, org_id FROM certs WHERE COALESCE(mon_quiet,0)=0 AND not_after IS NOT NULL AND not_after!=''")
+        else:
+            cert_rows = _raw("SELECT id, name, subject, host, not_after, org_id FROM certs WHERE not_after IS NOT NULL AND not_after!=''")
+        for c in cert_rows:
             d = _day(c.get("not_after"))
             if d: out.append((c["id"], c.get("org_id"), d, f"Certificate expiry: {c.get('name') or c.get('subject') or 'certificate'}" + (f" on {c['host']}" if c.get("host") else "")))
     elif kind == "license":
         cols = _cols("sam_entitlements")
         if not cols: return out
-        oc = "e.org_id" if "org_id" in cols else "NULL"
-        for e in _raw(f"SELECT e.id, e.end_date, e.po, e.qty, {oc} AS org_id, p.name FROM sam_entitlements e LEFT JOIN sam_products p ON p.id=e.product_id "
-                      "WHERE e.end_date IS NOT NULL AND e.end_date!=''"):
+        if "org_id" in cols:
+            ent_rows = _raw("SELECT e.id, e.end_date, e.po, e.qty, e.org_id AS org_id, p.name FROM sam_entitlements e LEFT JOIN sam_products p ON p.id=e.product_id "
+                            "WHERE e.end_date IS NOT NULL AND e.end_date!=''")
+        else:
+            ent_rows = _raw("SELECT e.id, e.end_date, e.po, e.qty, NULL AS org_id, p.name FROM sam_entitlements e LEFT JOIN sam_products p ON p.id=e.product_id "
+                            "WHERE e.end_date IS NOT NULL AND e.end_date!=''")
+        for e in ent_rows:
             d = _day(e.get("end_date"))
             if d: out.append((e["id"], e.get("org_id"), d, f"License entitlement: {e.get('name') or 'product'} (PO {e.get('po') or '-'}, qty {e.get('qty') or 0})"))
     elif kind == "teaming":
@@ -284,15 +290,19 @@ def send_digests(today=None, hour=None, now_dt=None, fire=None):
     orgs = _raw("SELECT DISTINCT org_id FROM ms_notices WHERE state='pending'")
     for o in orgs:
         oid = o["org_id"]
-        oc, oa = ("org_id IS NULL", ()) if oid is None else ("org_id=?", (oid,))
         with conn() as c:
             cur = c.execute("INSERT OR IGNORE INTO ms_digests(org_id, day, state, created_ts) VALUES(?,?,?,?)", (oid, day, "claimed", now()))
             if not cur.rowcount: continue   # this org already had today's digest (or another worker is raising it)
             did = cur.lastrowid
             # only the newest pending notice per item goes out (an older daily one still waiting is superseded)
-            c.execute(f"UPDATE ms_notices SET state='superseded' WHERE state='pending' AND {oc} AND id NOT IN "
-                      f"(SELECT MAX(id) FROM ms_notices WHERE state='pending' AND {oc} GROUP BY kind, obj_id, due_date)", (*oa, *oa))
-            c.execute(f"UPDATE ms_notices SET state='sent', digest_id=? WHERE state='pending' AND {oc}", (did, *oa))
+            if oid is None:
+                c.execute("UPDATE ms_notices SET state='superseded' WHERE state='pending' AND org_id IS NULL AND id NOT IN "
+                          "(SELECT MAX(id) FROM ms_notices WHERE state='pending' AND org_id IS NULL GROUP BY kind, obj_id, due_date)")
+                c.execute("UPDATE ms_notices SET state='sent', digest_id=? WHERE state='pending' AND org_id IS NULL", (did,))
+            else:
+                c.execute("UPDATE ms_notices SET state='superseded' WHERE state='pending' AND org_id=? AND id NOT IN "
+                          "(SELECT MAX(id) FROM ms_notices WHERE state='pending' AND org_id=? GROUP BY kind, obj_id, due_date)", (oid, oid))
+                c.execute("UPDATE ms_notices SET state='sent', digest_id=? WHERE state='pending' AND org_id=?", (did, oid))
         if _raise_digest(did, fire=fire): sent += 1
     return sent
 
