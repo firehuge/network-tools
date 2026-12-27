@@ -297,8 +297,7 @@ def framework_choices() -> list[tuple[str, str]]:
 def _scope_assets(w: dict) -> list[dict]:
     oid = int(w["org_id"])
     orgs = set(ten.subtree([oid]))
-    ph = ",".join("?" * len(orgs))
-    rows = [dict(r) for r in ten.q_raw(f"SELECT id, name, type, ip, org_id FROM assets WHERE org_id IN ({ph}) ORDER BY name", tuple(orgs))]
+    rows = [dict(r) for r in ten.q_raw("SELECT id, name, type, ip, org_id FROM assets WHERE org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY name", (json.dumps([int(o) for o in orgs]),))]
     ids = [int(x) for x in _loads(w.get("scope_asset_ids"), []) if str(x).isdigit()]
     if ids:
         rows = [r for r in rows if int(r["id"]) in set(ids)]
@@ -343,9 +342,10 @@ def window_summary(w: dict) -> dict:
                     aph = ",".join("?" * len(aids))
                     agg: dict[str, dict] = {}
                     for r in ten.q_raw(
-                        f"SELECT fc.ctrl_id, fc.title, fc.nist, c.status st FROM asset_frameworks x "
-                        f"JOIN fw_controls fc ON fc.framework_id=x.framework_id LEFT JOIN checklist c ON c.asset_id=x.asset_id AND c.control_pk=fc.id "
-                        f"WHERE x.framework_id IN ({fph}) AND x.asset_id IN ({aph})", tuple(fw_ids) + tuple(aids)):
+                        "SELECT fc.ctrl_id, fc.title, fc.nist, c.status st FROM asset_frameworks x "
+                        "JOIN fw_controls fc ON fc.framework_id=x.framework_id LEFT JOIN checklist c ON c.asset_id=x.asset_id AND c.control_pk=fc.id "
+                        "WHERE x.framework_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) AND x.asset_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))",
+                        (json.dumps([int(x) for x in fw_ids]), json.dumps([int(x) for x in aids]))):
                         cid = r["ctrl_id"] or ""
                         a = agg.setdefault(cid, {"id": cid, "title": r["title"] or "", "nist_800_53": cw._norm_nist(r["nist"] or ""), "pass": 0, "fail": 0, "evidence": ""})
                         st = (r["st"] or "").strip()
@@ -444,8 +444,9 @@ def create_window(org_id: int, title: str, framework_keys: list, scope_asset_ids
     fks = [k for k in framework_keys if k in valid]
     orgs = set(ten.subtree([int(org_id)]))
     aids = []
+    orgs_j = json.dumps([int(o) for o in orgs])
     for x in scope_asset_ids:
-        if str(x).isdigit() and ten.q_raw(f"SELECT 1 FROM assets WHERE id=? AND org_id IN ({','.join('?' * len(orgs))})", (int(x),) + tuple(orgs)):
+        if str(x).isdigit() and ten.q_raw("SELECT 1 FROM assets WHERE id=? AND org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (int(x), orgs_j)):
             aids.append(int(x))
     auds = []
     for un in auditor_usernames:
@@ -497,27 +498,20 @@ def update_pbc(w: dict, pid: int, *, role: str, status: str = "", note: str = ""
     else:
         if status and status not in STAFF_PBC_STATUSES:
             raise ValueError("Staff may set requested, in_progress or provided")
-        sets, args = [], []
+        ev_nm, ev_p, ev_sha = cur.get("evidence_name"), cur.get("evidence_path"), cur.get("evidence_sha256")
         if evidence_bytes:
             if len(evidence_bytes) > MAX_UPLOAD:
                 raise ValueError("Evidence file is too large (25 MiB max)")
-            nm, p, sha = _store_evidence(int(w["id"]), evidence_name, evidence_bytes)
-            sets += ["evidence_name=?", "evidence_path=?", "evidence_sha256=?"]
-            args += [nm, p, sha]
+            ev_nm, ev_p, ev_sha = _store_evidence(int(w["id"]), evidence_name, evidence_bytes)
             if not status:
                 status = "provided"
-        if evidence_artifact_id is not None:
-            sets.append("evidence_artifact_id=?")
-            args.append(int(evidence_artifact_id))
-        if status:
-            sets.append("status=?")
-            args.append(status)
-        if note:
-            sets.append("client_note=?")
-            args.append(note[:2000])
-        sets += ["updated_by=?", "updated_ts=?"]
-        args += [actor, now(), int(pid)]
-        ex(f"UPDATE audit_pbc_item SET {', '.join(sets)} WHERE id=?", tuple(args))
+        ev_art = int(evidence_artifact_id) if evidence_artifact_id is not None else cur.get("evidence_artifact_id")
+        new_st = status if status else cur.get("status")
+        new_note = note[:2000] if note else cur.get("client_note")
+        ex(
+            "UPDATE audit_pbc_item SET evidence_name=?, evidence_path=?, evidence_sha256=?, evidence_artifact_id=?, status=?, client_note=?, updated_by=?, updated_ts=? WHERE id=?",
+            (ev_nm, ev_p, ev_sha, ev_art, new_st, new_note, actor, now(), int(pid)),
+        )
     d = dict(ten.q_raw("SELECT * FROM audit_pbc_item WHERE id=?", (int(pid),))[0])
     d.pop("evidence_path", None)
     return d

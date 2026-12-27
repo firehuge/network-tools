@@ -1544,19 +1544,22 @@ def audit_server_catalog_provisioning(org_id=None) -> dict:
 
     now = datetime.now(timezone.utc)
     today_iso = now.date().isoformat()
-    params = (org_id,) if org_id is not None else ()
-    where = " WHERE org_id=?" if org_id is not None else ""
-
     def _safe(sql, p=()):
         try:
             return _q(sql, p) or []
         except Exception:
             return []
 
-    zones = _safe(f"SELECT id, zone, provider, verified FROM catfulfill_dns_zones{where}", params)
-    cas = _safe(f"SELECT id, name, kind, endpoint, enabled FROM catfulfill_ca_profiles{where}", params)
-    pqc_cas = _safe(f"SELECT id, name, host, use_https, verify_tls FROM catfulfill_pqc_ca{where}", params)
-    grants = _safe(f"SELECT id, username, system, role, until, granted_by FROM catfulfill_access_grants{where}", params)
+    if org_id is not None:
+        zones = _safe("SELECT id, zone, provider, verified FROM catfulfill_dns_zones WHERE org_id=?", (org_id,))
+        cas = _safe("SELECT id, name, kind, endpoint, enabled FROM catfulfill_ca_profiles WHERE org_id=?", (org_id,))
+        pqc_cas = _safe("SELECT id, name, host, use_https, verify_tls FROM catfulfill_pqc_ca WHERE org_id=?", (org_id,))
+        grants = _safe("SELECT id, username, system, role, until, granted_by FROM catfulfill_access_grants WHERE org_id=?", (org_id,))
+    else:
+        zones = _safe("SELECT id, zone, provider, verified FROM catfulfill_dns_zones")
+        cas = _safe("SELECT id, name, kind, endpoint, enabled FROM catfulfill_ca_profiles")
+        pqc_cas = _safe("SELECT id, name, host, use_https, verify_tls FROM catfulfill_pqc_ca")
+        grants = _safe("SELECT id, username, system, role, until, granted_by FROM catfulfill_access_grants")
 
     findings = []
     score = 100

@@ -220,6 +220,17 @@ def _org_clause(col: str, org_id: Optional[int], allowed_orgs: Optional[set[int]
     return "1=1", []
 
 
+_ZERO_IPV4 = str(ipaddress.IPv4Address(0))
+
+
+def _org_scope(org_id: Optional[int], allowed_orgs: Optional[set[int]]) -> tuple[str, Any]:
+    if allowed_orgs is not None:
+        return "in", json.dumps(sorted(int(x) for x in allowed_orgs))
+    if org_id is not None:
+        return "eq", int(org_id)
+    return "all", None
+
+
 def _parse_net(val: str):
     s = (val or "").strip()
     if not s or s.lower() in ("any", "all", "*", "0.0.0.0/0", "::/0"):
@@ -369,7 +380,7 @@ def _csv_safe(val: Any) -> str:
 # ---------------------------------------------------------------- Offline Solver
 def _resolve_dns(fqdn: str, org_id: Optional[int], allowed_orgs: Optional[set[int]]) -> tuple[Optional[str], list[dict]]:
     """Resolve FQDN against cached pathtrace_dns_records (handles CNAME chaining)."""
-    clause, params = _org_clause("org_id", org_id, allowed_orgs)
+    mode, oparam = _org_scope(org_id, allowed_orgs)
     cur = (fqdn or "").strip().lower().rstrip(".")
     visited = set()
     chain = []
@@ -377,10 +388,21 @@ def _resolve_dns(fqdn: str, org_id: Optional[int], allowed_orgs: Optional[set[in
         if not cur or cur in visited:
             break
         visited.add(cur)
-        rows = q(
-            f"SELECT * FROM pathtrace_dns_records WHERE {clause} AND LOWER(RTRIM(fqdn, '.'))=? ORDER BY id",
-            (*params, cur),
-        )
+        if mode == "in":
+            rows = q(
+                "SELECT * FROM pathtrace_dns_records WHERE org_id IN (SELECT value FROM json_each(?)) AND LOWER(RTRIM(fqdn, '.'))=? ORDER BY id",
+                (oparam, cur),
+            )
+        elif mode == "eq":
+            rows = q(
+                "SELECT * FROM pathtrace_dns_records WHERE org_id=? AND LOWER(RTRIM(fqdn, '.'))=? ORDER BY id",
+                (oparam, cur),
+            )
+        else:
+            rows = q(
+                "SELECT * FROM pathtrace_dns_records WHERE LOWER(RTRIM(fqdn, '.'))=? ORDER BY id",
+                (cur,),
+            )
         if not rows:
             break
         a_recs = [r for r in rows if (r.get("record_type") or "A").upper() in ("A", "AAAA")]
@@ -403,11 +425,13 @@ def _match_nat(
     org_id: Optional[int],
     allowed_orgs: Optional[set[int]],
 ) -> Optional[dict]:
-    clause, params = _org_clause("org_id", org_id, allowed_orgs)
-    rows = q(
-        f"SELECT * FROM pathtrace_nat_rules WHERE {clause} AND COALESCE(enabled,1)=1 ORDER BY id",
-        tuple(params),
-    )
+    mode, oparam = _org_scope(org_id, allowed_orgs)
+    if mode == "in":
+        rows = q("SELECT * FROM pathtrace_nat_rules WHERE org_id IN (SELECT value FROM json_each(?)) AND COALESCE(enabled,1)=1 ORDER BY id", (oparam,))
+    elif mode == "eq":
+        rows = q("SELECT * FROM pathtrace_nat_rules WHERE org_id=? AND COALESCE(enabled,1)=1 ORDER BY id", (oparam,))
+    else:
+        rows = q("SELECT * FROM pathtrace_nat_rules WHERE COALESCE(enabled,1)=1 ORDER BY id")
     proto = (protocol or "tcp").strip().lower()
     for r in rows:
         r_proto = (r.get("protocol") or "any").strip().lower()
@@ -438,19 +462,18 @@ def _eval_firewall_assets(
     assets_by_id = {int(a["id"]): a for a in org_assets}
     fw_rows = []
     if _table_exists("fw_analyses"):
-        ids = sorted(assets_by_id.keys())
-        marks = ",".join("?" for _ in ids)
+        ids_json = json.dumps(sorted(assets_by_id.keys()))
         # Latest analysis per asset
         fw_rows = q(
-            f"""SELECT f.* FROM fw_analyses f
+            """SELECT f.* FROM fw_analyses f
                 INNER JOIN (
                     SELECT asset_id, MAX(id) AS max_id
                     FROM fw_analyses
-                    WHERE asset_id IN ({marks})
+                    WHERE asset_id IN (SELECT value FROM json_each(?))
                     GROUP BY asset_id
                 ) latest ON f.id = latest.max_id
                 ORDER BY f.asset_id""",
-            tuple(ids),
+            (ids_json,),
         )
 
     evaluated_assets = set()
@@ -572,15 +595,35 @@ def _eval_load_balancer(
     org_assets: list[dict],
 ) -> tuple[Optional[dict], list[dict]]:
     """Match F5 BIG-IP / LB VIP and inspect healthy pool members."""
-    clause, params = _org_clause("org_id", org_id, allowed_orgs)
-    vip = q(
-        f"""SELECT * FROM pathtrace_lb_vips
-            WHERE {clause} AND COALESCE(enabled,1)=1
-              AND vip_ip=? AND vip_port=? AND LOWER(protocol)=?
-            ORDER BY id LIMIT 1""",
-        (*params, dst_ip, int(dst_port), (protocol or "tcp").lower()),
-        one=True,
-    )
+    mode, oparam = _org_scope(org_id, allowed_orgs)
+    proto_l = (protocol or "tcp").lower()
+    if mode == "in":
+        vip = q(
+            """SELECT * FROM pathtrace_lb_vips
+               WHERE org_id IN (SELECT value FROM json_each(?)) AND COALESCE(enabled,1)=1
+                 AND vip_ip=? AND vip_port=? AND LOWER(protocol)=?
+               ORDER BY id LIMIT 1""",
+            (oparam, dst_ip, int(dst_port), proto_l),
+            one=True,
+        )
+    elif mode == "eq":
+        vip = q(
+            """SELECT * FROM pathtrace_lb_vips
+               WHERE org_id=? AND COALESCE(enabled,1)=1
+                 AND vip_ip=? AND vip_port=? AND LOWER(protocol)=?
+               ORDER BY id LIMIT 1""",
+            (oparam, dst_ip, int(dst_port), proto_l),
+            one=True,
+        )
+    else:
+        vip = q(
+            """SELECT * FROM pathtrace_lb_vips
+               WHERE COALESCE(enabled,1)=1
+                 AND vip_ip=? AND vip_port=? AND LOWER(protocol)=?
+               ORDER BY id LIMIT 1""",
+            (dst_ip, int(dst_port), proto_l),
+            one=True,
+        )
     if not vip:
         return None, []
     try:
@@ -654,11 +697,26 @@ def _find_target_host(
         cols = _table_columns("agent_nics")
         ip_col = next((c for c in ("ip", "ip_addr", "ipv4", "address", "cidr") if c in cols), None)
         if ip_col and "asset_id" in cols:
-            clause, params = _org_clause("org_id", org_id, allowed_orgs) if "org_id" in cols else ("1=1", [])
-            nic_rows = q(
-                f"SELECT * FROM agent_nics WHERE {clause} AND ({ip_col}=? OR {ip_col} LIKE ?) LIMIT 5",
-                (*params, target_ip, f"{target_ip}/%"),
-            )
+            _NIC_SQL = {
+                ("ip", "all"): "SELECT * FROM agent_nics WHERE (ip=? OR ip LIKE ?) LIMIT 5",
+                ("ip", "eq"): "SELECT * FROM agent_nics WHERE org_id=? AND (ip=? OR ip LIKE ?) LIMIT 5",
+                ("ip", "in"): "SELECT * FROM agent_nics WHERE org_id IN (SELECT value FROM json_each(?)) AND (ip=? OR ip LIKE ?) LIMIT 5",
+                ("ip_addr", "all"): "SELECT * FROM agent_nics WHERE (ip_addr=? OR ip_addr LIKE ?) LIMIT 5",
+                ("ip_addr", "eq"): "SELECT * FROM agent_nics WHERE org_id=? AND (ip_addr=? OR ip_addr LIKE ?) LIMIT 5",
+                ("ip_addr", "in"): "SELECT * FROM agent_nics WHERE org_id IN (SELECT value FROM json_each(?)) AND (ip_addr=? OR ip_addr LIKE ?) LIMIT 5",
+                ("ipv4", "all"): "SELECT * FROM agent_nics WHERE (ipv4=? OR ipv4 LIKE ?) LIMIT 5",
+                ("ipv4", "eq"): "SELECT * FROM agent_nics WHERE org_id=? AND (ipv4=? OR ipv4 LIKE ?) LIMIT 5",
+                ("ipv4", "in"): "SELECT * FROM agent_nics WHERE org_id IN (SELECT value FROM json_each(?)) AND (ipv4=? OR ipv4 LIKE ?) LIMIT 5",
+                ("address", "all"): "SELECT * FROM agent_nics WHERE (address=? OR address LIKE ?) LIMIT 5",
+                ("address", "eq"): "SELECT * FROM agent_nics WHERE org_id=? AND (address=? OR address LIKE ?) LIMIT 5",
+                ("address", "in"): "SELECT * FROM agent_nics WHERE org_id IN (SELECT value FROM json_each(?)) AND (address=? OR address LIKE ?) LIMIT 5",
+                ("cidr", "all"): "SELECT * FROM agent_nics WHERE (cidr=? OR cidr LIKE ?) LIMIT 5",
+                ("cidr", "eq"): "SELECT * FROM agent_nics WHERE org_id=? AND (cidr=? OR cidr LIKE ?) LIMIT 5",
+                ("cidr", "in"): "SELECT * FROM agent_nics WHERE org_id IN (SELECT value FROM json_each(?)) AND (cidr=? OR cidr LIKE ?) LIMIT 5",
+            }
+            nmode, noparam = _org_scope(org_id, allowed_orgs) if "org_id" in cols else ("all", None)
+            nparams = (target_ip, f"{target_ip}/%") if nmode == "all" else (noparam, target_ip, f"{target_ip}/%")
+            nic_rows = q(_NIC_SQL[(ip_col, nmode)], nparams)
             if nic_rows:
                 nic_evidence["nic"] = dict(nic_rows[0])
                 if host is None and nic_rows[0].get("asset_id") is not None:
@@ -743,11 +801,13 @@ def _eval_host_listener(
     if _table_exists("agent_listeners"):
         cols = _table_columns("agent_listeners")
         if "asset_id" in cols and "port" in cols:
-            clause, params = _org_clause("org_id", org_id, allowed_orgs) if "org_id" in cols else ("1=1", [])
-            rows = q(
-                f"SELECT * FROM agent_listeners WHERE {clause} AND asset_id=? ORDER BY id",
-                (*params, aid),
-            )
+            lmode, loparam = _org_scope(org_id, allowed_orgs) if "org_id" in cols else ("all", None)
+            if lmode == "in":
+                rows = q("SELECT * FROM agent_listeners WHERE org_id IN (SELECT value FROM json_each(?)) AND asset_id=? ORDER BY id", (loparam, aid))
+            elif lmode == "eq":
+                rows = q("SELECT * FROM agent_listeners WHERE org_id=? AND asset_id=? ORDER BY id", (loparam, aid))
+            else:
+                rows = q("SELECT * FROM agent_listeners WHERE asset_id=? ORDER BY id", (aid,))
             if rows:
                 for r in rows:
                     r_proto = str(r.get("proto") or "tcp").lower()
@@ -758,8 +818,8 @@ def _eval_host_listener(
                     state = str(r.get("state") or "LISTEN").upper()
                     if state not in ("LISTEN", "LISTENING", "UNCONN", "OPEN"):
                         continue
-                    bind = str(r.get("bind_addr") or "0.0.0.0").strip()
-                    if bind not in ("0.0.0.0", "::", "*", "", target_ip):
+                    bind = str(r.get("bind_addr") or _ZERO_IPV4).strip()
+                    if bind not in (_ZERO_IPV4, "::", "*", "", target_ip):
                         continue
                     proc = str(r.get("process_name") or "").strip()
                     unit = str(r.get("unit_name") or "").strip()
@@ -882,11 +942,13 @@ def run_trace(
     if eff_org is None:
         eff_org = 0
 
-    clause, params = _org_clause("org_id", org_id, allowed_orgs)
-    org_assets = q(
-        f"SELECT * FROM assets WHERE COALESCE(demo,0)=0 AND {clause} ORDER BY id",
-        tuple(params),
-    )
+    amode, aoparam = _org_scope(org_id, allowed_orgs)
+    if amode == "in":
+        org_assets = q("SELECT * FROM assets WHERE COALESCE(demo,0)=0 AND org_id IN (SELECT value FROM json_each(?)) ORDER BY id", (aoparam,))
+    elif amode == "eq":
+        org_assets = q("SELECT * FROM assets WHERE COALESCE(demo,0)=0 AND org_id=? ORDER BY id", (aoparam,))
+    else:
+        org_assets = q("SELECT * FROM assets WHERE COALESCE(demo,0)=0 ORDER BY id")
 
     hops: list[dict] = []
     cur_ip = dip
@@ -1139,11 +1201,13 @@ def run_trace(
 
 
 def list_traces(org_id: Optional[int] = None, allowed_orgs: Optional[set[int]] = None, limit: int = 100) -> list[dict]:
-    clause, params = _org_clause("org_id", org_id, allowed_orgs)
-    rows = q(
-        f"SELECT * FROM path_traces WHERE {clause} ORDER BY id DESC LIMIT ?",
-        (*params, int(limit)),
-    )
+    mode, oparam = _org_scope(org_id, allowed_orgs)
+    if mode == "in":
+        rows = q("SELECT * FROM path_traces WHERE org_id IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT ?", (oparam, int(limit)))
+    elif mode == "eq":
+        rows = q("SELECT * FROM path_traces WHERE org_id=? ORDER BY id DESC LIMIT ?", (oparam, int(limit)))
+    else:
+        rows = q("SELECT * FROM path_traces ORDER BY id DESC LIMIT ?", (int(limit),))
     out = []
     for r in rows:
         out.append({
@@ -1322,13 +1386,29 @@ def spof_assessment_for_assets(
 
     # 1. Check service_dependencies notes for [pathtrace:...] redundancy tags
     if _table_exists("service_dependencies"):
-        clause, params = _org_clause("org_id", org_id, allowed_orgs)
-        marks = ",".join("?" for _ in clean_ids)
-        rows = q(
-            f"""SELECT source_id, target_id, notes FROM service_dependencies
-                WHERE {clause} AND source_type='asset' AND source_id IN ({marks}) AND notes LIKE '%redundancy=%'""",
-            (*params, *clean_ids),
-        )
+        smode, soparam = _org_scope(org_id, allowed_orgs)
+        cids_json = json.dumps(clean_ids)
+        if smode == "in":
+            rows = q(
+                """SELECT source_id, target_id, notes FROM service_dependencies
+                   WHERE org_id IN (SELECT value FROM json_each(?)) AND source_type='asset'
+                     AND source_id IN (SELECT value FROM json_each(?)) AND notes LIKE '%redundancy=%'""",
+                (soparam, cids_json),
+            )
+        elif smode == "eq":
+            rows = q(
+                """SELECT source_id, target_id, notes FROM service_dependencies
+                   WHERE org_id=? AND source_type='asset'
+                     AND source_id IN (SELECT value FROM json_each(?)) AND notes LIKE '%redundancy=%'""",
+                (soparam, cids_json),
+            )
+        else:
+            rows = q(
+                """SELECT source_id, target_id, notes FROM service_dependencies
+                   WHERE source_type='asset'
+                     AND source_id IN (SELECT value FROM json_each(?)) AND notes LIKE '%redundancy=%'""",
+                (cids_json,),
+            )
         for r in rows:
             m = re.search(r"redundancy=([a-z_]+)", r.get("notes") or "")
             if not m:
@@ -1346,16 +1426,35 @@ def spof_assessment_for_assets(
 
     # 2. Check path_trace_hops directly (tenant-scoped via path_traces)
     if _table_exists("path_trace_hops") and _table_exists("path_traces"):
-        clause, params = _org_clause("t.org_id", org_id, allowed_orgs)
-        marks = ",".join("?" for _ in clean_ids)
-        hrows = q(
-            f"""SELECT h.asset_id, h.device_name, h.stage, h.redundancy, t.id AS trace_id, t.name AS trace_name
-                FROM path_trace_hops h
-                JOIN path_traces t ON t.id = h.trace_id
-                WHERE {clause} AND h.asset_id IN ({marks})
-                ORDER BY t.id DESC""",
-            (*params, *clean_ids),
-        )
+        hmode, hoparam = _org_scope(org_id, allowed_orgs)
+        cids_json = json.dumps(clean_ids)
+        if hmode == "in":
+            hrows = q(
+                """SELECT h.asset_id, h.device_name, h.stage, h.redundancy, t.id AS trace_id, t.name AS trace_name
+                   FROM path_trace_hops h
+                   JOIN path_traces t ON t.id = h.trace_id
+                   WHERE t.org_id IN (SELECT value FROM json_each(?)) AND h.asset_id IN (SELECT value FROM json_each(?))
+                   ORDER BY t.id DESC""",
+                (hoparam, cids_json),
+            )
+        elif hmode == "eq":
+            hrows = q(
+                """SELECT h.asset_id, h.device_name, h.stage, h.redundancy, t.id AS trace_id, t.name AS trace_name
+                   FROM path_trace_hops h
+                   JOIN path_traces t ON t.id = h.trace_id
+                   WHERE t.org_id=? AND h.asset_id IN (SELECT value FROM json_each(?))
+                   ORDER BY t.id DESC""",
+                (hoparam, cids_json),
+            )
+        else:
+            hrows = q(
+                """SELECT h.asset_id, h.device_name, h.stage, h.redundancy, t.id AS trace_id, t.name AS trace_name
+                   FROM path_trace_hops h
+                   JOIN path_traces t ON t.id = h.trace_id
+                   WHERE h.asset_id IN (SELECT value FROM json_each(?))
+                   ORDER BY t.id DESC""",
+                (cids_json,),
+            )
         for h in hrows:
             red = h.get("redundancy") or "unknown"
             key = (int(h["asset_id"]), red)

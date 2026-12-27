@@ -162,15 +162,20 @@ def dcim_add(what: str, u=Depends(user), name: str = Form(...), parent: str = Fo
 def dcim_del(what: str, oid: int, u=Depends(user)):
     require(u, *EDIT)
     from . import tenancy as ten
-    child = {"site": ("dcim_rooms", "site_id"), "room": ("dcim_rows", "room_id"), "row": ("dcim_racks", "row_id"), "rack": ("dcim_mounts", "rack_id")}
-    if what not in child: raise HTTPException(400)
-    row = q(f"SELECT * FROM dcim_{what}s WHERE id=?", (oid,), one=True)
+    _dcim_ops = {
+        "site": ("SELECT * FROM dcim_sites WHERE id=?", "SELECT 1 FROM dcim_rooms WHERE site_id=?", "DELETE FROM dcim_sites WHERE id=?"),
+        "room": ("SELECT * FROM dcim_rooms WHERE id=?", "SELECT 1 FROM dcim_rows WHERE room_id=?", "DELETE FROM dcim_rooms WHERE id=?"),
+        "row": ("SELECT * FROM dcim_rows WHERE id=?", "SELECT 1 FROM dcim_racks WHERE row_id=?", "DELETE FROM dcim_rows WHERE id=?"),
+        "rack": ("SELECT * FROM dcim_racks WHERE id=?", "SELECT 1 FROM dcim_mounts WHERE rack_id=?", "DELETE FROM dcim_racks WHERE id=?"),
+    }
+    if what not in _dcim_ops: raise HTTPException(400)
+    sel_sql, chk_sql, del_sql = _dcim_ops[what]
+    row = q(sel_sql, (oid,), one=True)
     if not row: raise HTTPException(404)
     if not ten.can_mutate_facility_row(u, row):
         raise HTTPException(403, "Cannot modify shared facility — ask a global administrator")
-    ct, col = child[what]
-    if q(f"SELECT 1 FROM {ct} WHERE {col}=?", (oid,)): return go("/dcim", f"That {what} is not empty — remove what's in it first")
-    ex(f"DELETE FROM dcim_{what}s WHERE id=?", (oid,)); audit(u, f"DCIM: deleted {what} #{oid}"); return go("/dcim", "Deleted")
+    if q(chk_sql, (oid,)): return go("/dcim", f"That {what} is not empty — remove what's in it first")
+    ex(del_sql, (oid,)); audit(u, f"DCIM: deleted {what} #{oid}"); return go("/dcim", "Deleted")
 
 @router.get("/dcim/racks/{rid}", response_class=HTMLResponse)
 def rack_view(request: Request, rid: int, msg: str = "", u=Depends(user)):

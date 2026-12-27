@@ -410,7 +410,7 @@ JINJA = {"p2p_procurement": procurement_panel}
 def budget_rollup(fy=None):
     """[{line, budget, committed, actual, remaining, requests}] - committed = open PO value not yet invoiced + approved PRs without a PO; actual = invoiced."""
     rows = []
-    for b in q("SELECT * FROM fin_budget_lines" + (" WHERE fy=?" if fy else "") + " ORDER BY fy, cost_center, id", ((fy,) if fy else ())):
+    for b in (q("SELECT * FROM fin_budget_lines WHERE fy=? ORDER BY fy, cost_center, id", (fy,)) if fy else q("SELECT * FROM fin_budget_lines ORDER BY fy, cost_center, id")):
         committed = actual = 0.0; reqs = []
         for r in q("SELECT * FROM fin_requests WHERE budget_line_id=? AND status NOT IN ('Draft','Rejected','Cancelled','In review')", (b["id"],)):
             reqs.append(r); orders = q("SELECT * FROM fin_orders WHERE request_id=?", (r["id"],))

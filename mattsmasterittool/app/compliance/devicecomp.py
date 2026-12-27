@@ -9,6 +9,7 @@ Sources per device (read only; nothing here writes):
 Tenancy: every query joins the tenancy-scoped assets table, so another customer's devices never appear.
 """
 from __future__ import annotations
+import json
 import datetime as dt
 from typing import Iterable, Optional
 from . import cstatus
@@ -60,10 +61,10 @@ def _proof(c, it):
 
 def _checklist_rows(aids, excmaps, today):
     if not aids: return {}
-    ph = ",".join("?" * len(aids)); out = {}
-    for r in _q(f"""SELECT af.asset_id aid, f.id fid, f.name fwname, c.ctrl_id, c.vuln_id, c.rule_id, c.title, c.severity, COALESCE(k.status,'Not_Reviewed') st, k.ts
+    out = {}
+    for r in _q("""SELECT af.asset_id aid, f.id fid, f.name fwname, c.ctrl_id, c.vuln_id, c.rule_id, c.title, c.severity, COALESCE(k.status,'Not_Reviewed') st, k.ts
                     FROM asset_frameworks af JOIN assets a ON a.id=af.asset_id JOIN frameworks f ON f.id=af.framework_id JOIN fw_controls c ON c.framework_id=f.id
-                    LEFT JOIN checklist k ON k.asset_id=af.asset_id AND k.control_pk=c.id WHERE af.asset_id IN ({ph})""", tuple(aids)):
+                    LEFT JOIN checklist k ON k.asset_id=af.asset_id AND k.control_pk=c.id WHERE af.asset_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))""", (json.dumps([int(x) for x in aids]),)):
         excs = cstatus.exceptions_matching(excmaps.get(r["aid"], {}), r["vuln_id"], r["ctrl_id"], r["rule_id"])
         st = cstatus.control_status([r["st"]], excs, today=today)
         out.setdefault(r["aid"], []).append(_row("Checklist", r["fwname"], r["vuln_id"] or r["ctrl_id"] or r["rule_id"], r["title"], st,
@@ -73,9 +74,9 @@ def _checklist_rows(aids, excmaps, today):
 
 def _check_rows(aids, excmaps, today):
     if not aids: return {}
-    ph = ",".join("?" * len(aids)); out = {}
-    for r in _q(f"""SELECT r.asset_id aid, c.framework, c.control_id, c.title, c.severity, r.status st, r.ts FROM compliance r JOIN controls c ON c.id=r.control_pk
-                    JOIN assets a ON a.id=r.asset_id WHERE r.asset_id IN ({ph})""", tuple(aids)):
+    out = {}
+    for r in _q("""SELECT r.asset_id aid, c.framework, c.control_id, c.title, c.severity, r.status st, r.ts FROM compliance r JOIN controls c ON c.id=r.control_pk
+                    JOIN assets a ON a.id=r.asset_id WHERE r.asset_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))""", (json.dumps([int(x) for x in aids]),)):
         excs = cstatus.exceptions_matching(excmaps.get(r["aid"], {}), r["control_id"])
         st = cstatus.control_status([r["st"]], excs, today=today)
         out.setdefault(r["aid"], []).append(_row("Device check", r["framework"], r["control_id"], r["title"], st, note=cstatus.status_note(excs, today),
@@ -92,8 +93,7 @@ def _exc(excs, today):
 
 def _evidence_assets(aids):
     if not aids: return set()
-    ph = ",".join("?" * len(aids))
-    try: return {r["asset_id"] for r in _q(f"SELECT DISTINCT asset_id FROM linux_evid_results WHERE asset_id IN ({ph})", tuple(aids))}
+    try: return {r["asset_id"] for r in _q("SELECT DISTINCT asset_id FROM linux_evid_results WHERE asset_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps([int(x) for x in aids]),))}
     except Exception: return set()
 
 ORDER = {s: i for i, s in enumerate(("fail", "review", "exception", "pass", "na"))}   # worst first on screen: what to fix leads

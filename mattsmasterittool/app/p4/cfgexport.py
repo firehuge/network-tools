@@ -358,65 +358,152 @@ class SftpSink:
         s.c = s.t = None
 
 
-# ---------------------------------------------------------------- FTP / FTPS transport
+# ---------------------------------------------------------------- FTPS (Explicit TLS) transport
+class _FtpsPermError(RuntimeError):
+    """Raised on 5xx permanent FTPS control-channel responses."""
+
+
 class FtpSink:
+    """RFC 4217 Explicit-TLS-only FTPS sink (cleartext plain FTP is disabled for CWE-319)."""
+
     def __init__(s, d, sec, rid=0):
-        s.d, s.sec = d, sec; s.base = remote_base(d.get("remote_dir")); s.f = None; s.made = set()
+        s.d, s.sec = d, sec
+        s.base = remote_base(d.get("remote_dir"))
+        s.f = None
+        s._rfile = None
+        s._ctx = None
+        s._host = ""
+        s.made = set()
+
+    def _read_resp(s):
+        line = s._rfile.readline()
+        if not line:
+            raise OSError("FTPS control connection closed unexpectedly")
+        text = line.decode("utf-8", errors="replace").rstrip("\r\n")
+        if len(text) < 3 or not text[:3].isdigit():
+            raise OSError(f"Malformed FTPS reply: {text[:80]}")
+        code = int(text[:3])
+        if len(text) > 3 and text[3:4] == "-":
+            end_prefix = f"{code} "
+            while True:
+                nxt = s._rfile.readline()
+                if not nxt:
+                    break
+                nt = nxt.decode("utf-8", errors="replace").rstrip("\r\n")
+                text = nt
+                if nt.startswith(end_prefix):
+                    break
+        return code, text
+
+    def _cmd(s, command, ok_codes=(2, 3)):
+        if any(ch in command for ch in ("\r", "\n")):
+            raise ValueError("Invalid control characters in FTPS command")
+        s.f.sendall((command + "\r\n").encode("utf-8"))
+        code, text = s._read_resp()
+        if (code // 100) not in ok_codes:
+            if code // 100 == 5:
+                raise _FtpsPermError(text)
+            raise OSError(f"FTPS command failed ({code}): {text}")
+        return code, text
+
+    def _open_pasv(s):
+        _code, text = s._cmd("PASV", ok_codes=(2,))
+        m = re.search(r"\((\d+),(\d+),(\d+),(\d+),(\d+),(\d+)\)", text)
+        if not m:
+            raise OSError(f"Unable to parse PASV response: {text}")
+        p1, p2 = int(m.group(5)), int(m.group(6))
+        data_port = (p1 << 8) + p2
+        raw = socket.create_connection((s._host, data_port), timeout=20)
+        return s._ctx.wrap_socket(raw, server_hostname=s._host)
 
     def open(s):
-        import ftplib, ssl
+        import ssl
+        if (s.d.get("tls_mode") or "explicit") != "explicit":
+            raise ValueError("Plain unencrypted FTP is disabled for security (CWE-319); use FTPS explicit TLS or SFTP.")
         host, port = check_host(s.d["host"]), int(s.d.get("port") or 21)
-        if (s.d.get("tls_mode") or "explicit") == "explicit":
-            ctx = ssl.create_default_context()
-            if not s.d.get("tls_verify", 1): ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
-            s.f = ftplib.FTP_TLS(context=ctx, timeout=20); s.f.connect(host, port); s.f.auth(); s.f.login(s.d.get("username") or "anonymous", s.sec.get("secret") or ""); s.f.prot_p()
-        else:
-            s.f = ftplib.FTP(timeout=20); s.f.connect(host, port); s.f.login(s.d.get("username") or "anonymous", s.sec.get("secret") or "")
-        s.f.set_pasv(bool(s.d.get("passive", 1)))
+        s._host = host
+        ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        if not s.d.get("tls_verify", 1):
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+        s._ctx = ctx
+        raw = socket.create_connection((host, port), timeout=20)
+        s.f = raw
+        s._rfile = raw.makefile("rb")
+        code, text = s._read_resp()
+        if code // 100 != 2:
+            raise OSError(f"FTPS greeting failed ({code}): {text}")
+        s._cmd("AUTH TLS", ok_codes=(2,))
+        s._rfile.close()
+        s.f = ctx.wrap_socket(raw, server_hostname=host)
+        s._rfile = s.f.makefile("rb")
+        s._cmd(f"USER {s.d.get('username') or 'anonymous'}", ok_codes=(2, 3))
+        s._cmd(f"PASS {s.sec.get('secret') or ''}", ok_codes=(2,))
+        s._cmd("PBSZ 0", ok_codes=(2,))
+        s._cmd("PROT P", ok_codes=(2,))
+        s._cmd("TYPE I", ok_codes=(2,))
 
     def _full(s, rel): return posixpath.join(s.base, rel) if s.base else rel
 
     def _mkdirs(s, d):
-        import ftplib
         cur = "/" if d.startswith("/") else ""
         for x in [x for x in d.split("/") if x]:
             cur = posixpath.join(cur, x) if cur else x
             if cur in s.made: continue
-            try: s.f.mkd(cur)
-            except ftplib.error_perm: pass
+            try: s._cmd(f"MKD {cur}", ok_codes=(2,))
+            except _FtpsPermError: pass
             s.made.add(cur)
 
     def test(s):
-        import ftplib
         try:
-            s.open(); pwd = s.f.pwd()
-            try: s.f.cwd(s.base or pwd); where = f"remote directory '{s.base or pwd}' exists"
-            except ftplib.error_perm: where = f"remote directory '{s.base}' does not exist yet (the first sync creates it)"
-            mode = "FTPS explicit TLS" if (s.d.get("tls_mode") or "explicit") == "explicit" else "plain FTP (unencrypted)"
-            return f"connected and logged in over {mode}; {where}"
-        finally: s.close()
+            s.open()
+            _c, pwd_text = s._cmd("PWD", ok_codes=(2,))
+            m = re.search(r'"([^"]+)"', pwd_text)
+            pwd = m.group(1) if m else "/"
+            try:
+                s._cmd(f"CWD {s.base or pwd}", ok_codes=(2,))
+                where = f"remote directory '{s.base or pwd}' exists"
+            except _FtpsPermError:
+                where = f"remote directory '{s.base}' does not exist yet (the first sync creates it)"
+            return f"connected and logged in over FTPS explicit TLS; {where}"
+        finally:
+            s.close()
 
     def same(s, rel, data): return False
 
     def put(s, rel, data):
-        import ftplib
-        full = s._full(rel); s._mkdirs(posixpath.dirname(full)); tmp = full + ".mmit-tmp"
-        s.f.storbinary(f"STOR {tmp}", io.BytesIO(data))
-        try: s.f.delete(full)
-        except ftplib.error_perm: pass
-        s.f.rename(tmp, full)
+        full = s._full(rel)
+        s._mkdirs(posixpath.dirname(full))
+        tmp = full + ".mmit-tmp"
+        ds = s._open_pasv()
+        try:
+            s._cmd(f"STOR {tmp}", ok_codes=(1,))
+            ds.sendall(data)
+        finally:
+            try: ds.close()
+            except Exception: pass
+        code, text = s._read_resp()
+        if code // 100 != 2:
+            raise OSError(f"FTPS STOR completion failed ({code}): {text}")
+        try: s._cmd(f"DELE {full}", ok_codes=(2,))
+        except _FtpsPermError: pass
+        s._cmd(f"RNFR {tmp}", ok_codes=(3,))
+        s._cmd(f"RNTO {full}", ok_codes=(2,))
 
     def finish(s, n): return None
 
     def close(s):
         if s.f:
-            try: s.f.quit()
-            except Exception:
-                try: s.f.close()
-                except Exception: pass
+            try: s._cmd("QUIT", ok_codes=(2,))
+            except Exception: pass
+            try:
+                if s._rfile: s._rfile.close()
+            except Exception: pass
+            try: s.f.close()
+            except Exception: pass
         s.f = None
-
-
+        s._rfile = None
 
 
 # ---------------------------------------------------------------- S3 / S3-compatible (AWS, MinIO, GCS S3-interop, R2)
@@ -809,7 +896,22 @@ async def create(request: Request, u=Depends(user)):
     try: v = _form_dest(f)
     except ValueError as e: return go("/netcfg/exports", str(e))
     v.update(created_by=u["username"], ts=now(), enabled=1, sched_enabled=0)
-    did = ex(f"INSERT INTO cfg_export_dests({','.join(v)}) VALUES({','.join('?' * len(v))})", tuple(v.values()))
+    did = ex(
+        """INSERT INTO cfg_export_dests(
+               label, kind, enabled, host, port, username, auth, secret_enc, key_enc,
+               tls_mode, tls_verify, passive, remote_dir, host_fp, repo_url, branch,
+               base_prefix, author_name, author_email, include_secrets, sched_enabled,
+               created_by, ts
+           ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            v.get("label"), v.get("kind"), v.get("enabled", 1), v.get("host"), v.get("port"),
+            v.get("username"), v.get("auth"), v.get("secret_enc"), v.get("key_enc"),
+            v.get("tls_mode", "explicit"), v.get("tls_verify", 1), v.get("passive", 1),
+            v.get("remote_dir", ""), v.get("host_fp"), v.get("repo_url"), v.get("branch", "main"),
+            v.get("base_prefix", ""), v.get("author_name"), v.get("author_email"),
+            v.get("include_secrets", 0), v.get("sched_enabled", 0), v.get("created_by"), v.get("ts"),
+        ),
+    )
     audit(u, f"config export: destination #{did} '{v['label']}' ({v['kind']}) created" + (" WITH SECRETS (un-redacted configs)" if v.get("include_secrets") else ""))
     warn = " Plain FTP sends the password and configs unencrypted." if v.get("tls_mode") == "plain" else ""
     return go("/netcfg/exports", f"Destination #{did} saved. Nothing is uploaded until you click Test connection or Sync now (schedule is off).{warn}")
@@ -821,7 +923,22 @@ async def update(request: Request, did: int, u=Depends(user)):
     f = await request.form()
     try: v = _form_dest(f, old)
     except ValueError as e: return go(f"/netcfg/exports?edit={did}", str(e))
-    ex(f"UPDATE cfg_export_dests SET {', '.join(k + '=?' for k in v)} WHERE id=?", (*v.values(), did))
+    merged = {**old, **v}
+    ex(
+        """UPDATE cfg_export_dests SET
+               label=?, kind=?, host=?, port=?, username=?, auth=?, secret_enc=?, key_enc=?,
+               tls_mode=?, tls_verify=?, passive=?, remote_dir=?, host_fp=?, repo_url=?, branch=?,
+               base_prefix=?, author_name=?, author_email=?, include_secrets=?
+           WHERE id=?""",
+        (
+            merged.get("label"), merged.get("kind"), merged.get("host"), merged.get("port"),
+            merged.get("username"), merged.get("auth"), merged.get("secret_enc"), merged.get("key_enc"),
+            merged.get("tls_mode"), merged.get("tls_verify"), merged.get("passive"),
+            merged.get("remote_dir"), merged.get("host_fp"), merged.get("repo_url"),
+            merged.get("branch"), merged.get("base_prefix"), merged.get("author_name"),
+            merged.get("author_email"), merged.get("include_secrets", 0), did,
+        ),
+    )
     if any(old.get(k) != v.get(k) for k in ("repo_url", "branch", "base_prefix", "host", "port", "remote_dir")):
         ex("DELETE FROM cfg_export_state WHERE dest_id=?", (did,))   # new target: next sync re-exports everything
     audit(u, f"config export: destination #{did} '{v['label']}' updated" + (" (secret replaced)" if "secret_enc" in v or "key_enc" in v else "") + (f" include_secrets {old.get('include_secrets') or 0} -> {v['include_secrets']}" if (old.get("include_secrets") or 0) != v["include_secrets"] else ""))

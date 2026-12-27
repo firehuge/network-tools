@@ -220,7 +220,7 @@ def scope_org(u, kind, sid, write=False):
             if sid not in ten.admin_orgs(u): _fail(403, "Only a tenant administrator of this organization can do this")
         elif not plat and sid not in (_allowed(u) or set()): _fail(404, "Not found")
         return sid
-    row = q("SELECT id, org_id FROM " + ("grc_systems" if kind == "system" else "assets") + " WHERE id=?", (sid,), one=True) if sid else None
+    row = (q("SELECT id, org_id FROM grc_systems WHERE id=?", (sid,), one=True) if kind == "system" else q("SELECT id, org_id FROM assets WHERE id=?", (sid,), one=True)) if sid else None
     if not row: _fail(404, "Not found")
     org = row.get("org_id")
     if write:
@@ -462,8 +462,7 @@ def latest_runs(u):
 
 # ---------------- e-sign snapshots and the evidence package ----------------
 def snapshot(kind, ref):
-    t = "profile_assignment" if kind == "profile" else "profile_deviation"
-    r = (ten.q_raw(f"SELECT * FROM {t} WHERE id=?", (ref,)) or [{}])[0]
+    r = ((ten.q_raw("SELECT * FROM profile_assignment WHERE id=?", (ref,)) if kind == "profile" else ten.q_raw("SELECT * FROM profile_deviation WHERE id=?", (ref,))) or [{}])[0]
     r = {k: v for k, v in r.items() if k not in ("prev_values", "esign_id")}
     if kind == "profile" and r.get("profile_id"):
         raw = profiles().get(r["profile_id"]); r["profile_sha256"] = __import__("hashlib").sha256(json.dumps(raw, sort_keys=True).encode()).hexdigest() if raw else ""
@@ -495,7 +494,11 @@ def evidence_files(org_id):
 # ---------------- visibility helpers for the pages ----------------
 def visible(u, table):
     plat = bool(u.get("is_platform_admin")); allowed = _allowed(u) or set()
-    rows = ten.q_raw(f"SELECT * FROM {table} ORDER BY id DESC LIMIT 500")
+    _vis_sql = {
+        "profile_assignment": "SELECT * FROM profile_assignment ORDER BY id DESC LIMIT 500",
+        "profile_deviation": "SELECT * FROM profile_deviation ORDER BY id DESC LIMIT 500",
+    }
+    rows = ten.q_raw(_vis_sql[table])
     return [dict(r) for r in rows if plat or (r["org_id"] is not None and r["org_id"] in allowed)]
 
 def _scopes_for(u):

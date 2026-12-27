@@ -6,6 +6,7 @@ alert was recorded (and emailed) on every scheduler tick. migrate() collapses ea
 message and owner, NULL owner counted as the single-team default org) into the earliest one. Alerts someone touched (linked
 ticket/change, acknowledged, assigned, notes) or that a certificate monitor points at are never removed. One summary line goes
 into the tamper-evident audit log; existing audit rows are never touched. Running it again finds nothing to do."""
+import json
 import logging
 from ..db import conn, now
 from .. import alerts as _alerts
@@ -27,16 +28,25 @@ def collapse(who="system"):
         keep = _ids(c, "SELECT alert_id FROM tickets") | _ids(c, "SELECT alert_id FROM changes") | _ids(c, "SELECT mon_alert_id FROM certs") | _ids(c, "SELECT local_id FROM sn_links WHERE kind='incident'")
         groups = c.execute(
             "SELECT kind, message, IFNULL(org_id, ?) AS o, MIN(id), COUNT(*), MIN(ts), MAX(ts) FROM alerts WHERE resolved_ts IS NULL "
-            f"AND kind NOT IN ({','.join('?' * len(STATEFUL))}) GROUP BY kind, message, o HAVING COUNT(*) > 1",
-            (did if did is not None else -1, *STATEFUL)).fetchall()
+            "AND kind NOT IN (SELECT value FROM json_each(?)) GROUP BY kind, message, o HAVING COUNT(*) > 1",
+            (did if did is not None else -1, json.dumps(list(STATEFUL)))).fetchall()
         removed, per = 0, {}
         for kind, msg, o, first, n, t0, t1 in groups:
-            oc, oa = ("(org_id=? OR org_id IS NULL)", (o,)) if (did is not None and o == did) else (("org_id IS NULL", ()) if o == -1 else ("org_id=?", (o,)))
-            extra = "".join(f" AND {x} IS NULL" for x in touched) + (" AND (notes IS NULL OR notes='')" if "notes" in cols else "")
-            cand = [r[0] for r in c.execute(f"SELECT id FROM alerts WHERE resolved_ts IS NULL AND kind=? AND message=? AND {oc} AND id != ?{extra}",
-                                            (kind, msg, *oa, first)) if r[0] not in keep]
+            if did is not None and o == did:
+                rows_c = c.execute("SELECT * FROM alerts WHERE resolved_ts IS NULL AND kind=? AND message=? AND (org_id=? OR org_id IS NULL) AND id != ?", (kind, msg, o, first)).fetchall()
+            elif o == -1:
+                rows_c = c.execute("SELECT * FROM alerts WHERE resolved_ts IS NULL AND kind=? AND message=? AND org_id IS NULL AND id != ?", (kind, msg, first)).fetchall()
+            else:
+                rows_c = c.execute("SELECT * FROM alerts WHERE resolved_ts IS NULL AND kind=? AND message=? AND org_id=? AND id != ?", (kind, msg, o, first)).fetchall()
+            cand = []
+            for r in rows_c:
+                rid = r["id"]
+                if rid in keep: continue
+                if any(r[x] is not None for x in touched): continue
+                if "notes" in cols and (r["notes"] or "") != "": continue
+                cand.append(rid)
             for i in range(0, len(cand), 500):
-                chunk = cand[i:i + 500]; c.execute(f"DELETE FROM alerts WHERE id IN ({','.join('?' * len(chunk))})", chunk)
+                chunk = cand[i:i + 500]; c.execute("DELETE FROM alerts WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps(chunk),))
             if not cand: continue
             removed += len(cand); per[kind] = per.get(kind, 0) + len(cand)
             if "notes" in cols:

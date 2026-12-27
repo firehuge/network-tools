@@ -8,7 +8,7 @@ ITIL Version 5 workforce & talent management (work information only).
   are SUGGESTIONS only (people_sync_queue) that a global admin applies one at a time; nothing elevates a login automatically.
 * Assigned stockroom hardware (assets.lifecycle_state='Assigned') on each profile; 1-click Send to IT onboarding / offboarding REQ.
 Tenancy: org_id NULL = internal directory (every staff account); org-owned rows follow in_scope(org_id). Customers get 403."""
-import datetime as dt, csv, io
+import datetime as dt, csv, io, json
 from fastapi import APIRouter, Request, Depends, HTTPException, Form, Query
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from ..db import q, ex, now, conn
@@ -87,6 +87,12 @@ def chain(pid):
         seen.add(cur); out.append(m[cur]); cur = m[cur]["manager_id"]
     return list(reversed(out))
 
+_HW_SQL = {
+    1: "SELECT id, name, model, serial, asset_tag, lifecycle_state, lifecycle_updated FROM assets WHERE lifecycle_state='Assigned' AND lower(trim(assigned_to)) IN (?) ORDER BY lower(name)",
+    2: "SELECT id, name, model, serial, asset_tag, lifecycle_state, lifecycle_updated FROM assets WHERE lifecycle_state='Assigned' AND lower(trim(assigned_to)) IN (?,?) ORDER BY lower(name)",
+    3: "SELECT id, name, model, serial, asset_tag, lifecycle_state, lifecycle_updated FROM assets WHERE lifecycle_state='Assigned' AND lower(trim(assigned_to)) IN (SELECT value FROM json_each(?)) ORDER BY lower(name)",
+}
+
 def hardware(p, all_orgs=False):
     """Stockroom assets assigned to this person (assets.assigned_to matches login, name or work email). The profile card respects the
     viewer's tenant scope; all_orgs=True (Send to IT, HR / global admin only) lists every assigned asset so IT can recover it."""
@@ -96,7 +102,7 @@ def hardware(p, all_orgs=False):
         from . import tenancy as ten
         with ten.as_org_scope(None): return hardware(p)
     try:
-        return q(f"SELECT id, name, model, serial, asset_tag, lifecycle_state, lifecycle_updated FROM assets WHERE lifecycle_state='Assigned' AND lower(trim(assigned_to)) IN ({','.join('?' * len(keys))}) ORDER BY lower(name)", tuple(keys))
+        return q(_HW_SQL[len(keys)] if len(keys) < 3 else _HW_SQL[3], tuple(keys) if len(keys) < 3 else (json.dumps(keys),))
     except Exception: return []
 
 def teams_of(pid):

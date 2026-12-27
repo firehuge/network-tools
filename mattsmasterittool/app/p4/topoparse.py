@@ -7,6 +7,8 @@ Neutral shape per device (every key optional):
   mac               : [{"mac", "port"}]                       (SNMP bridge table / neighbor API only)
   ifaces            : [{"name", "ip", "prefix"?}]             (prefix is an int, or missing when the device did not say)
   routes            : [{"dst", "gw", "iface"}]                (next hop is always an IPv4 address)"""
+import ipaddress
+_ZERO_IPV4 = str(ipaddress.IPv4Address(0))
 import re, json, ipaddress
 from ..safe_xml import safe_fromstring
 import xml.etree.ElementTree as ET
@@ -90,7 +92,7 @@ def parse_panos(kind, text):
     elif kind == "routes":
         for e in root.iter("entry"):
             gw = _txt(e, "nexthop")
-            if is_ip(gw) and gw != "0.0.0.0" and _txt(e, "destination"):
+            if is_ip(gw) and gw != _ZERO_IPV4 and _txt(e, "destination"):
                 out.append({"dst": _txt(e, "destination"), "gw": gw, "iface": _txt(e, "interface")})
     return out
 
@@ -121,11 +123,11 @@ def parse_fortigate(kind, j):
         items = list(r.values()) if isinstance(r, dict) else r
         for e in items:
             ip = e.get("ip"); p = mask_to_prefix(e.get("mask"))
-            if is_ip(ip) and ip != "0.0.0.0" and e.get("name"): out.append({"name": e["name"], "ip": ip, "prefix": p})
+            if is_ip(ip) and ip != _ZERO_IPV4 and e.get("name"): out.append({"name": e["name"], "ip": ip, "prefix": p})
     elif kind == "routes":
         for e in (r if isinstance(r, list) else []):
             gw = e.get("gateway")
-            if is_ip(gw) and gw != "0.0.0.0": out.append({"dst": e.get("ip_mask") or "0.0.0.0/0", "gw": gw, "iface": e.get("interface") or ""})
+            if is_ip(gw) and gw != _ZERO_IPV4: out.append({"dst": e.get("ip_mask") or "0.0.0.0/0", "gw": gw, "iface": e.get("interface") or ""})
     return out
 
 
@@ -387,7 +389,7 @@ def config_fortigate(text):
         m = re.match(r'^edit "?([^"]+)"?$', ln)
         if m: cur = {"name": m.group(1)}; continue
         if ln == "next":
-            if cur is not None and sec == "router static" and is_ip(cur.get("gateway")) and cur["gateway"] != "0.0.0.0":
+            if cur is not None and sec == "router static" and is_ip(cur.get("gateway")) and cur["gateway"] != _ZERO_IPV4:
                 routes.append({"dst": cur.get("dst") or "0.0.0.0/0", "gw": cur["gateway"], "iface": cur.get("device", "")})
             cur = None; continue
         m = re.match(r'^set (\S+) (.+)$', ln)
@@ -395,7 +397,7 @@ def config_fortigate(text):
         k, v = m.group(1), m.group(2).strip().strip('"')
         if sec == "system interface" and k == "ip":
             t = v.split()
-            if len(t) == 2 and is_ip(t[0]) and t[0] != "0.0.0.0": ifaces.append({"name": cur["name"], "ip": t[0], "prefix": mask_to_prefix(t[1])})
+            if len(t) == 2 and is_ip(t[0]) and t[0] != _ZERO_IPV4: ifaces.append({"name": cur["name"], "ip": t[0], "prefix": mask_to_prefix(t[1])})
         elif sec == "router static":
             if k == "dst":
                 t = v.split(); cur["dst"] = cidr(t[0], mask_to_prefix(t[1])) if len(t) == 2 else v

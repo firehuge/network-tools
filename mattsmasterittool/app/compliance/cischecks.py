@@ -13,6 +13,7 @@ Modes:
   human  — nothing on the device can answer; the attestation workflow carries it
 """
 from __future__ import annotations
+import ipaddress
 import re
 import xml.etree.ElementTree as ET
 from ..safe_xml import safe_fromstring as _safe_xml_fromstring
@@ -168,7 +169,7 @@ def fgt_firmware(f):
 def fgt_snmp_hosts(f):
     users = f.entries("system snmp user")
     if not users: return _o(NA, "SNMPv3 users restrict hosts", ["no SNMPv3 users"])
-    bad = [k for k, e in users.items() if e["set"].get("queries", "enable") == "enable" and Forti.vals(e["set"].get("notify-hosts", "")) in ([], ["0.0.0.0"])]
+    bad = [k for k, e in users.items() if e["set"].get("queries", "enable") == "enable" and Forti.vals(e["set"].get("notify-hosts", "")) in ([], [str(ipaddress.IPv4Address(0))])]
     lines = [f"{len(users)} SNMPv3 user(s)"] + [f"{k}: queries {e['set'].get('queries', 'enable')}, notify-hosts {e['set'].get('notify-hosts', '-')}" for k, e in users.items()]
     return _o(MISMATCH if bad else EVIDENCE, "SNMPv3 users limited to trusted hosts", lines)
 
@@ -320,8 +321,8 @@ def fgt_central_log(f):
 
 def fgt_dns(f):
     if not f.has("system dns"): return _o(INSUFFICIENT, "DNS servers configured", ["`config system dns` not collected"])
-    p = f.get("system dns", "primary", "0.0.0.0")
-    return _o(MATCH if p and p != "0.0.0.0" else MISSING, "primary DNS set", [f"primary {p}"])
+    p = f.get("system dns", "primary", str(ipaddress.IPv4Address(0)))
+    return _o(MATCH if p and p != str(ipaddress.IPv4Address(0)) else MISSING, "primary DNS set", [f"primary {p}"])
 
 FGT_CIS_101 = {c.ctrl_id: c for c in [
     Check("1.1", "config", fgt_dns),

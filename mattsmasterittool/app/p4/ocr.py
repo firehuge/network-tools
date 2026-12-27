@@ -172,6 +172,10 @@ def _source(row):
     if not r or not r.get("path") or not os.path.realpath(r["path"]).startswith(os.path.realpath(ADIR) + os.sep) or not os.path.exists(r["path"]): raise ValueError("source file is missing")
     return open(r["path"], "rb").read(), r.get("fname") or "", r
 
+_FIELDS_EMPTY_SQL = ("UPDATE ocr_results SET state='empty', done_ts=?, mime=?, method=?, engine=?, engine_version=?, lang=?, pages=?, chars=?, mean_conf=?, pii=?, reason=? WHERE id=?")
+_FIELDS_DONE_SQL = ("UPDATE ocr_results SET derived_id=?, text_sha256=?, state='done', done_ts=?, mime=?, method=?, engine=?, engine_version=?, lang=?, pages=?, chars=?, mean_conf=?, pii=?, reason=? WHERE id=?")
+
+
 def _run(row):
     oid = row["id"]; who = row.get("requested_by") or "ocr"
     c = cfg()
@@ -186,7 +190,7 @@ def _run(row):
     fields = dict(mime=eng.mime_for(res["kind"]), method=res["method"], engine=res["engine"], engine_version=res.get("engine_version") or "", lang=res.get("lang"), pages=res.get("pages") or 0,
                   chars=len(text), mean_conf=res.get("mean_conf"), pii=",".join(pii) or None, reason=res.get("reason") or None)
     if res["state"] == "empty" or not text.strip():
-        ex(f"UPDATE ocr_results SET state='empty', done_ts=?, {','.join(k + '=?' for k in fields)} WHERE id=?", (utcnow(), *fields.values(), oid))
+        ex(_FIELDS_EMPTY_SQL, (utcnow(), *fields.values(), oid))
         _audit_sys(who, f"ocr: empty result={oid} {row['src_kind']}={row['src_id']} engine={res['engine']}"); return {"state": "empty"}
     derived, tb = None, text.encode()
     if res["kind"] != "text":
@@ -200,7 +204,7 @@ def _run(row):
             try:
                 from . import cisextras; cisextras.backfill(50)
             except Exception: pass
-    ex("UPDATE ocr_results SET derived_id=?, text_sha256=?, state='done', done_ts=?, " + ",".join(k + "=?" for k in fields) + " WHERE id=?", (derived, sha(tb), utcnow(), *fields.values(), oid))
+    ex(_FIELDS_DONE_SQL, (derived, sha(tb), utcnow(), *fields.values(), oid))
     ex("INSERT OR REPLACE INTO ocr_text(ocr_id,text) VALUES(?,?)", (oid, text)); _index(oid, text)
     for old in q("SELECT id FROM ocr_results WHERE src_kind=? AND src_id=? AND id<? AND state IN ('done','empty')", (row["src_kind"], row["src_id"], oid)):
         ex("UPDATE ocr_results SET state='superseded' WHERE id=?", (old["id"],)); ex("DELETE FROM ocr_text WHERE ocr_id=?", (old["id"],)); _unindex(old["id"])
@@ -278,9 +282,14 @@ def expectations_for(keys):
     rows = [dict(e, source="built-in") for e in builtin_expectations()] + [dict(r, terms=json.loads(r["terms"]), source="admin") for r in q("SELECT * FROM ocr_expectations ORDER BY id")]
     return [e for e in rows if any(fnmatch.fnmatch(k, (e["key"] or "").lower()) for k in ks)]
 
+_TEXTS_SQL = {
+    "o.result_id=?": "SELECT o.*, t.text FROM ocr_results o JOIN ocr_text t ON t.ocr_id=o.id WHERE o.state='done' AND o.result_id=? ORDER BY o.id",
+    "o.src_kind='stv' AND o.asset_id=? AND o.control_pk=?": "SELECT o.*, t.text FROM ocr_results o JOIN ocr_text t ON t.ocr_id=o.id WHERE o.state='done' AND o.src_kind='stv' AND o.asset_id=? AND o.control_pk=? ORDER BY o.id",
+}
+
 def _texts(where, args):
     out = []
-    for r in q(f"SELECT o.*, t.text FROM ocr_results o JOIN ocr_text t ON t.ocr_id=o.id WHERE o.state='done' AND {where} ORDER BY o.id", args):
+    for r in q(_TEXTS_SQL[where], args):
         out.append(dict(r, item_id=r["derived_id"] if r["src_kind"] == "item" and r["derived_id"] else r["src_id"] if r["src_kind"] == "item" else r["derived_id"]))
     return out
 
@@ -398,9 +407,13 @@ def _roles(dom):
 
 def _go(url, msg): return RedirectResponse(url + ("&" if "?" in url else "?") + "msg=" + msg.replace(" ", "%20"), 303)
 
+_VIS_ROWS_SQL = {"1=1": "SELECT o.*, a.name AS asset FROM ocr_results o JOIN assets a ON a.id=o.asset_id WHERE o.state!='superseded' AND 1=1 ORDER BY o.id DESC LIMIT ?"}
+
 def _vis_rows(where="1=1", args=(), limit=100):
     vis = {a["id"] for a in q("SELECT id FROM assets")}
-    return [r for r in q(f"SELECT o.*, a.name AS asset FROM ocr_results o JOIN assets a ON a.id=o.asset_id WHERE o.state!='superseded' AND {where} ORDER BY o.id DESC LIMIT ?", (*args, limit * 5)) if r["asset_id"] in vis][:limit]
+    sql = _VIS_ROWS_SQL.get(where)
+    if sql is None: raise ValueError(where)
+    return [r for r in q(sql, (*args, limit * 5)) if r["asset_id"] in vis][:limit]
 
 @router.get("/ocr")
 def r_hub(request: Request, qs: str = "", msg: str = "", u=Depends(user)):

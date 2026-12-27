@@ -10,6 +10,7 @@ Auditor accounts: read-only (every non-GET request is refused), limited to the c
 on their expiry date (deactivated automatically; max 180 days, extendable). Created by a global administrator or a customer's
 tenant admin for that customer."""
 from __future__ import annotations
+import json
 import csv, io, re, json, hashlib, threading, time, datetime as dt
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
@@ -66,7 +67,7 @@ def seal():
         last = c.execute("SELECT hash FROM audit WHERE hash IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
         prev = last[0] if last else GENESIS
         top = c.execute("SELECT MAX(id) FROM audit WHERE hash IS NOT NULL").fetchone()[0] or 0
-        rows = c.execute(f"SELECT {_V2COLS} FROM audit WHERE hash IS NULL AND id > ? ORDER BY id", (top,)).fetchall()
+        rows = c.execute("SELECT id, ts, who, action, event_type, outcome, src_ip, session_hash, target FROM audit WHERE hash IS NULL AND id > ? ORDER BY id", (top,)).fetchall()
         for r in rows:
             d = dict(r)
             if not d["event_type"] or not d["outcome"]:
@@ -104,7 +105,7 @@ def verify():
     with conn() as c:
         m = c.execute("SELECT v FROM settings WHERE k=?", (V2_MARK,)).fetchone()
         v2_from = int(m[0]) if m and str(m[0]).isdigit() else None
-        for r in c.execute(f"SELECT {_V2COLS}, prev_hash, hash, chain_v FROM audit WHERE hash IS NOT NULL ORDER BY id"):
+        for r in c.execute("SELECT id, ts, who, action, event_type, outcome, src_ip, session_hash, target, prev_hash, hash, chain_v FROM audit WHERE hash IS NOT NULL ORDER BY id"):
             n += 1; v = 2 if r["chain_v"] == 2 else 1; n2 += v == 2
             if bad is None and (r["prev_hash"] != prev or row_hash(prev, dict(r), v) != r["hash"] or (v2_from is not None and r["id"] >= v2_from and v != 2)): bad = r["id"]
             prev = r["hash"]; hashes[r["id"]] = r["hash"]
@@ -234,7 +235,7 @@ def _visible_who(u):
     if u.get("is_platform_admin"): return None
     allowed = (ten.scope_for_user(u["username"]) or {}).get("allowed") or set()
     if not allowed: return {u["username"]}
-    names = {r["username"] for r in ten.q_raw(f"SELECT DISTINCT username FROM org_members WHERE org_id IN ({','.join('?' * len(allowed))})", tuple(allowed))}
+    names = {r["username"] for r in ten.q_raw("SELECT DISTINCT username FROM org_members WHERE org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps([int(o) for o in allowed]),))}
     return names | {u["username"]}
 
 def _rows(u, who="", text="", since="", until="", limit=1000, event_type="", outcome="", src="", target=""):

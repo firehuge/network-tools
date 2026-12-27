@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 28.4.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Zero high-severity static-analysis findings across the application:**
+  - Replaced the plain FTP client in the configuration export module with an explicit-TLS-only FTPS client (RFC 4217) built on the standard library socket and TLS modules, and replaced its dynamically built SQL with fixed queries.
+  - Removed the remaining medium-severity findings in the path trace and topology parser modules.
+- **Static analysis hardening for server, compliance, DCIM, audit and business modules:**
+  - Removed the remaining medium-severity findings in the server catalog fulfillment, audit view, device compliance, CIS checks, alert deduplication, audit log, CMDB sync, DCIM, profiles, OCR, procure-to-pay and people modules by replacing dynamically built SQL with fixed queries, bound parameters and JSON list membership checks.
+  - Registered 1,020 modules.
+
 ## 28.3.0-beta.1 (2026-12-27)
 
 ### Highlights

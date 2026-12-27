@@ -72,12 +72,24 @@ def set_field(aid, field, new, source, overwrite=False, also=()):
     if field not in FIELDS: raise ValueError(field)
     new = (str(new) if new is not None else "").strip()[:80]
     if not new or new.lower() in JUNK: return "same", None
-    a = q(f"SELECT {field} FROM assets WHERE id=?", (aid,), one=True)
+    _sel_map = {
+        "ip": "SELECT ip FROM assets WHERE id=?",
+        "model": "SELECT model FROM assets WHERE id=?",
+        "os_version": "SELECT os_version FROM assets WHERE id=?",
+        "serial": "SELECT serial FROM assets WHERE id=?",
+    }
+    _upd_map = {
+        "ip": "UPDATE assets SET ip=? WHERE id=?",
+        "model": "UPDATE assets SET model=? WHERE id=?",
+        "os_version": "UPDATE assets SET os_version=? WHERE id=?",
+        "serial": "UPDATE assets SET serial=? WHERE id=?",
+    }
+    a = q(_sel_map[field], (aid,), one=True)
     if not a: return "same", None
     cur = (a.get(field) or "").strip()
     if cur == new: record_auto(aid, field, new, source); return "same", cur
     if not overwrite and not is_auto(aid, field, cur, also): return "kept", cur
-    ex(f"UPDATE assets SET {field}=? WHERE id=?", (new, aid)); record_auto(aid, field, new, source)
+    ex(_upd_map[field], (new, aid)); record_auto(aid, field, new, source)
     return "changed", cur
 
 
@@ -252,7 +264,14 @@ def scope_assets(scope):
 def _add(run_id, a, source, st, ch, msg, ms, jid=None):
     ex("INSERT INTO cmdb_sync_results(run_id,asset_id,asset_name,source,status,fields_changed,duration_ms,message,job_id,ts) VALUES(?,?,?,?,?,?,?,?,?,?)",
        (run_id, a.get("id") if a else None, (a or {}).get("name") or "(all assets)", source, st, "; ".join(ch or [])[:2000], ms, (msg or "")[:500], jid, now()))
-    if st in STATUSES: ex(f"UPDATE cmdb_sync_runs SET {st if st != 'error' else 'errors'}={st if st != 'error' else 'errors'}+1 WHERE id=?", (run_id,))
+    _run_inc = {
+        "updated": "UPDATE cmdb_sync_runs SET updated=updated+1 WHERE id=?",
+        "queued": "UPDATE cmdb_sync_runs SET queued=queued+1 WHERE id=?",
+        "unchanged": "UPDATE cmdb_sync_runs SET unchanged=unchanged+1 WHERE id=?",
+        "skipped": "UPDATE cmdb_sync_runs SET skipped=skipped+1 WHERE id=?",
+        "error": "UPDATE cmdb_sync_runs SET errors=errors+1 WHERE id=?",
+    }
+    if st in _run_inc: ex(_run_inc[st], (run_id,))
 
 
 def _one(run_id, a, source, ow, who):
