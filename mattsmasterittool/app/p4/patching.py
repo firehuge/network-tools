@@ -1711,3 +1711,118 @@ def audit_server_npm_dependencies_deprecated_and_drift(
         "grade": grade,
         "findings": findings,
     }
+_GO_MOD_RE = r"^[a-z0-9][a-z0-9._/-]{1,200}$"
+_GOPROXY_MAX_BYTES = 64 * 1024
+
+
+def _escape_go_module_path(mod: str) -> str:
+    return "".join(f"!{ch.lower()}" if ch.isupper() else ch for ch in mod)
+
+
+def fetch_go_proxy_latest_module(
+    module_path: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Go Module Proxy (@latest) version & VCS origin metadata (zero-key, SSRF-locked, 64 KiB)."""
+    import json as _json
+    import re as _re
+
+    raw_mod = str(module_path or "").strip()
+    if not raw_mod or ".." in raw_mod or not _re.match(_GO_MOD_RE, raw_mod.lower()):
+        raise ValueError(f"Invalid Go module path: {raw_mod!r}")
+    escaped = _escape_go_module_path(raw_mod)
+    url = f"https://proxy.golang.org/{escaped}/@latest"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-GoProxyAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _GOPROXY_MAX_BYTES + 1]
+        if len(body) > _GOPROXY_MAX_BYTES:
+            raise ValueError("Go Module Proxy response exceeded 64 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    origin = data.get("Origin") if isinstance(data.get("Origin"), dict) else {}
+    return {
+        "source_url": url,
+        "module": raw_mod,
+        "latest_version": str(data.get("Version") or ""),
+        "published_time": str(data.get("Time") or ""),
+        "origin_url": str(origin.get("URL") or ""),
+    }
+
+
+def audit_server_go_modules_proxy_drift(
+    deps: list[dict],
+    *,
+    http_get=None,
+) -> dict:
+    """Audit Go server daemon module dependencies against live proxy.golang.org @latest releases."""
+    cache: dict[str, dict] = {}
+    findings = []
+
+    for row in deps or []:
+        host = str(row.get("host") or "")
+        mod = str(row.get("module") or "").strip()
+        ver = str(row.get("version") or "").strip()
+        if not mod:
+            continue
+        if mod not in cache:
+            cache[mod] = fetch_go_proxy_latest_module(mod, http_get=http_get)
+        meta = cache[mod]
+        latest = meta["latest_version"]
+        if not latest:
+            continue
+        iv = _ver_tuple(ver)
+        lv = _ver_tuple(latest)
+        if iv[0] < lv[0] or (iv[0] == 0 and lv[0] == 0 and (lv[1] - iv[1]) >= 5):
+            findings.append({
+                "severity": "critical",
+                "type": "severe_go_module_version_drift",
+                "host": host,
+                "module": mod,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+        elif iv[:2] < lv[:2]:
+            findings.append({
+                "severity": "high",
+                "type": "minor_go_module_version_drift",
+                "host": host,
+                "module": mod,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+        elif iv < lv:
+            findings.append({
+                "severity": "medium",
+                "type": "patch_go_module_version_drift",
+                "host": host,
+                "module": mod,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.goproxy_module_drift.v1",
+        "dependencies_audited": len(deps or []),
+        "modules_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

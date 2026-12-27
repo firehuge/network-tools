@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 32.2.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon federal enterprise logging and SIEM auditor:**
+  - Added the OMB M-21-31 and NIST SP 800-92 federal enterprise logging, SIEM retention and EL3 event telemetry maturity auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon ICS/OT control-system segmentation auditor:**
+  - Added the NIST SP 800-82 Rev 3 and CISA ICS/OT Purdue-model control-system segmentation auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Go module dependency auditing:**
+  - Added live, keyless official Go module proxy auditing of deployed server Go modules, flagging version drift against the latest published release.
+- **Firewall auditors:**
+  - Added FWV202A-FWV202D: live RIPE address space usage, Roundcube / SOGo / SnappyMail webmail, BigBlueButton / Jitsi Meet WebRTC classroom, and Mahara / Piwigo / Coppermine portfolio gallery firewall auditors.
+
 ## 32.1.0-beta.1 (2026-12-27)
 
 ### Highlights

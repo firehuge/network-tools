@@ -722,6 +722,8 @@ def migrate():
         ensure_govcon_iso27040_nist800209_storage_backup_audits_table()
         ensure_govcon_cisa_scuba_nist80063b_iam_saas_audits_table()
         ensure_govcon_nist800190_cis_k8s_container_audits_table()
+        ensure_govcon_omb_m2131_nist80092_logging_siem_audits_table()
+        ensure_govcon_nist80082_cisa_ics_ot_purdue_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -79458,5 +79460,811 @@ def api_contracts_govcon_nist800190_cis_k8s_container_audit(request: Request):
             render_govcon_nist800190_cis_k8s_container_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800190-cis-k8s-container-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v35.30 GovCon / Enterprise OMB M-21-31 and NIST SP 800-92 federal enterprise logging, SIEM retention and EL3 event telemetry maturity auditor ----------------
+GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_TABLE = "k_govcon_omb_m2131_nist80092_logging_siem_audits"
+
+
+GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_omb_m2131_nist80092_logging_siem_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    siem_program_name TEXT,
+    logging_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    el3_retention_12m_active_18m_cold_enforced INTEGER DEFAULT 1,
+    cryptographic_ntp_sync_and_tamper_evident_chain_active INTEGER DEFAULT 1,
+    centralized_siem_tls_ingestion_and_schema_norm_active INTEGER DEFAULT 1,
+    automated_silent_feed_alerting_and_cisa_sharing_ready INTEGER DEFAULT 1,
+    unmonitored_critical_log_sources_count INTEGER NOT NULL DEFAULT 0,
+    last_el3_telemetry_completeness_audit_date TEXT,
+    last_siem_correlation_and_parsing_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_omb_m2131_nist80092_logging_siem_audits_org_key
+    ON k_govcon_omb_m2131_nist80092_logging_siem_audits (org_id, record_code);
+"""
+
+
+GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_TIERS = (
+    "el3_advanced_full_telemetry", "el2_intermediate_central_siem", "el1_basic_endpoint_network",
+    "classified_airgapped_siem_enclave", "multi_cloud_fedramp_log_lake",
+)
+
+
+GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_COMPLETENESS_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_CORRELATION_REVIEW_MAX_AGE_DAYS = 180
+
+
+GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_CONTROLS = (
+    ("LG-01", "EL3 12-Month Active Hot Storage & 18-Month Cold Archival Retention for Required Security Telemetry Enforced",
+     "OMB M-21-31 EL3"),
+    ("LG-02", "Authenticated NTP/NTS Clock Sync Within 100 ms Drift & Immutable WORM or Hash-Chained Log Integrity Active",
+     "NIST SP 800-92 Sec 3.2 & AU-8/AU-9"),
+    ("LG-03", "Encrypted RFC 5425 Syslog-TLS/mTLS Ingestion & Normalized ECS/OCSF Event Schemas Across Endpoint, IAM, DNS & Firewall Sources Active",
+     "OMB M-21-31 EL2/EL3 & NIST SP 800-92"),
+    ("LG-04", "Automated Telemetry-Drop & Silent-Source Alerting & CISA Threat-Hunting Log-Sharing Readiness in Place",
+     "OMB M-21-31"),
+    ("LG-05", "No Critical Tier-0 Identity, Firewall, DNS or Production Server Assets Missing SIEM Ingestion",
+     "OMB M-21-31 EL3"),
+    ("LG-06", "Quarterly OMB M-21-31 EL0-EL3 Logging Completeness & Retention Audit & Semi-Annual NIST SP 800-92 SIEM Parser, Normalization & Correlation-Rule Review",
+     "OMB M-21-31 Periodic Review"),
+)
+
+GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_CLAUSE_REFS = [
+    "OMB M-21-31 EL3",
+    "NIST SP 800-92 Sec 3.2 & AU-8/AU-9",
+    "OMB M-21-31 EL2/EL3 & NIST SP 800-92",
+    "OMB M-21-31",
+    "OMB M-21-31 Periodic Review",
+    "NIST SP 800-92 Periodic Review",
+]
+
+
+def ensure_govcon_omb_m2131_nist80092_logging_siem_audits_table() -> None:
+    """Create k_govcon_omb_m2131_nist80092_logging_siem_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_SCHEMA)
+    except Exception:
+        pass
+
+
+def _log3530_norm(v) -> str:
+    """Normalize spellings (EL3-Advanced-Full-Telemetry, Multi Cloud FedRAMP Log Lake, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _log3530_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _log3530_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _log3530_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, siem_program_name, logging_tier, "
+        "contract_value_usd, el3_retention_12m_active_18m_cold_enforced, "
+        "cryptographic_ntp_sync_and_tamper_evident_chain_active, centralized_siem_tls_ingestion_and_schema_norm_active, "
+        "automated_silent_feed_alerting_and_cisa_sharing_ready, unmonitored_critical_log_sources_count, "
+        "last_el3_telemetry_completeness_audit_date, last_siem_correlation_and_parsing_review_date, notes, updated_at "
+        "FROM k_govcon_omb_m2131_nist80092_logging_siem_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_omb_m2131_nist80092_logging_siem_audit(s, org_id, *, logging_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise logging and SIEM programs
+    across el3 advanced full telemetry, el2 intermediate central siem, el1 basic endpoint network,
+    classified airgapped siem enclave and multi cloud fedramp log lake tiers for OMB M-21-31
+    federal enterprise logging maturity and NIST SP 800-92 log management readiness
+    (public framework IDs and clause references only):
+    LG-01 12-month active hot storage and 18-month cold archival retention for required security telemetry enforced;
+    LG-02 authenticated NTP/NTS clock sync within 100 ms drift and immutable WORM or hash-chained log integrity active;
+    LG-03 encrypted RFC 5425 Syslog-TLS/mTLS ingestion and normalized ECS/OCSF event schemas across endpoint, IAM,
+    DNS and firewall sources active;
+    LG-04 automated telemetry-drop and silent-source alerting and CISA threat-hunting log-sharing readiness in place;
+    LG-05 no critical Tier-0 identity, firewall, DNS or production server assets missing SIEM ingestion;
+    LG-06 quarterly OMB M-21-31 EL0-EL3 logging completeness and retention audit and semi-annual NIST SP 800-92
+    SIEM parser, normalization and correlation-rule review.
+
+    Non-compliant: EL3 12-month active and 18-month cold retention missing, cryptographic NTP sync and
+    tamper-evident log chain missing, centralized SIEM TLS ingestion and schema normalization missing,
+    automated silent-feed alerting and CISA sharing readiness missing, or one or more unmonitored
+    critical log sources.
+    At risk: last quarterly EL3 telemetry completeness audit missing or more than 90 days old, last
+    semi-annual SIEM correlation and parsing review missing or more than 180 days old, or a logging
+    tier outside el3_advanced_full_telemetry/el2_intermediate_central_siem/el1_basic_endpoint_network/
+    classified_airgapped_siem_enclave/multi_cloud_fedramp_log_lake.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _log3530_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _log3530_norm(logging_tier)
+    if tier_filter not in GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_TIERS:
+        tier_filter = ""
+    status_filter = _log3530_norm(status)
+    if status_filter not in GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _log3530_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("siem_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _log3530_norm(r.get("logging_tier"))
+        retention = _log3530_flag(r.get("el3_retention_12m_active_18m_cold_enforced"), 1)
+        ntpchain = _log3530_flag(r.get("cryptographic_ntp_sync_and_tamper_evident_chain_active"), 1)
+        tlsnorm = _log3530_flag(r.get("centralized_siem_tls_ingestion_and_schema_norm_active"), 1)
+        silentfeed = _log3530_flag(r.get("automated_silent_feed_alerting_and_cisa_sharing_ready"), 1)
+        unmonitored = max(0, _ci_int(r.get("unmonitored_critical_log_sources_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        completeness_date = _lof_date(r.get("last_el3_telemetry_completeness_audit_date"))
+        completeness_age = (today - completeness_date).days if completeness_date is not None else None
+        completeness_stale = bool(completeness_date is None
+                           or completeness_age > GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_COMPLETENESS_AUDIT_MAX_AGE_DAYS)
+        review_date = _lof_date(r.get("last_siem_correlation_and_parsing_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_CORRELATION_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "el3_retention_12m_active_18m_cold_missing": bool(retention == 0),
+            "cryptographic_ntp_sync_and_tamper_evident_chain_missing": bool(ntpchain == 0),
+            "centralized_siem_tls_ingestion_and_schema_norm_missing": bool(tlsnorm == 0),
+            "automated_silent_feed_alerting_and_cisa_sharing_missing": bool(silentfeed == 0),
+            "unmonitored_critical_log_sources_present": bool(unmonitored > 0),
+            "stale_el3_telemetry_completeness_audit": completeness_stale,
+            "stale_siem_correlation_and_parsing_review": review_stale,
+            "invalid_logging_tier": bool(tier not in GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_TIERS),
+        }
+        nc_keys = (
+            "el3_retention_12m_active_18m_cold_missing", "cryptographic_ntp_sync_and_tamper_evident_chain_missing",
+            "centralized_siem_tls_ingestion_and_schema_norm_missing", "automated_silent_feed_alerting_and_cisa_sharing_missing",
+            "unmonitored_critical_log_sources_present",
+        )
+        ar_keys = ("stale_el3_telemetry_completeness_audit", "stale_siem_correlation_and_parsing_review", "invalid_logging_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "LG-01": "fail" if flags["el3_retention_12m_active_18m_cold_missing"] else "pass",
+            "LG-02": "fail" if flags["cryptographic_ntp_sync_and_tamper_evident_chain_missing"] else "pass",
+            "LG-03": "fail" if flags["centralized_siem_tls_ingestion_and_schema_norm_missing"] else "pass",
+            "LG-04": "fail" if flags["automated_silent_feed_alerting_and_cisa_sharing_missing"] else "pass",
+            "LG-05": "fail" if flags["unmonitored_critical_log_sources_present"] else "pass",
+            "LG-06": ("at_risk" if (flags["stale_el3_telemetry_completeness_audit"]
+                                     or flags["stale_siem_correlation_and_parsing_review"]
+                                     or flags["invalid_logging_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "siem_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["el3_retention_12m_active_18m_cold_missing"]:
+            add_finding("el3_retention_12m_active_18m_cold_missing", "high", "LG-01",
+                        f"{label}: 12-month active hot storage and 18-month cold archival retention for required security telemetry are not enforced",
+                        "OMB M-21-31 EL3",
+                        "Enforce 12-month active hot storage and 18-month cold archival retention for required security telemetry")
+        if flags["cryptographic_ntp_sync_and_tamper_evident_chain_missing"]:
+            add_finding("cryptographic_ntp_sync_and_tamper_evident_chain_missing", "high", "LG-02",
+                        f"{label}: authenticated NTP/NTS clock sync within 100 ms drift and immutable WORM or hash-chained log integrity are not active",
+                        "NIST SP 800-92 Sec 3.2 & AU-8/AU-9",
+                        "Enable authenticated NTP/NTS clock sync within 100 ms drift and store logs on immutable WORM or hash-chained media")
+        if flags["centralized_siem_tls_ingestion_and_schema_norm_missing"]:
+            add_finding("centralized_siem_tls_ingestion_and_schema_norm_missing", "high", "LG-03",
+                        f"{label}: encrypted RFC 5425 Syslog-TLS/mTLS ingestion and normalized ECS/OCSF event schemas across endpoint, IAM, DNS and firewall sources are not active",
+                        "OMB M-21-31 EL2/EL3 & NIST SP 800-92",
+                        "Enable encrypted RFC 5425 Syslog-TLS/mTLS ingestion and normalize endpoint, IAM, DNS and firewall events to ECS/OCSF schemas")
+        if flags["automated_silent_feed_alerting_and_cisa_sharing_missing"]:
+            add_finding("automated_silent_feed_alerting_and_cisa_sharing_missing", "high", "LG-04",
+                        f"{label}: automated telemetry-drop and silent-source alerting and CISA threat-hunting log-sharing readiness are not in place",
+                        "OMB M-21-31",
+                        "Enable automated telemetry-drop and silent-source alerting and prepare log sharing for CISA threat hunting")
+        if flags["unmonitored_critical_log_sources_present"]:
+            add_finding("unmonitored_critical_log_sources_present", "high", "LG-05",
+                        f"{label}: {unmonitored} critical Tier-0 identity, firewall, DNS or production server asset(s) missing SIEM ingestion",
+                        "OMB M-21-31 EL3",
+                        "Onboard every critical Tier-0 identity, firewall, DNS and production server asset to SIEM ingestion")
+        if flags["stale_el3_telemetry_completeness_audit"]:
+            detail = "has no recorded date" if completeness_age is None else f"was {completeness_age} days ago"
+            add_finding("stale_el3_telemetry_completeness_audit", "medium", "LG-06",
+                        f"{label}: last quarterly OMB M-21-31 EL0-EL3 logging completeness and retention audit {detail} (limit 90 days)",
+                        "OMB M-21-31 Periodic Review",
+                        "Run and record an OMB M-21-31 EL0-EL3 logging completeness and retention audit at least every 90 days")
+        if flags["stale_siem_correlation_and_parsing_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("stale_siem_correlation_and_parsing_review", "medium", "LG-06",
+                        f"{label}: last semi-annual NIST SP 800-92 SIEM parser, normalization and correlation-rule review {detail} (limit 180 days)",
+                        "NIST SP 800-92 Periodic Review",
+                        "Complete and record the NIST SP 800-92 SIEM parser, normalization and correlation-rule review at least every 180 days")
+        if flags["invalid_logging_tier"]:
+            add_finding("invalid_logging_tier", "medium", "LG-06",
+                        f"{label}: logging tier is missing or not a recognized enterprise logging tier",
+                        "OMB M-21-31 Periodic Review",
+                        "Set the logging tier to el3_advanced_full_telemetry, el2_intermediate_central_siem, "
+                        "el1_basic_endpoint_network, classified_airgapped_siem_enclave or multi_cloud_fedramp_log_lake")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "siem_program_name": name,
+            "logging_tier": tier,
+            "contract_value_usd": value,
+            "el3_retention_12m_active_18m_cold_enforced": retention,
+            "cryptographic_ntp_sync_and_tamper_evident_chain_active": ntpchain,
+            "centralized_siem_tls_ingestion_and_schema_norm_active": tlsnorm,
+            "automated_silent_feed_alerting_and_cisa_sharing_ready": silentfeed,
+            "unmonitored_critical_log_sources_count": unmonitored,
+            "last_el3_telemetry_completeness_audit_date": r.get("last_el3_telemetry_completeness_audit_date"),
+            "el3_telemetry_completeness_audit_age_days": completeness_age,
+            "last_siem_correlation_and_parsing_review_date": r.get("last_siem_correlation_and_parsing_review_date"),
+            "siem_correlation_and_parsing_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["logging_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"logging_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_OMB_M2131_NIST80092_LOGGING_SIEM_CLAUSE_REFS),
+    }
+
+
+def render_govcon_omb_m2131_nist80092_logging_siem_markdown(report: dict) -> str:
+    """Render the OMB M-21-31 and NIST SP 800-92 federal enterprise logging, SIEM retention and EL3 event telemetry maturity audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# OMB M-21-31 & NIST SP 800-92 Federal Enterprise Logging, SIEM Retention & EL3 Event Telemetry Maturity Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | SIEM program | Logging tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('siem_program_name')} | {x.get('logging_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-omb-m2131-nist80092-logging-siem-audit")
+def api_contracts_govcon_omb_m2131_nist80092_logging_siem_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_omb_m2131_nist80092_logging_siem_audit(
+        None, org_id, logging_tier=p.get("logging_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_omb_m2131_nist80092_logging_siem_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-omb-m2131-nist80092-logging-siem-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v35.40 GovCon / Enterprise NIST SP 800-82 Rev 3 and CISA ICS/OT Purdue-model critical-infrastructure control-system segmentation auditor ----------------
+GOVCON_NIST80082_CISA_ICS_OT_PURDUE_TABLE = "k_govcon_nist80082_cisa_ics_ot_purdue_audits"
+
+
+GOVCON_NIST80082_CISA_ICS_OT_PURDUE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80082_cisa_ics_ot_purdue_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    ot_facility_name TEXT,
+    purdue_environment_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    purdue_it_ot_dmz_and_unidirectional_gateway_enforced INTEGER DEFAULT 1,
+    ot_remote_access_jump_host_mfa_and_session_rec_active INTEGER DEFAULT 1,
+    passive_ot_asset_inventory_and_protocol_allowlist_active INTEGER DEFAULT 1,
+    safety_instrumented_system_sis_isolation_verified INTEGER DEFAULT 1,
+    internet_exposed_hmi_or_unsegmented_plc_count INTEGER NOT NULL DEFAULT 0,
+    last_purdue_segmentation_and_firewall_audit_date TEXT,
+    last_ot_incident_failover_and_manual_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80082_cisa_ics_ot_purdue_audits_org_key
+    ON k_govcon_nist80082_cisa_ics_ot_purdue_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80082_CISA_ICS_OT_PURDUE_TIERS = (
+    "water_wastewater_scada_plant", "substation_grid_dcs_enclave", "defense_manufacturing_plc_floor",
+    "building_automation_bms_campus", "pipeline_compressor_rtu_field",
+)
+
+
+GOVCON_NIST80082_CISA_ICS_OT_PURDUE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80082_CISA_ICS_OT_PURDUE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80082_CISA_ICS_OT_PURDUE_SEGMENTATION_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80082_CISA_ICS_OT_PURDUE_MANUAL_DRILL_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST80082_CISA_ICS_OT_PURDUE_CONTROLS = (
+    ("OT-01", "Purdue Level 3.5 IT/OT DMZ, Data Diode or Unidirectional Gateway & Zero Direct IT-to-Level-1/2 PLC Routing Enforced",
+     "NIST SP 800-82 Rev 3 Sec 5.2"),
+    ("OT-02", "Vendor & Plant Engineer Remote Access Gated Through Hardened IDMZ Jump Host with Phishing-Resistant MFA & Recorded Sessions Active",
+     "CISA ICS/OT Guidance"),
+    ("OT-03", "Passive Modbus/DNP3/OPC-UA/BACnet Deep-Packet OT Asset Inventory & Protocol Allowlisting Active",
+     "NIST SP 800-82 Rev 3 Sec 6.2"),
+    ("OT-04", "Physical/Logical Isolation of Safety Instrumented Systems (SIS) & Removable-Media USB Kiosk Scanning Verified",
+     "NIST SP 800-82 Rev 3"),
+    ("OT-05", "No HMIs, Engineering Workstations or PLCs Directly Reachable from Enterprise IT or the Internet",
+     "CISA ICS/OT Guidance"),
+    ("OT-06", "Quarterly IDMZ Firewall Rule & Purdue Zone-Conduit Segmentation Audit & Semi-Annual OT Safe-State Manual-Control & Islanding Drill",
+     "NIST SP 800-82 Rev 3 Periodic Review"),
+)
+
+GOVCON_NIST80082_CISA_ICS_OT_PURDUE_CLAUSE_REFS = [
+    "NIST SP 800-82 Rev 3 Sec 5.2",
+    "CISA ICS/OT Guidance",
+    "NIST SP 800-82 Rev 3 Sec 6.2",
+    "NIST SP 800-82 Rev 3",
+    "NIST SP 800-82 Rev 3 Periodic Review",
+    "CISA ICS/OT Periodic Review",
+]
+
+
+def ensure_govcon_nist80082_cisa_ics_ot_purdue_audits_table() -> None:
+    """Create k_govcon_nist80082_cisa_ics_ot_purdue_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80082_CISA_ICS_OT_PURDUE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ics3540_norm(v) -> str:
+    """Normalize spellings (Water-Wastewater-SCADA-Plant, Building Automation BMS Campus, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ics3540_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ics3540_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _ics3540_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, ot_facility_name, purdue_environment_tier, "
+        "contract_value_usd, purdue_it_ot_dmz_and_unidirectional_gateway_enforced, "
+        "ot_remote_access_jump_host_mfa_and_session_rec_active, passive_ot_asset_inventory_and_protocol_allowlist_active, "
+        "safety_instrumented_system_sis_isolation_verified, internet_exposed_hmi_or_unsegmented_plc_count, "
+        "last_purdue_segmentation_and_firewall_audit_date, last_ot_incident_failover_and_manual_drill_date, notes, updated_at "
+        "FROM k_govcon_nist80082_cisa_ics_ot_purdue_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80082_cisa_ics_ot_purdue_audit(s, org_id, *, purdue_environment_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise ICS/OT control-system facilities
+    across water wastewater scada plant, substation grid dcs enclave, defense manufacturing plc floor,
+    building automation bms campus and pipeline compressor rtu field tiers for NIST SP 800-82 Rev 3
+    and CISA ICS/OT Purdue-model critical-infrastructure segmentation readiness
+    (public framework IDs and clause references only):
+    OT-01 Purdue Level 3.5 IT/OT DMZ, data diode or unidirectional gateway and zero direct IT-to-Level-1/2 PLC routing enforced;
+    OT-02 vendor and plant engineer remote access gated through a hardened IDMZ jump host with phishing-resistant MFA
+    and recorded sessions active;
+    OT-03 passive Modbus/DNP3/OPC-UA/BACnet deep-packet OT asset inventory and protocol allowlisting active;
+    OT-04 physical/logical isolation of Safety Instrumented Systems (SIS) and removable-media USB kiosk scanning verified;
+    OT-05 no HMIs, engineering workstations or PLCs directly reachable from enterprise IT or the internet;
+    OT-06 quarterly IDMZ firewall rule and Purdue zone-conduit segmentation audit and semi-annual OT safe-state
+    manual-control and islanding drill.
+
+    Non-compliant: Purdue IT/OT DMZ and unidirectional gateway missing, OT remote access jump host MFA and
+    session recording missing, passive OT asset inventory and protocol allowlisting missing, SIS isolation
+    not verified, or one or more internet-exposed HMIs or unsegmented PLCs.
+    At risk: last quarterly Purdue segmentation and firewall audit missing or more than 90 days old, last
+    semi-annual OT incident failover and manual drill missing or more than 180 days old, or a Purdue
+    environment tier outside water_wastewater_scada_plant/substation_grid_dcs_enclave/defense_manufacturing_plc_floor/
+    building_automation_bms_campus/pipeline_compressor_rtu_field.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _ics3540_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ics3540_norm(purdue_environment_tier)
+    if tier_filter not in GOVCON_NIST80082_CISA_ICS_OT_PURDUE_TIERS:
+        tier_filter = ""
+    status_filter = _ics3540_norm(status)
+    if status_filter not in GOVCON_NIST80082_CISA_ICS_OT_PURDUE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _ics3540_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("ot_facility_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ics3540_norm(r.get("purdue_environment_tier"))
+        dmz = _ics3540_flag(r.get("purdue_it_ot_dmz_and_unidirectional_gateway_enforced"), 1)
+        jumphost = _ics3540_flag(r.get("ot_remote_access_jump_host_mfa_and_session_rec_active"), 1)
+        passive = _ics3540_flag(r.get("passive_ot_asset_inventory_and_protocol_allowlist_active"), 1)
+        sis = _ics3540_flag(r.get("safety_instrumented_system_sis_isolation_verified"), 1)
+        exposed = max(0, _ci_int(r.get("internet_exposed_hmi_or_unsegmented_plc_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        seg_date = _lof_date(r.get("last_purdue_segmentation_and_firewall_audit_date"))
+        seg_age = (today - seg_date).days if seg_date is not None else None
+        seg_stale = bool(seg_date is None
+                         or seg_age > GOVCON_NIST80082_CISA_ICS_OT_PURDUE_SEGMENTATION_AUDIT_MAX_AGE_DAYS)
+        drill_date = _lof_date(r.get("last_ot_incident_failover_and_manual_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_NIST80082_CISA_ICS_OT_PURDUE_MANUAL_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "purdue_it_ot_dmz_and_unidirectional_gateway_missing": bool(dmz == 0),
+            "ot_remote_access_jump_host_mfa_and_session_rec_missing": bool(jumphost == 0),
+            "passive_ot_asset_inventory_and_protocol_allowlist_missing": bool(passive == 0),
+            "safety_instrumented_system_sis_isolation_missing": bool(sis == 0),
+            "internet_exposed_hmi_or_unsegmented_plc_present": bool(exposed > 0),
+            "stale_purdue_segmentation_and_firewall_audit": seg_stale,
+            "stale_ot_incident_failover_and_manual_drill": drill_stale,
+            "invalid_purdue_environment_tier": bool(tier not in GOVCON_NIST80082_CISA_ICS_OT_PURDUE_TIERS),
+        }
+        nc_keys = (
+            "purdue_it_ot_dmz_and_unidirectional_gateway_missing", "ot_remote_access_jump_host_mfa_and_session_rec_missing",
+            "passive_ot_asset_inventory_and_protocol_allowlist_missing", "safety_instrumented_system_sis_isolation_missing",
+            "internet_exposed_hmi_or_unsegmented_plc_present",
+        )
+        ar_keys = ("stale_purdue_segmentation_and_firewall_audit", "stale_ot_incident_failover_and_manual_drill",
+                   "invalid_purdue_environment_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "OT-01": "fail" if flags["purdue_it_ot_dmz_and_unidirectional_gateway_missing"] else "pass",
+            "OT-02": "fail" if flags["ot_remote_access_jump_host_mfa_and_session_rec_missing"] else "pass",
+            "OT-03": "fail" if flags["passive_ot_asset_inventory_and_protocol_allowlist_missing"] else "pass",
+            "OT-04": "fail" if flags["safety_instrumented_system_sis_isolation_missing"] else "pass",
+            "OT-05": "fail" if flags["internet_exposed_hmi_or_unsegmented_plc_present"] else "pass",
+            "OT-06": ("at_risk" if (flags["stale_purdue_segmentation_and_firewall_audit"]
+                                     or flags["stale_ot_incident_failover_and_manual_drill"]
+                                     or flags["invalid_purdue_environment_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "ot_facility_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["purdue_it_ot_dmz_and_unidirectional_gateway_missing"]:
+            add_finding("purdue_it_ot_dmz_and_unidirectional_gateway_missing", "high", "OT-01",
+                        f"{label}: Purdue Level 3.5 IT/OT DMZ, data diode or unidirectional gateway and zero direct IT-to-Level-1/2 PLC routing are not enforced",
+                        "NIST SP 800-82 Rev 3 Sec 5.2",
+                        "Enforce a Purdue Level 3.5 IT/OT DMZ with a data diode or unidirectional gateway and remove direct IT-to-Level-1/2 PLC routing")
+        if flags["ot_remote_access_jump_host_mfa_and_session_rec_missing"]:
+            add_finding("ot_remote_access_jump_host_mfa_and_session_rec_missing", "high", "OT-02",
+                        f"{label}: vendor and plant engineer remote access is not gated through a hardened IDMZ jump host with phishing-resistant MFA and recorded sessions",
+                        "CISA ICS/OT Guidance",
+                        "Gate vendor and plant engineer remote access through a hardened IDMZ jump host with phishing-resistant MFA and recorded sessions")
+        if flags["passive_ot_asset_inventory_and_protocol_allowlist_missing"]:
+            add_finding("passive_ot_asset_inventory_and_protocol_allowlist_missing", "high", "OT-03",
+                        f"{label}: passive Modbus/DNP3/OPC-UA/BACnet deep-packet OT asset inventory and protocol allowlisting are not active",
+                        "NIST SP 800-82 Rev 3 Sec 6.2",
+                        "Enable passive Modbus/DNP3/OPC-UA/BACnet deep-packet OT asset inventory and protocol allowlisting")
+        if flags["safety_instrumented_system_sis_isolation_missing"]:
+            add_finding("safety_instrumented_system_sis_isolation_missing", "high", "OT-04",
+                        f"{label}: physical/logical isolation of Safety Instrumented Systems (SIS) and removable-media USB kiosk scanning are not verified",
+                        "NIST SP 800-82 Rev 3",
+                        "Isolate Safety Instrumented Systems (SIS) physically or logically and scan removable media at a USB kiosk")
+        if flags["internet_exposed_hmi_or_unsegmented_plc_present"]:
+            add_finding("internet_exposed_hmi_or_unsegmented_plc_present", "high", "OT-05",
+                        f"{label}: {exposed} HMI(s), engineering workstation(s) or PLC(s) directly reachable from enterprise IT or the internet",
+                        "CISA ICS/OT Guidance",
+                        "Remove direct enterprise IT and internet reachability for every HMI, engineering workstation and PLC")
+        if flags["stale_purdue_segmentation_and_firewall_audit"]:
+            detail = "has no recorded date" if seg_age is None else f"was {seg_age} days ago"
+            add_finding("stale_purdue_segmentation_and_firewall_audit", "medium", "OT-06",
+                        f"{label}: last quarterly IDMZ firewall rule and Purdue zone-conduit segmentation audit {detail} (limit 90 days)",
+                        "NIST SP 800-82 Rev 3 Periodic Review",
+                        "Run and record an IDMZ firewall rule and Purdue zone-conduit segmentation audit at least every 90 days")
+        if flags["stale_ot_incident_failover_and_manual_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_ot_incident_failover_and_manual_drill", "medium", "OT-06",
+                        f"{label}: last semi-annual OT safe-state manual-control and islanding drill {detail} (limit 180 days)",
+                        "CISA ICS/OT Periodic Review",
+                        "Complete and record the OT safe-state manual-control and islanding drill at least every 180 days")
+        if flags["invalid_purdue_environment_tier"]:
+            add_finding("invalid_purdue_environment_tier", "medium", "OT-06",
+                        f"{label}: Purdue environment tier is missing or not a recognized ICS/OT environment tier",
+                        "NIST SP 800-82 Rev 3 Periodic Review",
+                        "Set the Purdue environment tier to water_wastewater_scada_plant, substation_grid_dcs_enclave, "
+                        "defense_manufacturing_plc_floor, building_automation_bms_campus or pipeline_compressor_rtu_field")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "ot_facility_name": name,
+            "purdue_environment_tier": tier,
+            "contract_value_usd": value,
+            "purdue_it_ot_dmz_and_unidirectional_gateway_enforced": dmz,
+            "ot_remote_access_jump_host_mfa_and_session_rec_active": jumphost,
+            "passive_ot_asset_inventory_and_protocol_allowlist_active": passive,
+            "safety_instrumented_system_sis_isolation_verified": sis,
+            "internet_exposed_hmi_or_unsegmented_plc_count": exposed,
+            "last_purdue_segmentation_and_firewall_audit_date": r.get("last_purdue_segmentation_and_firewall_audit_date"),
+            "purdue_segmentation_and_firewall_audit_age_days": seg_age,
+            "last_ot_incident_failover_and_manual_drill_date": r.get("last_ot_incident_failover_and_manual_drill_date"),
+            "ot_incident_failover_and_manual_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["purdue_environment_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80082_CISA_ICS_OT_PURDUE_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80082_CISA_ICS_OT_PURDUE_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"purdue_environment_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80082_CISA_ICS_OT_PURDUE_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80082_cisa_ics_ot_purdue_markdown(report: dict) -> str:
+    """Render the NIST SP 800-82 Rev 3 and CISA ICS/OT Purdue-model critical-infrastructure control-system segmentation audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-82 Rev 3 & CISA ICS/OT Purdue-Model Critical-Infrastructure Control-System Segmentation Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | OT facility | Purdue environment tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('ot_facility_name')} | {x.get('purdue_environment_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80082-cisa-ics-ot-purdue-audit")
+def api_contracts_govcon_nist80082_cisa_ics_ot_purdue_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80082_cisa_ics_ot_purdue_audit(
+        None, org_id, purdue_environment_tier=p.get("purdue_environment_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80082_cisa_ics_ot_purdue_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80082-cisa-ics-ot-purdue-audit.md"'},
         )
     return JSONResponse(report)
