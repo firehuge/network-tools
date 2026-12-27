@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 30.0.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Ed25519-signed landmark release:**
+  - Published this landmark as a signed public beta prerelease, with checksums and a CycloneDX software bill of materials signed with Ed25519.
+- **Certification Pack v40:**
+  - Rolled the EU GDPR (Regulation 2016/679) and US CCPA/CPRA privacy, SOC 2 Type II (AICPA Trust Services Criteria) and ISO/IEC 27001:2022 ISMS, and StateRAMP (GovRAMP) and Texas TX-RAMP state/local government cloud auditors into Certification Pack v40, and refreshed the backlog and buyer overview docs.
+- **GovCon healthcare and national-security cloud compliance:**
+  - Added the HITRUST CSF v11 and 42 CFR Part 2 healthcare and payer assurance auditor.
+  - Added the DoD IL4/IL5/IL6 (Cloud Computing SRG) and CNSSI 1253 national-security cloud impact-level auditor.
+  - Registered both new compliance audit tables in the combined landmark GovCon rollup.
+- **Server patch currency:**
+  - Added a live, keyless Microsoft MSRC CVRF v3.0 audit that flags Windows Server hosts behind the current Patch Tuesday cycle.
+- **Firewall auditors:**
+  - Added FWV180A-FWV180D: live RIPE Stat prefix BGP versus WHOIS/IRR routing consistency, RustDesk / MeshCentral / TacticalRMM / Apache Guacamole remote monitoring and management, Gitea / Forgejo / Woodpecker CI / Drone CI self-hosted Git and runner, and Nextcloud / ownCloud OCIS / Seafile / Syncthing file-sync firewall auditors.
+
 ## 29.9.0-beta.1 (2026-12-27)
 
 ### Highlights

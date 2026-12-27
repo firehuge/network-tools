@@ -689,6 +689,8 @@ def migrate():
         ensure_govcon_gdpr_ccpa_cpra_privacy_audits_table()
         ensure_govcon_soc2_iso27001_isms_audits_table()
         ensure_govcon_stateramp_txramp_sled_audits_table()
+        ensure_govcon_hitrust_csf_part2_health_audits_table()
+        ensure_govcon_dod_srg_il4_il6_cnssi1253_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -65797,3 +65799,830 @@ def api_contracts_govcon_stateramp_txramp_sled_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_stateramp_txramp_sled_audit(
         org_id=org_id, sled_tier=p.get("sled_tier") or "", status=p.get("status") or ""))
+
+
+# ---------------- v30.90 GovCon HITRUST CSF v11 and 42 CFR Part 2 healthcare/payer assurance and substance-use confidentiality auditor ----------------
+GOVCON_HITRUST_CSF_PART2_HEALTH_TABLE = "k_govcon_hitrust_csf_part2_health_audits"
+
+
+GOVCON_HITRUST_CSF_PART2_HEALTH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_hitrust_csf_part2_health_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    hitrust_tier TEXT NOT NULL,
+    health_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    hitrust_certification_current INTEGER DEFAULT 1,
+    external_assessor_validated INTEGER DEFAULT 1,
+    sud_consent_tracking_active INTEGER DEFAULT 1,
+    redisclosure_notice_tagging_active INTEGER DEFAULT 1,
+    ephi_part2_segmentation_enforced INTEGER DEFAULT 1,
+    role_based_access_enforced INTEGER DEFAULT 1,
+    fips_140_3_crypto_validated INTEGER DEFAULT 1,
+    capa_remediation_tracking_active INTEGER DEFAULT 1,
+    baa_flowdown_current INTEGER DEFAULT 1,
+    qsoa_flowdown_current INTEGER DEFAULT 1,
+    disclosure_accounting_log_active INTEGER DEFAULT 1,
+    breach_notification_ready INTEGER DEFAULT 1,
+    open_capa_items INTEGER NOT NULL DEFAULT 0,
+    untagged_part2_records INTEGER NOT NULL DEFAULT 0,
+    last_interim_review_date TEXT,
+    last_consent_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_hitrust_csf_part2_health_audits_org_key
+    ON k_govcon_hitrust_csf_part2_health_audits (org_id, program_code);
+"""
+
+
+GOVCON_HITRUST_CSF_PART2_HEALTH_TIERS = (
+    "hitrust_e1", "hitrust_i1", "hitrust_r2", "hitrust_r2_part2", "part2_only",
+)
+
+
+GOVCON_HITRUST_CSF_PART2_HEALTH_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_HITRUST_CSF_PART2_HEALTH_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_HITRUST_CSF_PART2_HEALTH_REVIEW_MAX_AGE_DAYS = 365
+
+
+GOVCON_HITRUST_CSF_PART2_HEALTH_CONSENT_MAX_AGE_DAYS = 365
+
+
+GOVCON_HITRUST_CSF_PART2_HEALTH_CONTROLS = (
+    ("HTR-01", "HITRUST CSF v11 Certification Currency (e1/i1/r2) & Accredited External Assessor Validation", "HITRUST CSF v11 e1/i1/r2"),
+    ("HTR-02", "42 CFR Part 2 Substance-Use Disorder (SUD) Patient Consent Tracking & Prohibition-of-Redisclosure Notice Tagging", "42 CFR Part 2 section 2.31/2.32"),
+    ("HTR-03", "ePHI & Part 2 Record Logical Segmentation, Role-Based Access & FIPS 140-3 Encryption in Transit/Rest", "HIPAA 45 CFR Part 164 section 164.312"),
+    ("HTR-04", "Corrective Action Plan (CAPA) Remediation Tracking & Zero Overdue Major Gaps", "HITRUST CSF v11 r2"),
+    ("HTR-05", "Downstream Business Associate Agreement (BAA) & Qualified Service Organization Agreement (QSOA) Flowdown Currency", "42 CFR Part 2 section 2.11/2.12"),
+    ("HTR-06", "Accounting of Disclosures Audit Log & 60-Day Breach Notification Readiness", "45 CFR section 164.404 / 42 CFR section 2.16"),
+)
+
+
+GOVCON_HITRUST_CSF_PART2_HEALTH_CLAUSE_REFS = [
+    "HITRUST CSF v11 e1/i1/r2", "HITRUST CSF v11 e1", "HITRUST CSF v11 i1", "HITRUST CSF v11 r2",
+    "42 CFR Part 2 section 2.11-2.53", "42 CFR Part 2 section 2.11/2.12", "42 CFR Part 2 section 2.16",
+    "42 CFR Part 2 section 2.31/2.32", "42 CFR Part 2 section 2.32",
+    "HIPAA 45 CFR Part 164", "HIPAA 45 CFR Part 164 section 164.312", "45 CFR section 164.404",
+    "45 CFR section 164.404 / 42 CFR section 2.16", "45 CFR section 164.528",
+    "NIST SP 800-53 Rev. 5", "NIST SP 800-53 Rev. 5 AC-3/SC-28", "NIST SP 800-53 Rev. 5 SC-13",
+    "NIST SP 800-53 Rev. 5 CA-5", "NIST SP 800-53 Rev. 5 SA-9", "NIST SP 800-53 Rev. 5 IR-6",
+]
+
+
+def ensure_govcon_hitrust_csf_part2_health_audits_table() -> None:
+    """Create k_govcon_hitrust_csf_part2_health_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_HITRUST_CSF_PART2_HEALTH_SCHEMA)
+    except Exception:
+        pass
+
+
+def _htr_norm(v) -> str:
+    """Normalize spellings (HITRUST R2, hitrust-r2-part2, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _htr_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_hitrust_csf_part2_health_audit(org_id=None, hitrust_tier: str = "", status: str = "") -> dict:
+    """Audit healthcare, payer and GovCon health programs against HITRUST CSF v11 and 42 CFR Part 2
+    substance-use disorder confidentiality expectations (public framework and clause IDs only):
+    HTR-01 HITRUST CSF v11 certification currency (e1/i1/r2) and accredited external assessor
+    validation; HTR-02 42 CFR Part 2 SUD patient consent tracking and prohibition-of-redisclosure
+    notice tagging (zero untagged Part 2 records); HTR-03 ePHI and Part 2 record logical segmentation,
+    role-based access and FIPS 140-3 encryption in transit and at rest; HTR-04 corrective action plan
+    (CAPA) remediation tracking and zero open CAPA items; HTR-05 downstream business associate
+    agreement (BAA) and qualified service organization agreement (QSOA) flowdown currency; HTR-06
+    accounting of disclosures audit log and 60-day breach notification readiness (45 CFR section
+    164.404 / 42 CFR section 2.16).
+
+    Non-compliant: any HTR-01..HTR-06 control flag failing, open CAPA items, or untagged Part 2 records.
+    At risk: last interim review or last consent audit missing or more than 365 days old, or a HITRUST
+    tier outside hitrust_e1/hitrust_i1/hitrust_r2/hitrust_r2_part2/part2_only.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _htr_norm(hitrust_tier)
+    if tier_filter not in GOVCON_HITRUST_CSF_PART2_HEALTH_TIERS:
+        tier_filter = ""
+    status_filter = _htr_norm(status)
+    if status_filter not in GOVCON_HITRUST_CSF_PART2_HEALTH_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, hitrust_tier, "
+            "health_lead, contract_value_usd, hitrust_certification_current, external_assessor_validated, "
+            "sud_consent_tracking_active, redisclosure_notice_tagging_active, ephi_part2_segmentation_enforced, "
+            "role_based_access_enforced, fips_140_3_crypto_validated, capa_remediation_tracking_active, "
+            "baa_flowdown_current, qsoa_flowdown_current, disclosure_accounting_log_active, "
+            "breach_notification_ready, open_capa_items, untagged_part2_records, "
+            "last_interim_review_date, last_consent_audit_date, notes, updated_at "
+            "FROM k_govcon_hitrust_csf_part2_health_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _htr_norm(r.get("hitrust_tier"))
+        cert = _htr_flag(r.get("hitrust_certification_current"), 1)
+        assessor = _htr_flag(r.get("external_assessor_validated"), 1)
+        consent = _htr_flag(r.get("sud_consent_tracking_active"), 1)
+        tagging = _htr_flag(r.get("redisclosure_notice_tagging_active"), 1)
+        segmentation = _htr_flag(r.get("ephi_part2_segmentation_enforced"), 1)
+        rbac = _htr_flag(r.get("role_based_access_enforced"), 1)
+        fips = _htr_flag(r.get("fips_140_3_crypto_validated"), 1)
+        capa_tracking = _htr_flag(r.get("capa_remediation_tracking_active"), 1)
+        baa = _htr_flag(r.get("baa_flowdown_current"), 1)
+        qsoa = _htr_flag(r.get("qsoa_flowdown_current"), 1)
+        accounting = _htr_flag(r.get("disclosure_accounting_log_active"), 1)
+        breach = _htr_flag(r.get("breach_notification_ready"), 1)
+        open_capa = max(0, _ci_int(r.get("open_capa_items"), 0))
+        untagged = max(0, _ci_int(r.get("untagged_part2_records"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review = _lof_date(r.get("last_interim_review_date"))
+        review_age = (today - review).days if review is not None else None
+        review_stale = bool(review is None or review_age > GOVCON_HITRUST_CSF_PART2_HEALTH_REVIEW_MAX_AGE_DAYS)
+        consent_audit = _lof_date(r.get("last_consent_audit_date"))
+        consent_age = (today - consent_audit).days if consent_audit is not None else None
+        consent_stale = bool(consent_audit is None
+                             or consent_age > GOVCON_HITRUST_CSF_PART2_HEALTH_CONSENT_MAX_AGE_DAYS)
+
+        flags = {
+            "hitrust_certification_not_current": bool(cert == 0),
+            "external_assessor_not_validated": bool(assessor == 0),
+            "sud_consent_tracking_inactive": bool(consent == 0),
+            "redisclosure_notice_tagging_inactive": bool(tagging == 0),
+            "untagged_part2_records_present": bool(untagged > 0),
+            "ephi_part2_segmentation_missing": bool(segmentation == 0),
+            "role_based_access_missing": bool(rbac == 0),
+            "fips_140_3_crypto_not_validated": bool(fips == 0),
+            "capa_remediation_tracking_inactive": bool(capa_tracking == 0),
+            "open_capa_items_present": bool(open_capa > 0),
+            "baa_flowdown_not_current": bool(baa == 0),
+            "qsoa_flowdown_not_current": bool(qsoa == 0),
+            "disclosure_accounting_log_inactive": bool(accounting == 0),
+            "breach_notification_not_ready": bool(breach == 0),
+            "stale_interim_review": review_stale,
+            "stale_consent_audit": consent_stale,
+            "invalid_hitrust_tier": bool(tier not in GOVCON_HITRUST_CSF_PART2_HEALTH_TIERS),
+        }
+        nc_keys = (
+            "hitrust_certification_not_current", "external_assessor_not_validated",
+            "sud_consent_tracking_inactive", "redisclosure_notice_tagging_inactive",
+            "untagged_part2_records_present",
+            "ephi_part2_segmentation_missing", "role_based_access_missing", "fips_140_3_crypto_not_validated",
+            "capa_remediation_tracking_inactive", "open_capa_items_present",
+            "baa_flowdown_not_current", "qsoa_flowdown_not_current",
+            "disclosure_accounting_log_inactive", "breach_notification_not_ready",
+        )
+        ar_keys = ("stale_interim_review", "stale_consent_audit", "invalid_hitrust_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "HTR-01": ("fail" if any(flags[k] for k in nc_keys[0:2])
+                       else "at_risk" if (flags["invalid_hitrust_tier"] or flags["stale_interim_review"])
+                       else "pass"),
+            "HTR-02": ("fail" if any(flags[k] for k in nc_keys[2:5])
+                       else "at_risk" if flags["stale_consent_audit"] else "pass"),
+            "HTR-03": "fail" if any(flags[k] for k in nc_keys[5:8]) else "pass",
+            "HTR-04": "fail" if any(flags[k] for k in nc_keys[8:10]) else "pass",
+            "HTR-05": "fail" if any(flags[k] for k in nc_keys[10:12]) else "pass",
+            "HTR-06": "fail" if any(flags[k] for k in nc_keys[12:14]) else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["hitrust_certification_not_current"]:
+            add_finding("hitrust_certification_not_current", "high", "HTR-01",
+                        f"{label}: HITRUST CSF v11 certification (e1/i1/r2) is not current",
+                        "HITRUST CSF v11 e1/i1/r2",
+                        "Renew the HITRUST CSF v11 certification (e1/i1/r2) before it lapses")
+        if flags["external_assessor_not_validated"]:
+            add_finding("external_assessor_not_validated", "high", "HTR-01",
+                        f"{label}: HITRUST CSF v11 assessment has not been validated by an accredited external assessor",
+                        "HITRUST CSF v11 r2",
+                        "Engage an accredited external assessor to validate the HITRUST CSF v11 assessment")
+        if flags["sud_consent_tracking_inactive"]:
+            add_finding("sud_consent_tracking_inactive", "high", "HTR-02",
+                        f"{label}: 42 CFR Part 2 SUD patient consent tracking is not active",
+                        "42 CFR Part 2 section 2.31/2.32",
+                        "Activate tracking of 42 CFR Part 2 SUD patient consents, expirations and revocations")
+        if flags["redisclosure_notice_tagging_inactive"]:
+            add_finding("redisclosure_notice_tagging_inactive", "high", "HTR-02",
+                        f"{label}: prohibition-of-redisclosure notice tagging for Part 2 records is not active",
+                        "42 CFR Part 2 section 2.32",
+                        "Tag every disclosed Part 2 record with the prohibition-of-redisclosure notice")
+        if flags["untagged_part2_records_present"]:
+            add_finding("untagged_part2_records_present", "high", "HTR-02",
+                        f"{label}: {untagged} Part 2 record(s) lack the prohibition-of-redisclosure notice tag",
+                        "42 CFR Part 2 section 2.32",
+                        "Apply the prohibition-of-redisclosure notice tag to all untagged Part 2 records")
+        if flags["ephi_part2_segmentation_missing"]:
+            add_finding("ephi_part2_segmentation_missing", "high", "HTR-03",
+                        f"{label}: ePHI and Part 2 records are not logically segmented",
+                        "HIPAA 45 CFR Part 164 section 164.312",
+                        "Logically segment ePHI and Part 2 records from general health records")
+        if flags["role_based_access_missing"]:
+            add_finding("role_based_access_missing", "high", "HTR-03",
+                        f"{label}: role-based access to ePHI and Part 2 records is not enforced",
+                        "NIST SP 800-53 Rev. 5 AC-3/SC-28",
+                        "Enforce role-based access controls on ePHI and Part 2 record stores")
+        if flags["fips_140_3_crypto_not_validated"]:
+            add_finding("fips_140_3_crypto_not_validated", "high", "HTR-03",
+                        f"{label}: ePHI and Part 2 records are not encrypted with FIPS 140-3 validated modules in transit and at rest",
+                        "NIST SP 800-53 Rev. 5 SC-13",
+                        "Move ePHI and Part 2 encryption in transit and at rest to FIPS 140-3 validated modules")
+        if flags["capa_remediation_tracking_inactive"]:
+            add_finding("capa_remediation_tracking_inactive", "high", "HTR-04",
+                        f"{label}: corrective action plan (CAPA) remediation tracking is not active",
+                        "HITRUST CSF v11 r2",
+                        "Activate corrective action plan (CAPA) remediation tracking with owners and due dates")
+        if flags["open_capa_items_present"]:
+            add_finding("open_capa_items_present", "high", "HTR-04",
+                        f"{label}: {open_capa} open CAPA item(s) or overdue major gap(s)",
+                        "NIST SP 800-53 Rev. 5 CA-5",
+                        "Close open CAPA items and overdue major gaps with documented evidence")
+        if flags["baa_flowdown_not_current"]:
+            add_finding("baa_flowdown_not_current", "high", "HTR-05",
+                        f"{label}: downstream business associate agreement (BAA) flowdowns are not current",
+                        "HIPAA 45 CFR Part 164",
+                        "Refresh downstream business associate agreement (BAA) flowdowns for every subcontractor handling ePHI")
+        if flags["qsoa_flowdown_not_current"]:
+            add_finding("qsoa_flowdown_not_current", "high", "HTR-05",
+                        f"{label}: downstream qualified service organization agreement (QSOA) flowdowns are not current",
+                        "42 CFR Part 2 section 2.11/2.12",
+                        "Refresh downstream qualified service organization agreement (QSOA) flowdowns for every service organization handling Part 2 records")
+        if flags["disclosure_accounting_log_inactive"]:
+            add_finding("disclosure_accounting_log_inactive", "high", "HTR-06",
+                        f"{label}: accounting of disclosures audit log is not active",
+                        "45 CFR section 164.528",
+                        "Activate the accounting of disclosures audit log for ePHI and Part 2 disclosures")
+        if flags["breach_notification_not_ready"]:
+            add_finding("breach_notification_not_ready", "high", "HTR-06",
+                        f"{label}: 60-day breach notification readiness is not in place",
+                        "45 CFR section 164.404 / 42 CFR section 2.16",
+                        "Put in place the 60-day breach notification playbook for ePHI and Part 2 records")
+        if flags["stale_interim_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("stale_interim_review", "medium", "HTR-01",
+                        f"{label}: last HITRUST interim review {detail} (limit 365 days)",
+                        "HITRUST CSF v11 r2",
+                        "Schedule and record the annual HITRUST interim review")
+        if flags["stale_consent_audit"]:
+            detail = "has no recorded date" if consent_age is None else f"was {consent_age} days ago"
+            add_finding("stale_consent_audit", "medium", "HTR-02",
+                        f"{label}: last 42 CFR Part 2 consent audit {detail} (limit 365 days)",
+                        "42 CFR Part 2 section 2.31/2.32",
+                        "Run and record the annual 42 CFR Part 2 consent audit")
+        if flags["invalid_hitrust_tier"]:
+            add_finding("invalid_hitrust_tier", "medium", "HTR-01",
+                        f"{label}: HITRUST tier is missing or not a recognized HITRUST CSF v11 / Part 2 tier",
+                        "HITRUST CSF v11 e1/i1/r2",
+                        "Set the HITRUST tier to hitrust_e1, hitrust_i1, hitrust_r2, hitrust_r2_part2 or part2_only")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "hitrust_tier": tier,
+            "health_lead": str(r.get("health_lead") or "").strip(),
+            "contract_value_usd": value,
+            "hitrust_certification_current": cert,
+            "external_assessor_validated": assessor,
+            "sud_consent_tracking_active": consent,
+            "redisclosure_notice_tagging_active": tagging,
+            "ephi_part2_segmentation_enforced": segmentation,
+            "role_based_access_enforced": rbac,
+            "fips_140_3_crypto_validated": fips,
+            "capa_remediation_tracking_active": capa_tracking,
+            "baa_flowdown_current": baa,
+            "qsoa_flowdown_current": qsoa,
+            "disclosure_accounting_log_active": accounting,
+            "breach_notification_ready": breach,
+            "open_capa_items": open_capa,
+            "untagged_part2_records": untagged,
+            "last_interim_review_date": r.get("last_interim_review_date"),
+            "interim_review_age_days": review_age,
+            "last_consent_audit_date": r.get("last_consent_audit_date"),
+            "consent_audit_age_days": consent_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["hitrust_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_HITRUST_CSF_PART2_HEALTH_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_HITRUST_CSF_PART2_HEALTH_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"hitrust_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_HITRUST_CSF_PART2_HEALTH_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-hitrust-csf-part2-health-audit")
+def api_contracts_govcon_hitrust_csf_part2_health_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_hitrust_csf_part2_health_audit(
+        org_id=org_id, hitrust_tier=p.get("hitrust_tier") or "", status=p.get("status") or ""))
+
+
+# ---------------- v31.00 GovCon DoD IL4/IL5/IL6 (Cloud Computing SRG) and CNSSI 1253 national-security cloud impact-level auditor ----------------
+GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_TABLE = "k_govcon_dod_srg_il4_il6_cnssi1253_audits"
+
+
+GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_dod_srg_il4_il6_cnssi1253_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    impact_level TEXT NOT NULL,
+    enclave_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    disa_pa_active INTEGER DEFAULT 1,
+    mission_owner_auth_current INTEGER DEFAULT 1,
+    cap_boundary_protection_enforced INTEGER DEFAULT 1,
+    enclave_separation_enforced INTEGER DEFAULT 1,
+    cnssi_1253_overlay_applied INTEGER DEFAULT 1,
+    fips_140_3_csfc_crypto_validated INTEGER DEFAULT 1,
+    us_person_cleared_ops_enforced INTEGER DEFAULT 1,
+    us_sovereign_region_enforced INTEGER DEFAULT 1,
+    foreign_remote_maintenance_blocked INTEGER DEFAULT 1,
+    cssp_dco_telemetry_active INTEGER DEFAULT 1,
+    dod_incident_reporting_ready INTEGER DEFAULT 1,
+    stig_baseline_compliant INTEGER DEFAULT 1,
+    rmf_poam_tracking_active INTEGER DEFAULT 1,
+    open_cat1_stig_findings INTEGER NOT NULL DEFAULT 0,
+    overdue_rmf_poam_items INTEGER NOT NULL DEFAULT 0,
+    last_stig_scan_date TEXT,
+    last_cssp_exercise_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_dod_srg_il4_il6_cnssi1253_audits_org_key
+    ON k_govcon_dod_srg_il4_il6_cnssi1253_audits (org_id, program_code);
+"""
+
+
+GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_LEVELS = (
+    "dod_il4", "dod_il5", "dod_il6", "cnssi_1253_moderate", "cnssi_1253_high",
+)
+
+
+GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_STIG_SCAN_MAX_AGE_DAYS = 30
+
+
+GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_CSSP_EXERCISE_MAX_AGE_DAYS = 365
+
+
+GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_CONTROLS = (
+    ("SRG-01", "Active DISA Provisional Authorization (PA) & Mission-Owner RMF Authorization Currency", "DoDI 8510.01 RMF"),
+    ("SRG-02", "Cloud Access Point (CAP / BCAP) NIPRNet/SIPRNet Boundary Protection & Dedicated Physical/Logical Enclave Separation", "DoD Cloud Computing SRG v1r4"),
+    ("SRG-03", "CNSSI 1253 National-Security System (NSS) Overlay Controls & FIPS 140-3 / NSA CSfC Cryptographic Module Validation", "CNSSI 1253"),
+    ("SRG-04", "US-Person Cleared Operations Personnel, US-Sovereign Regions & Zero Foreign Remote Maintenance Access", "DFARS 252.239-7010"),
+    ("SRG-05", "Cyber Security Service Provider (CSSP) / Defensive Cyber Operations (DCO) Telemetry & DoD Cyber-Incident Reporting Readiness", "DoD Cloud Computing SRG v1r4"),
+    ("SRG-06", "DISA STIG Baseline Compliance & RMF POA&M Remediation Currency", "NIST SP 800-53 Rev. 5"),
+)
+
+
+GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_CLAUSE_REFS = [
+    "DoD Cloud Computing SRG v1r4", "CNSSI 1253", "NIST SP 800-53 Rev. 5",
+    "NIST SP 800-53 Rev. 5 CA-5", "NIST SP 800-53 Rev. 5 CM-6", "NIST SP 800-53 Rev. 5 SC-7",
+    "NIST SP 800-53 Rev. 5 SC-13", "NIST SP 800-53 Rev. 5 IR-6", "NIST SP 800-53 Rev. 5 PS-3",
+    "NIST SP 800-53 Rev. 5 CA-6", "NIST SP 800-53 Rev. 5 SI-4",
+    "DoDI 8510.01 RMF", "DFARS 252.239-7010",
+]
+
+
+def ensure_govcon_dod_srg_il4_il6_cnssi1253_audits_table() -> None:
+    """Create k_govcon_dod_srg_il4_il6_cnssi1253_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_SCHEMA)
+    except Exception:
+        pass
+
+
+def _srg_norm(v) -> str:
+    """Normalize spellings (DoD IL5, dod-il5, CNSSI 1253 High, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _srg_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_dod_srg_il4_il6_cnssi1253_audit(org_id=None, impact_level: str = "", status: str = "") -> dict:
+    """Audit defense and national-security cloud enclaves against DoD Cloud Computing SRG v1r4 impact
+    levels IL4/IL5/IL6 and CNSSI 1253 NSS baselines (public framework IDs only):
+    SRG-01 active DISA Provisional Authorization (PA) and mission-owner RMF authorization currency
+    (DoDI 8510.01); SRG-02 Cloud Access Point (CAP / BCAP) NIPRNet/SIPRNet boundary protection and
+    dedicated physical/logical enclave separation; SRG-03 CNSSI 1253 NSS overlay controls and
+    FIPS 140-3 / NSA CSfC cryptographic module validation; SRG-04 US-person cleared operations
+    personnel, US-sovereign regions and zero foreign remote maintenance access (DFARS 252.239-7010);
+    SRG-05 CSSP / DCO telemetry and DoD cyber-incident reporting readiness; SRG-06 DISA STIG baseline
+    compliance (zero open CAT I STIG findings) and RMF POA&M remediation currency (zero overdue items).
+
+    Non-compliant: any SRG-01..SRG-06 control flag failing, open CAT I STIG findings, or overdue RMF
+    POA&M items.
+    At risk: last STIG scan missing or more than 30 days old, last CSSP exercise missing or more than
+    365 days old, or an impact level outside dod_il4/dod_il5/dod_il6/cnssi_1253_moderate/cnssi_1253_high.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    level_filter = _srg_norm(impact_level)
+    if level_filter not in GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_LEVELS:
+        level_filter = ""
+    status_filter = _srg_norm(status)
+    if status_filter not in GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, impact_level, "
+            "enclave_lead, contract_value_usd, disa_pa_active, mission_owner_auth_current, "
+            "cap_boundary_protection_enforced, enclave_separation_enforced, cnssi_1253_overlay_applied, "
+            "fips_140_3_csfc_crypto_validated, us_person_cleared_ops_enforced, us_sovereign_region_enforced, "
+            "foreign_remote_maintenance_blocked, cssp_dco_telemetry_active, dod_incident_reporting_ready, "
+            "stig_baseline_compliant, rmf_poam_tracking_active, open_cat1_stig_findings, overdue_rmf_poam_items, "
+            "last_stig_scan_date, last_cssp_exercise_date, notes, updated_at "
+            "FROM k_govcon_dod_srg_il4_il6_cnssi1253_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        level = _srg_norm(r.get("impact_level"))
+        disa_pa = _srg_flag(r.get("disa_pa_active"), 1)
+        mission_auth = _srg_flag(r.get("mission_owner_auth_current"), 1)
+        cap_boundary = _srg_flag(r.get("cap_boundary_protection_enforced"), 1)
+        separation = _srg_flag(r.get("enclave_separation_enforced"), 1)
+        overlay = _srg_flag(r.get("cnssi_1253_overlay_applied"), 1)
+        crypto = _srg_flag(r.get("fips_140_3_csfc_crypto_validated"), 1)
+        us_person = _srg_flag(r.get("us_person_cleared_ops_enforced"), 1)
+        sovereign = _srg_flag(r.get("us_sovereign_region_enforced"), 1)
+        foreign_blocked = _srg_flag(r.get("foreign_remote_maintenance_blocked"), 1)
+        telemetry = _srg_flag(r.get("cssp_dco_telemetry_active"), 1)
+        incident = _srg_flag(r.get("dod_incident_reporting_ready"), 1)
+        stig_baseline = _srg_flag(r.get("stig_baseline_compliant"), 1)
+        poam_tracking = _srg_flag(r.get("rmf_poam_tracking_active"), 1)
+        open_cat1 = max(0, _ci_int(r.get("open_cat1_stig_findings"), 0))
+        overdue_poam = max(0, _ci_int(r.get("overdue_rmf_poam_items"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        stig_scan = _lof_date(r.get("last_stig_scan_date"))
+        stig_age = (today - stig_scan).days if stig_scan is not None else None
+        stig_stale = bool(stig_scan is None or stig_age > GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_STIG_SCAN_MAX_AGE_DAYS)
+        cssp = _lof_date(r.get("last_cssp_exercise_date"))
+        cssp_age = (today - cssp).days if cssp is not None else None
+        cssp_stale = bool(cssp is None or cssp_age > GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_CSSP_EXERCISE_MAX_AGE_DAYS)
+
+        flags = {
+            "disa_pa_inactive": bool(disa_pa == 0),
+            "mission_owner_auth_not_current": bool(mission_auth == 0),
+            "cap_boundary_protection_missing": bool(cap_boundary == 0),
+            "enclave_separation_missing": bool(separation == 0),
+            "cnssi_1253_overlay_missing": bool(overlay == 0),
+            "fips_140_3_csfc_crypto_not_validated": bool(crypto == 0),
+            "us_person_cleared_ops_missing": bool(us_person == 0),
+            "us_sovereign_region_missing": bool(sovereign == 0),
+            "foreign_remote_maintenance_not_blocked": bool(foreign_blocked == 0),
+            "cssp_dco_telemetry_inactive": bool(telemetry == 0),
+            "dod_incident_reporting_not_ready": bool(incident == 0),
+            "stig_baseline_not_compliant": bool(stig_baseline == 0),
+            "open_cat1_stig_findings_present": bool(open_cat1 > 0),
+            "rmf_poam_tracking_inactive": bool(poam_tracking == 0),
+            "overdue_rmf_poam_items_present": bool(overdue_poam > 0),
+            "stale_stig_scan": stig_stale,
+            "stale_cssp_exercise": cssp_stale,
+            "invalid_impact_level": bool(level not in GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_LEVELS),
+        }
+        nc_keys = (
+            "disa_pa_inactive", "mission_owner_auth_not_current",
+            "cap_boundary_protection_missing", "enclave_separation_missing",
+            "cnssi_1253_overlay_missing", "fips_140_3_csfc_crypto_not_validated",
+            "us_person_cleared_ops_missing", "us_sovereign_region_missing",
+            "foreign_remote_maintenance_not_blocked",
+            "cssp_dco_telemetry_inactive", "dod_incident_reporting_not_ready",
+            "stig_baseline_not_compliant", "open_cat1_stig_findings_present",
+            "rmf_poam_tracking_inactive", "overdue_rmf_poam_items_present",
+        )
+        ar_keys = ("stale_stig_scan", "stale_cssp_exercise", "invalid_impact_level")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SRG-01": ("fail" if any(flags[k] for k in nc_keys[0:2])
+                       else "at_risk" if flags["invalid_impact_level"] else "pass"),
+            "SRG-02": "fail" if any(flags[k] for k in nc_keys[2:4]) else "pass",
+            "SRG-03": "fail" if any(flags[k] for k in nc_keys[4:6]) else "pass",
+            "SRG-04": "fail" if any(flags[k] for k in nc_keys[6:9]) else "pass",
+            "SRG-05": ("fail" if any(flags[k] for k in nc_keys[9:11])
+                       else "at_risk" if flags["stale_cssp_exercise"] else "pass"),
+            "SRG-06": ("fail" if any(flags[k] for k in nc_keys[11:15])
+                       else "at_risk" if flags["stale_stig_scan"] else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["disa_pa_inactive"]:
+            add_finding("disa_pa_inactive", "high", "SRG-01",
+                        f"{label}: DISA Provisional Authorization (PA) is not active",
+                        "DoD Cloud Computing SRG v1r4",
+                        "Obtain or renew the DISA Provisional Authorization (PA) for the cloud service offering")
+        if flags["mission_owner_auth_not_current"]:
+            add_finding("mission_owner_auth_not_current", "high", "SRG-01",
+                        f"{label}: mission-owner RMF authorization is not current",
+                        "DoDI 8510.01 RMF",
+                        "Renew the mission-owner RMF authorization decision under DoDI 8510.01")
+        if flags["cap_boundary_protection_missing"]:
+            add_finding("cap_boundary_protection_missing", "high", "SRG-02",
+                        f"{label}: Cloud Access Point (CAP / BCAP) NIPRNet/SIPRNet boundary protection is not enforced",
+                        "NIST SP 800-53 Rev. 5 SC-7",
+                        "Route NIPRNet/SIPRNet traffic through the Cloud Access Point (CAP / BCAP) boundary protection")
+        if flags["enclave_separation_missing"]:
+            add_finding("enclave_separation_missing", "high", "SRG-02",
+                        f"{label}: dedicated physical/logical enclave separation is not enforced",
+                        "DoD Cloud Computing SRG v1r4",
+                        "Enforce dedicated physical/logical enclave separation for the impact level")
+        if flags["cnssi_1253_overlay_missing"]:
+            add_finding("cnssi_1253_overlay_missing", "high", "SRG-03",
+                        f"{label}: CNSSI 1253 national-security system (NSS) overlay controls are not applied",
+                        "CNSSI 1253",
+                        "Apply the CNSSI 1253 NSS overlay controls for the selected baseline")
+        if flags["fips_140_3_csfc_crypto_not_validated"]:
+            add_finding("fips_140_3_csfc_crypto_not_validated", "high", "SRG-03",
+                        f"{label}: cryptographic modules are not FIPS 140-3 validated or NSA CSfC approved",
+                        "NIST SP 800-53 Rev. 5 SC-13",
+                        "Move enclave encryption to FIPS 140-3 validated or NSA CSfC approved cryptographic modules")
+        if flags["us_person_cleared_ops_missing"]:
+            add_finding("us_person_cleared_ops_missing", "high", "SRG-04",
+                        f"{label}: operations personnel are not restricted to cleared US persons",
+                        "NIST SP 800-53 Rev. 5 PS-3",
+                        "Restrict enclave operations and administration to cleared US-person personnel")
+        if flags["us_sovereign_region_missing"]:
+            add_finding("us_sovereign_region_missing", "high", "SRG-04",
+                        f"{label}: enclave data is not held in US-sovereign regions",
+                        "DFARS 252.239-7010",
+                        "Relocate enclave data and processing to US-sovereign cloud regions")
+        if flags["foreign_remote_maintenance_not_blocked"]:
+            add_finding("foreign_remote_maintenance_not_blocked", "high", "SRG-04",
+                        f"{label}: foreign remote maintenance access is not blocked",
+                        "DFARS 252.239-7010",
+                        "Block all foreign remote maintenance access to the enclave")
+        if flags["cssp_dco_telemetry_inactive"]:
+            add_finding("cssp_dco_telemetry_inactive", "high", "SRG-05",
+                        f"{label}: CSSP / DCO security telemetry is not active",
+                        "NIST SP 800-53 Rev. 5 SI-4",
+                        "Activate CSSP / DCO telemetry feeds from the enclave")
+        if flags["dod_incident_reporting_not_ready"]:
+            add_finding("dod_incident_reporting_not_ready", "high", "SRG-05",
+                        f"{label}: DoD cyber-incident reporting readiness is not in place",
+                        "NIST SP 800-53 Rev. 5 IR-6",
+                        "Put in place the DoD cyber-incident reporting playbook with the assigned CSSP")
+        if flags["stig_baseline_not_compliant"]:
+            add_finding("stig_baseline_not_compliant", "high", "SRG-06",
+                        f"{label}: DISA STIG baseline compliance is not met",
+                        "NIST SP 800-53 Rev. 5 CM-6",
+                        "Bring enclave components to the applicable DISA STIG baselines")
+        if flags["open_cat1_stig_findings_present"]:
+            add_finding("open_cat1_stig_findings_present", "high", "SRG-06",
+                        f"{label}: {open_cat1} open CAT I STIG finding(s)",
+                        "NIST SP 800-53 Rev. 5 CM-6",
+                        "Remediate all open CAT I STIG findings with documented evidence")
+        if flags["rmf_poam_tracking_inactive"]:
+            add_finding("rmf_poam_tracking_inactive", "high", "SRG-06",
+                        f"{label}: RMF POA&M remediation tracking is not active",
+                        "NIST SP 800-53 Rev. 5 CA-5",
+                        "Activate RMF POA&M remediation tracking with owners and due dates")
+        if flags["overdue_rmf_poam_items_present"]:
+            add_finding("overdue_rmf_poam_items_present", "high", "SRG-06",
+                        f"{label}: {overdue_poam} overdue RMF POA&M item(s)",
+                        "NIST SP 800-53 Rev. 5 CA-5",
+                        "Close overdue RMF POA&M items or record approved revised milestones")
+        if flags["stale_stig_scan"]:
+            detail = "has no recorded date" if stig_age is None else f"was {stig_age} days ago"
+            add_finding("stale_stig_scan", "medium", "SRG-06",
+                        f"{label}: last DISA STIG scan {detail} (limit 30 days)",
+                        "NIST SP 800-53 Rev. 5 CM-6",
+                        "Run and record the monthly DISA STIG scan")
+        if flags["stale_cssp_exercise"]:
+            detail = "has no recorded date" if cssp_age is None else f"was {cssp_age} days ago"
+            add_finding("stale_cssp_exercise", "medium", "SRG-05",
+                        f"{label}: last CSSP exercise {detail} (limit 365 days)",
+                        "DoD Cloud Computing SRG v1r4",
+                        "Schedule and record the annual CSSP incident-response exercise")
+        if flags["invalid_impact_level"]:
+            add_finding("invalid_impact_level", "medium", "SRG-01",
+                        f"{label}: impact level is missing or not a recognized DoD SRG / CNSSI 1253 impact level",
+                        "DoD Cloud Computing SRG v1r4",
+                        "Set the impact level to dod_il4, dod_il5, dod_il6, cnssi_1253_moderate or cnssi_1253_high")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "impact_level": level,
+            "enclave_lead": str(r.get("enclave_lead") or "").strip(),
+            "contract_value_usd": value,
+            "disa_pa_active": disa_pa,
+            "mission_owner_auth_current": mission_auth,
+            "cap_boundary_protection_enforced": cap_boundary,
+            "enclave_separation_enforced": separation,
+            "cnssi_1253_overlay_applied": overlay,
+            "fips_140_3_csfc_crypto_validated": crypto,
+            "us_person_cleared_ops_enforced": us_person,
+            "us_sovereign_region_enforced": sovereign,
+            "foreign_remote_maintenance_blocked": foreign_blocked,
+            "cssp_dco_telemetry_active": telemetry,
+            "dod_incident_reporting_ready": incident,
+            "stig_baseline_compliant": stig_baseline,
+            "rmf_poam_tracking_active": poam_tracking,
+            "open_cat1_stig_findings": open_cat1,
+            "overdue_rmf_poam_items": overdue_poam,
+            "last_stig_scan_date": r.get("last_stig_scan_date"),
+            "stig_scan_age_days": stig_age,
+            "last_cssp_exercise_date": r.get("last_cssp_exercise_date"),
+            "cssp_exercise_age_days": cssp_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if level_filter:
+        records = [x for x in records if x["impact_level"] == level_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"impact_level": level_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_DOD_SRG_IL4_IL6_CNSSI1253_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-dod-srg-il4-il6-cnssi1253-audit")
+def api_contracts_govcon_dod_srg_il4_il6_cnssi1253_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_dod_srg_il4_il6_cnssi1253_audit(
+        org_id=org_id, impact_level=p.get("impact_level") or "", status=p.get("status") or ""))

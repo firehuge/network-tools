@@ -6592,6 +6592,144 @@ def v39_sec_nis2_sbom_rollups(org_id=None):
     return out
 
 
+V40_MILESTONE = "29.8.0-beta.1"
+V40_FRAMEWORKS_ADDED = [
+    "EU GDPR (Regulation 2016/679) and US state privacy (CCPA / CPRA) enterprise data-subject rights and cross-border transfer programs: DSAR response SLA, verified identity intake, current DPAs, subprocessor registers, cross-border transfer safeguards, 72-hour breach playbooks, Article 30 records of processing, signed DPIAs, retention schedules, erasure propagation, GPC opt-out signals and cookie consent",
+    "SOC 2 Type II (AICPA TSC) and ISO/IEC 27001:2022 ISMS enterprise assurance and continuous control programs: unqualified SOC 2 opinions, continuous observation windows, current Annex A statements of applicability, logical access reviews, segregation of duties, sampled change management evidence, documented subservice carve-outs, mapped CUECs, independent internal ISMS audits, closed CAPA root causes and bridge letters",
+    "StateRAMP (GovRAMP) and Texas TX-RAMP state and local government (SLED) cloud authorization and continuous monitoring programs: active cloud authorizations, marketplace registry listings, ConMon scan submissions, current POA&M submissions, NIST baselines, FIPS 140-3 validated cryptography, US sovereign residency, multitenant logical isolation, state data ownership guardrails, incident notice SLAs, SCR governance and state sponsor renewals",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V40_TABLES = {
+    "gdpr_ccpa_cpra_privacy": "k_govcon_gdpr_ccpa_cpra_privacy_audits",
+    "soc2_iso27001_isms": "k_govcon_soc2_iso27001_isms_audits",
+    "stateramp_txramp_sled": "k_govcon_stateramp_txramp_sled_audits",
+}
+V40_BUILDERS = {
+    "gdpr_ccpa_cpra_privacy": "build_govcon_gdpr_ccpa_cpra_privacy_audit",
+    "soc2_iso27001_isms": "build_govcon_soc2_iso27001_isms_audit",
+    "stateramp_txramp_sled": "build_govcon_stateramp_txramp_sled_audit",
+}
+V40_AUDIT_ENDPOINTS = {
+    "gdpr_ccpa_cpra_privacy": "/api/v1/contracts/govcon-gdpr-ccpa-cpra-privacy-audit",
+    "soc2_iso27001_isms": "/api/v1/contracts/govcon-soc2-iso27001-isms-audit",
+    "stateramp_txramp_sled": "/api/v1/contracts/govcon-stateramp-txramp-sled-audit",
+}
+# (output key, summary key, kind) per register. The v3050-v3070 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V40_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V40_CONTROL_PREFIXES = {
+    "gdpr_ccpa_cpra_privacy": "PRV-",
+    "soc2_iso27001_isms": "ISM-",
+    "stateramp_txramp_sled": "SLD-",
+}
+
+
+def _v40_summary(group, org):
+    """Return the auditor summary for one v40 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V40_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V40_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v40_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v40_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v40_privacy_isms_sled_rollups(org_id=None):
+    """Live 29.8.0-beta.1 rollups for the caller's organization: EU GDPR (Regulation 2016/679) and US state privacy (CCPA / CPRA) enterprise privacy programs with status counts, portfolio value, at-risk value, privacy readiness and per-control failing and at-risk counts; SOC 2 Type II (AICPA TSC) and ISO/IEC 27001:2022 ISMS enterprise assurance programs with status counts, portfolio value, at-risk value, ISMS readiness and per-control failing and at-risk counts; and StateRAMP (GovRAMP) and Texas TX-RAMP state and local government (SLED) cloud programs with status counts, portfolio value, at-risk value, SLED readiness and per-control failing and at-risk counts; plus a combined v40_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V40_MILESTONE,
+        "cert_pack_tier": "v40",
+    }
+    blocks = {}
+    for group in V40_TABLES:
+        summ = _v40_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V40_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3050-v3070 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v40_control_counts(summ, V40_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V40_TABLES[group]))
+        block["audit_endpoint"] = V40_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V40_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V40_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v40_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V40_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V40_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V40_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V40_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v40_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V40_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V40_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -6644,6 +6782,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v37 = v37_payments_privacy_ai_rollups(org_id)
     v38 = v38_justice_fti_nydfs_rollups(org_id)
     v39 = v39_sec_nis2_sbom_rollups(org_id)
+    v40 = v40_privacy_isms_sled_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -6719,6 +6858,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v37_milestone": V37_MILESTONE,
         "v38_milestone": V38_MILESTONE,
         "v39_milestone": V39_MILESTONE,
+        "v40_milestone": V40_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -6786,6 +6926,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v37_payments_privacy_ai_rollups": v37,
         "v38_justice_fti_nydfs_rollups": v38,
         "v39_sec_nis2_sbom_rollups": v39,
+        "v40_privacy_isms_sled_rollups": v40,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

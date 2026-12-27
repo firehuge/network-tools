@@ -747,3 +747,120 @@ def correlate_server_packages_with_ghsa(
         "grade": grade,
         "findings": matched,
     }
+MSRC_UPDATES_API_URL = "https://api.msrc.microsoft.com/cvrf/v3.0/updates"
+_MSRC_MAX_BYTES = 2 * 1024 * 1024
+_MSRC_MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+
+
+def _msrc_cycle_index(cycle_id: str) -> int | None:
+    parts = str(cycle_id or "").strip().split("-")
+    if len(parts) != 2 or not parts[0].isdigit():
+        return None
+    m = _MSRC_MONTHS.get(parts[1][:3].lower())
+    if not m:
+        return None
+    return int(parts[0]) * 12 + (m - 1)
+
+
+def fetch_msrc_patch_tuesday_updates(*, limit: int = 12, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official Microsoft MSRC CVRF v3.0 Patch Tuesday release index (zero-key, SSRF-locked, 2 MiB max)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(MSRC_UPDATES_API_URL)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            MSRC_UPDATES_API_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-MSRC/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _MSRC_MAX_BYTES + 1]
+        if len(body) > _MSRC_MAX_BYTES:
+            raise ValueError("MSRC updates response exceeded 2 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    updates = []
+    for row in data.get("value") or []:
+        cid = str(row.get("ID") or "").strip()
+        idx = _msrc_cycle_index(cid)
+        if idx is None:
+            continue
+        updates.append({
+            "id": cid,
+            "cycle_index": idx,
+            "document_title": str(row.get("DocumentTitle") or ""),
+            "initial_release_date": str(row.get("InitialReleaseDate") or ""),
+            "current_release_date": str(row.get("CurrentReleaseDate") or ""),
+        })
+    updates.sort(key=lambda x: x["cycle_index"], reverse=True)
+    lim = max(1, min(int(limit), 60))
+    top = updates[:lim]
+    return {
+        "source_url": MSRC_UPDATES_API_URL,
+        "total_cycles": len(updates),
+        "latest_cycle": top[0]["id"] if top else "",
+        "updates": top,
+    }
+
+
+def audit_windows_server_patch_tuesday_currency(
+    windows_hosts: list[dict],
+    *,
+    max_months_behind: int = 1,
+    http_get=None,
+) -> dict:
+    """Audit Windows Server fleet Patch Tuesday currency against live Microsoft MSRC CVRF v3.0 releases."""
+    feed = fetch_msrc_patch_tuesday_updates(limit=24, http_get=http_get)
+    latest_id = feed["latest_cycle"]
+    latest_idx = _msrc_cycle_index(latest_id)
+    findings = []
+
+    for row in windows_hosts or []:
+        host = str(row.get("host") or "")
+        os_ver = str(row.get("os") or "Windows Server")
+        installed = str(row.get("installed_patch_cycle") or "").strip()
+        inst_idx = _msrc_cycle_index(installed)
+        if latest_idx is None:
+            continue
+        if inst_idx is None:
+            findings.append({
+                "severity": "critical",
+                "host": host,
+                "os": os_ver,
+                "installed_patch_cycle": installed or "unknown",
+                "latest_cycle": latest_id,
+                "months_behind": None,
+                "reason": "Missing or unrecognized Windows Server Patch Tuesday baseline",
+            })
+            continue
+        behind = max(0, latest_idx - inst_idx)
+        if behind > int(max_months_behind):
+            findings.append({
+                "severity": "critical" if behind >= 3 else "high",
+                "host": host,
+                "os": os_ver,
+                "installed_patch_cycle": installed,
+                "latest_cycle": latest_id,
+                "months_behind": behind,
+                "reason": f"Host is {behind} Patch Tuesday cycles behind {latest_id}",
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    score = max(0, 100 - crit * 25 - high * 15)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.msrc_patch_tuesday_currency.v1",
+        "latest_cycle": latest_id,
+        "hosts_audited": len(windows_hosts or []),
+        "non_compliant_hosts": len(findings),
+        "critical_count": crit,
+        "high_count": high,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

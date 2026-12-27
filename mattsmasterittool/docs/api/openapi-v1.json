@@ -160735,6 +160735,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-dod-srg-il4-il6-cnssi1253-audit": {
+      "get": {
+        "description": "Audits k_govcon_dod_srg_il4_il6_cnssi1253_audits records from the caller organization for DoD Cloud Computing SRG v1r4 impact levels IL4/IL5/IL6 and CNSSI 1253 national-security system (NSS) cloud baselines: SRG-01 DISA Provisional Authorization (PA) not active or mission-owner RMF authorization not current (DoDI 8510.01); SRG-02 Cloud Access Point (CAP / BCAP) NIPRNet/SIPRNet boundary protection or dedicated physical/logical enclave separation missing; SRG-03 CNSSI 1253 NSS overlay controls not applied or cryptography not FIPS 140-3 validated / NSA CSfC approved; SRG-04 operations personnel not limited to cleared US persons, enclave not in US-sovereign regions, or foreign remote maintenance access not blocked (DFARS 252.239-7010); SRG-05 CSSP / DCO telemetry inactive or DoD cyber-incident reporting readiness missing; or SRG-06 DISA STIG baseline not met, open CAT I STIG findings, RMF POA&M tracking inactive, or overdue RMF POA&M items are non-compliant; last DISA STIG scan missing or older than 30 days, last CSSP exercise missing or older than 365 days, or an impact level outside dod_il4/dod_il5/dod_il6/cnssi_1253_moderate/cnssi_1253_high is at risk. Read-only; returns empty zeros when the table is absent. Optional impact_level (dod_il4, dod_il5, dod_il6, cnssi_1253_moderate, cnssi_1253_high) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconDodSrgIl4Il6Cnssi1253Audit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon DoD IL4/IL5/IL6 (Cloud Computing SRG) & CNSSI 1253 National-Security Cloud Impact-Level Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-eia748-evm-audit": {
       "get": {
         "description": "Audits k_govcon_eia748_evm_programs records from the caller organization for earned value management: CPI or SPI below 0.90 (critical) or below 0.95 (watch), estimate at completion overrun above 10 percent of budget at completion, missing DCMA EVMS system verification on programs with budget at completion of 100M USD or more, integrated baseline review not completed, missed monthly IPMDAR (DI-MGMT-81861) submission, over-target baseline implemented without written Contracting Officer approval, and management reserve below 5 percent (EIA-748, DFARS 252.234-7002, FAR 52.234-4, DoD EVMIG). Optional contract_type (cpaf, cpif, fpif, cpff) and status (compliant, at_risk, non_compliant) filters.",
@@ -162361,6 +162429,74 @@
           }
         ],
         "summary": "GovCon HIPAA Security Rule (45 CFR 164.308-164.316), HITECH Breach Notification (45 CFR 164.404-164.408), BAA Execution & PHI Access/Encryption Controls Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-hitrust-csf-part2-health-audit": {
+      "get": {
+        "description": "Audits k_govcon_hitrust_csf_part2_health_audits records from the caller organization for HITRUST CSF v11 and 42 CFR Part 2 healthcare, payer and GovCon health assurance and substance-use disorder confidentiality: HTR-01 HITRUST CSF v11 certification (e1/i1/r2) not current or assessment not validated by an accredited external assessor; HTR-02 42 CFR Part 2 SUD patient consent tracking or prohibition-of-redisclosure notice tagging inactive, or untagged Part 2 records present; HTR-03 ePHI and Part 2 record logical segmentation, role-based access or FIPS 140-3 encryption in transit and at rest missing (HIPAA 45 CFR Part 164 section 164.312, NIST SP 800-53 Rev. 5 SC-13); HTR-04 corrective action plan (CAPA) remediation tracking inactive or open CAPA items / overdue major gaps present; HTR-05 downstream business associate agreement (BAA) or qualified service organization agreement (QSOA) flowdowns not current; or HTR-06 accounting of disclosures audit log inactive or 60-day breach notification readiness missing (45 CFR section 164.404 / 42 CFR section 2.16) are non-compliant; last HITRUST interim review missing or older than 365 days, last 42 CFR Part 2 consent audit missing or older than 365 days, or a HITRUST tier outside hitrust_e1/hitrust_i1/hitrust_r2/hitrust_r2_part2/part2_only is at risk. Read-only; returns empty zeros when the table is absent. Optional hitrust_tier (hitrust_e1, hitrust_i1, hitrust_r2, hitrust_r2_part2, part2_only) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconHitrustCsfPart2HealthAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon HITRUST CSF v11 & 42 CFR Part 2 Healthcare/Payer Assurance & Substance-Use Confidentiality Auditor",
         "tags": [
           "Contracts"
         ]
@@ -174667,7 +174803,7 @@
             "bearer": []
           }
         ],
-        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups, and the Ed25519-signed 12.0.0-beta.1 v9 milestone with live SOX Section 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS and ISO/IEC 27001:2022 / SOC 2 Type II regulated enterprise rollups, and the Ed25519-signed 13.0.0-beta.1 v10 milestone with live CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech global and regulated-sector rollups across 300+ Combined Posture Domains & Pillars, and the Ed25519-signed 14.0.0-beta.1 v11 milestone with live EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM and GDPR / CPRA privacy defense, supply-chain and global privacy rollups across 340+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.0.0-beta.1 v12 milestone with live SEC 8-K / 10-K cyber disclosure, CISA CIRCIA 72h/24h & TSA SD, OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0, TISAX VDA ISA 6.0 / ISO-SAE 21434 and SWIFT CSCF v2025 / ISO 20022 critical infrastructure, finance, automotive and zero trust rollups across 365+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.5.0-beta.1 v13 milestone with live NDAA Section 889 / FASC ICT supply, ISO 22301:2019 BCMS BIA & RTO/RPO, FinOps FOCUS v1.1 cloud spend, cyber insurance underwriting and NIST AI RMF 1.0 / ISO/IEC 42001 AI governance resilience, FinOps and AI rollups across 400 Combined Posture Domains & Pillars (300 Server + 100 Network), and the Ed25519-signed 16.5.0-beta.1 v14 milestone with live TPRM SIG-Lite / SOC 2 / fourth-party vendor risk, ESG / CSRD IT carbon and PUE, SAM mega-vendor license audit defense, M&A IT and cyber due diligence, legal-hold WORM retention and workforce IAM joiner-mover-leaver enterprise governance and assurance rollups across 420+ Combined Posture Domains & Pillars (320+ Server + 100 Network), and the Ed25519-signed 17.5.0-beta.1 v15 milestone with live physical facility / SCIF PE, insider threat DLP / UEBA, privacy DSAR and 72h breach-notification SLA, VDP / BOD 20-01 / pentest SLA, SOX ITGC change / CAB / SoD, NIST SSDF / SLSA / SBOM provenance and DR failover immutable RTO / RPO enterprise assurance rollups across 470+ Combined Posture Domains & Pillars (370+ Server + 100 Network), and the Ed25519-signed 18.5.0-beta.1 v16 milestone with live multi-cloud IAM root MFA / OIDC federation, PKI / KMS / HSM / PQC agility, SOC / SIEM OMB M-21-31 logging, Zero Trust CISA ZTMM v2.0 / DoD FY27, OT / ICS NERC CIP / IEC 62443 and OWASP API Security Top 10 modern cloud, zero-trust, OT and API assurance rollups across 540+ Combined Posture Domains & Pillars (440+ Server + 100 Network), and the Ed25519-signed 19.0.0-beta.1 v17 milestone with live email DMARC / SPF / DKIM / MTA-STS / DANE and phishing-simulation, SaaS SSPM / SSO / SCIM / OAuth governance, endpoint EDR / MDM / FIPS full-disk encryption / CIS hardening, non-human identity secret-vault and Git secret-scanning, and security awareness / board cybersecurity governance workforce, endpoint, SaaS and NHI assurance rollups across 600+ Combined Posture Domains & Pillars (520+ Server + 100 Network), and the Ed25519-signed 20.5.0-beta.1 v18 milestone with live data residency and sovereign cloud CMEK / HYOK, multi-cloud CSPM / IMDSv2 / IaC drift, ransomware immutable clean-room, IoT and edge firmware SB-327 / CRA, and C-SCRM NDAA Section 889 hardware provenance rollups reporting pass, warn and fail tallies across 700+ Combined Posture Domains & Pillars (600+ Server + 100 Network), and the Ed25519-signed 21.5.0-beta.1 v19 milestone with live generative AI shadow LLM / DLP guardrail, DORA ICT resilience and TLPT, FedRAMP ConMon / POA&M / 3PAO, PCI DSS v4.0.1 CDE, HIPAA / HITECH ePHI, ISO/IEC 27001:2022 ISMS and SOC 2 Type II TSC regulated compliance assurance rollups reporting auditor_count = 7 and total_tracked_records across 770+ Combined Posture Domains & Pillars (670+ Server + 100 Network), and the Ed25519-signed 22.0.0-beta.1 v20 milestone with live CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS and CUI enclave, SOX 404 ITGC / PCAOB AS 2201, GDPR / CCPA-CPRA privacy DSAR / ROPA / DPIA / SCC, and NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue zone rollups reporting auditor_count = 4 and total_tracked_records across 847 Combined Posture Domains & Pillars (747 Server + 100 Network), and the Ed25519-signed 22.5.0-beta.1 v21 milestone with live v21_zta_ssdf_sec_rollups for NIST SP 800-207 / CISA ZTMM v2.0 Zero-Trust domains, NIST SP 800-218 SSDF / EO 14028 / SLSA software releases, SEC Form 8-K Item 1.05 and 10-K Item 1C cyber disclosure filings, and NIST CSF 2.0 function profiles, reporting total_v21_records and auditors_populated, and the Ed25519-signed 23.0.0-beta.1 v22 milestone with live v22_kev_pqc_finops_cscrm_rollups for CISA KEV / BOD 22-01 ransomware-linked CVE remediation SLA items, NSA CNSA 2.0 / NIST FIPS 203-204-205 / OMB M-23-02 post-quantum cryptographic systems, Cloud FinOps FOCUS v1.1 commitment and waste governance records, and DFARS 252.204-7012 / NDAA Section 889 / FASC C-SCRM subtier vendors, reporting total_v22_records and auditors_populated, and the Ed25519-signed 23.5.0-beta.1 v23 landmark milestone with live v23_shipley_dcaa_ma_ai_rollups for Shipley Capture-to-Win / FAR Part 15 proposal gates and pipeline contract value, FAR 52.216-7 / CAS 405 DCAA ICS indirect-rate pools and direct cost base, 31 CFR 800 CFIUS-FOCI enterprise M&A cyber due-diligence deals and deal value, and NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 AI governance systems and monthly inference calls, beside dynamic server, network and combined posture pillar counts, and the Ed25519-signed 24.0.0-beta.1 v24 landmark milestone with live v24_subcontracting_cpars_evms_nispom_rollups for FAR 52.219-9 / eSRS small business subcontracting plans and subcontract dollars, FAR 42.15 CPARS / FAPIIS past performance evaluations and contract value, ANSI/EIA-748 & DFARS 252.234-7002 EVMS programs and budget at completion, and 32 CFR Part 117 NISPOM facilities and cleared personnel, and the Ed25519-signed 24.5.0-beta.1 v25 landmark milestone with live v25_export_wage_gfp_sourcing_rollups for ITAR 22 CFR 120-130 / EAR 15 CFR 730-774 export control programs, open Voluntary Self-Disclosures and Technology Control Plan gaps, FAR 52.222-41 SCA / FAR 52.222-6 DBA prevailing-wage contracts, open WHD findings and estimated back wages, FAR 52.245-1 GFP records, acquisition value, IUID gaps, inadequate DCMA PMSA ratings and open LTDD cases, and FAR 52.225-1 BAA / FAR 52.225-5 TAA / DFARS 252.225-7012 Berry domestic sourcing items, contract value and origin certificate gaps, reporting total_v25_audited_records, beside dynamic server, network and combined posture pillar counts across the 1,400+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 25.5.0-beta.1 v26 landmark milestone with live v26_oci_cas_tina_closeout_rollups for FAR Subpart 9.5 OCI mitigation plans, Contracting Officer disclosure gaps, firewall enclave gaps and active protests, FAR Part 30 CAS DS-1 business segments, Full CAS segments, open DCAA CAS noncompliance reports, CAS award volume and estimated cost impact, FAR 15.403-4 TINA pricing submissions, certified cost or pricing data gaps, open DCAA defective-pricing audits, proposed value and estimated price reductions, and FAR 4.804 contract closeout cases, pending DD 1594 filings, unsettled final indirect rates, release-of-claims gaps and unliquidated funds, reporting total_v26_audited_records, across the 1,500+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 26.5.0-beta.1 v27 landmark milestone with live v27_ip_ethics_ctip_rollups for DFARS Part 227 IP and technical data rights assets, pre-award assertion gaps, restrictive legend gaps, open government rights challenges and estimated IP value, FAR 52.203 ethics and Procurement Integrity Act programs, ethics code gaps, hotline gaps, pending credible violations and procurement integrity firewall gaps, and FAR 52.222-50 CTIP compliance plans, plan posting gaps, recruitment fee gaps and unreported credible incidents, reporting total_v27_audited_records, across the 1,600 Server / 1,700 Combined Posture landmark, and the 27.0.0-beta.1 v28 milestone with live v28_sam_far31_wawf_protest_lof_rollups for FAR Subpart 9.4 SAM.gov exclusion checks, FAR Part 31 cost allowability pools, FAR 32.905 and WAWF prompt payment invoices, FAR Subpart 33.1 bid protest cases and FAR 52.232-20 / FAR 52.232-22 limitation of funds burn-rate watches, reporting total_v28_audited_records, across the 1,625+ Server / 1,725+ Combined Posture, and the 27.5.0-beta.1 v29 milestone with live v29_los_cpsr_estimating_gsa_sec889_rollups for FAR 52.219-14 limitations on subcontracting contracts, DFARS 252.244-7001 purchasing system review files, DFARS 252.215-7002 cost estimating system basis-of-estimate records, GSA MAS price reductions clause and industrial funding fee schedules and Section 889 / FASCSA supply-chain attestations, with a combined v29_rollup_summary, and the 27.6.0-beta.1 v30 milestone with live v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups for live zero-key federal data feed snapshots, DFARS 252.242-7004 MMAS material sites completing 6 of 6 DoD DFARS business systems, CMMC 2.0 (32 CFR Part 170) SPRS and POA&M assessments with NIST SP 800-171 Rev 3 organization-defined parameters and FedRAMP 20x KSI, ConMon and machine-readable OSCAL packages, with a combined block, and the 27.7.0-beta.1 v31 milestone with live v31_samgov_sbom_sca_itar_rollups for SAM.gov UEI registration and subcontractor exclusion screenings, EO 14028 / OMB M-22-18 / NIST SP 800-218 SSDF and SBOM software products with NVD 2.0 CVE checks, SCA and DBA wage determination contracts and ITAR / EAR export control programs, with a combined block, and the 28.1.0-beta.1 v32 milestone with live v32_capture_protest_evm_rollups for Shipley capture gate and color-team pursuits, bid protest, debriefing, CICA stay, OCI and Key Personnel programs and EIA-748 / DFARS 252.234-7002 earned value programs, with a combined v32_summary, and the 28.6.0-beta.1 v33 milestone with live v33_accessibility_sox_sanctions_rollups for Section 508 / VPAT 2.5 / WCAG 2.1 AA ICT accessibility products, SOX 404 ITGC and ASC 606 revenue recognition controls and OFAC / FCPA / CFIUS-FOCI foreign-ownership screenings, with a combined v33_summary and per-domain breakdown, and the 28.8.0-beta.1 v34 milestone with live v34_hipaa_sec889_labor_rollups for HIPAA Security Rule / HITECH breach notification / BAA and PHI controls, FAR Section 889 / FASCSA / TikTok / Kaspersky prohibited-technology attestations and SCA / Davis-Bacon / OFCCP labor-compliance programs, with a combined v34_summary and per-domain breakdown, and the 29.0.0-beta.1 v35 milestone with live v35_gsa_aviation_maritime_rollups for GSA MAS / GWAC IFF, Price Reductions Clause, TDR and Basis-of-Award schedules, FAA / EASA AS9100D, DO-178C and DO-326A aviation programs and USCG MTSA / IMO MSC.428(98) maritime cyber assets, with a combined v35_summary, per-domain breakdown and status, and the 29.3.0-beta.1 v36 milestone with live v36_energy_medtech_transport_rollups for NERC CIP BES energy utility sites, FDA 21 CFR Part 11 / IEC 62304 / FD&C Section 524B medical-device systems and TSA pipeline (SD02E) and freight / passenger rail surface-transport OT corridors, with a combined v36_summary, per-domain breakdown and status, and the 29.4.0-beta.1 v37 milestone with live v37_payments_privacy_ai_rollups for PCI-DSS v4.0.1 / NACHA ACH payment cardholder data environments, FERPA 34 CFR Part 99 / GLBA Safeguards Rule 16 CFR Part 314 higher-education and financial-services programs and NIST AI RMF 1.0 / OMB M-24-10 AI governance systems, with a combined v37_summary, per-domain breakdown and status, and the 29.6.0-beta.1 v38 milestone with live v38_justice_fti_nydfs_rollups for FBI CJIS Security Policy v5.9.5 law-enforcement and state / local justice contractor systems, IRS Publication 1075 federal tax information (FTI) safeguards for state revenue and benefits contractor programs and NYDFS 23 NYCRR Part 500 (Second Amendment) financial-services and insurer entities, with a combined v38_summary, per-domain breakdown and status, and the 29.7.0-beta.1 v39 milestone with live v39_sec_nis2_sbom_rollups for SEC cyber disclosure (17 CFR 229.106, Form 8-K Item 1.05 and Form 10-K Item 1C) public-company issuers, EU NIS2 Directive (2022/2555) and DORA (2022/2554) multinational enterprise and ICT-provider entities and NIST SP 800-161 Rev. 1 C-SCRM and EO 14028 / OMB M-22-18 federal software supply-chain and SBOM attestation products, with a combined v39_summary, per-domain breakdown and status (JSON or Markdown)",
+        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups, and the Ed25519-signed 12.0.0-beta.1 v9 milestone with live SOX Section 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS and ISO/IEC 27001:2022 / SOC 2 Type II regulated enterprise rollups, and the Ed25519-signed 13.0.0-beta.1 v10 milestone with live CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech global and regulated-sector rollups across 300+ Combined Posture Domains & Pillars, and the Ed25519-signed 14.0.0-beta.1 v11 milestone with live EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM and GDPR / CPRA privacy defense, supply-chain and global privacy rollups across 340+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.0.0-beta.1 v12 milestone with live SEC 8-K / 10-K cyber disclosure, CISA CIRCIA 72h/24h & TSA SD, OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0, TISAX VDA ISA 6.0 / ISO-SAE 21434 and SWIFT CSCF v2025 / ISO 20022 critical infrastructure, finance, automotive and zero trust rollups across 365+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.5.0-beta.1 v13 milestone with live NDAA Section 889 / FASC ICT supply, ISO 22301:2019 BCMS BIA & RTO/RPO, FinOps FOCUS v1.1 cloud spend, cyber insurance underwriting and NIST AI RMF 1.0 / ISO/IEC 42001 AI governance resilience, FinOps and AI rollups across 400 Combined Posture Domains & Pillars (300 Server + 100 Network), and the Ed25519-signed 16.5.0-beta.1 v14 milestone with live TPRM SIG-Lite / SOC 2 / fourth-party vendor risk, ESG / CSRD IT carbon and PUE, SAM mega-vendor license audit defense, M&A IT and cyber due diligence, legal-hold WORM retention and workforce IAM joiner-mover-leaver enterprise governance and assurance rollups across 420+ Combined Posture Domains & Pillars (320+ Server + 100 Network), and the Ed25519-signed 17.5.0-beta.1 v15 milestone with live physical facility / SCIF PE, insider threat DLP / UEBA, privacy DSAR and 72h breach-notification SLA, VDP / BOD 20-01 / pentest SLA, SOX ITGC change / CAB / SoD, NIST SSDF / SLSA / SBOM provenance and DR failover immutable RTO / RPO enterprise assurance rollups across 470+ Combined Posture Domains & Pillars (370+ Server + 100 Network), and the Ed25519-signed 18.5.0-beta.1 v16 milestone with live multi-cloud IAM root MFA / OIDC federation, PKI / KMS / HSM / PQC agility, SOC / SIEM OMB M-21-31 logging, Zero Trust CISA ZTMM v2.0 / DoD FY27, OT / ICS NERC CIP / IEC 62443 and OWASP API Security Top 10 modern cloud, zero-trust, OT and API assurance rollups across 540+ Combined Posture Domains & Pillars (440+ Server + 100 Network), and the Ed25519-signed 19.0.0-beta.1 v17 milestone with live email DMARC / SPF / DKIM / MTA-STS / DANE and phishing-simulation, SaaS SSPM / SSO / SCIM / OAuth governance, endpoint EDR / MDM / FIPS full-disk encryption / CIS hardening, non-human identity secret-vault and Git secret-scanning, and security awareness / board cybersecurity governance workforce, endpoint, SaaS and NHI assurance rollups across 600+ Combined Posture Domains & Pillars (520+ Server + 100 Network), and the Ed25519-signed 20.5.0-beta.1 v18 milestone with live data residency and sovereign cloud CMEK / HYOK, multi-cloud CSPM / IMDSv2 / IaC drift, ransomware immutable clean-room, IoT and edge firmware SB-327 / CRA, and C-SCRM NDAA Section 889 hardware provenance rollups reporting pass, warn and fail tallies across 700+ Combined Posture Domains & Pillars (600+ Server + 100 Network), and the Ed25519-signed 21.5.0-beta.1 v19 milestone with live generative AI shadow LLM / DLP guardrail, DORA ICT resilience and TLPT, FedRAMP ConMon / POA&M / 3PAO, PCI DSS v4.0.1 CDE, HIPAA / HITECH ePHI, ISO/IEC 27001:2022 ISMS and SOC 2 Type II TSC regulated compliance assurance rollups reporting auditor_count = 7 and total_tracked_records across 770+ Combined Posture Domains & Pillars (670+ Server + 100 Network), and the Ed25519-signed 22.0.0-beta.1 v20 milestone with live CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS and CUI enclave, SOX 404 ITGC / PCAOB AS 2201, GDPR / CCPA-CPRA privacy DSAR / ROPA / DPIA / SCC, and NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue zone rollups reporting auditor_count = 4 and total_tracked_records across 847 Combined Posture Domains & Pillars (747 Server + 100 Network), and the Ed25519-signed 22.5.0-beta.1 v21 milestone with live v21_zta_ssdf_sec_rollups for NIST SP 800-207 / CISA ZTMM v2.0 Zero-Trust domains, NIST SP 800-218 SSDF / EO 14028 / SLSA software releases, SEC Form 8-K Item 1.05 and 10-K Item 1C cyber disclosure filings, and NIST CSF 2.0 function profiles, reporting total_v21_records and auditors_populated, and the Ed25519-signed 23.0.0-beta.1 v22 milestone with live v22_kev_pqc_finops_cscrm_rollups for CISA KEV / BOD 22-01 ransomware-linked CVE remediation SLA items, NSA CNSA 2.0 / NIST FIPS 203-204-205 / OMB M-23-02 post-quantum cryptographic systems, Cloud FinOps FOCUS v1.1 commitment and waste governance records, and DFARS 252.204-7012 / NDAA Section 889 / FASC C-SCRM subtier vendors, reporting total_v22_records and auditors_populated, and the Ed25519-signed 23.5.0-beta.1 v23 landmark milestone with live v23_shipley_dcaa_ma_ai_rollups for Shipley Capture-to-Win / FAR Part 15 proposal gates and pipeline contract value, FAR 52.216-7 / CAS 405 DCAA ICS indirect-rate pools and direct cost base, 31 CFR 800 CFIUS-FOCI enterprise M&A cyber due-diligence deals and deal value, and NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 AI governance systems and monthly inference calls, beside dynamic server, network and combined posture pillar counts, and the Ed25519-signed 24.0.0-beta.1 v24 landmark milestone with live v24_subcontracting_cpars_evms_nispom_rollups for FAR 52.219-9 / eSRS small business subcontracting plans and subcontract dollars, FAR 42.15 CPARS / FAPIIS past performance evaluations and contract value, ANSI/EIA-748 & DFARS 252.234-7002 EVMS programs and budget at completion, and 32 CFR Part 117 NISPOM facilities and cleared personnel, and the Ed25519-signed 24.5.0-beta.1 v25 landmark milestone with live v25_export_wage_gfp_sourcing_rollups for ITAR 22 CFR 120-130 / EAR 15 CFR 730-774 export control programs, open Voluntary Self-Disclosures and Technology Control Plan gaps, FAR 52.222-41 SCA / FAR 52.222-6 DBA prevailing-wage contracts, open WHD findings and estimated back wages, FAR 52.245-1 GFP records, acquisition value, IUID gaps, inadequate DCMA PMSA ratings and open LTDD cases, and FAR 52.225-1 BAA / FAR 52.225-5 TAA / DFARS 252.225-7012 Berry domestic sourcing items, contract value and origin certificate gaps, reporting total_v25_audited_records, beside dynamic server, network and combined posture pillar counts across the 1,400+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 25.5.0-beta.1 v26 landmark milestone with live v26_oci_cas_tina_closeout_rollups for FAR Subpart 9.5 OCI mitigation plans, Contracting Officer disclosure gaps, firewall enclave gaps and active protests, FAR Part 30 CAS DS-1 business segments, Full CAS segments, open DCAA CAS noncompliance reports, CAS award volume and estimated cost impact, FAR 15.403-4 TINA pricing submissions, certified cost or pricing data gaps, open DCAA defective-pricing audits, proposed value and estimated price reductions, and FAR 4.804 contract closeout cases, pending DD 1594 filings, unsettled final indirect rates, release-of-claims gaps and unliquidated funds, reporting total_v26_audited_records, across the 1,500+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 26.5.0-beta.1 v27 landmark milestone with live v27_ip_ethics_ctip_rollups for DFARS Part 227 IP and technical data rights assets, pre-award assertion gaps, restrictive legend gaps, open government rights challenges and estimated IP value, FAR 52.203 ethics and Procurement Integrity Act programs, ethics code gaps, hotline gaps, pending credible violations and procurement integrity firewall gaps, and FAR 52.222-50 CTIP compliance plans, plan posting gaps, recruitment fee gaps and unreported credible incidents, reporting total_v27_audited_records, across the 1,600 Server / 1,700 Combined Posture landmark, and the 27.0.0-beta.1 v28 milestone with live v28_sam_far31_wawf_protest_lof_rollups for FAR Subpart 9.4 SAM.gov exclusion checks, FAR Part 31 cost allowability pools, FAR 32.905 and WAWF prompt payment invoices, FAR Subpart 33.1 bid protest cases and FAR 52.232-20 / FAR 52.232-22 limitation of funds burn-rate watches, reporting total_v28_audited_records, across the 1,625+ Server / 1,725+ Combined Posture, and the 27.5.0-beta.1 v29 milestone with live v29_los_cpsr_estimating_gsa_sec889_rollups for FAR 52.219-14 limitations on subcontracting contracts, DFARS 252.244-7001 purchasing system review files, DFARS 252.215-7002 cost estimating system basis-of-estimate records, GSA MAS price reductions clause and industrial funding fee schedules and Section 889 / FASCSA supply-chain attestations, with a combined v29_rollup_summary, and the 27.6.0-beta.1 v30 milestone with live v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups for live zero-key federal data feed snapshots, DFARS 252.242-7004 MMAS material sites completing 6 of 6 DoD DFARS business systems, CMMC 2.0 (32 CFR Part 170) SPRS and POA&M assessments with NIST SP 800-171 Rev 3 organization-defined parameters and FedRAMP 20x KSI, ConMon and machine-readable OSCAL packages, with a combined block, and the 27.7.0-beta.1 v31 milestone with live v31_samgov_sbom_sca_itar_rollups for SAM.gov UEI registration and subcontractor exclusion screenings, EO 14028 / OMB M-22-18 / NIST SP 800-218 SSDF and SBOM software products with NVD 2.0 CVE checks, SCA and DBA wage determination contracts and ITAR / EAR export control programs, with a combined block, and the 28.1.0-beta.1 v32 milestone with live v32_capture_protest_evm_rollups for Shipley capture gate and color-team pursuits, bid protest, debriefing, CICA stay, OCI and Key Personnel programs and EIA-748 / DFARS 252.234-7002 earned value programs, with a combined v32_summary, and the 28.6.0-beta.1 v33 milestone with live v33_accessibility_sox_sanctions_rollups for Section 508 / VPAT 2.5 / WCAG 2.1 AA ICT accessibility products, SOX 404 ITGC and ASC 606 revenue recognition controls and OFAC / FCPA / CFIUS-FOCI foreign-ownership screenings, with a combined v33_summary and per-domain breakdown, and the 28.8.0-beta.1 v34 milestone with live v34_hipaa_sec889_labor_rollups for HIPAA Security Rule / HITECH breach notification / BAA and PHI controls, FAR Section 889 / FASCSA / TikTok / Kaspersky prohibited-technology attestations and SCA / Davis-Bacon / OFCCP labor-compliance programs, with a combined v34_summary and per-domain breakdown, and the 29.0.0-beta.1 v35 milestone with live v35_gsa_aviation_maritime_rollups for GSA MAS / GWAC IFF, Price Reductions Clause, TDR and Basis-of-Award schedules, FAA / EASA AS9100D, DO-178C and DO-326A aviation programs and USCG MTSA / IMO MSC.428(98) maritime cyber assets, with a combined v35_summary, per-domain breakdown and status, and the 29.3.0-beta.1 v36 milestone with live v36_energy_medtech_transport_rollups for NERC CIP BES energy utility sites, FDA 21 CFR Part 11 / IEC 62304 / FD&C Section 524B medical-device systems and TSA pipeline (SD02E) and freight / passenger rail surface-transport OT corridors, with a combined v36_summary, per-domain breakdown and status, and the 29.4.0-beta.1 v37 milestone with live v37_payments_privacy_ai_rollups for PCI-DSS v4.0.1 / NACHA ACH payment cardholder data environments, FERPA 34 CFR Part 99 / GLBA Safeguards Rule 16 CFR Part 314 higher-education and financial-services programs and NIST AI RMF 1.0 / OMB M-24-10 AI governance systems, with a combined v37_summary, per-domain breakdown and status, and the 29.6.0-beta.1 v38 milestone with live v38_justice_fti_nydfs_rollups for FBI CJIS Security Policy v5.9.5 law-enforcement and state / local justice contractor systems, IRS Publication 1075 federal tax information (FTI) safeguards for state revenue and benefits contractor programs and NYDFS 23 NYCRR Part 500 (Second Amendment) financial-services and insurer entities, with a combined v38_summary, per-domain breakdown and status, and the 29.7.0-beta.1 v39 milestone with live v39_sec_nis2_sbom_rollups for SEC cyber disclosure (17 CFR 229.106, Form 8-K Item 1.05 and Form 10-K Item 1C) public-company issuers, EU NIS2 Directive (2022/2555) and DORA (2022/2554) multinational enterprise and ICT-provider entities and NIST SP 800-161 Rev. 1 C-SCRM and EO 14028 / OMB M-22-18 federal software supply-chain and SBOM attestation products, with a combined v39_summary, per-domain breakdown and status, and the 29.8.0-beta.1 v40 milestone with live v40_privacy_isms_sled_rollups for EU GDPR (Regulation 2016/679) and US state privacy (CCPA / CPRA) enterprise privacy programs, SOC 2 Type II (AICPA TSC) and ISO/IEC 27001:2022 ISMS enterprise assurance programs and StateRAMP (GovRAMP) and Texas TX-RAMP state and local government (SLED) cloud programs, with a combined v40_summary, per-domain breakdown and status (JSON or Markdown)",
         "tags": [
           "Executive"
         ]
@@ -223248,6 +223384,111 @@
         ]
       }
     },
+    "/api/v1/network/gitea3000-forgejo-woodpecker-drone-gitci-fw-sec/audit": {
+      "post": {
+        "operationId": "auditGitea3000ForgejoWoodpeckerDroneGitciFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Gitea 3000 / Forgejo / Woodpecker-CI / Drone-CI Firewall Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/gluster24007-lustre988-gpfs1191-parallel-fs-fw-sec/audit": {
       "post": {
         "operationId": "auditGluster24007Lustre988Gpfs1191ParallelFsFwSec",
@@ -260329,6 +260570,111 @@
         ]
       }
     },
+    "/api/v1/network/nextcloud-ocis9200-seafile-syncthing22000-efss-fw-sec/audit": {
+      "post": {
+        "operationId": "auditNextcloudOcis9200SeafileSyncthing22000EfssFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Nextcloud / OCIS 9200 / Seafile 8082 / Syncthing 22000 File-Sync FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/nfs4-rfc8881-kerberos-krb5p-sec/audit": {
       "post": {
         "operationId": "auditNfs4Rfc8881KerberosKrb5pSec",
@@ -275338,6 +275684,123 @@
         ]
       }
     },
+    "/api/v1/network/ripe-prefix-bgp-irr-consistency/audit": {
+      "post": {
+        "operationId": "auditRipePrefixBgpIrrConsistency",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "expected_origin_asn": {
+                      "description": "Expected Origin ASN",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "BGP-vs-IRR Consistency Findings",
+                      "type": "array"
+                    },
+                    "in_bgp_only": {
+                      "description": "Unregistered BGP Routes (in_bgp=True, in_whois=False)",
+                      "type": "integer"
+                    },
+                    "in_whois_only": {
+                      "description": "Stale Ghost IRR Objects (in_bgp=False, in_whois=True)",
+                      "type": "integer"
+                    },
+                    "irr_sources": {
+                      "description": "Matched IRR Registries",
+                      "type": "array"
+                    },
+                    "live_queried": {
+                      "description": "Live RIPE Stat API Queried",
+                      "type": "boolean"
+                    },
+                    "prefix": {
+                      "description": "Evaluated Perimeter CIDR Prefix",
+                      "type": "string"
+                    },
+                    "route_count": {
+                      "description": "Total BGP/IRR Route Records Evaluated",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RIPE Stat Prefix BGP-vs-WHOIS/IRR Routing Consistency",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ripe-prefix-overview-moas-fw-sec/audit": {
       "post": {
         "operationId": "auditRipePrefixOverviewMoasFwSec",
@@ -277375,6 +277838,111 @@
           }
         ],
         "summary": "Compute NIST SP 800-41 Rev 1 firewall policy compliance scorecard across all adapters",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/rustdesk-meshcentral-tacticalrmm-guacd-rmm-fw-sec/audit": {
+      "post": {
+        "operationId": "auditRustdeskMeshcentralTacticalrmmGuacdRmmFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RustDesk / MeshCentral / TacticalRMM / Guacd 4822 RMM Firewall Posture",
         "tags": [
           "Firewall"
         ]
