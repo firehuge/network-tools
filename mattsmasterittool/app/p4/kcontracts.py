@@ -737,6 +737,8 @@ def migrate():
         ensure_govcon_nist80052_bod1801_tls_email_audits_table()
         ensure_govcon_nist80086_iso27037_forensics_custody_audits_table()
         ensure_govcon_nist80057_kmip_hsm_keymgmt_audits_table()
+        ensure_govcon_nist800150_stix_taxii_cti_audits_table()
+        ensure_govcon_nist800172_enhanced_cui_apt_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -85511,5 +85513,824 @@ def api_contracts_govcon_nist80057_kmip_hsm_keymgmt_audit(request: Request):
             render_govcon_nist80057_kmip_hsm_keymgmt_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80057-kmip-hsm-keymgmt-audit.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v37.30 GovCon / Enterprise NIST SP 800-150 and OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, ISAC exchange and IOC ingestion readiness auditor ----------------
+GOVCON_NIST800150_STIX_TAXII_CTI_TABLE = "k_govcon_nist800150_stix_taxii_cti_audits"
+
+
+GOVCON_NIST800150_STIX_TAXII_CTI_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800150_stix_taxii_cti_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    cti_exchange_name TEXT,
+    sharing_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    oasis_stix21_taxii21_tls13_authenticated_bidirectional_feed_transport_enforced INTEGER DEFAULT 1,
+    tlp20_handling_marking_enforcement_pii_cui_redaction_before_outbound_sharing_enforced INTEGER DEFAULT 1,
+    automated_ioc_observable_enrichment_deduplication_false_positive_confidence_gating_enforced INTEGER DEFAULT 1,
+    formal_isac_isao_cisa_sharing_agreement_legal_counsel_clearance_trust_group_governance_enforced INTEGER DEFAULT 1,
+    shared_ioc_observable_count REAL NOT NULL DEFAULT 0,
+    false_positive_ioc_observable_count REAL NOT NULL DEFAULT 0,
+    last_stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit_date TEXT,
+    last_tlp_handling_compliance_pii_cui_sanitization_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800150_stix_taxii_cti_audits_org_key
+    ON k_govcon_nist800150_stix_taxii_cti_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800150_STIX_TAXII_CTI_TIERS = (
+    "cisa_ais_and_federal_hub_exchange", "sector_isac_and_isao_peer_mesh",
+    "enterprise_tip_and_siem_ioc_pipeline", "defense_dib_cyd_threat_exchange",
+    "supply_chain_and_vendor_cti_portal",
+)
+
+
+GOVCON_NIST800150_STIX_TAXII_CTI_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800150_STIX_TAXII_CTI_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800150_STIX_TAXII_CTI_FEED_HEALTH_AUDIT_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800150_STIX_TAXII_CTI_TLP_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800150_STIX_TAXII_CTI_CONTROLS = (
+    ("CTI-C01", "OASIS STIX 2.1 / TAXII 2.1 TLS 1.3 Authenticated Bidirectional Feed Transport",
+     "NIST SP 800-150"),
+    ("CTI-C02", "Traffic Light Protocol (TLP 2.0) Handling, Marking Enforcement and PII/CUI Redaction Before Outbound Sharing",
+     "NIST SP 800-150"),
+    ("CTI-C03", "Automated IOC Observable Enrichment, Deduplication and False-Positive Confidence Gating into SIEM/EDR/FW",
+     "OASIS STIX/TAXII 2.1 / NIST SP 800-150"),
+    ("CTI-C04", "Formal ISAC/ISAO/CISA Sharing Agreement, Legal Counsel Clearance and Trust-Group Governance",
+     "NIST SP 800-150"),
+    ("CTI-C05", "STIX/TAXII Feed Health, IOC Freshness and Blocklist-Sync Audit Current (30 Days or Less)",
+     "NIST SP 800-150 / OASIS STIX/TAXII 2.1"),
+    ("CTI-C06", "TLP Handling Compliance and PII/CUI Sanitization Review Current (90 Days or Less)",
+     "NIST SP 800-150"),
+)
+
+GOVCON_NIST800150_STIX_TAXII_CTI_CLAUSE_REFS = [
+    "NIST SP 800-150",
+    "OASIS STIX/TAXII 2.1 / NIST SP 800-150",
+    "NIST SP 800-150 / OASIS STIX/TAXII 2.1",
+]
+
+
+def ensure_govcon_nist800150_stix_taxii_cti_audits_table() -> None:
+    """Create k_govcon_nist800150_stix_taxii_cti_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800150_STIX_TAXII_CTI_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cti3730_norm(v) -> str:
+    """Normalize spellings (Enterprise-TIP-and-SIEM-IOC-Pipeline, Sector ISAC and ISAO Peer Mesh, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _cti3730_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _cti3730_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _cti3730_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, cti_exchange_name, sharing_tier, "
+        "contract_value_usd, oasis_stix21_taxii21_tls13_authenticated_bidirectional_feed_transport_enforced, tlp20_handling_marking_enforcement_pii_cui_redaction_before_outbound_sharing_enforced, "
+        "automated_ioc_observable_enrichment_deduplication_false_positive_confidence_gating_enforced, formal_isac_isao_cisa_sharing_agreement_legal_counsel_clearance_trust_group_governance_enforced, "
+        "shared_ioc_observable_count, false_positive_ioc_observable_count, "
+        "last_stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit_date, last_tlp_handling_compliance_pii_cui_sanitization_review_date, notes, updated_at "
+        "FROM k_govcon_nist800150_stix_taxii_cti_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800150_stix_taxii_cti_audit(s, org_id, *, sharing_tier=None, status=None,
+                                                 as_of=None) -> dict:
+    """Audit GovCon and enterprise cyber threat intelligence sharing exchanges
+    across CISA AIS and federal hub exchange, sector ISAC and ISAO peer mesh,
+    enterprise TIP and SIEM IOC pipeline, defense DIB CYD threat exchange
+    and supply chain and vendor CTI portal sharing tiers for NIST SP 800-150 and
+    OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, ISAC exchange and IOC ingestion readiness
+    (public framework IDs and clause references only):
+    CTI-C01 OASIS STIX 2.1 / TAXII 2.1 TLS 1.3 authenticated bidirectional feed transport;
+    CTI-C02 Traffic Light Protocol (TLP 2.0) handling, marking enforcement and PII/CUI redaction before outbound sharing;
+    CTI-C03 automated IOC observable enrichment, deduplication and false-positive confidence gating into SIEM/EDR/FW;
+    CTI-C04 formal ISAC/ISAO/CISA sharing agreement, legal counsel clearance and trust-group governance;
+    CTI-C05 STIX/TAXII feed health, IOC freshness and blocklist-sync audit current (30 days or less);
+    CTI-C06 TLP handling compliance and PII/CUI sanitization review current (90 days or less).
+
+    Non-compliant: OASIS STIX 2.1 / TAXII 2.1 TLS 1.3 authenticated bidirectional feed transport not enforced,
+    TLP 2.0 handling, marking enforcement and PII/CUI redaction before outbound sharing not enforced,
+    automated IOC observable enrichment, deduplication and false-positive confidence gating not enforced,
+    or formal ISAC/ISAO/CISA sharing agreement, legal counsel clearance and trust-group governance not enforced.
+    At risk: last STIX/TAXII feed health, IOC freshness and blocklist-sync audit missing or more than 30 days old,
+    last TLP handling compliance and PII/CUI sanitization review missing or more than 90 days old,
+    or a sharing tier outside cisa_ais_and_federal_hub_exchange/sector_isac_and_isao_peer_mesh/
+    enterprise_tip_and_siem_ioc_pipeline/defense_dib_cyd_threat_exchange/supply_chain_and_vendor_cti_portal.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _cti3730_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _cti3730_norm(sharing_tier)
+    if tier_filter not in GOVCON_NIST800150_STIX_TAXII_CTI_TIERS:
+        tier_filter = ""
+    status_filter = _cti3730_norm(status)
+    if status_filter not in GOVCON_NIST800150_STIX_TAXII_CTI_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _cti3730_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("cti_exchange_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _cti3730_norm(r.get("sharing_tier"))
+        feed_transport = _cti3730_flag(r.get("oasis_stix21_taxii21_tls13_authenticated_bidirectional_feed_transport_enforced"), 1)
+        tlp_marking = _cti3730_flag(r.get("tlp20_handling_marking_enforcement_pii_cui_redaction_before_outbound_sharing_enforced"), 1)
+        ioc_gating = _cti3730_flag(r.get("automated_ioc_observable_enrichment_deduplication_false_positive_confidence_gating_enforced"), 1)
+        sharing_agreement = _cti3730_flag(r.get("formal_isac_isao_cisa_sharing_agreement_legal_counsel_clearance_trust_group_governance_enforced"), 1)
+        shared_iocs = round(max(0.0, _lof_float(r.get("shared_ioc_observable_count"))), 2)
+        false_positive_iocs = round(max(0.0, _lof_float(r.get("false_positive_ioc_observable_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        health_date = _lof_date(r.get("last_stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit_date"))
+        health_age = (today - health_date).days if health_date is not None else None
+        health_stale = bool(health_date is None
+                           or health_age > GOVCON_NIST800150_STIX_TAXII_CTI_FEED_HEALTH_AUDIT_MAX_AGE_DAYS)
+        review_date = _lof_date(r.get("last_tlp_handling_compliance_pii_cui_sanitization_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                              or review_age > GOVCON_NIST800150_STIX_TAXII_CTI_TLP_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "oasis_stix21_taxii21_tls13_authenticated_bidirectional_feed_transport_not_enforced": bool(feed_transport == 0),
+            "tlp20_handling_marking_enforcement_pii_cui_redaction_before_outbound_sharing_not_enforced": bool(tlp_marking == 0),
+            "automated_ioc_observable_enrichment_deduplication_false_positive_confidence_gating_not_enforced": bool(ioc_gating == 0),
+            "formal_isac_isao_cisa_sharing_agreement_legal_counsel_clearance_trust_group_governance_not_enforced": bool(sharing_agreement == 0),
+            "stale_stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit": health_stale,
+            "stale_tlp_handling_compliance_pii_cui_sanitization_review": review_stale,
+            "invalid_sharing_tier": bool(tier not in GOVCON_NIST800150_STIX_TAXII_CTI_TIERS),
+        }
+        nc_keys = (
+            "oasis_stix21_taxii21_tls13_authenticated_bidirectional_feed_transport_not_enforced",
+            "tlp20_handling_marking_enforcement_pii_cui_redaction_before_outbound_sharing_not_enforced",
+            "automated_ioc_observable_enrichment_deduplication_false_positive_confidence_gating_not_enforced",
+            "formal_isac_isao_cisa_sharing_agreement_legal_counsel_clearance_trust_group_governance_not_enforced",
+        )
+        ar_keys = ("stale_stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit",
+                   "stale_tlp_handling_compliance_pii_cui_sanitization_review",
+                   "invalid_sharing_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CTI-C01": "fail" if flags["oasis_stix21_taxii21_tls13_authenticated_bidirectional_feed_transport_not_enforced"] else "pass",
+            "CTI-C02": "fail" if flags["tlp20_handling_marking_enforcement_pii_cui_redaction_before_outbound_sharing_not_enforced"] else "pass",
+            "CTI-C03": "fail" if flags["automated_ioc_observable_enrichment_deduplication_false_positive_confidence_gating_not_enforced"] else "pass",
+            "CTI-C04": "fail" if flags["formal_isac_isao_cisa_sharing_agreement_legal_counsel_clearance_trust_group_governance_not_enforced"] else "pass",
+            "CTI-C05": "at_risk" if flags["stale_stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit"] else "pass",
+            "CTI-C06": ("at_risk" if (flags["stale_tlp_handling_compliance_pii_cui_sanitization_review"]
+                                      or flags["invalid_sharing_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "cti_exchange_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["oasis_stix21_taxii21_tls13_authenticated_bidirectional_feed_transport_not_enforced"]:
+            add_finding("oasis_stix21_taxii21_tls13_authenticated_bidirectional_feed_transport_not_enforced", "high", "CTI-C01",
+                        f"{label}: OASIS STIX 2.1 / TAXII 2.1 TLS 1.3 authenticated bidirectional feed transport "
+                        f"is not enforced (shared IOC observables {shared_iocs}; false-positive IOC observables {false_positive_iocs})",
+                        "NIST SP 800-150",
+                        "Carry STIX 2.1 threat intelligence over TAXII 2.1 channels protected by TLS 1.3 with authenticated "
+                        "bidirectional feed transport")
+        if flags["tlp20_handling_marking_enforcement_pii_cui_redaction_before_outbound_sharing_not_enforced"]:
+            add_finding("tlp20_handling_marking_enforcement_pii_cui_redaction_before_outbound_sharing_not_enforced", "high", "CTI-C02",
+                        f"{label}: Traffic Light Protocol (TLP 2.0) handling, marking enforcement and PII/CUI redaction before outbound sharing "
+                        f"is not enforced",
+                        "NIST SP 800-150",
+                        "Apply TLP 2.0 markings to every shared threat signal and redact PII/CUI before any outbound "
+                        "sharing")
+        if flags["automated_ioc_observable_enrichment_deduplication_false_positive_confidence_gating_not_enforced"]:
+            add_finding("automated_ioc_observable_enrichment_deduplication_false_positive_confidence_gating_not_enforced", "high", "CTI-C03",
+                        f"{label}: automated IOC observable enrichment, deduplication and false-positive confidence gating into SIEM/EDR/FW "
+                        f"is not enforced",
+                        "OASIS STIX/TAXII 2.1 / NIST SP 800-150",
+                        "Enrich, deduplicate and confidence-gate incoming IOC observables before pushing them "
+                        "into SIEM, EDR and firewall blocklists")
+        if flags["formal_isac_isao_cisa_sharing_agreement_legal_counsel_clearance_trust_group_governance_not_enforced"]:
+            add_finding("formal_isac_isao_cisa_sharing_agreement_legal_counsel_clearance_trust_group_governance_not_enforced", "high", "CTI-C04",
+                        f"{label}: formal ISAC/ISAO/CISA sharing agreement, legal counsel clearance and trust-group governance "
+                        f"is not enforced",
+                        "NIST SP 800-150",
+                        "Put a formal ISAC/ISAO/CISA sharing agreement in place with legal counsel clearance "
+                        "and documented trust-group governance")
+        if flags["stale_stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit"]:
+            detail = "has no recorded date" if health_age is None else f"was {health_age} days ago"
+            add_finding("stale_stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit", "medium", "CTI-C05",
+                        f"{label}: last STIX/TAXII feed health, IOC freshness and blocklist-sync audit {detail} (limit 30 days)",
+                        "NIST SP 800-150 / OASIS STIX/TAXII 2.1",
+                        "Run and record a STIX/TAXII feed health, IOC freshness and blocklist-sync audit at least every 30 days")
+        if flags["stale_tlp_handling_compliance_pii_cui_sanitization_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("stale_tlp_handling_compliance_pii_cui_sanitization_review", "medium", "CTI-C06",
+                        f"{label}: last TLP handling compliance and PII/CUI sanitization review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-150",
+                        "Run and record a TLP handling compliance and PII/CUI sanitization review at least every 90 days")
+        if flags["invalid_sharing_tier"]:
+            add_finding("invalid_sharing_tier", "medium", "CTI-C06",
+                        f"{label}: sharing tier is missing or not a recognized cyber threat intelligence sharing tier",
+                        "NIST SP 800-150",
+                        "Set the sharing tier to cisa_ais_and_federal_hub_exchange, sector_isac_and_isao_peer_mesh, "
+                        "enterprise_tip_and_siem_ioc_pipeline, defense_dib_cyd_threat_exchange or "
+                        "supply_chain_and_vendor_cti_portal")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "cti_exchange_name": name,
+            "sharing_tier": tier,
+            "contract_value_usd": value,
+            "oasis_stix21_taxii21_tls13_authenticated_bidirectional_feed_transport_enforced": feed_transport,
+            "tlp20_handling_marking_enforcement_pii_cui_redaction_before_outbound_sharing_enforced": tlp_marking,
+            "automated_ioc_observable_enrichment_deduplication_false_positive_confidence_gating_enforced": ioc_gating,
+            "formal_isac_isao_cisa_sharing_agreement_legal_counsel_clearance_trust_group_governance_enforced": sharing_agreement,
+            "shared_ioc_observable_count": shared_iocs,
+            "false_positive_ioc_observable_count": false_positive_iocs,
+            "last_stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit_date": r.get("last_stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit_date"),
+            "stix_taxii_feed_health_ioc_freshness_blocklist_sync_audit_age_days": health_age,
+            "last_tlp_handling_compliance_pii_cui_sanitization_review_date": r.get("last_tlp_handling_compliance_pii_cui_sanitization_review_date"),
+            "tlp_handling_compliance_pii_cui_sanitization_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["sharing_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800150_STIX_TAXII_CTI_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800150_STIX_TAXII_CTI_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"sharing_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800150_STIX_TAXII_CTI_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800150_stix_taxii_cti_markdown(report: dict) -> str:
+    """Render the NIST SP 800-150 and OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, ISAC exchange and IOC ingestion readiness audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-150 & OASIS STIX/TAXII 2.1 Cyber Threat Intelligence Sharing, ISAC Exchange & IOC Ingestion Readiness Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | CTI sharing exchange | Sharing tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('cti_exchange_name')} | {x.get('sharing_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800150-stix-taxii-cti-audit")
+def api_contracts_govcon_nist800150_stix_taxii_cti_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800150_stix_taxii_cti_audit(
+        None, org_id, sharing_tier=p.get("sharing_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800150_stix_taxii_cti_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800150-stix-taxii-cti-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v37.40 GovCon / Enterprise NIST SP 800-172 enhanced security requirements for protecting high-value CUI and APT-resilient enclaves auditor ----------------
+GOVCON_NIST800172_ENHANCED_CUI_APT_TABLE = "k_govcon_nist800172_enhanced_cui_apt_audits"
+
+
+GOVCON_NIST800172_ENHANCED_CUI_APT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800172_enhanced_cui_apt_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    cui_enclave_name TEXT,
+    enclave_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    dual_person_authorization_hardware_cryptographic_token_high_value_cui_access_enforced INTEGER DEFAULT 1,
+    cryptographic_domain_separation_non_persistent_vdi_jump_host_sessions_hardware_enforced_enclave_isolation_enforced INTEGER DEFAULT 1,
+    automated_software_integrity_allowlisting_hardware_root_of_trust_attestation_memory_safe_execution_guards_enforced INTEGER DEFAULT 1,
+    continuous_24x7_soc_threat_hunting_cyber_deception_telemetry_adversary_resilient_containment_playbooks_enforced INTEGER DEFAULT 1,
+    protected_high_value_cui_asset_count REAL NOT NULL DEFAULT 0,
+    open_apt_containment_gap_count REAL NOT NULL DEFAULT 0,
+    last_enhanced_cui_enclave_boundary_dual_authorization_access_audit_date TEXT,
+    last_adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800172_enhanced_cui_apt_audits_org_key
+    ON k_govcon_nist800172_enhanced_cui_apt_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800172_ENHANCED_CUI_APT_TIERS = (
+    "critical_defense_cui_enclave", "high_value_asset_apt_zone",
+    "dual_auth_privileged_ops_tier", "air_gapped_engineering_design_vault",
+    "contractor_cmmc_level3_boundary",
+)
+
+
+GOVCON_NIST800172_ENHANCED_CUI_APT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800172_ENHANCED_CUI_APT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800172_ENHANCED_CUI_APT_BOUNDARY_ACCESS_AUDIT_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800172_ENHANCED_CUI_APT_APT_TABLETOP_EXERCISE_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800172_ENHANCED_CUI_APT_CONTROLS = (
+    ("ECU-C01", "Dual-Person Authorization and Hardware Cryptographic Token Enforcement for High-Value CUI Access",
+     "NIST SP 800-172 3.1.1e / 3.5.3e"),
+    ("ECU-C02", "Cryptographic Domain Separation, Non-Persistent VDI/Jump-Host Sessions and Hardware-Enforced Enclave Isolation",
+     "NIST SP 800-172 3.13.4e"),
+    ("ECU-C03", "Automated Software-Integrity Allowlisting, Hardware Root-of-Trust Attestation and Memory-Safe Execution Guards",
+     "NIST SP 800-172 3.4.3e"),
+    ("ECU-C04", "Continuous 24x7 SOC Threat-Hunting, Cyber-Deception Telemetry and Adversary-Resilient Containment Playbooks",
+     "NIST SP 800-172 3.11.1e / 3.14.3e"),
+    ("ECU-C05", "Enhanced CUI Enclave Boundary and Dual-Authorization Access Audit Current (30 Days or Less)",
+     "NIST SP 800-172"),
+    ("ECU-C06", "Adversary-Emulation APT Tabletop and Enclave Containment Readiness Exercise Current (90 Days or Less)",
+     "NIST SP 800-172"),
+)
+
+GOVCON_NIST800172_ENHANCED_CUI_APT_CLAUSE_REFS = [
+    "NIST SP 800-172 3.1.1e / 3.5.3e",
+    "NIST SP 800-172 3.13.4e",
+    "NIST SP 800-172 3.4.3e",
+    "NIST SP 800-172 3.11.1e / 3.14.3e",
+    "NIST SP 800-172",
+]
+
+
+def ensure_govcon_nist800172_enhanced_cui_apt_audits_table() -> None:
+    """Create k_govcon_nist800172_enhanced_cui_apt_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800172_ENHANCED_CUI_APT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ecu3740_norm(v) -> str:
+    """Normalize spellings (High-Value-Asset-APT-Zone, Dual Auth Privileged Ops Tier, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ecu3740_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ecu3740_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _ecu3740_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, cui_enclave_name, enclave_tier, "
+        "contract_value_usd, dual_person_authorization_hardware_cryptographic_token_high_value_cui_access_enforced, cryptographic_domain_separation_non_persistent_vdi_jump_host_sessions_hardware_enforced_enclave_isolation_enforced, "
+        "automated_software_integrity_allowlisting_hardware_root_of_trust_attestation_memory_safe_execution_guards_enforced, continuous_24x7_soc_threat_hunting_cyber_deception_telemetry_adversary_resilient_containment_playbooks_enforced, "
+        "protected_high_value_cui_asset_count, open_apt_containment_gap_count, "
+        "last_enhanced_cui_enclave_boundary_dual_authorization_access_audit_date, last_adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise_date, notes, updated_at "
+        "FROM k_govcon_nist800172_enhanced_cui_apt_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800172_enhanced_cui_apt_audit(s, org_id, *, enclave_tier=None, status=None,
+                                                 as_of=None) -> dict:
+    """Audit GovCon and enterprise high-value CUI enclaves
+    across critical defense CUI enclave, high value asset APT zone,
+    dual auth privileged ops tier, air gapped engineering design vault
+    and contractor CMMC level 3 boundary enclave tiers for NIST SP 800-172
+    enhanced security requirements for protecting high-value CUI and APT-resilient enclaves
+    (public framework IDs and clause references only):
+    ECU-C01 dual-person authorization and hardware cryptographic token enforcement for high-value CUI access;
+    ECU-C02 cryptographic domain separation, non-persistent VDI/jump-host sessions and hardware-enforced enclave isolation;
+    ECU-C03 automated software-integrity allowlisting, hardware root-of-trust attestation and memory-safe execution guards;
+    ECU-C04 continuous 24x7 SOC threat-hunting, cyber-deception telemetry and adversary-resilient containment playbooks;
+    ECU-C05 enhanced CUI enclave boundary and dual-authorization access audit current (30 days or less);
+    ECU-C06 adversary-emulation APT tabletop and enclave containment readiness exercise current (90 days or less).
+
+    Non-compliant: dual-person authorization and hardware cryptographic token enforcement for high-value CUI access not enforced,
+    cryptographic domain separation, non-persistent VDI/jump-host sessions and hardware-enforced enclave isolation not enforced,
+    automated software-integrity allowlisting, hardware root-of-trust attestation and memory-safe execution guards not enforced,
+    or continuous 24x7 SOC threat-hunting, cyber-deception telemetry and adversary-resilient containment playbooks not enforced.
+    At risk: last enhanced CUI enclave boundary and dual-authorization access audit missing or more than 30 days old,
+    last adversary-emulation APT tabletop and enclave containment readiness exercise missing or more than 90 days old,
+    or an enclave tier outside critical_defense_cui_enclave/high_value_asset_apt_zone/
+    dual_auth_privileged_ops_tier/air_gapped_engineering_design_vault/contractor_cmmc_level3_boundary.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _ecu3740_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ecu3740_norm(enclave_tier)
+    if tier_filter not in GOVCON_NIST800172_ENHANCED_CUI_APT_TIERS:
+        tier_filter = ""
+    status_filter = _ecu3740_norm(status)
+    if status_filter not in GOVCON_NIST800172_ENHANCED_CUI_APT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _ecu3740_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("cui_enclave_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ecu3740_norm(r.get("enclave_tier"))
+        dual_person = _ecu3740_flag(r.get("dual_person_authorization_hardware_cryptographic_token_high_value_cui_access_enforced"), 1)
+        domain_separation = _ecu3740_flag(r.get("cryptographic_domain_separation_non_persistent_vdi_jump_host_sessions_hardware_enforced_enclave_isolation_enforced"), 1)
+        integrity_allowlist = _ecu3740_flag(r.get("automated_software_integrity_allowlisting_hardware_root_of_trust_attestation_memory_safe_execution_guards_enforced"), 1)
+        soc_hunting = _ecu3740_flag(r.get("continuous_24x7_soc_threat_hunting_cyber_deception_telemetry_adversary_resilient_containment_playbooks_enforced"), 1)
+        protected_assets = round(max(0.0, _lof_float(r.get("protected_high_value_cui_asset_count"))), 2)
+        containment_gaps = round(max(0.0, _lof_float(r.get("open_apt_containment_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        boundary_date = _lof_date(r.get("last_enhanced_cui_enclave_boundary_dual_authorization_access_audit_date"))
+        boundary_age = (today - boundary_date).days if boundary_date is not None else None
+        boundary_stale = bool(boundary_date is None
+                              or boundary_age > GOVCON_NIST800172_ENHANCED_CUI_APT_BOUNDARY_ACCESS_AUDIT_MAX_AGE_DAYS)
+        tabletop_date = _lof_date(r.get("last_adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise_date"))
+        tabletop_age = (today - tabletop_date).days if tabletop_date is not None else None
+        tabletop_stale = bool(tabletop_date is None
+                              or tabletop_age > GOVCON_NIST800172_ENHANCED_CUI_APT_APT_TABLETOP_EXERCISE_MAX_AGE_DAYS)
+
+        flags = {
+            "dual_person_authorization_hardware_cryptographic_token_high_value_cui_access_not_enforced": bool(dual_person == 0),
+            "cryptographic_domain_separation_non_persistent_vdi_jump_host_sessions_hardware_enforced_enclave_isolation_not_enforced": bool(domain_separation == 0),
+            "automated_software_integrity_allowlisting_hardware_root_of_trust_attestation_memory_safe_execution_guards_not_enforced": bool(integrity_allowlist == 0),
+            "continuous_24x7_soc_threat_hunting_cyber_deception_telemetry_adversary_resilient_containment_playbooks_not_enforced": bool(soc_hunting == 0),
+            "stale_enhanced_cui_enclave_boundary_dual_authorization_access_audit": boundary_stale,
+            "stale_adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise": tabletop_stale,
+            "invalid_enclave_tier": bool(tier not in GOVCON_NIST800172_ENHANCED_CUI_APT_TIERS),
+        }
+        nc_keys = (
+            "dual_person_authorization_hardware_cryptographic_token_high_value_cui_access_not_enforced",
+            "cryptographic_domain_separation_non_persistent_vdi_jump_host_sessions_hardware_enforced_enclave_isolation_not_enforced",
+            "automated_software_integrity_allowlisting_hardware_root_of_trust_attestation_memory_safe_execution_guards_not_enforced",
+            "continuous_24x7_soc_threat_hunting_cyber_deception_telemetry_adversary_resilient_containment_playbooks_not_enforced",
+        )
+        ar_keys = ("stale_enhanced_cui_enclave_boundary_dual_authorization_access_audit",
+                   "stale_adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise",
+                   "invalid_enclave_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ECU-C01": "fail" if flags["dual_person_authorization_hardware_cryptographic_token_high_value_cui_access_not_enforced"] else "pass",
+            "ECU-C02": "fail" if flags["cryptographic_domain_separation_non_persistent_vdi_jump_host_sessions_hardware_enforced_enclave_isolation_not_enforced"] else "pass",
+            "ECU-C03": "fail" if flags["automated_software_integrity_allowlisting_hardware_root_of_trust_attestation_memory_safe_execution_guards_not_enforced"] else "pass",
+            "ECU-C04": "fail" if flags["continuous_24x7_soc_threat_hunting_cyber_deception_telemetry_adversary_resilient_containment_playbooks_not_enforced"] else "pass",
+            "ECU-C05": "at_risk" if flags["stale_enhanced_cui_enclave_boundary_dual_authorization_access_audit"] else "pass",
+            "ECU-C06": ("at_risk" if (flags["stale_adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise"]
+                                      or flags["invalid_enclave_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "cui_enclave_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["dual_person_authorization_hardware_cryptographic_token_high_value_cui_access_not_enforced"]:
+            add_finding("dual_person_authorization_hardware_cryptographic_token_high_value_cui_access_not_enforced", "high", "ECU-C01",
+                        f"{label}: dual-person authorization and hardware cryptographic token enforcement for high-value CUI access "
+                        f"is not enforced (protected high-value CUI assets {protected_assets}; open APT containment gaps {containment_gaps})",
+                        "NIST SP 800-172 3.1.1e / 3.5.3e",
+                        "Require dual-person authorization and a hardware cryptographic token (FIDO2 token) before any "
+                        "privileged access to high-value CUI")
+        if flags["cryptographic_domain_separation_non_persistent_vdi_jump_host_sessions_hardware_enforced_enclave_isolation_not_enforced"]:
+            add_finding("cryptographic_domain_separation_non_persistent_vdi_jump_host_sessions_hardware_enforced_enclave_isolation_not_enforced", "high", "ECU-C02",
+                        f"{label}: cryptographic domain separation, non-persistent VDI/jump-host sessions and hardware-enforced enclave isolation "
+                        f"is not enforced",
+                        "NIST SP 800-172 3.13.4e",
+                        "Separate enclave cryptographic domains, serve high-value CUI only through non-persistent "
+                        "VDI or jump-host sessions and enforce enclave isolation in hardware")
+        if flags["automated_software_integrity_allowlisting_hardware_root_of_trust_attestation_memory_safe_execution_guards_not_enforced"]:
+            add_finding("automated_software_integrity_allowlisting_hardware_root_of_trust_attestation_memory_safe_execution_guards_not_enforced", "high", "ECU-C03",
+                        f"{label}: automated software-integrity allowlisting, hardware root-of-trust attestation and memory-safe execution guards "
+                        f"is not enforced",
+                        "NIST SP 800-172 3.4.3e",
+                        "Allowlist approved software by integrity check, attest hosts against a hardware root of trust "
+                        "and enable memory-safe execution guards across the enclave")
+        if flags["continuous_24x7_soc_threat_hunting_cyber_deception_telemetry_adversary_resilient_containment_playbooks_not_enforced"]:
+            add_finding("continuous_24x7_soc_threat_hunting_cyber_deception_telemetry_adversary_resilient_containment_playbooks_not_enforced", "high", "ECU-C04",
+                        f"{label}: continuous 24x7 SOC threat-hunting, cyber-deception telemetry and adversary-resilient containment playbooks "
+                        f"is not enforced",
+                        "NIST SP 800-172 3.11.1e / 3.14.3e",
+                        "Staff continuous 24x7 SOC threat-hunting, collect cyber-deception telemetry and maintain "
+                        "adversary-resilient containment playbooks for the enclave")
+        if flags["stale_enhanced_cui_enclave_boundary_dual_authorization_access_audit"]:
+            detail = "has no recorded date" if boundary_age is None else f"was {boundary_age} days ago"
+            add_finding("stale_enhanced_cui_enclave_boundary_dual_authorization_access_audit", "medium", "ECU-C05",
+                        f"{label}: last enhanced CUI enclave boundary and dual-authorization access audit {detail} (limit 30 days)",
+                        "NIST SP 800-172",
+                        "Run and record an enhanced CUI enclave boundary and dual-authorization access audit at least every 30 days")
+        if flags["stale_adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise"]:
+            detail = "has no recorded date" if tabletop_age is None else f"was {tabletop_age} days ago"
+            add_finding("stale_adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise", "medium", "ECU-C06",
+                        f"{label}: last adversary-emulation APT tabletop and enclave containment readiness exercise {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-172",
+                        "Run and record an adversary-emulation APT tabletop and enclave containment readiness exercise at least every 90 days")
+        if flags["invalid_enclave_tier"]:
+            add_finding("invalid_enclave_tier", "medium", "ECU-C06",
+                        f"{label}: enclave tier is missing or not a recognized high-value CUI enclave tier",
+                        "NIST SP 800-172",
+                        "Set the enclave tier to critical_defense_cui_enclave, high_value_asset_apt_zone, "
+                        "dual_auth_privileged_ops_tier, air_gapped_engineering_design_vault or "
+                        "contractor_cmmc_level3_boundary")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "cui_enclave_name": name,
+            "enclave_tier": tier,
+            "contract_value_usd": value,
+            "dual_person_authorization_hardware_cryptographic_token_high_value_cui_access_enforced": dual_person,
+            "cryptographic_domain_separation_non_persistent_vdi_jump_host_sessions_hardware_enforced_enclave_isolation_enforced": domain_separation,
+            "automated_software_integrity_allowlisting_hardware_root_of_trust_attestation_memory_safe_execution_guards_enforced": integrity_allowlist,
+            "continuous_24x7_soc_threat_hunting_cyber_deception_telemetry_adversary_resilient_containment_playbooks_enforced": soc_hunting,
+            "protected_high_value_cui_asset_count": protected_assets,
+            "open_apt_containment_gap_count": containment_gaps,
+            "last_enhanced_cui_enclave_boundary_dual_authorization_access_audit_date": r.get("last_enhanced_cui_enclave_boundary_dual_authorization_access_audit_date"),
+            "enhanced_cui_enclave_boundary_dual_authorization_access_audit_age_days": boundary_age,
+            "last_adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise_date": r.get("last_adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise_date"),
+            "adversary_emulation_apt_tabletop_enclave_containment_readiness_exercise_age_days": tabletop_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["enclave_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800172_ENHANCED_CUI_APT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800172_ENHANCED_CUI_APT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"enclave_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800172_ENHANCED_CUI_APT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800172_enhanced_cui_apt_markdown(report: dict) -> str:
+    """Render the NIST SP 800-172 enhanced security requirements for protecting high-value CUI and APT-resilient enclaves audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-172 Enhanced Security Requirements for Protecting High-Value CUI & APT-Resilient Enclaves Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | High-value CUI enclave | Enclave tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('cui_enclave_name')} | {x.get('enclave_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800172-enhanced-cui-apt-audit")
+def api_contracts_govcon_nist800172_enhanced_cui_apt_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800172_enhanced_cui_apt_audit(
+        None, org_id, enclave_tier=p.get("enclave_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800172_enhanced_cui_apt_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800172-enhanced-cui-apt-audit.md"'},
         )
     return JSONResponse(report)

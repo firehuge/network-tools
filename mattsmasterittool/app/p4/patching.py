@@ -2392,3 +2392,137 @@ def audit_wordpress_server_fleet_currency(
         "grade": grade,
         "findings": findings,
     }
+
+
+_BODHI_CURRENT_RELEASES_URL = "https://bodhi.fedoraproject.org/releases/?state=current"
+_BODHI_MAX_BYTES = 512 * 1024  # 512 KiB bounded read
+
+
+def _parse_bodhi_ver(ver: str) -> tuple[int, int]:
+    """Parse a Fedora/EPEL version string (e.g. '45' or '10.3') into (major, minor)."""
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", str(ver or ""))[:2]]
+    while len(nums) < 2:
+        nums.append(0)
+    return (nums[0], nums[1])
+
+
+def fetch_fedora_bodhi_current_releases(
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Fedora & EPEL current supported releases from Bodhi (zero-key, SSRF-locked, 512 KiB)."""
+    import json as _json
+
+    url = _BODHI_CURRENT_RELEASES_URL
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-BodhiAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _BODHI_MAX_BYTES + 1]
+        if len(body) > _BODHI_MAX_BYTES:
+            raise ValueError("Fedora Bodhi response exceeded 512 KiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    releases = payload.get("releases") if isinstance(payload, dict) else None
+    if not isinstance(releases, list) or not releases:
+        raise ValueError("Unexpected Fedora Bodhi releases response")
+
+    fedora_versions: set[str] = set()
+    epel_versions: set[str] = set()
+    for rel in releases:
+        if not isinstance(rel, dict):
+            continue
+        prefix = str(rel.get("id_prefix") or "").upper()
+        name = str(rel.get("name") or "").upper()
+        ver = str(rel.get("version") or "").strip()
+        if not ver:
+            continue
+        if "EPEL" in prefix or name.startswith("EPEL"):
+            epel_versions.add(ver)
+            epel_versions.add(ver.split(".")[0])
+        elif prefix == "FEDORA" and (name.startswith("F") and not name.startswith("F") is False):
+            # Standard Fedora Linux releases (e.g. F44, F45)
+            if name.startswith("F") and name[1:].isdigit():
+                fedora_versions.add(ver)
+
+    return {
+        "fedora_current_versions": sorted(fedora_versions, key=_parse_bodhi_ver, reverse=True),
+        "epel_current_versions": sorted(epel_versions, key=_parse_bodhi_ver, reverse=True),
+        "total_current_entries": len(releases),
+        "source_url": url,
+    }
+
+
+def audit_fedora_epel_server_fleet_lifecycle(
+    servers: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit Fedora & RHEL/Rocky/Alma EPEL server fleets against official Bodhi current-release lifecycle."""
+    meta = (fetcher or fetch_fedora_bodhi_current_releases)()
+    fed_supported = list(meta.get("fedora_current_versions") or [])
+    epel_supported = list(meta.get("epel_current_versions") or [])
+    fed_set = set(fed_supported)
+    epel_set = set(epel_supported)
+    latest_fed = fed_supported[0] if fed_supported else ""
+    findings: list[dict] = []
+
+    for item in servers or []:
+        host = str(item.get("host") or "unknown-linux-server")
+        family = str(item.get("family") or item.get("distro") or "").strip().lower()
+        ver = str(item.get("version") or "").strip()
+        if not family or not ver:
+            continue
+        if "fedora" in family:
+            if fed_set and ver not in fed_set:
+                findings.append({
+                    "severity": "critical",
+                    "type": "eol_fedora_release_deployed",
+                    "host": host,
+                    "installed_version": ver,
+                    "supported_versions": fed_supported,
+                })
+            elif latest_fed and _parse_bodhi_ver(ver) < _parse_bodhi_ver(latest_fed):
+                findings.append({
+                    "severity": "medium",
+                    "type": "non_latest_fedora_release_deployed",
+                    "host": host,
+                    "installed_version": ver,
+                    "latest_version": latest_fed,
+                })
+        elif any(k in family for k in ("epel", "rhel", "rocky", "alma", "centos")):
+            major = ver.split(".")[0]
+            if epel_set and ver not in epel_set and major not in epel_set:
+                findings.append({
+                    "severity": "critical",
+                    "type": "eol_epel_release_deployed",
+                    "host": host,
+                    "family": family,
+                    "installed_version": ver,
+                    "supported_epel_versions": epel_supported,
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.fedora_epel_bodhi_lifecycle.v1",
+        "servers_audited": len(servers or []),
+        "fedora_current_versions": fed_supported,
+        "epel_current_versions": epel_supported,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

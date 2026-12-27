@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [33.2.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon cyber threat intelligence sharing auditor:**
+  - Added the NIST SP 800-150 and OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, ISAC exchange and IOC ingestion readiness auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon enhanced CUI and APT-resilient enclave auditor:**
+  - Added the NIST SP 800-172 enhanced security requirements for protecting high-value CUI and APT-resilient enclaves auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Fedora and EPEL release-lifecycle auditing:**
+  - Added live, keyless official Fedora Bodhi auditing of Fedora and EPEL server release lifecycles, flagging end-of-life and non-latest Fedora releases and end-of-life EPEL releases.
+- **Firewall auditors:**
+  - Added FWV212A-FWV212D: live IANA RDAP DNS TLD bootstrap, SEL RTAC / SCADAPack / ABB substation RTU, SolarWinds Orion / WhatsUp Gold / OpManager network-management, and Tenable Nessus / Qualys / Rapid7 vulnerability-scanner firewall auditors.
+
 ## [33.1.0-beta.1] - 2026-12-27
 
 ### Highlights
