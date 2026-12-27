@@ -5494,3 +5494,117 @@ def audit_server_pypi_dependencies_yanked_and_drift(
         "grade": grade,
         "findings": findings,
     }
+_CRATES_NAME_RE = r"^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+_CRATES_MAX_BYTES = 2 * 1024 * 1024
+
+
+def fetch_crates_io_metadata(
+    crate_name: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Rust crates.io v1 metadata for max_stable_version & yanked releases (zero-key, SSRF-locked, 2 MiB)."""
+    import json as _json
+    import re as _re
+
+    name = str(crate_name or "").strip().lower()
+    if not _re.match(_CRATES_NAME_RE, name):
+        raise ValueError(f"Invalid Cargo crate name: {name!r}")
+    url = f"https://crates.io/api/v1/crates/{name}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-CratesAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _CRATES_MAX_BYTES + 1]
+        if len(body) > _CRATES_MAX_BYTES:
+            raise ValueError("crates.io metadata response exceeded 2 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    cinfo = data.get("crate") if isinstance(data.get("crate"), dict) else {}
+    versions = data.get("versions") if isinstance(data.get("versions"), list) else []
+    yanked = sorted(
+        str(v.get("num"))
+        for v in versions
+        if isinstance(v, dict) and v.get("yanked") and v.get("num")
+    )
+    return {
+        "source_url": url,
+        "name": str(cinfo.get("name") or name),
+        "max_stable_version": str(cinfo.get("max_stable_version") or cinfo.get("newest_version") or ""),
+        "total_versions": len(versions),
+        "yanked_versions": yanked,
+    }
+
+
+def audit_server_rust_crates_yanked_and_drift(
+    deps: list[dict],
+    *,
+    http_get=None,
+) -> dict:
+    """Audit Rust server daemon dependencies against live crates.io for yanked releases & version drift."""
+    cache: dict[str, dict] = {}
+    findings = []
+
+    for row in deps or []:
+        host = str(row.get("host") or "")
+        crate = str(row.get("crate") or "").strip().lower()
+        ver = str(row.get("version") or "").strip()
+        if not crate:
+            continue
+        if crate not in cache:
+            cache[crate] = fetch_crates_io_metadata(crate, http_get=http_get)
+        meta = cache[crate]
+        if ver in meta["yanked_versions"]:
+            findings.append({
+                "severity": "critical",
+                "type": "yanked_rust_crate_deployed",
+                "host": host,
+                "crate": meta["name"],
+                "installed_version": ver,
+                "max_stable_version": meta["max_stable_version"],
+            })
+        elif meta["max_stable_version"]:
+            iv = _pypi_ver_tuple(ver)
+            lv = _pypi_ver_tuple(meta["max_stable_version"])
+            if iv[:2] < lv[:2]:
+                findings.append({
+                    "severity": "high",
+                    "type": "major_or_minor_rust_crate_drift",
+                    "host": host,
+                    "crate": meta["name"],
+                    "installed_version": ver,
+                    "max_stable_version": meta["max_stable_version"],
+                })
+            elif iv < lv:
+                findings.append({
+                    "severity": "medium",
+                    "type": "patch_rust_crate_drift",
+                    "host": host,
+                    "crate": meta["name"],
+                    "installed_version": ver,
+                    "max_stable_version": meta["max_stable_version"],
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.crates_io_yanked_drift.v1",
+        "dependencies_audited": len(deps or []),
+        "crates_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

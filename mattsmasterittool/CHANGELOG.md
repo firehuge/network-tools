@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 32.1.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon container supply-chain runtime assurance auditor:**
+  - Added the NIST SP 800-190 and CIS Kubernetes / container supply-chain runtime assurance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v51:**
+  - Added the Certification Pack v51 rollups for ISO/IEC 27040 / NIST SP 800-209 enterprise storage and immutable backup, CISA SCuBA / NIST SP 800-63B identity and SaaS tenant baseline, and NIST SP 800-190 / CIS Kubernetes container supply-chain runtime assurance, and refreshed the buyer and go-to-market docs.
+- **Server Rust crates.io dependency auditing:**
+  - Added live, keyless official Rust crates.io auditing of deployed server Rust dependencies, flagging yanked releases and version drift.
+- **Firewall auditors:**
+  - Added FWV201A-FWV201D: live RIPE RIS peers collector, ejabberd / Prosody / Openfire XMPP, Bacula / Bareos / UrBackup backup agent, and ChirpStack / ThingsBoard / ZoneMinder IoT and video management firewall auditors.
+
 ## 32.0.0-beta.1 (2026-12-27)
 
 ### Highlights

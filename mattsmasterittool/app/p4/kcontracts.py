@@ -721,6 +721,7 @@ def migrate():
         ensure_govcon_iso27034_owasp_samm_sdlc_audits_table()
         ensure_govcon_iso27040_nist800209_storage_backup_audits_table()
         ensure_govcon_cisa_scuba_nist80063b_iam_saas_audits_table()
+        ensure_govcon_nist800190_cis_k8s_container_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -79053,5 +79054,409 @@ def api_contracts_govcon_cisa_scuba_nist80063b_iam_saas_audit(request: Request):
             render_govcon_cisa_scuba_nist80063b_iam_saas_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-cisa-scuba-nist80063b-iam-saas-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v35.10 GovCon / Enterprise NIST SP 800-190 and CIS Kubernetes / container supply-chain runtime assurance auditor ----------------
+GOVCON_NIST800190_CIS_K8S_CONTAINER_TABLE = "k_govcon_nist800190_cis_k8s_container_audits"
+
+
+GOVCON_NIST800190_CIS_K8S_CONTAINER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800190_cis_k8s_container_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    cluster_program_name TEXT,
+    cluster_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    signed_digest_pinned_images_enforced INTEGER DEFAULT 1,
+    pod_security_restricted_and_nonroot_enforced INTEGER DEFAULT 1,
+    etcd_kms_encryption_and_rbac_least_priv_active INTEGER DEFAULT 1,
+    runtime_ebpf_threat_detection_and_netpol_active INTEGER DEFAULT 1,
+    privileged_or_critical_cve_pods_count INTEGER NOT NULL DEFAULT 0,
+    last_cis_kube_bench_audit_date TEXT,
+    last_cluster_rbac_and_secrets_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800190_cis_k8s_container_audits_org_key
+    ON k_govcon_nist800190_cis_k8s_container_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800190_CIS_K8S_CONTAINER_TIERS = (
+    "dod_ironbank_hardened_k8s", "managed_cloud_eks_aks_gke", "onprem_openshift_rke2",
+    "airgapped_edge_k3s_fleet", "multi_tenant_gpu_ai_cluster",
+)
+
+
+GOVCON_NIST800190_CIS_K8S_CONTAINER_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800190_CIS_K8S_CONTAINER_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800190_CIS_K8S_CONTAINER_BENCH_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800190_CIS_K8S_CONTAINER_RBAC_REVIEW_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST800190_CIS_K8S_CONTAINER_CONTROLS = (
+    ("K8-01", "Cosign/Notary Signed OCI Images, SHA-256 Digest Pinning & Admission-Webhook Signature Check Enforced",
+     "NIST SP 800-190 Sec 4.1-4.2"),
+    ("K8-02", "Pod Security Admission Restricted, Non-Root UID, Read-Only Rootfs & Seccomp/Drop-ALL Capabilities Enforced",
+     "CIS K8s Benchmark Sec 5.2 & NIST 800-190 Sec 4.4"),
+    ("K8-03", "etcd KMS Encryption-at-Rest, API-Server Audit Logging & Least-Privilege RBAC Active",
+     "CIS K8s Sec 1.2/5.1 & NIST 800-190 Sec 4.3"),
+    ("K8-04", "eBPF Runtime Syscall/Drift Detection & Default-Deny Namespace NetworkPolicy Active",
+     "NIST 800-190 Sec 4.4-4.5"),
+    ("K8-05", "No Running Privileged Pods or Containers with Critical Unpatched CVEs Past SLA",
+     "NIST SP 800-190 Sec 4.1 & 4.4"),
+    ("K8-06", "Quarterly CIS Kubernetes Benchmark & kube-bench Cluster Hardening Scan & Semi-Annual Cluster-Admin RBAC, Service-Account Token & CSI Secrets-Store Review",
+     "CIS Kubernetes Benchmark Periodic Review"),
+)
+
+
+GOVCON_NIST800190_CIS_K8S_CONTAINER_CLAUSE_REFS = [
+    "NIST SP 800-190 Sec 4.1-4.2",
+    "CIS K8s Benchmark Sec 5.2 & NIST 800-190 Sec 4.4",
+    "CIS K8s Sec 1.2/5.1 & NIST 800-190 Sec 4.3",
+    "NIST 800-190 Sec 4.4-4.5",
+    "NIST SP 800-190 Sec 4.1 & 4.4",
+    "CIS Kubernetes Benchmark Periodic Review",
+]
+
+
+def ensure_govcon_nist800190_cis_k8s_container_audits_table() -> None:
+    """Create k_govcon_nist800190_cis_k8s_container_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800190_CIS_K8S_CONTAINER_SCHEMA)
+    except Exception:
+        pass
+
+
+def _k8s3510_norm(v) -> str:
+    """Normalize spellings (DoD-IronBank-Hardened-K8s, Managed Cloud EKS AKS GKE, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _k8s3510_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _k8s3510_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _k8s3510_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, cluster_program_name, cluster_tier, "
+        "contract_value_usd, signed_digest_pinned_images_enforced, "
+        "pod_security_restricted_and_nonroot_enforced, etcd_kms_encryption_and_rbac_least_priv_active, "
+        "runtime_ebpf_threat_detection_and_netpol_active, privileged_or_critical_cve_pods_count, "
+        "last_cis_kube_bench_audit_date, last_cluster_rbac_and_secrets_review_date, notes, updated_at "
+        "FROM k_govcon_nist800190_cis_k8s_container_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800190_cis_k8s_container_audit(s, org_id, *, cluster_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise Kubernetes and container supply-chain runtime assurance programs
+    across dod ironbank hardened k8s, managed cloud eks aks gke, onprem openshift rke2,
+    airgapped edge k3s fleet and multi tenant gpu ai cluster tiers for NIST SP 800-190
+    application container security and CIS Kubernetes Benchmark v1.9 readiness
+    (public framework IDs and clause references only):
+    K8-01 Cosign/Notary signed OCI images, SHA-256 digest pinning and admission-webhook signature check enforced;
+    K8-02 Pod Security Admission restricted, non-root UID, read-only rootfs and seccomp/drop-ALL capabilities enforced;
+    K8-03 etcd KMS encryption-at-rest, API-server audit logging and least-privilege RBAC active;
+    K8-04 eBPF runtime syscall/drift detection and default-deny namespace NetworkPolicy active;
+    K8-05 no running privileged pods or containers with critical unpatched CVEs past SLA;
+    K8-06 quarterly CIS Kubernetes Benchmark and kube-bench cluster hardening scan and semi-annual cluster-admin
+    RBAC, service-account token and CSI secrets-store review.
+
+    Non-compliant: signed digest-pinned images missing, Pod Security Admission restricted and non-root
+    enforcement missing, etcd KMS encryption and least-privilege RBAC missing, eBPF runtime threat
+    detection and default-deny NetworkPolicy missing, or one or more running privileged pods or
+    containers with critical unpatched CVEs past SLA.
+    At risk: last quarterly CIS Kubernetes Benchmark and kube-bench cluster hardening scan missing or
+    more than 90 days old, last semi-annual cluster-admin RBAC, service-account token and CSI
+    secrets-store review missing or more than 180 days old, or a cluster tier outside
+    dod_ironbank_hardened_k8s/managed_cloud_eks_aks_gke/onprem_openshift_rke2/
+    airgapped_edge_k3s_fleet/multi_tenant_gpu_ai_cluster.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _k8s3510_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _k8s3510_norm(cluster_tier)
+    if tier_filter not in GOVCON_NIST800190_CIS_K8S_CONTAINER_TIERS:
+        tier_filter = ""
+    status_filter = _k8s3510_norm(status)
+    if status_filter not in GOVCON_NIST800190_CIS_K8S_CONTAINER_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _k8s3510_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("cluster_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _k8s3510_norm(r.get("cluster_tier"))
+        signed = _k8s3510_flag(r.get("signed_digest_pinned_images_enforced"), 1)
+        podsec = _k8s3510_flag(r.get("pod_security_restricted_and_nonroot_enforced"), 1)
+        etcd = _k8s3510_flag(r.get("etcd_kms_encryption_and_rbac_least_priv_active"), 1)
+        ebpf = _k8s3510_flag(r.get("runtime_ebpf_threat_detection_and_netpol_active"), 1)
+        privpods = max(0, _ci_int(r.get("privileged_or_critical_cve_pods_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        bench_date = _lof_date(r.get("last_cis_kube_bench_audit_date"))
+        bench_age = (today - bench_date).days if bench_date is not None else None
+        bench_stale = bool(bench_date is None
+                           or bench_age > GOVCON_NIST800190_CIS_K8S_CONTAINER_BENCH_MAX_AGE_DAYS)
+        review_date = _lof_date(r.get("last_cluster_rbac_and_secrets_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800190_CIS_K8S_CONTAINER_RBAC_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "signed_digest_pinned_images_missing": bool(signed == 0),
+            "pod_security_restricted_and_nonroot_missing": bool(podsec == 0),
+            "etcd_kms_encryption_and_rbac_least_priv_missing": bool(etcd == 0),
+            "runtime_ebpf_threat_detection_and_netpol_missing": bool(ebpf == 0),
+            "privileged_or_critical_cve_pods_present": bool(privpods > 0),
+            "stale_cis_kube_bench_audit": bench_stale,
+            "stale_cluster_rbac_and_secrets_review": review_stale,
+            "invalid_cluster_tier": bool(tier not in GOVCON_NIST800190_CIS_K8S_CONTAINER_TIERS),
+        }
+        nc_keys = (
+            "signed_digest_pinned_images_missing", "pod_security_restricted_and_nonroot_missing",
+            "etcd_kms_encryption_and_rbac_least_priv_missing", "runtime_ebpf_threat_detection_and_netpol_missing",
+            "privileged_or_critical_cve_pods_present",
+        )
+        ar_keys = ("stale_cis_kube_bench_audit", "stale_cluster_rbac_and_secrets_review", "invalid_cluster_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "K8-01": "fail" if flags["signed_digest_pinned_images_missing"] else "pass",
+            "K8-02": "fail" if flags["pod_security_restricted_and_nonroot_missing"] else "pass",
+            "K8-03": "fail" if flags["etcd_kms_encryption_and_rbac_least_priv_missing"] else "pass",
+            "K8-04": "fail" if flags["runtime_ebpf_threat_detection_and_netpol_missing"] else "pass",
+            "K8-05": "fail" if flags["privileged_or_critical_cve_pods_present"] else "pass",
+            "K8-06": ("at_risk" if (flags["stale_cis_kube_bench_audit"]
+                                     or flags["stale_cluster_rbac_and_secrets_review"]
+                                     or flags["invalid_cluster_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "cluster_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["signed_digest_pinned_images_missing"]:
+            add_finding("signed_digest_pinned_images_missing", "high", "K8-01",
+                        f"{label}: Cosign/Notary signed OCI images, SHA-256 digest pinning and admission-webhook signature check are not enforced",
+                        "NIST SP 800-190 Sec 4.1-4.2",
+                        "Sign OCI images with Cosign/Notary, pin every image by SHA-256 digest and enforce the admission-webhook signature check")
+        if flags["pod_security_restricted_and_nonroot_missing"]:
+            add_finding("pod_security_restricted_and_nonroot_missing", "high", "K8-02",
+                        f"{label}: Pod Security Admission restricted, non-root UID, read-only rootfs and seccomp/drop-ALL capabilities are not enforced",
+                        "CIS K8s Benchmark Sec 5.2 & NIST 800-190 Sec 4.4",
+                        "Enforce Pod Security Admission restricted with non-root UID, read-only rootfs and seccomp with all capabilities dropped")
+        if flags["etcd_kms_encryption_and_rbac_least_priv_missing"]:
+            add_finding("etcd_kms_encryption_and_rbac_least_priv_missing", "high", "K8-03",
+                        f"{label}: etcd KMS encryption-at-rest, API-server audit logging and least-privilege RBAC are not active",
+                        "CIS K8s Sec 1.2/5.1 & NIST 800-190 Sec 4.3",
+                        "Enable etcd KMS encryption-at-rest and API-server audit logging and tighten RBAC to least privilege")
+        if flags["runtime_ebpf_threat_detection_and_netpol_missing"]:
+            add_finding("runtime_ebpf_threat_detection_and_netpol_missing", "high", "K8-04",
+                        f"{label}: eBPF runtime syscall/drift detection and default-deny namespace NetworkPolicy are not active",
+                        "NIST 800-190 Sec 4.4-4.5",
+                        "Deploy eBPF runtime syscall and drift detection and apply default-deny NetworkPolicy to every namespace")
+        if flags["privileged_or_critical_cve_pods_present"]:
+            add_finding("privileged_or_critical_cve_pods_present", "high", "K8-05",
+                        f"{label}: {privpods} running privileged pod(s) or container(s) with critical unpatched CVEs past SLA",
+                        "NIST SP 800-190 Sec 4.1 & 4.4",
+                        "Remove privileged pods and patch or replace containers with critical unpatched CVEs past SLA")
+        if flags["stale_cis_kube_bench_audit"]:
+            detail = "has no recorded date" if bench_age is None else f"was {bench_age} days ago"
+            add_finding("stale_cis_kube_bench_audit", "medium", "K8-06",
+                        f"{label}: last quarterly CIS Kubernetes Benchmark and kube-bench cluster hardening scan {detail} (limit 90 days)",
+                        "CIS Kubernetes Benchmark Periodic Review",
+                        "Run and record a CIS Kubernetes Benchmark kube-bench cluster hardening scan at least every 90 days")
+        if flags["stale_cluster_rbac_and_secrets_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("stale_cluster_rbac_and_secrets_review", "medium", "K8-06",
+                        f"{label}: last semi-annual cluster-admin RBAC, service-account token and CSI secrets-store review {detail} (limit 180 days)",
+                        "CIS Kubernetes Benchmark Periodic Review",
+                        "Complete and record the cluster-admin RBAC, service-account token and CSI secrets-store review at least every 180 days")
+        if flags["invalid_cluster_tier"]:
+            add_finding("invalid_cluster_tier", "medium", "K8-06",
+                        f"{label}: cluster tier is missing or not a recognized Kubernetes cluster tier",
+                        "CIS Kubernetes Benchmark Periodic Review",
+                        "Set the cluster tier to dod_ironbank_hardened_k8s, managed_cloud_eks_aks_gke, "
+                        "onprem_openshift_rke2, airgapped_edge_k3s_fleet or multi_tenant_gpu_ai_cluster")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "cluster_program_name": name,
+            "cluster_tier": tier,
+            "contract_value_usd": value,
+            "signed_digest_pinned_images_enforced": signed,
+            "pod_security_restricted_and_nonroot_enforced": podsec,
+            "etcd_kms_encryption_and_rbac_least_priv_active": etcd,
+            "runtime_ebpf_threat_detection_and_netpol_active": ebpf,
+            "privileged_or_critical_cve_pods_count": privpods,
+            "last_cis_kube_bench_audit_date": r.get("last_cis_kube_bench_audit_date"),
+            "cis_kube_bench_audit_age_days": bench_age,
+            "last_cluster_rbac_and_secrets_review_date": r.get("last_cluster_rbac_and_secrets_review_date"),
+            "cluster_rbac_and_secrets_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["cluster_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800190_CIS_K8S_CONTAINER_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800190_CIS_K8S_CONTAINER_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"cluster_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800190_CIS_K8S_CONTAINER_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800190_cis_k8s_container_markdown(report: dict) -> str:
+    """Render the NIST SP 800-190 and CIS Kubernetes / container supply-chain runtime assurance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-190 & CIS Kubernetes / Container Supply-Chain Runtime Assurance Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Cluster program | Cluster tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('cluster_program_name')} | {x.get('cluster_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800190-cis-k8s-container-audit")
+def api_contracts_govcon_nist800190_cis_k8s_container_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800190_cis_k8s_container_audit(
+        None, org_id, cluster_tier=p.get("cluster_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800190_cis_k8s_container_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800190-cis-k8s-container-audit.md"'},
         )
     return JSONResponse(report)
