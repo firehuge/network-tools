@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 27.0.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Ed25519-Signed Landmark Release:**
+  - Release archives are signed with Ed25519 (`SHA256SUMS.sig` and SBOM `.cdx.json.sig`), and the in-app update check verifies the signature and hashes before install.
+- **Enterprise Firewall Suite `FWV157A`-`FWV157D` (`v2670-fw-apicontract-fix-spamhaus-fluxcd-activemq61616-weblogic7001`):**
+  - Added Spamhaus DROP/EDROP, Feodo Tracker and CISA KEV external dynamic list blocklist sync FW; FluxCD, GitHub Actions OIDC and GitOps egress FW; Apache ActiveMQ OpenWire (`61616`) and IBM MQ (`1414`) FW; and Oracle WebLogic T3 (`7001`), WildFly (`9990`) and Tomcat Manager application-server FW. Enterprise modules: `978`.
+- **API Contract Fix:**
+  - Documented the required `Idempotency-Key` header and `422` response on non-token `POST` routes, corrected the `/api/v1/sbom/registry-drift` response schema to `packages`, and disambiguated a duplicate `operationId`, so the locked API v1 contract test passes across all routes.
+- **GovCon Cost Estimating System Auditor (`v2540-govcon-dfars215-estimating-system-audit`):**
+  - Added the DFARS 252.215-7002 / FAR 15.407-5 / DFARS 252.242-7005 cost estimating system and proposal basis-of-estimate readiness auditor, with seeded demo records `EST-01`..`EST-06` and `GET /api/v1/contracts/govcon-dfars215-estimating-system-audit`.
+- **GovCon GSA MAS Price Reductions Clause Auditor (`v2550-govcon-gsa-mas-prc-iff-audit`):**
+  - Added the GSA MAS Price Reductions Clause (GSAR 552.238-81), Industrial Funding Fee and Transactional Data Reporting (GSAR 552.238-80) auditor, with seeded demo records `GSA-01`..`GSA-06` and `GET /api/v1/contracts/govcon-gsa-mas-prc-iff-audit`.
+
 ## 26.9.0-beta.1 (2026-12-27)
 
 ### Highlights

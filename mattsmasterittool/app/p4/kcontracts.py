@@ -651,6 +651,8 @@ def migrate():
         ensure_govcon_lof_burn_rate_watches_table()
         ensure_govcon_far1914_subcontract_limits_table()
         ensure_govcon_dfars244_cpsr_files_table()
+        ensure_govcon_dfars215_estimating_boes_table()
+        ensure_govcon_gsa_mas_prc_iff_records_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -54896,3 +54898,558 @@ def api_contracts_govcon_dfars244_cpsr_purchasing_audit(request: Request):
     return JSONResponse(build_govcon_dfars244_cpsr_purchasing_audit(
         org_id=org_id, subcontract_type=p.get("subcontract_type") or "", status=p.get("status") or "",
         consent_required=p.get("consent_required") or ""))
+
+
+# ---------------- v25.40 enterprise GovCon cost estimating system (DFARS 252.215-7002, FAR 15.407-5, DFARS 252.242-7005) and proposal basis-of-estimate readiness auditor ----------------
+GOVCON_DFARS215_ESTIMATING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_dfars215_estimating_boes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    boe_ref TEXT NOT NULL,
+    proposal_name TEXT NOT NULL,
+    wbs_element TEXT NOT NULL,
+    estimating_method TEXT NOT NULL DEFAULT 'parametric',
+    proposed_value_usd REAL NOT NULL DEFAULT 0.0,
+    dfars_criteria_checklist_complete INTEGER NOT NULL DEFAULT 1,
+    historical_cost_data_traced INTEGER NOT NULL DEFAULT 1,
+    fpra_fprp_rates_current INTEGER NOT NULL DEFAULT 1,
+    subcontractor_cost_analysis_done INTEGER NOT NULL DEFAULT 1,
+    management_review_signed INTEGER NOT NULL DEFAULT 1,
+    tina_threshold_triggered INTEGER NOT NULL DEFAULT 0,
+    cost_pricing_data_current INTEGER NOT NULL DEFAULT 1,
+    open_dcaa_deficiency_count INTEGER NOT NULL DEFAULT 0,
+    withhold_risk_pct REAL NOT NULL DEFAULT 0.0,
+    last_estimating_audit_date TEXT,
+    next_system_review_due TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_dfars215_estimating_boes_org_boe
+    ON k_govcon_dfars215_estimating_boes (org_id, boe_ref);
+"""
+
+
+GOVCON_DFARS215_METHODS = ("parametric", "engineering_buildup", "analogy", "historical_actuals")
+
+
+GOVCON_DFARS215_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_DFARS215_DUE_SOON_DAYS = 30
+
+
+GOVCON_DFARS215_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_DFARS215_NONCOMPLIANT_FLAGS = (
+    "incomplete_dfars_criteria", "stale_fpra_fprp_rates", "stale_certified_cost_pricing_data",
+    "open_dcaa_deficiency", "estimating_review_overdue",
+)
+
+
+GOVCON_DFARS215_AT_RISK_FLAGS = (
+    "missing_historical_traceability", "missing_subcontractor_cost_analysis", "missing_management_review",
+    "estimating_review_due_soon",
+)
+
+
+GOVCON_DFARS215_CLAUSE_REFS = ["DFARS 252.215-7002", "FAR 15.407-5", "FAR 15.404-3", "DFARS 252.242-7005"]
+
+
+def ensure_govcon_dfars215_estimating_boes_table() -> None:
+    """Create k_govcon_dfars215_estimating_boes if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_DFARS215_ESTIMATING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dfars215_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("&", "_and_")
+
+
+def _dfars215_bool_filter(v):
+    s = str(v or "").strip().lower()
+    if s in ("true", "1", "yes"):
+        return 1
+    if s in ("false", "0", "no"):
+        return 0
+    return None
+
+
+def _dfars215_int(v, default: int = 0) -> int:
+    try:
+        return int(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_govcon_dfars215_estimating_system_audit(org_id=None, estimating_method: str = "", status: str = "",
+                                                  tina_threshold_triggered: str = "") -> dict:
+    """Audit GovCon proposal basis-of-estimate records for cost estimating system readiness: incomplete 17-criteria DFARS 252.215-7002(d)(4) estimating system checklist, missing traceability to historical actuals, stale forward pricing rate agreement or proposal rates, missing subcontractor price or cost analysis, missing independent estimating and management review sign-off, certified cost or pricing data not current when the threshold is triggered, open DCAA estimating system deficiencies with payment withhold exposure, and estimating system reviews overdue or due within 30 days (DFARS 252.215-7002, FAR 15.407-5, FAR 15.404-3, DFARS 252.242-7005)."""
+    ensure_govcon_dfars215_estimating_boes_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    soon_limit = today + dt.timedelta(days=GOVCON_DFARS215_DUE_SOON_DAYS)
+    org_filter = _lof_org_int(org_id)
+    method_filter = _dfars215_norm(estimating_method)
+    if method_filter not in GOVCON_DFARS215_METHODS:
+        method_filter = ""
+    status_filter = _dfars215_norm(status)
+    if status_filter not in GOVCON_DFARS215_STATUSES:
+        status_filter = ""
+    tina_filter = _dfars215_bool_filter(tina_threshold_triggered)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, boe_ref, proposal_name, wbs_element, estimating_method, "
+            "proposed_value_usd, dfars_criteria_checklist_complete, historical_cost_data_traced, "
+            "fpra_fprp_rates_current, subcontractor_cost_analysis_done, management_review_signed, "
+            "tina_threshold_triggered, cost_pricing_data_current, open_dcaa_deficiency_count, withhold_risk_pct, "
+            "last_estimating_audit_date, next_system_review_due, notes, created_at "
+            "FROM k_govcon_dfars215_estimating_boes WHERE org_id = ? ORDER BY boe_ref, id",
+            (org_filter,),
+        )
+
+    boes: list[dict] = []
+    for r in rows:
+        boe = str(r.get("boe_ref") or "").strip()
+        proposal = str(r.get("proposal_name") or "").strip()
+        label = f"{boe} ({proposal})".strip()
+        method = _dfars215_norm(r.get("estimating_method")) or "parametric"
+        value = _lof_float(r.get("proposed_value_usd"))
+        criteria_ok = _lof_flag(r.get("dfars_criteria_checklist_complete"), 1)
+        traced_ok = _lof_flag(r.get("historical_cost_data_traced"), 1)
+        rates_ok = _lof_flag(r.get("fpra_fprp_rates_current"), 1)
+        sub_ok = _lof_flag(r.get("subcontractor_cost_analysis_done"), 1)
+        review_ok = _lof_flag(r.get("management_review_signed"), 1)
+        tina = _lof_flag(r.get("tina_threshold_triggered"), 0)
+        pricing_ok = _lof_flag(r.get("cost_pricing_data_current"), 1)
+        def_n = max(0, _dfars215_int(r.get("open_dcaa_deficiency_count"), 0))
+        withhold_pct = _lof_float(r.get("withhold_risk_pct"))
+        due_raw = str(r.get("next_system_review_due") or "").strip()
+        due_d = _lof_date(due_raw)
+        days_until_review = (due_d - today).days if due_d is not None else None
+
+        flags = {
+            "incomplete_dfars_criteria": bool(criteria_ok == 0),
+            "missing_historical_traceability": bool(traced_ok == 0),
+            "stale_fpra_fprp_rates": bool(rates_ok == 0),
+            "missing_subcontractor_cost_analysis": bool(sub_ok == 0),
+            "missing_management_review": bool(review_ok == 0),
+            "stale_certified_cost_pricing_data": bool(tina == 1 and pricing_ok == 0),
+            "open_dcaa_deficiency": bool(def_n > 0),
+            "estimating_review_overdue": bool(due_d is not None and due_d < today),
+            "estimating_review_due_soon": bool(due_d is not None and today <= due_d <= soon_limit),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "boe_ref": boe, "proposal_name": proposal,
+                          "message": message, "clause_ref": clause_ref})
+
+        est_ref = "DFARS 252.215-7002 Cost Estimating System Requirements; FAR 15.407-5"
+        if flags["incomplete_dfars_criteria"]:
+            add("incomplete_dfars_criteria", "high",
+                f"{label}: the 17-criteria DFARS 252.215-7002(d)(4) estimating system checklist is not complete",
+                est_ref)
+        if flags["missing_historical_traceability"]:
+            add("missing_historical_traceability", "medium",
+                f"{label}: the basis of estimate is not traced to audited historical actuals or labor hours",
+                "DFARS 252.215-7002(d)(4)")
+        if flags["stale_fpra_fprp_rates"]:
+            add("stale_fpra_fprp_rates", "high",
+                f"{label}: forward pricing rate agreement or proposal rates are not current or not consistent with DCAA",
+                "FAR 15.407-3; " + est_ref)
+        if flags["missing_subcontractor_cost_analysis"]:
+            add("missing_subcontractor_cost_analysis", "medium",
+                f"{label}: subcontractor quote price or cost analysis is not included",
+                "FAR 15.404-3 Subcontract Pricing Considerations")
+        if flags["missing_management_review"]:
+            add("missing_management_review", "medium",
+                f"{label}: independent estimating and management review sign-off is missing",
+                "DFARS 252.215-7002(d)(4)")
+        if flags["stale_certified_cost_pricing_data"]:
+            add("stale_certified_cost_pricing_data", "critical",
+                f"{label}: proposed value is at or above the certified cost or pricing data threshold and the data is not current, accurate and complete",
+                "FAR 15.406-2; FAR 15.408")
+        if flags["open_dcaa_deficiency"]:
+            add("open_dcaa_deficiency", "critical",
+                f"{label}: {def_n} open DCAA estimating system deficiency finding(s), with payment withhold exposure",
+                "DFARS 252.242-7005 Contractor Business Systems")
+        if flags["estimating_review_overdue"]:
+            add("estimating_review_overdue", "high",
+                f"{label}: next estimating system review was due {due_raw} and is overdue",
+                "FAR 15.407-5")
+        if flags["estimating_review_due_soon"]:
+            add("estimating_review_due_soon", "low",
+                f"{label}: next estimating system review is due {due_raw} (in {days_until_review} days)",
+                "FAR 15.407-5")
+
+        if any(flags[k] for k in GOVCON_DFARS215_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_DFARS215_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        exposure = round(value * withhold_pct / 100.0, 2) if (comp == "non_compliant" or def_n > 0) else 0.0
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "boe_ref": boe,
+            "proposal_name": proposal,
+            "wbs_element": str(r.get("wbs_element") or "").strip(),
+            "estimating_method": method,
+            "proposed_value_usd": value,
+            "dfars_criteria_checklist_complete": criteria_ok,
+            "historical_cost_data_traced": traced_ok,
+            "fpra_fprp_rates_current": rates_ok,
+            "subcontractor_cost_analysis_done": sub_ok,
+            "management_review_signed": review_ok,
+            "tina_threshold_triggered": tina,
+            "cost_pricing_data_current": pricing_ok,
+            "open_dcaa_deficiency_count": def_n,
+            "withhold_risk_pct": withhold_pct,
+            "last_estimating_audit_date": str(r.get("last_estimating_audit_date") or "").strip() or None,
+            "next_system_review_due": due_raw or None,
+            "days_until_review_due": days_until_review,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+            "withhold_exposure_usd": exposure,
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["compliance_status"] = comp
+        boes.append(item)
+
+    if method_filter:
+        boes = [x for x in boes if x["estimating_method"] == method_filter]
+    if status_filter:
+        boes = [x for x in boes if x["compliance_status"] == status_filter]
+    if tina_filter is not None:
+        boes = [x for x in boes if x["tina_threshold_triggered"] == tina_filter]
+    boes.sort(key=lambda x: (GOVCON_DFARS215_SEVERITY_ORDER[x["compliance_status"]], x["boe_ref"], x["id"]))
+
+    findings = [f for x in boes for f in x["findings"]]
+    n = len(boes)
+    compliant_n = sum(1 for x in boes if x["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for x in boes if x["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for x in boes if x["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_boes": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "stale_rates_count": sum(1 for x in boes if x["stale_fpra_fprp_rates"]),
+        "missing_traceability_count": sum(1 for x in boes if x["missing_historical_traceability"]),
+        "stale_tina_data_count": sum(1 for x in boes if x["stale_certified_cost_pricing_data"]),
+        "open_deficiency_total": sum(x["open_dcaa_deficiency_count"] for x in boes),
+        "total_proposed_value_usd": round(sum(x["proposed_value_usd"] for x in boes), 2),
+        "at_risk_proposed_value_usd": round(
+            sum(x["proposed_value_usd"] for x in boes if x["compliance_status"] != "compliant"), 2),
+        "dfars242_withhold_exposure_usd": round(sum(x["withhold_exposure_usd"] for x in boes), 2),
+        "estimating_system_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "clause_refs": list(GOVCON_DFARS215_CLAUSE_REFS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"estimating_method": method_filter or None, "status": status_filter or None,
+                    "tina_threshold_triggered": None if tina_filter is None else bool(tina_filter)},
+        "summary": summary,
+        "boes": boes,
+        "findings": findings,
+        "clause_refs": list(GOVCON_DFARS215_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-dfars215-estimating-system-audit")
+def api_contracts_govcon_dfars215_estimating_system_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_dfars215_estimating_system_audit(
+        org_id=org_id, estimating_method=p.get("estimating_method") or "", status=p.get("status") or "",
+        tina_threshold_triggered=p.get("tina_threshold_triggered") or ""))
+
+
+# ---------------- v25.50 enterprise GovCon GSA MAS price reductions clause (GSAR 552.238-81), industrial funding fee and transactional data reporting (GSAR 552.238-80) auditor ----------------
+GOVCON_GSA_MAS_PRC_IFF_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_gsa_mas_prc_iff_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    mas_ref TEXT NOT NULL,
+    schedule_contract_no TEXT NOT NULL,
+    sin_code TEXT NOT NULL,
+    reporting_regime TEXT NOT NULL DEFAULT 'prc',
+    boa_customer_group TEXT NOT NULL,
+    agreed_discount_ratio REAL NOT NULL DEFAULT 1.0,
+    actual_discount_ratio REAL NOT NULL DEFAULT 1.0,
+    prc_notice_sent_within_15d INTEGER NOT NULL DEFAULT 1,
+    quarterly_mas_sales_usd REAL NOT NULL DEFAULT 0.0,
+    iff_rate_pct REAL NOT NULL DEFAULT 0.75,
+    iff_remitted_usd REAL NOT NULL DEFAULT 0.0,
+    iff_due_date TEXT,
+    sales_report_filed INTEGER NOT NULL DEFAULT 1,
+    gsa_advantage_catalog_current INTEGER NOT NULL DEFAULT 1,
+    min_sales_threshold_met INTEGER NOT NULL DEFAULT 1,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_gsa_mas_prc_iff_records_org_mas
+    ON k_govcon_gsa_mas_prc_iff_records (org_id, mas_ref);
+"""
+
+
+GOVCON_GSA_MAS_REGIMES = ("prc", "tdr")
+
+
+GOVCON_GSA_MAS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_GSA_MAS_DUE_SOON_DAYS = 15
+
+
+GOVCON_GSA_MAS_IFF_TOLERANCE_USD = 0.01
+
+
+GOVCON_GSA_MAS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_GSA_MAS_NONCOMPLIANT_FLAGS = (
+    "prc_boa_ratio_breach", "prc_15day_notice_missed", "iff_remittance_shortfall", "sales_report_unfiled",
+    "iff_payment_overdue",
+)
+
+
+GOVCON_GSA_MAS_AT_RISK_FLAGS = ("gsa_catalog_stale", "min_sales_threshold_unmet", "iff_payment_due_soon")
+
+
+GOVCON_GSA_MAS_CLAUSE_REFS = ["GSAR 552.238-81", "GSAR 552.238-80", "GSAR 552.238-74", "GSAR I-FSS-639"]
+
+
+def ensure_govcon_gsa_mas_prc_iff_records_table() -> None:
+    """Create k_govcon_gsa_mas_prc_iff_records if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_GSA_MAS_PRC_IFF_SCHEMA)
+    except Exception:
+        pass
+
+
+def _gsa_mas_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def build_govcon_gsa_mas_prc_iff_audit(org_id=None, reporting_regime: str = "", sin_code: str = "",
+                                       status: str = "") -> dict:
+    """Audit GovCon GSA Multiple Award Schedule records for price reductions clause basis-of-award ratio breaches and missed 15-calendar-day price reduction notices (GSAR 552.238-81), industrial funding fee remittance shortfalls at the standard 0.75 percent rate, quarterly sales or monthly transactional data reports not filed in the FAS Sales Reporting Portal (GSAR 552.238-80, GSAR 552.238-74), industrial funding fee payments overdue or due within 15 days, stale GSA Advantage catalog price lists, and unmet minimum sales thresholds (GSAR I-FSS-639)."""
+    ensure_govcon_gsa_mas_prc_iff_records_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    soon_limit = today + dt.timedelta(days=GOVCON_GSA_MAS_DUE_SOON_DAYS)
+    org_filter = _lof_org_int(org_id)
+    regime_filter = _gsa_mas_norm(reporting_regime)
+    if regime_filter not in GOVCON_GSA_MAS_REGIMES:
+        regime_filter = ""
+    sin_filter = str(sin_code or "").strip().upper()
+    status_filter = _gsa_mas_norm(status)
+    if status_filter not in GOVCON_GSA_MAS_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, mas_ref, schedule_contract_no, sin_code, reporting_regime, "
+            "boa_customer_group, agreed_discount_ratio, actual_discount_ratio, prc_notice_sent_within_15d, "
+            "quarterly_mas_sales_usd, iff_rate_pct, iff_remitted_usd, iff_due_date, sales_report_filed, "
+            "gsa_advantage_catalog_current, min_sales_threshold_met, notes, created_at "
+            "FROM k_govcon_gsa_mas_prc_iff_records WHERE org_id = ? ORDER BY mas_ref, id",
+            (org_filter,),
+        )
+
+    schedules: list[dict] = []
+    for r in rows:
+        ref = str(r.get("mas_ref") or "").strip()
+        contract_no = str(r.get("schedule_contract_no") or "").strip()
+        sin = str(r.get("sin_code") or "").strip()
+        label = f"{ref} ({contract_no}, SIN {sin})".strip()
+        regime = _gsa_mas_norm(r.get("reporting_regime")) or "prc"
+        agreed = _lof_float(r.get("agreed_discount_ratio"), 1.0)
+        actual = _lof_float(r.get("actual_discount_ratio"), 1.0)
+        notice_ok = _lof_flag(r.get("prc_notice_sent_within_15d"), 1)
+        sales = _lof_float(r.get("quarterly_mas_sales_usd"))
+        iff_rate = _lof_float(r.get("iff_rate_pct"), 0.75)
+        remitted = _lof_float(r.get("iff_remitted_usd"))
+        report_ok = _lof_flag(r.get("sales_report_filed"), 1)
+        catalog_ok = _lof_flag(r.get("gsa_advantage_catalog_current"), 1)
+        min_sales_ok = _lof_flag(r.get("min_sales_threshold_met"), 1)
+        due_raw = str(r.get("iff_due_date") or "").strip()
+        due_d = _lof_date(due_raw)
+        days_until_due = (due_d - today).days if due_d is not None else None
+
+        expected_iff = round(sales * (iff_rate / 100.0), 2)
+        shortfall = round(max(0.0, expected_iff - remitted), 2)
+        is_prc = regime == "prc"
+        breach = bool(is_prc and actual > agreed)
+        unpaid_or_unfiled = bool(shortfall > GOVCON_GSA_MAS_IFF_TOLERANCE_USD or report_ok == 0)
+
+        flags = {
+            "prc_boa_ratio_breach": breach,
+            "prc_15day_notice_missed": bool(breach and notice_ok == 0),
+            "iff_remittance_shortfall": bool(shortfall > GOVCON_GSA_MAS_IFF_TOLERANCE_USD),
+            "sales_report_unfiled": bool(report_ok == 0),
+            "iff_payment_overdue": bool(due_d is not None and due_d < today and unpaid_or_unfiled),
+            "iff_payment_due_soon": bool(due_d is not None and today <= due_d <= soon_limit and not unpaid_or_unfiled),
+            "gsa_catalog_stale": bool(catalog_ok == 0),
+            "min_sales_threshold_unmet": bool(min_sales_ok == 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "mas_ref": ref, "schedule_contract_no": contract_no,
+                          "sin_code": sin, "message": message, "clause_ref": clause_ref})
+
+        prc_ref = "GSAR 552.238-81 Price Reductions"
+        iff_ref = "GSAR 552.238-80 Industrial Funding Fee and Sales Reporting; GSAR 552.238-74"
+        if flags["prc_boa_ratio_breach"]:
+            add("prc_boa_ratio_breach", "critical",
+                f"{label}: observed GSA-to-basis-of-award ratio {actual:.4f} is above the agreed ratio {agreed:.4f}, so the price relationship with the basis of award customer was disturbed",
+                prc_ref)
+        if flags["prc_15day_notice_missed"]:
+            add("prc_15day_notice_missed", "critical",
+                f"{label}: the GSA contracting officer was not notified within 15 calendar days of the basis of award price reduction",
+                prc_ref)
+        if flags["iff_remittance_shortfall"]:
+            add("iff_remittance_shortfall", "high",
+                f"{label}: industrial funding fee remitted {remitted:.2f} USD is short of the expected {expected_iff:.2f} USD by {shortfall:.2f} USD",
+                iff_ref)
+        if flags["sales_report_unfiled"]:
+            add("sales_report_unfiled", "high",
+                f"{label}: the quarterly sales report or monthly transactional data report is not filed in the FAS Sales Reporting Portal",
+                "GSAR 552.238-80; GSAR 552.238-74")
+        if flags["iff_payment_overdue"]:
+            add("iff_payment_overdue", "high",
+                f"{label}: industrial funding fee payment or sales report was due {due_raw} and is overdue by {-days_until_due} days",
+                iff_ref)
+        if flags["iff_payment_due_soon"]:
+            add("iff_payment_due_soon", "low",
+                f"{label}: industrial funding fee payment is due {due_raw} (in {days_until_due} days)",
+                iff_ref)
+        if flags["gsa_catalog_stale"]:
+            add("gsa_catalog_stale", "medium",
+                f"{label}: the GSA Advantage catalog price list is not current",
+                "GSAR 552.238-77 Submission and Distribution of Authorized FSS Price Lists")
+        if flags["min_sales_threshold_unmet"]:
+            add("min_sales_threshold_unmet", "medium",
+                f"{label}: the minimum schedule sales threshold is not met, which puts the schedule contract at risk of cancellation",
+                "GSAR I-FSS-639 Contract Sales Criteria")
+
+        if any(flags[k] for k in GOVCON_GSA_MAS_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_GSA_MAS_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "mas_ref": ref,
+            "schedule_contract_no": contract_no,
+            "sin_code": sin,
+            "reporting_regime": regime,
+            "boa_customer_group": str(r.get("boa_customer_group") or "").strip(),
+            "agreed_discount_ratio": agreed,
+            "actual_discount_ratio": actual,
+            "prc_notice_sent_within_15d": notice_ok,
+            "quarterly_mas_sales_usd": sales,
+            "iff_rate_pct": iff_rate,
+            "iff_remitted_usd": remitted,
+            "iff_due_date": due_raw or None,
+            "days_until_iff_due": days_until_due,
+            "sales_report_filed": report_ok,
+            "gsa_advantage_catalog_current": catalog_ok,
+            "min_sales_threshold_met": min_sales_ok,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+            "expected_iff_usd": expected_iff,
+            "iff_shortfall_usd": shortfall,
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = comp
+        schedules.append(item)
+
+    if regime_filter:
+        schedules = [x for x in schedules if x["reporting_regime"] == regime_filter]
+    if sin_filter:
+        schedules = [x for x in schedules if x["sin_code"].upper() == sin_filter]
+    if status_filter:
+        schedules = [x for x in schedules if x["status"] == status_filter]
+    schedules.sort(key=lambda x: (GOVCON_GSA_MAS_SEVERITY_ORDER[x["status"]], x["mas_ref"], x["id"]))
+
+    findings = [f for x in schedules for f in x["findings"]]
+    n = len(schedules)
+    compliant_n = sum(1 for x in schedules if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in schedules if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in schedules if x["status"] == "non_compliant")
+    summary = {
+        "total_schedules": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "prc_breach_count": sum(1 for x in schedules if x["prc_boa_ratio_breach"]),
+        "unfiled_reports_count": sum(1 for x in schedules if x["sales_report_unfiled"]),
+        "stale_catalog_count": sum(1 for x in schedules if x["gsa_catalog_stale"]),
+        "min_sales_risk_count": sum(1 for x in schedules if x["min_sales_threshold_unmet"]),
+        "total_quarterly_mas_sales_usd": round(sum(x["quarterly_mas_sales_usd"] for x in schedules), 2),
+        "at_risk_mas_sales_usd": round(
+            sum(x["quarterly_mas_sales_usd"] for x in schedules if x["status"] != "compliant"), 2),
+        "total_expected_iff_usd": round(sum(x["expected_iff_usd"] for x in schedules), 2),
+        "total_iff_remitted_usd": round(sum(x["iff_remitted_usd"] for x in schedules), 2),
+        "total_iff_shortfall_usd": round(sum(x["iff_shortfall_usd"] for x in schedules), 2),
+        "mas_compliance_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"reporting_regime": regime_filter or None, "sin_code": sin_filter or None,
+                    "status": status_filter or None},
+        "summary": summary,
+        "schedules": schedules,
+        "findings": findings,
+        "clause_refs": list(GOVCON_GSA_MAS_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-gsa-mas-prc-iff-audit")
+def api_contracts_govcon_gsa_mas_prc_iff_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_gsa_mas_prc_iff_audit(
+        org_id=org_id, reporting_regime=p.get("reporting_regime") or "", sin_code=p.get("sin_code") or "",
+        status=p.get("status") or ""))
