@@ -1592,3 +1592,122 @@ def audit_apache_server_middleware_currency(
         "grade": grade,
         "findings": findings,
     }
+_NPM_PKG_RE = r"^(@[a-z0-9][a-z0-9._-]{0,63}/)?[a-z0-9][a-z0-9._-]{0,127}$"
+_NPM_MAX_BYTES = 4 * 1024 * 1024
+
+
+def fetch_npm_package_metadata(
+    package: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official npm registry abbreviated metadata for latest dist-tag & deprecated releases (zero-key, SSRF-locked)."""
+    import json as _json
+    import re as _re
+    from urllib.parse import quote as _quote
+
+    name = str(package or "").strip().lower()
+    if not _re.match(_NPM_PKG_RE, name):
+        raise ValueError(f"Invalid npm package name: {name!r}")
+    url = f"https://registry.npmjs.org/{_quote(name, safe='@')}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={
+                "Accept": "application/vnd.npm.install-v1+json",
+                "User-Agent": "MMIT-NPMAudit/1.0",
+            },
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _NPM_MAX_BYTES + 1]
+        if len(body) > _NPM_MAX_BYTES:
+            raise ValueError("npm registry metadata response exceeded 4 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    dist_tags = data.get("dist-tags") if isinstance(data.get("dist-tags"), dict) else {}
+    versions = data.get("versions") if isinstance(data.get("versions"), dict) else {}
+    deprecated_versions = {
+        str(v): str(m.get("deprecated") or "")
+        for v, m in versions.items()
+        if isinstance(m, dict) and m.get("deprecated")
+    }
+    return {
+        "source_url": url,
+        "name": str(data.get("name") or name),
+        "latest_version": str(dist_tags.get("latest") or ""),
+        "total_versions": len(versions),
+        "deprecated_versions": deprecated_versions,
+    }
+
+
+def audit_server_npm_dependencies_deprecated_and_drift(
+    deps: list[dict],
+    *,
+    http_get=None,
+) -> dict:
+    """Audit Node.js server dependencies against live npm registry for deprecated releases & major/minor drift."""
+    cache: dict[str, dict] = {}
+    findings = []
+
+    for row in deps or []:
+        host = str(row.get("host") or "")
+        pkg = str(row.get("package") or "").strip().lower()
+        ver = str(row.get("version") or "").strip()
+        if not pkg:
+            continue
+        if pkg not in cache:
+            cache[pkg] = fetch_npm_package_metadata(pkg, http_get=http_get)
+        meta = cache[pkg]
+        if ver in meta["deprecated_versions"]:
+            findings.append({
+                "severity": "critical",
+                "type": "deprecated_npm_release_deployed",
+                "host": host,
+                "package": meta["name"],
+                "installed_version": ver,
+                "deprecated_reason": meta["deprecated_versions"][ver],
+                "latest_version": meta["latest_version"],
+            })
+        elif meta["latest_version"]:
+            iv = _ver_tuple(ver)
+            lv = _ver_tuple(meta["latest_version"])
+            if iv[0] < lv[0]:
+                findings.append({
+                    "severity": "high",
+                    "type": "major_npm_version_drift",
+                    "host": host,
+                    "package": meta["name"],
+                    "installed_version": ver,
+                    "latest_version": meta["latest_version"],
+                })
+            elif iv < lv:
+                findings.append({
+                    "severity": "medium",
+                    "type": "minor_npm_version_drift",
+                    "host": host,
+                    "package": meta["name"],
+                    "installed_version": ver,
+                    "latest_version": meta["latest_version"],
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.npm_deprecated_drift.v1",
+        "dependencies_audited": len(deps or []),
+        "packages_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

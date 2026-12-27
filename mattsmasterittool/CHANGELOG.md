@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 32.0.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon storage vault and identity/SaaS baseline auditors:**
+  - Added the ISO/IEC 27040 and NIST SP 800-209 enterprise storage, immutable backup and ransomware-vault security auditor, and registered its table in the combined landmark GovCon rollup.
+  - Added the CISA SCuBA and NIST SP 800-63B enterprise identity, phishing-resistant MFA and SaaS tenant baseline auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server npm dependency deprecation and drift auditing:**
+  - Added live, keyless official npm registry auditing for deployed Node.js server dependencies, flagging deprecated releases and major or minor version drift.
+- **Firewall auditors:**
+  - Added FWV200A-FWV200D: live RIPE NCC RDAP IP and prefix allocation, Nominatim / Pelias / OSRM / Valhalla geocoding and routing, OpenEMR / OpenMRS / Bahmni / GNU Health clinical EHR and SMART-on-FHIR, and OpenGrok / Zoekt code-search and Pterodactyl / Pelican Wings panel firewall auditors.
+
 ## 31.9.0-beta.1 (2026-12-27)
 
 ### Highlights

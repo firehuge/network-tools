@@ -719,6 +719,8 @@ def migrate():
         ensure_govcon_pci_ssf_p2pe_3ds_payment_audits_table()
         ensure_govcon_iso21434_unece_r155_csms_audits_table()
         ensure_govcon_iso27034_owasp_samm_sdlc_audits_table()
+        ensure_govcon_iso27040_nist800209_storage_backup_audits_table()
+        ensure_govcon_cisa_scuba_nist80063b_iam_saas_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -78244,5 +78246,812 @@ def api_contracts_govcon_iso27034_owasp_samm_sdlc_audit(request: Request):
             render_govcon_iso27034_owasp_samm_sdlc_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27034-owasp-samm-sdlc-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v34.90 GovCon / Enterprise ISO/IEC 27040 and NIST SP 800-209 enterprise storage, immutable backup and ransomware-vault security auditor ----------------
+GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_TABLE = "k_govcon_iso27040_nist800209_storage_backup_audits"
+
+
+GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27040_nist800209_storage_backup_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    storage_program_name TEXT,
+    storage_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    immutable_worm_airgap_vault_enforced INTEGER DEFAULT 1,
+    kmip_hsm_at_rest_and_in_flight_encryption_active INTEGER DEFAULT 1,
+    dual_person_delete_and_oob_mgmt_enforced INTEGER DEFAULT 1,
+    san_zoning_lun_masking_and_mfa_enforced INTEGER DEFAULT 1,
+    failed_restore_drills_or_unencrypted_volumes_count INTEGER NOT NULL DEFAULT 0,
+    last_cleanroom_restore_test_date TEXT,
+    last_storage_key_rotation_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso27040_nist800209_storage_backup_audits_org_key
+    ON k_govcon_iso27040_nist800209_storage_backup_audits (org_id, record_code);
+"""
+
+
+GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_TIERS = (
+    "airgapped_ransomware_vault", "san_fc_iscsi_block_fabric", "enterprise_nas_smb_nfs",
+    "s3_object_lock_worm", "mainframe_tape_archive",
+)
+
+
+GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_RESTORE_MAX_AGE_DAYS = 180
+
+
+GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_KEY_ROTATION_MAX_AGE_DAYS = 365
+
+
+GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_CONTROLS = (
+    ("ST-01", "Immutable WORM Object-Lock or Air-Gapped Ransomware Backup Vault Enforced",
+     "ISO/IEC 27040:2024 Sec 7.6 & NIST SP 800-209"),
+    ("ST-02", "FIPS AES-256 Storage Encryption with External KMIP/HSM Key Custody & TLS/IPsec Fabric Encryption Active",
+     "ISO/IEC 27040 Sec 7.3 & NIST SP 800-209"),
+    ("ST-03", "Multi-Party Approval for Snapshot/Volume Deletion & Isolated OOB Storage Management Plane Enforced",
+     "ISO/IEC 27040 Sec 7.2"),
+    ("ST-04", "Strict Fibre Channel WWN Zoning, LUN Masking, SMB3 Signing & Phishing-Resistant MFA on Storage Consoles Enforced",
+     "NIST SP 800-209 Sec 4"),
+    ("ST-05", "No Unencrypted Production Storage Pools or Failed Clean-Room Backup Restore Tests",
+     "ISO/IEC 27040 Sec 9 & NIST SP 800-209 Backup Restore"),
+    ("ST-06", "Semi-Annual Clean-Room Immutable Backup Restore & Annual KMIP/HSM Key-Rotation Audit",
+     "ISO/IEC 27040 & NIST SP 800-209 Periodic Review"),
+)
+
+
+GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_CLAUSE_REFS = [
+    "ISO/IEC 27040:2024 Sec 7.6 & NIST SP 800-209",
+    "ISO/IEC 27040 Sec 7.3 & NIST SP 800-209",
+    "ISO/IEC 27040 Sec 7.2",
+    "NIST SP 800-209 Sec 4",
+    "ISO/IEC 27040 Sec 9 & NIST SP 800-209 Backup Restore",
+    "ISO/IEC 27040 & NIST SP 800-209 Periodic Review",
+]
+
+
+def ensure_govcon_iso27040_nist800209_storage_backup_audits_table() -> None:
+    """Create k_govcon_iso27040_nist800209_storage_backup_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_SCHEMA)
+    except Exception:
+        pass
+
+
+def _stor3490_norm(v) -> str:
+    """Normalize spellings (Airgapped-Ransomware-Vault, S3 Object Lock WORM, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _stor3490_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _stor3490_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _stor3490_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, storage_program_name, storage_tier, "
+        "contract_value_usd, immutable_worm_airgap_vault_enforced, "
+        "kmip_hsm_at_rest_and_in_flight_encryption_active, dual_person_delete_and_oob_mgmt_enforced, "
+        "san_zoning_lun_masking_and_mfa_enforced, failed_restore_drills_or_unencrypted_volumes_count, "
+        "last_cleanroom_restore_test_date, last_storage_key_rotation_audit_date, notes, updated_at "
+        "FROM k_govcon_iso27040_nist800209_storage_backup_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_iso27040_nist800209_storage_backup_audit(s, org_id, *, storage_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise storage, immutable backup and ransomware-vault programs
+    across airgapped ransomware vault, san fc iscsi block fabric, enterprise nas smb nfs,
+    s3 object lock worm and mainframe tape archive storage tiers for ISO/IEC 27040:2024
+    and NIST SP 800-209 enterprise storage security and immutable backup readiness
+    (public framework IDs and clause references only):
+    ST-01 immutable WORM Object-Lock or air-gapped ransomware backup vault enforced;
+    ST-02 FIPS AES-256 storage encryption with external KMIP/HSM key custody and TLS/IPsec fabric encryption active;
+    ST-03 multi-party approval for snapshot/volume deletion and isolated OOB storage management plane enforced;
+    ST-04 strict Fibre Channel WWN zoning, LUN masking, SMB3 signing and phishing-resistant MFA on storage consoles enforced;
+    ST-05 no unencrypted production storage pools or failed clean-room backup restore tests;
+    ST-06 semi-annual clean-room immutable backup restore and annual KMIP/HSM key-rotation audit.
+
+    Non-compliant: immutable WORM Object-Lock or air-gapped ransomware backup vault missing, FIPS AES-256
+    storage encryption with external KMIP/HSM key custody and TLS/IPsec fabric encryption missing,
+    multi-party approval for snapshot/volume deletion and isolated OOB storage management plane missing,
+    strict Fibre Channel WWN zoning, LUN masking, SMB3 signing and phishing-resistant MFA on storage
+    consoles missing, or one or more unencrypted production storage pools or failed clean-room backup
+    restore tests.
+    At risk: last semi-annual clean-room immutable backup restore and RTO/RPO check missing or more than
+    180 days old, last annual KMIP/HSM key-rotation and storage fabric ACL audit missing or more than
+    365 days old, or a storage tier outside airgapped_ransomware_vault/san_fc_iscsi_block_fabric/
+    enterprise_nas_smb_nfs/s3_object_lock_worm/mainframe_tape_archive.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _stor3490_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _stor3490_norm(storage_tier)
+    if tier_filter not in GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_TIERS:
+        tier_filter = ""
+    status_filter = _stor3490_norm(status)
+    if status_filter not in GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _stor3490_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("storage_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _stor3490_norm(r.get("storage_tier"))
+        worm = _stor3490_flag(r.get("immutable_worm_airgap_vault_enforced"), 1)
+        kmip = _stor3490_flag(r.get("kmip_hsm_at_rest_and_in_flight_encryption_active"), 1)
+        dual = _stor3490_flag(r.get("dual_person_delete_and_oob_mgmt_enforced"), 1)
+        zoning = _stor3490_flag(r.get("san_zoning_lun_masking_and_mfa_enforced"), 1)
+        failed = max(0, _ci_int(r.get("failed_restore_drills_or_unencrypted_volumes_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        restore_date = _lof_date(r.get("last_cleanroom_restore_test_date"))
+        restore_age = (today - restore_date).days if restore_date is not None else None
+        restore_stale = bool(restore_date is None
+                             or restore_age > GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_RESTORE_MAX_AGE_DAYS)
+        keyrot_date = _lof_date(r.get("last_storage_key_rotation_audit_date"))
+        keyrot_age = (today - keyrot_date).days if keyrot_date is not None else None
+        keyrot_stale = bool(keyrot_date is None
+                            or keyrot_age > GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_KEY_ROTATION_MAX_AGE_DAYS)
+
+        flags = {
+            "immutable_worm_airgap_vault_missing": bool(worm == 0),
+            "kmip_hsm_at_rest_and_in_flight_encryption_missing": bool(kmip == 0),
+            "dual_person_delete_and_oob_mgmt_missing": bool(dual == 0),
+            "san_zoning_lun_masking_and_mfa_missing": bool(zoning == 0),
+            "failed_restore_drills_or_unencrypted_volumes_present": bool(failed > 0),
+            "stale_cleanroom_restore_test": restore_stale,
+            "stale_storage_key_rotation_audit": keyrot_stale,
+            "invalid_storage_tier": bool(tier not in GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_TIERS),
+        }
+        nc_keys = (
+            "immutable_worm_airgap_vault_missing", "kmip_hsm_at_rest_and_in_flight_encryption_missing",
+            "dual_person_delete_and_oob_mgmt_missing", "san_zoning_lun_masking_and_mfa_missing",
+            "failed_restore_drills_or_unencrypted_volumes_present",
+        )
+        ar_keys = ("stale_cleanroom_restore_test", "stale_storage_key_rotation_audit", "invalid_storage_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ST-01": "fail" if flags["immutable_worm_airgap_vault_missing"] else "pass",
+            "ST-02": "fail" if flags["kmip_hsm_at_rest_and_in_flight_encryption_missing"] else "pass",
+            "ST-03": "fail" if flags["dual_person_delete_and_oob_mgmt_missing"] else "pass",
+            "ST-04": "fail" if flags["san_zoning_lun_masking_and_mfa_missing"] else "pass",
+            "ST-05": "fail" if flags["failed_restore_drills_or_unencrypted_volumes_present"] else "pass",
+            "ST-06": ("at_risk" if (flags["stale_cleanroom_restore_test"]
+                                     or flags["stale_storage_key_rotation_audit"]
+                                     or flags["invalid_storage_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "storage_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["immutable_worm_airgap_vault_missing"]:
+            add_finding("immutable_worm_airgap_vault_missing", "high", "ST-01",
+                        f"{label}: immutable WORM Object-Lock or air-gapped ransomware backup vault is not enforced",
+                        "ISO/IEC 27040:2024 Sec 7.6 & NIST SP 800-209",
+                        "Enforce immutable WORM Object-Lock or an air-gapped ransomware backup vault for every backup copy")
+        if flags["kmip_hsm_at_rest_and_in_flight_encryption_missing"]:
+            add_finding("kmip_hsm_at_rest_and_in_flight_encryption_missing", "high", "ST-02",
+                        f"{label}: FIPS AES-256 storage encryption with external KMIP/HSM key custody and TLS/IPsec fabric encryption is not active",
+                        "ISO/IEC 27040 Sec 7.3 & NIST SP 800-209",
+                        "Enable FIPS AES-256 storage encryption with external KMIP/HSM key custody and TLS/IPsec fabric encryption")
+        if flags["dual_person_delete_and_oob_mgmt_missing"]:
+            add_finding("dual_person_delete_and_oob_mgmt_missing", "high", "ST-03",
+                        f"{label}: multi-party approval for snapshot/volume deletion and isolated OOB storage management plane are not enforced",
+                        "ISO/IEC 27040 Sec 7.2",
+                        "Require multi-party approval for snapshot/volume deletion and isolate the OOB storage management plane")
+        if flags["san_zoning_lun_masking_and_mfa_missing"]:
+            add_finding("san_zoning_lun_masking_and_mfa_missing", "high", "ST-04",
+                        f"{label}: strict Fibre Channel WWN zoning, LUN masking, SMB3 signing and phishing-resistant MFA on storage consoles are not enforced",
+                        "NIST SP 800-209 Sec 4",
+                        "Enforce strict Fibre Channel WWN zoning, LUN masking, SMB3 signing and phishing-resistant MFA on storage consoles")
+        if flags["failed_restore_drills_or_unencrypted_volumes_present"]:
+            add_finding("failed_restore_drills_or_unencrypted_volumes_present", "high", "ST-05",
+                        f"{label}: {failed} unencrypted production storage pool(s) or failed clean-room backup restore test(s)",
+                        "ISO/IEC 27040 Sec 9 & NIST SP 800-209 Backup Restore",
+                        "Encrypt every production storage pool and pass every clean-room backup restore test")
+        if flags["stale_cleanroom_restore_test"]:
+            detail = "has no recorded date" if restore_age is None else f"was {restore_age} days ago"
+            add_finding("stale_cleanroom_restore_test", "medium", "ST-06",
+                        f"{label}: last semi-annual clean-room immutable backup restore and RTO/RPO check {detail} (limit 180 days)",
+                        "ISO/IEC 27040 & NIST SP 800-209 Periodic Review",
+                        "Run and record a clean-room immutable backup restore and RTO/RPO check at least every 180 days")
+        if flags["stale_storage_key_rotation_audit"]:
+            detail = "has no recorded date" if keyrot_age is None else f"was {keyrot_age} days ago"
+            add_finding("stale_storage_key_rotation_audit", "medium", "ST-06",
+                        f"{label}: last annual KMIP/HSM key-rotation and storage fabric ACL audit {detail} (limit 365 days)",
+                        "ISO/IEC 27040 & NIST SP 800-209 Periodic Review",
+                        "Complete and record the KMIP/HSM key-rotation and storage fabric ACL audit at least every 365 days")
+        if flags["invalid_storage_tier"]:
+            add_finding("invalid_storage_tier", "medium", "ST-06",
+                        f"{label}: storage tier is missing or not a recognized enterprise storage tier",
+                        "ISO/IEC 27040 & NIST SP 800-209 Periodic Review",
+                        "Set the storage tier to airgapped_ransomware_vault, san_fc_iscsi_block_fabric, "
+                        "enterprise_nas_smb_nfs, s3_object_lock_worm or mainframe_tape_archive")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "storage_program_name": name,
+            "storage_tier": tier,
+            "contract_value_usd": value,
+            "immutable_worm_airgap_vault_enforced": worm,
+            "kmip_hsm_at_rest_and_in_flight_encryption_active": kmip,
+            "dual_person_delete_and_oob_mgmt_enforced": dual,
+            "san_zoning_lun_masking_and_mfa_enforced": zoning,
+            "failed_restore_drills_or_unencrypted_volumes_count": failed,
+            "last_cleanroom_restore_test_date": r.get("last_cleanroom_restore_test_date"),
+            "cleanroom_restore_test_age_days": restore_age,
+            "last_storage_key_rotation_audit_date": r.get("last_storage_key_rotation_audit_date"),
+            "storage_key_rotation_audit_age_days": keyrot_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["storage_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"storage_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO27040_NIST800209_STORAGE_BACKUP_CLAUSE_REFS),
+    }
+
+
+def render_govcon_iso27040_nist800209_storage_backup_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27040 and NIST SP 800-209 enterprise storage, immutable backup and ransomware-vault security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27040 & NIST SP 800-209 Enterprise Storage, Immutable Backup & Ransomware-Vault Security Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Storage program | Storage tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('storage_program_name')} | {x.get('storage_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-iso27040-nist800209-storage-backup-audit")
+def api_contracts_govcon_iso27040_nist800209_storage_backup_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_iso27040_nist800209_storage_backup_audit(
+        None, org_id, storage_tier=p.get("storage_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_iso27040_nist800209_storage_backup_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27040-nist800209-storage-backup-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v35.00 GovCon / Enterprise CISA SCuBA and NIST SP 800-63B enterprise identity, phishing-resistant MFA and SaaS tenant baseline auditor ----------------
+GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_TABLE = "k_govcon_cisa_scuba_nist80063b_iam_saas_audits"
+
+
+GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_cisa_scuba_nist80063b_iam_saas_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    tenant_program_name TEXT,
+    tenant_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    phishing_resistant_aal3_mfa_enforced INTEGER DEFAULT 1,
+    legacy_auth_blocked_and_session_timeout_active INTEGER DEFAULT 1,
+    privileged_jit_pim_and_breakglass_enforced INTEGER DEFAULT 1,
+    unified_audit_log_and_dmarc_p_reject_active INTEGER DEFAULT 1,
+    standing_unprotected_admin_or_oauth_apps_count INTEGER NOT NULL DEFAULT 0,
+    last_scuba_baseline_scan_date TEXT,
+    last_privileged_access_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_cisa_scuba_nist80063b_iam_saas_audits_org_key
+    ON k_govcon_cisa_scuba_nist80063b_iam_saas_audits (org_id, record_code);
+"""
+
+
+GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_TIERS = (
+    "federal_gcc_high_m365", "google_workspace_enterprise", "okta_entra_sso_idp",
+    "salesforce_servicenow_saas", "multi_tenant_b2b_cloud",
+)
+
+
+GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_SCAN_MAX_AGE_DAYS = 90
+
+
+GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_ACCESS_REVIEW_MAX_AGE_DAYS = 180
+
+
+GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_CONTROLS = (
+    ("SC-01", "Phishing-Resistant AAL3 MFA (FIDO2/WebAuthn or PIV/CAC) Enforced for All Users & Privileged Admins",
+     "CISA SCuBA MS.AAD.3.1 & NIST SP 800-63B AAL3"),
+    ("SC-02", "Legacy Auth Protocols Blocked & Strict Idle/Re-Auth Session Timeouts Enforced",
+     "CISA SCuBA MS.AAD.1.1 & NIST SP 800-63B Sec 7.2"),
+    ("SC-03", "2-8 Global Admin Cap, JIT/PIM Role Activation & Hardware-Key Break-Glass Accounts Enforced",
+     "CISA SCuBA MS.AAD.7.x"),
+    ("SC-04", "DMARC p=reject with DKIM/SPF & SIEM Unified Audit-Log Streaming Active",
+     "CISA SCuBA MS.EXO.4.x & BOD 18-01"),
+    ("SC-05", "No Standing Privileged Accounts Without AAL3 MFA or Unapproved High-Privilege OAuth Apps",
+     "CISA SCuBA MS.AAD & NIST SP 800-63B AAL3"),
+    ("SC-06", "Quarterly CISA ScubaGear / ScubaGoggles SaaS Tenant Baseline Scan & Semi-Annual Privileged Role & OAuth App Consent Review",
+     "CISA SCuBA Periodic Review"),
+)
+
+
+GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_CLAUSE_REFS = [
+    "CISA SCuBA MS.AAD.3.1 & NIST SP 800-63B AAL3",
+    "CISA SCuBA MS.AAD.1.1 & NIST SP 800-63B Sec 7.2",
+    "CISA SCuBA MS.AAD.7.x",
+    "CISA SCuBA MS.EXO.4.x & BOD 18-01",
+    "CISA SCuBA MS.AAD & NIST SP 800-63B AAL3",
+    "CISA SCuBA Periodic Review",
+]
+
+
+def ensure_govcon_cisa_scuba_nist80063b_iam_saas_audits_table() -> None:
+    """Create k_govcon_cisa_scuba_nist80063b_iam_saas_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _scuba3500_norm(v) -> str:
+    """Normalize spellings (Federal-GCC-High-M365, Okta Entra SSO IdP, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _scuba3500_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _scuba3500_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _scuba3500_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, tenant_program_name, tenant_tier, "
+        "contract_value_usd, phishing_resistant_aal3_mfa_enforced, "
+        "legacy_auth_blocked_and_session_timeout_active, privileged_jit_pim_and_breakglass_enforced, "
+        "unified_audit_log_and_dmarc_p_reject_active, standing_unprotected_admin_or_oauth_apps_count, "
+        "last_scuba_baseline_scan_date, last_privileged_access_review_date, notes, updated_at "
+        "FROM k_govcon_cisa_scuba_nist80063b_iam_saas_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_cisa_scuba_nist80063b_iam_saas_audit(s, org_id, *, tenant_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise identity, phishing-resistant MFA and SaaS tenant baseline programs
+    across federal gcc high m365, google workspace enterprise, okta entra sso idp,
+    salesforce servicenow saas and multi tenant b2b cloud tenant tiers for CISA SCuBA
+    (ScubaGear / ScubaGoggles) and NIST SP 800-63B enterprise identity readiness
+    (public framework IDs and clause references only):
+    SC-01 phishing-resistant AAL3 MFA (FIDO2/WebAuthn or PIV/CAC) enforced for all users and privileged admins;
+    SC-02 legacy auth protocols blocked and strict idle/re-auth session timeouts enforced;
+    SC-03 2-8 global admin cap, JIT/PIM role activation and hardware-key break-glass accounts enforced;
+    SC-04 DMARC p=reject with DKIM/SPF and SIEM unified audit-log streaming active;
+    SC-05 no standing privileged accounts without AAL3 MFA or unapproved high-privilege OAuth apps;
+    SC-06 quarterly CISA ScubaGear / ScubaGoggles SaaS tenant baseline scan and semi-annual privileged role and OAuth app consent review.
+
+    Non-compliant: phishing-resistant AAL3 MFA for all users and privileged admins missing, legacy auth
+    protocol blocking and strict idle/re-auth session timeouts missing, 2-8 global admin cap, JIT/PIM role
+    activation and hardware-key break-glass accounts missing, DMARC p=reject with DKIM/SPF and SIEM unified
+    audit-log streaming missing, or one or more standing privileged accounts without AAL3 MFA or unapproved
+    high-privilege OAuth apps.
+    At risk: last quarterly CISA ScubaGear / ScubaGoggles SaaS tenant baseline scan missing or more than
+    90 days old, last semi-annual privileged role and OAuth app consent review missing or more than
+    180 days old, or a tenant tier outside federal_gcc_high_m365/google_workspace_enterprise/
+    okta_entra_sso_idp/salesforce_servicenow_saas/multi_tenant_b2b_cloud.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _scuba3500_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _scuba3500_norm(tenant_tier)
+    if tier_filter not in GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_TIERS:
+        tier_filter = ""
+    status_filter = _scuba3500_norm(status)
+    if status_filter not in GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _scuba3500_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("tenant_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _scuba3500_norm(r.get("tenant_tier"))
+        aal3 = _scuba3500_flag(r.get("phishing_resistant_aal3_mfa_enforced"), 1)
+        legacy = _scuba3500_flag(r.get("legacy_auth_blocked_and_session_timeout_active"), 1)
+        jit = _scuba3500_flag(r.get("privileged_jit_pim_and_breakglass_enforced"), 1)
+        dmarc = _scuba3500_flag(r.get("unified_audit_log_and_dmarc_p_reject_active"), 1)
+        standing = max(0, _ci_int(r.get("standing_unprotected_admin_or_oauth_apps_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        scan_date = _lof_date(r.get("last_scuba_baseline_scan_date"))
+        scan_age = (today - scan_date).days if scan_date is not None else None
+        scan_stale = bool(scan_date is None
+                          or scan_age > GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_SCAN_MAX_AGE_DAYS)
+        review_date = _lof_date(r.get("last_privileged_access_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_ACCESS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "phishing_resistant_aal3_mfa_missing": bool(aal3 == 0),
+            "legacy_auth_blocked_and_session_timeout_missing": bool(legacy == 0),
+            "privileged_jit_pim_and_breakglass_missing": bool(jit == 0),
+            "unified_audit_log_and_dmarc_p_reject_missing": bool(dmarc == 0),
+            "standing_unprotected_admin_or_oauth_apps_present": bool(standing > 0),
+            "stale_scuba_baseline_scan": scan_stale,
+            "stale_privileged_access_review": review_stale,
+            "invalid_tenant_tier": bool(tier not in GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_TIERS),
+        }
+        nc_keys = (
+            "phishing_resistant_aal3_mfa_missing", "legacy_auth_blocked_and_session_timeout_missing",
+            "privileged_jit_pim_and_breakglass_missing", "unified_audit_log_and_dmarc_p_reject_missing",
+            "standing_unprotected_admin_or_oauth_apps_present",
+        )
+        ar_keys = ("stale_scuba_baseline_scan", "stale_privileged_access_review", "invalid_tenant_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SC-01": "fail" if flags["phishing_resistant_aal3_mfa_missing"] else "pass",
+            "SC-02": "fail" if flags["legacy_auth_blocked_and_session_timeout_missing"] else "pass",
+            "SC-03": "fail" if flags["privileged_jit_pim_and_breakglass_missing"] else "pass",
+            "SC-04": "fail" if flags["unified_audit_log_and_dmarc_p_reject_missing"] else "pass",
+            "SC-05": "fail" if flags["standing_unprotected_admin_or_oauth_apps_present"] else "pass",
+            "SC-06": ("at_risk" if (flags["stale_scuba_baseline_scan"]
+                                     or flags["stale_privileged_access_review"]
+                                     or flags["invalid_tenant_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "tenant_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["phishing_resistant_aal3_mfa_missing"]:
+            add_finding("phishing_resistant_aal3_mfa_missing", "high", "SC-01",
+                        f"{label}: phishing-resistant AAL3 MFA (FIDO2/WebAuthn or PIV/CAC) is not enforced for all users and privileged admins",
+                        "CISA SCuBA MS.AAD.3.1 & NIST SP 800-63B AAL3",
+                        "Enforce phishing-resistant AAL3 MFA (FIDO2/WebAuthn or PIV/CAC) for every user and privileged admin")
+        if flags["legacy_auth_blocked_and_session_timeout_missing"]:
+            add_finding("legacy_auth_blocked_and_session_timeout_missing", "high", "SC-02",
+                        f"{label}: legacy auth protocols are not blocked or strict idle/re-auth session timeouts are not enforced",
+                        "CISA SCuBA MS.AAD.1.1 & NIST SP 800-63B Sec 7.2",
+                        "Block legacy auth protocols and enforce strict idle and re-auth session timeouts")
+        if flags["privileged_jit_pim_and_breakglass_missing"]:
+            add_finding("privileged_jit_pim_and_breakglass_missing", "high", "SC-03",
+                        f"{label}: 2-8 global admin cap, JIT/PIM role activation and hardware-key break-glass accounts are not enforced",
+                        "CISA SCuBA MS.AAD.7.x",
+                        "Cap global admins at 2-8, require JIT/PIM role activation and protect break-glass accounts with hardware keys")
+        if flags["unified_audit_log_and_dmarc_p_reject_missing"]:
+            add_finding("unified_audit_log_and_dmarc_p_reject_missing", "high", "SC-04",
+                        f"{label}: DMARC p=reject with DKIM/SPF and SIEM unified audit-log streaming are not active",
+                        "CISA SCuBA MS.EXO.4.x & BOD 18-01",
+                        "Publish DMARC p=reject with DKIM/SPF and stream the unified audit log to the SIEM")
+        if flags["standing_unprotected_admin_or_oauth_apps_present"]:
+            add_finding("standing_unprotected_admin_or_oauth_apps_present", "high", "SC-05",
+                        f"{label}: {standing} standing privileged account(s) without AAL3 MFA or unapproved high-privilege OAuth app(s)",
+                        "CISA SCuBA MS.AAD & NIST SP 800-63B AAL3",
+                        "Remove standing privileged access without AAL3 MFA and revoke unapproved high-privilege OAuth apps")
+        if flags["stale_scuba_baseline_scan"]:
+            detail = "has no recorded date" if scan_age is None else f"was {scan_age} days ago"
+            add_finding("stale_scuba_baseline_scan", "medium", "SC-06",
+                        f"{label}: last quarterly CISA ScubaGear / ScubaGoggles SaaS tenant baseline scan {detail} (limit 90 days)",
+                        "CISA SCuBA Periodic Review",
+                        "Run and record a CISA ScubaGear / ScubaGoggles SaaS tenant baseline scan at least every 90 days")
+        if flags["stale_privileged_access_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("stale_privileged_access_review", "medium", "SC-06",
+                        f"{label}: last semi-annual privileged role and OAuth app consent review {detail} (limit 180 days)",
+                        "CISA SCuBA Periodic Review",
+                        "Complete and record the privileged role and OAuth app consent review at least every 180 days")
+        if flags["invalid_tenant_tier"]:
+            add_finding("invalid_tenant_tier", "medium", "SC-06",
+                        f"{label}: tenant tier is missing or not a recognized SaaS tenant tier",
+                        "CISA SCuBA Periodic Review",
+                        "Set the tenant tier to federal_gcc_high_m365, google_workspace_enterprise, "
+                        "okta_entra_sso_idp, salesforce_servicenow_saas or multi_tenant_b2b_cloud")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "tenant_program_name": name,
+            "tenant_tier": tier,
+            "contract_value_usd": value,
+            "phishing_resistant_aal3_mfa_enforced": aal3,
+            "legacy_auth_blocked_and_session_timeout_active": legacy,
+            "privileged_jit_pim_and_breakglass_enforced": jit,
+            "unified_audit_log_and_dmarc_p_reject_active": dmarc,
+            "standing_unprotected_admin_or_oauth_apps_count": standing,
+            "last_scuba_baseline_scan_date": r.get("last_scuba_baseline_scan_date"),
+            "scuba_baseline_scan_age_days": scan_age,
+            "last_privileged_access_review_date": r.get("last_privileged_access_review_date"),
+            "privileged_access_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["tenant_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"tenant_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_CISA_SCUBA_NIST80063B_IAM_SAAS_CLAUSE_REFS),
+    }
+
+
+def render_govcon_cisa_scuba_nist80063b_iam_saas_markdown(report: dict) -> str:
+    """Render the CISA SCuBA and NIST SP 800-63B enterprise identity, phishing-resistant MFA and SaaS tenant baseline audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# CISA SCuBA & NIST SP 800-63B Enterprise Identity, Phishing-Resistant MFA & SaaS Tenant Baseline Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Tenant program | Tenant tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('tenant_program_name')} | {x.get('tenant_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-cisa-scuba-nist80063b-iam-saas-audit")
+def api_contracts_govcon_cisa_scuba_nist80063b_iam_saas_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_cisa_scuba_nist80063b_iam_saas_audit(
+        None, org_id, tenant_tier=p.get("tenant_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_cisa_scuba_nist80063b_iam_saas_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-cisa-scuba-nist80063b-iam-saas-audit.md"'},
         )
     return JSONResponse(report)
