@@ -163114,6 +163114,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-iec62443-ics-ot-component-audit": {
+      "get": {
+        "description": "Audits k_govcon_iec62443_ics_ot_component_audits records from the caller organization for IEC 62443-4-2 component security and ISA/IEC 62443-2-1 CSMS industrial automation and ICS security across sl4_critical_safety_sis, sl3_defense_manufacturing, sl2_industrial_scada, sl3_substation_rtu and sl2_building_bms_ot security level tiers: Purdue zone and conduit network segmentation missing (IEC 62443-3-2, 4-2 CR 5.1), signed PLC/RTU firmware or secure-boot integrity missing (IEC 62443-4-2 CR 3.4, EDR 3.12), unique device and engineer credentials or RBAC missing with shared default logins present (IEC 62443-4-2 FR 1 and FR 2), continuous OT event log forwarding or tamper-evident retention missing (IEC 62443-4-2 FR 6), or unresolved CISA ICS-CERT / KEV critical advisories without approved compensating controls are non-compliant; last CSMS risk and zone-conduit review missing or older than 365 days (IEC 62443-2-1), last PLC/HMI offline backup and restore drill missing or older than 180 days (IEC 62443-4-2 CR 7.3 and 7.4), or a security level tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional security_level_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconIec62443IcsOtComponentAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise IEC 62443-4-2 & ISA/IEC 62443-2-1 Industrial Automation & ICS Component Security Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-irs-pub1075-fti-safeguards-audit": {
       "get": {
         "description": "Audits k_govcon_irs_pub1075_fti_safeguards_audits records from the caller organization for IRS Publication 1075 safeguards for Federal Tax Information (FTI) across state revenue and benefits contractor programs: Pub 1075 Exhibit 7 IRC section 6103 safeguard contract language not flowed down, FTI not logically segregated and protected with FIPS 140-3 encryption (Pub 1075 section 2.B, SC-28), 10-year FBI fingerprint and local law-enforcement background checks not current (Pub 1075 section 2.C.2, PS-3), US-only access not enforced with offshore FTI handling not prohibited (Pub 1075 section 2.E.3), or one or more unauthorized FTI disclosures not reported to TIGTA and the IRS Office of Safeguards within 24 hours (Pub 1075 section 2.E.6) are non-compliant; last annual Safeguard Security Report filing to the IRS missing or older than 365 days (Pub 1075 section 2.D.1), last internal safeguard inspection missing or older than 365 days (Pub 1075 section 2.D.4), or an agency function outside state_tax_revenue/child_support_enforcement/human_services_benefits/workforce_unemployment/higher_ed_aid_match is at risk. Read-only; returns empty zeros when the table is absent. Optional agency_function (state_tax_revenue, child_support_enforcement, human_services_benefits, workforce_unemployment, higher_ed_aid_match) and status (compliant, at_risk, non_compliant) filters.",
@@ -164333,6 +164401,74 @@
           }
         ],
         "summary": "GovCon OFAC Sanctions (31 CFR Part 501), FCPA Anti-Bribery (15 U.S.C. 78dd-1) & CFIUS/FOCI (32 CFR 117.11) Foreign-Ownership Screening Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-owasp-asvs-api-sec-audit": {
+      "get": {
+        "description": "Audits k_govcon_owasp_asvs_api_sec_audits records from the caller organization for OWASP ASVS v5.0 and OWASP API Security Top 10 application and API assurance across asvs_level3_mission_critical, asvs_level2_enterprise_saas, public_api_gateway, b2b_partner_graphql and federal_portal_webapp assurance tiers: object-level authorization against BOLA missing (OWASP API1:2023, ASVS v5.0 V4), input schema validation or SSRF egress allowlist not locked (OWASP API7:2023, ASVS v5.0 V5 and V13), signed auth tokens, session handling or MFA missing (OWASP API2:2023, ASVS v5.0 V2 and V3), rate limiting or live OpenAPI inventory catalog missing (OWASP API4:2023 and API9:2023), or overdue critical SAST, DAST or API-fuzzing findings past the remediation SLA are non-compliant; last ASVS v5.0 verification missing or older than 365 days, last authenticated API penetration test missing or older than 180 days, or an assurance tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional assurance_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconOwaspAsvsApiSecAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise OWASP ASVS v5.0 & OWASP API Security Top 10 Application & API Assurance Auditor",
         "tags": [
           "Contracts"
         ]
@@ -254495,6 +254631,111 @@
         ]
       }
     },
+    "/api/v1/network/medusa-saleor-prestashop-magento-ecom-fw-sec/audit": {
+      "post": {
+        "operationId": "auditMedusaSaleorPrestashopMagentoEcomFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit MedusaJS / Saleor / PrestaShop / Magento E-Commerce & PCI Storefront FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/meilisearch7700-typesense8108-vespa-search-fw-sec/audit": {
       "post": {
         "operationId": "auditMeilisearch7700Typesense8108VespaSearchFwSec",
@@ -256468,6 +256709,111 @@
           }
         ],
         "summary": "Enterprise mLDP (RFC 6388) & P2MP RSVP-TE (RFC 4875) Multicast LSP Tree-Hijack & Opaque-FEC Spoof Guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/moodle-canvas-openedx-chamilo-lms-fw-sec/audit": {
+      "post": {
+        "operationId": "auditMoodleCanvasOpenedxChamiloLmsFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Moodle / Canvas LMS / Open edX / Chamilo e-Learning LMS FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -279760,6 +280106,127 @@
         ]
       }
     },
+    "/api/v1/network/ripe-addr-hierarchy/audit": {
+      "post": {
+        "operationId": "auditRipeAddrHierarchy",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "exact_matches": {
+                      "description": "Exact RIR Inetnum Object Count",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Address-Space Hierarchy & Ownership Findings",
+                      "type": "array"
+                    },
+                    "live_queried": {
+                      "description": "Live RIPE Stat API Queried",
+                      "type": "boolean"
+                    },
+                    "more_specific_count": {
+                      "description": "More-Specific Child Sub-Allocation Count",
+                      "type": "integer"
+                    },
+                    "parent_allocations": {
+                      "description": "Less-Specific Parent Allocation Count",
+                      "type": "integer"
+                    },
+                    "prefix": {
+                      "description": "Evaluated IP Prefix (CIDR)",
+                      "type": "string"
+                    },
+                    "primary_netname": {
+                      "description": "Primary Observed RIR Netname",
+                      "type": "string"
+                    },
+                    "primary_status": {
+                      "description": "Primary RIR Assignment Status",
+                      "type": "string"
+                    },
+                    "rir": {
+                      "description": "Authoritative Regional Internet Registry",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RIPE Stat Address-Space-Hierarchy & RIR Sub-Allocation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ripe-allocation-history/audit": {
       "post": {
         "operationId": "auditRipeAllocationHistory",
@@ -290558,6 +291025,111 @@
           }
         ],
         "summary": "Audit SMTP STARTTLS (RFC 3207) stripping & cipher-downgrade perimeter mail-relay guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/snipeit-inventree-openmaint-cmms-fw-sec/audit": {
+      "post": {
+        "operationId": "auditSnipeitInventreeOpenmaintCmmsFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Snipe-IT / InvenTree / OpenMAINT / Atlas CMMS Asset & Maintenance FW Posture",
         "tags": [
           "Firewall"
         ]

@@ -710,6 +710,8 @@ def migrate():
         ensure_govcon_iso42001_aims_eu_ai_act_audits_table()
         ensure_govcon_mas_apra_osfi_bank_cyber_audits_table()
         ensure_govcon_iso20000_itsm_itil4_sla_audits_table()
+        ensure_govcon_owasp_asvs_api_sec_audits_table()
+        ensure_govcon_iec62443_ics_ot_component_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -74603,5 +74605,815 @@ def api_contracts_govcon_iso20000_itsm_itil4_sla_audit(request: Request):
             render_govcon_iso20000_itsm_itil4_sla_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso20000-itsm-itil4-sla-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v33.70 GovCon / Enterprise OWASP ASVS v5.0 and OWASP API Security Top 10 application and API assurance auditor ----------------
+GOVCON_OWASP_ASVS_API_SEC_TABLE = "k_govcon_owasp_asvs_api_sec_audits"
+
+
+GOVCON_OWASP_ASVS_API_SEC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_owasp_asvs_api_sec_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    application_name TEXT,
+    assurance_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    object_level_authz_bola_enforced INTEGER DEFAULT 1,
+    schema_validation_and_ssrf_egress_locked INTEGER DEFAULT 1,
+    auth_token_signing_and_mfa_enforced INTEGER DEFAULT 1,
+    rate_limiting_and_inventory_catalog_active INTEGER DEFAULT 1,
+    overdue_critical_sast_dast_findings INTEGER NOT NULL DEFAULT 0,
+    last_asvs_verification_date TEXT,
+    last_api_pentest_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_owasp_asvs_api_sec_audits_org_key
+    ON k_govcon_owasp_asvs_api_sec_audits (org_id, record_code);
+"""
+
+
+GOVCON_OWASP_ASVS_API_SEC_TIERS = (
+    "asvs_level3_mission_critical", "asvs_level2_enterprise_saas", "public_api_gateway",
+    "b2b_partner_graphql", "federal_portal_webapp",
+)
+
+
+GOVCON_OWASP_ASVS_API_SEC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_OWASP_ASVS_API_SEC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_OWASP_ASVS_API_SEC_VERIFICATION_MAX_AGE_DAYS = 365
+
+
+GOVCON_OWASP_ASVS_API_SEC_PENTEST_MAX_AGE_DAYS = 180
+
+
+GOVCON_OWASP_ASVS_API_SEC_CONTROLS = (
+    ("APP-01", "Object-Level Authorization Enforced Against BOLA",
+     "OWASP API1:2023 / ASVS v5.0 V4"),
+    ("APP-02", "Input Schema Validation & SSRF Egress Allowlist Locked",
+     "OWASP API7:2023 / ASVS v5.0 V5 & V13"),
+    ("APP-03", "Signed Auth Tokens, Session Handling & MFA Enforced",
+     "OWASP API2:2023 / ASVS v5.0 V2 & V3"),
+    ("APP-04", "Rate Limiting & Live OpenAPI Inventory Catalog Active",
+     "OWASP API4:2023 & API9:2023"),
+    ("APP-05", "Zero Overdue Critical SAST / DAST / API-Fuzzing Findings",
+     "OWASP ASVS v5.0 Verification"),
+    ("APP-06", "Annual ASVS v5.0 Verification & Semi-Annual API Penetration Test Cadence",
+     "OWASP ASVS v5.0 Levels / API Pentest"),
+)
+
+
+GOVCON_OWASP_ASVS_API_SEC_CLAUSE_REFS = [
+    "OWASP API1:2023 / ASVS v5.0 V4",
+    "OWASP API7:2023 / ASVS v5.0 V5 & V13",
+    "OWASP API2:2023 / ASVS v5.0 V2 & V3",
+    "OWASP API4:2023 & API9:2023",
+    "OWASP ASVS v5.0 Verification",
+    "OWASP ASVS v5.0 Annual Verification",
+    "OWASP API Security Top 10 Pentest",
+    "OWASP ASVS v5.0 Levels / API Pentest",
+]
+
+
+def ensure_govcon_owasp_asvs_api_sec_audits_table() -> None:
+    """Create k_govcon_owasp_asvs_api_sec_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_OWASP_ASVS_API_SEC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _app3370_norm(v) -> str:
+    """Normalize spellings (ASVS-Level3-Mission-Critical, Public API Gateway, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _app3370_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _app3370_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _app3370_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, application_name, assurance_tier, "
+        "contract_value_usd, object_level_authz_bola_enforced, "
+        "schema_validation_and_ssrf_egress_locked, auth_token_signing_and_mfa_enforced, "
+        "rate_limiting_and_inventory_catalog_active, overdue_critical_sast_dast_findings, "
+        "last_asvs_verification_date, last_api_pentest_date, notes, updated_at "
+        "FROM k_govcon_owasp_asvs_api_sec_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_owasp_asvs_api_sec_audit(s, org_id, *, assurance_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise applications and APIs across ASVS level 3
+    mission critical, ASVS level 2 enterprise SaaS, public API gateway, B2B
+    partner GraphQL and federal portal webapp assurance tiers for OWASP ASVS
+    v5.0 and OWASP API Security Top 10 application and API assurance (public
+    framework IDs and clause references only):
+    APP-01 object-level authorization enforced against BOLA;
+    APP-02 input schema validation and SSRF egress allowlist locked;
+    APP-03 signed auth tokens, session handling and MFA enforced;
+    APP-04 rate limiting and live OpenAPI inventory catalog active;
+    APP-05 zero overdue critical SAST, DAST or API-fuzzing findings;
+    APP-06 annual ASVS v5.0 verification and semi-annual API penetration test cadence.
+
+    Non-compliant: object-level authorization against BOLA missing, schema
+    validation and SSRF egress lock missing, auth token signing and MFA missing,
+    rate limiting and inventory catalog missing, or overdue critical SAST/DAST
+    findings present.
+    At risk: last ASVS verification missing or more than 365 days old, last API
+    penetration test missing or more than 180 days old, or an assurance tier
+    outside asvs_level3_mission_critical/asvs_level2_enterprise_saas/
+    public_api_gateway/b2b_partner_graphql/federal_portal_webapp.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _app3370_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _app3370_norm(assurance_tier)
+    if tier_filter not in GOVCON_OWASP_ASVS_API_SEC_TIERS:
+        tier_filter = ""
+    status_filter = _app3370_norm(status)
+    if status_filter not in GOVCON_OWASP_ASVS_API_SEC_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _app3370_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("application_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _app3370_norm(r.get("assurance_tier"))
+        bola = _app3370_flag(r.get("object_level_authz_bola_enforced"), 1)
+        ssrf = _app3370_flag(r.get("schema_validation_and_ssrf_egress_locked"), 1)
+        authn = _app3370_flag(r.get("auth_token_signing_and_mfa_enforced"), 1)
+        rate = _app3370_flag(r.get("rate_limiting_and_inventory_catalog_active"), 1)
+        overdue = max(0, _ci_int(r.get("overdue_critical_sast_dast_findings"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        ver_date = _lof_date(r.get("last_asvs_verification_date"))
+        ver_age = (today - ver_date).days if ver_date is not None else None
+        ver_stale = bool(ver_date is None
+                         or ver_age > GOVCON_OWASP_ASVS_API_SEC_VERIFICATION_MAX_AGE_DAYS)
+        pen_date = _lof_date(r.get("last_api_pentest_date"))
+        pen_age = (today - pen_date).days if pen_date is not None else None
+        pen_stale = bool(pen_date is None
+                         or pen_age > GOVCON_OWASP_ASVS_API_SEC_PENTEST_MAX_AGE_DAYS)
+
+        flags = {
+            "object_level_authz_bola_missing": bool(bola == 0),
+            "schema_validation_and_ssrf_egress_unlocked": bool(ssrf == 0),
+            "auth_token_signing_and_mfa_missing": bool(authn == 0),
+            "rate_limiting_and_inventory_catalog_missing": bool(rate == 0),
+            "overdue_critical_sast_dast_findings_present": bool(overdue > 0),
+            "stale_asvs_verification": ver_stale,
+            "stale_api_pentest": pen_stale,
+            "invalid_assurance_tier": bool(tier not in GOVCON_OWASP_ASVS_API_SEC_TIERS),
+        }
+        nc_keys = (
+            "object_level_authz_bola_missing", "schema_validation_and_ssrf_egress_unlocked",
+            "auth_token_signing_and_mfa_missing", "rate_limiting_and_inventory_catalog_missing",
+            "overdue_critical_sast_dast_findings_present",
+        )
+        ar_keys = ("stale_asvs_verification", "stale_api_pentest", "invalid_assurance_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "APP-01": "fail" if flags["object_level_authz_bola_missing"] else "pass",
+            "APP-02": "fail" if flags["schema_validation_and_ssrf_egress_unlocked"] else "pass",
+            "APP-03": "fail" if flags["auth_token_signing_and_mfa_missing"] else "pass",
+            "APP-04": "fail" if flags["rate_limiting_and_inventory_catalog_missing"] else "pass",
+            "APP-05": "fail" if flags["overdue_critical_sast_dast_findings_present"] else "pass",
+            "APP-06": ("at_risk" if (flags["stale_asvs_verification"]
+                                      or flags["stale_api_pentest"]
+                                      or flags["invalid_assurance_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "application_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["object_level_authz_bola_missing"]:
+            add_finding("object_level_authz_bola_missing", "high", "APP-01",
+                        f"{label}: object-level authorization against BOLA is not enforced",
+                        "OWASP API1:2023 / ASVS v5.0 V4",
+                        "Enforce object-level authorization checks on every object identifier in API requests")
+        if flags["schema_validation_and_ssrf_egress_unlocked"]:
+            add_finding("schema_validation_and_ssrf_egress_unlocked", "high", "APP-02",
+                        f"{label}: input schema validation or SSRF egress allowlist is not locked",
+                        "OWASP API7:2023 / ASVS v5.0 V5 & V13",
+                        "Validate every request against the input schema and lock outbound fetches to an SSRF egress allowlist")
+        if flags["auth_token_signing_and_mfa_missing"]:
+            add_finding("auth_token_signing_and_mfa_missing", "high", "APP-03",
+                        f"{label}: signed auth tokens, secure session handling or MFA is not enforced",
+                        "OWASP API2:2023 / ASVS v5.0 V2 & V3",
+                        "Enforce signed auth tokens, secure session handling and MFA for every privileged sign-in")
+        if flags["rate_limiting_and_inventory_catalog_missing"]:
+            add_finding("rate_limiting_and_inventory_catalog_missing", "high", "APP-04",
+                        f"{label}: resource-consumption rate limiting or live OpenAPI inventory catalog is missing",
+                        "OWASP API4:2023 & API9:2023",
+                        "Apply resource-consumption rate limits and keep a live OpenAPI inventory catalog of every API")
+        if flags["overdue_critical_sast_dast_findings_present"]:
+            add_finding("overdue_critical_sast_dast_findings_present", "high", "APP-05",
+                        f"{label}: {overdue} unresolved critical SAST/DAST/API-fuzzing finding(s) past the remediation SLA",
+                        "OWASP ASVS v5.0 Verification",
+                        "Remediate every overdue critical SAST, DAST and API-fuzzing finding and re-verify the fix")
+        if flags["stale_asvs_verification"]:
+            detail = "has no recorded date" if ver_age is None else f"was {ver_age} days ago"
+            add_finding("stale_asvs_verification", "medium", "APP-06",
+                        f"{label}: last ASVS v5.0 verification {detail} (limit 365 days)",
+                        "OWASP ASVS v5.0 Annual Verification",
+                        "Run and record a full OWASP ASVS v5.0 verification pass at least every 365 days")
+        if flags["stale_api_pentest"]:
+            detail = "has no recorded date" if pen_age is None else f"was {pen_age} days ago"
+            add_finding("stale_api_pentest", "medium", "APP-06",
+                        f"{label}: last authenticated API penetration test {detail} (limit 180 days)",
+                        "OWASP API Security Top 10 Pentest",
+                        "Run and record an authenticated API penetration test at least every 180 days")
+        if flags["invalid_assurance_tier"]:
+            add_finding("invalid_assurance_tier", "medium", "APP-06",
+                        f"{label}: assurance tier is missing or not a recognized OWASP ASVS v5.0 "
+                        "assurance tier",
+                        "OWASP ASVS v5.0 Levels / API Pentest",
+                        "Set the assurance tier to asvs_level3_mission_critical, asvs_level2_enterprise_saas, "
+                        "public_api_gateway, b2b_partner_graphql or federal_portal_webapp")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "application_name": name,
+            "assurance_tier": tier,
+            "contract_value_usd": value,
+            "object_level_authz_bola_enforced": bola,
+            "schema_validation_and_ssrf_egress_locked": ssrf,
+            "auth_token_signing_and_mfa_enforced": authn,
+            "rate_limiting_and_inventory_catalog_active": rate,
+            "overdue_critical_sast_dast_findings": overdue,
+            "last_asvs_verification_date": r.get("last_asvs_verification_date"),
+            "asvs_verification_age_days": ver_age,
+            "last_api_pentest_date": r.get("last_api_pentest_date"),
+            "api_pentest_age_days": pen_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["assurance_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_OWASP_ASVS_API_SEC_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_OWASP_ASVS_API_SEC_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"assurance_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_OWASP_ASVS_API_SEC_CLAUSE_REFS),
+    }
+
+
+def render_govcon_owasp_asvs_api_sec_markdown(report: dict) -> str:
+    """Render the OWASP ASVS v5.0 and OWASP API Security Top 10 application and API assurance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# OWASP ASVS v5.0 & OWASP API Security Top 10 Application & API Assurance Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Application | Assurance tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('application_name')} | {x.get('assurance_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-owasp-asvs-api-sec-audit")
+def api_contracts_govcon_owasp_asvs_api_sec_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_owasp_asvs_api_sec_audit(
+        None, org_id, assurance_tier=p.get("assurance_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_owasp_asvs_api_sec_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-owasp-asvs-api-sec-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v33.80 GovCon / Enterprise IEC 62443-4-2 and ISA/IEC 62443-2-1 industrial automation and ICS component security auditor ----------------
+GOVCON_IEC62443_ICS_OT_TABLE = "k_govcon_iec62443_ics_ot_component_audits"
+
+
+GOVCON_IEC62443_ICS_OT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iec62443_ics_ot_component_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    plant_system_name TEXT,
+    security_level_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    zone_and_conduit_segmentation_enforced INTEGER DEFAULT 1,
+    signed_firmware_and_secure_boot_enforced INTEGER DEFAULT 1,
+    unique_device_auth_and_rbac_enforced INTEGER DEFAULT 1,
+    ot_audit_log_forwarding_and_tamper_lock INTEGER DEFAULT 1,
+    unpatched_known_ics_kev_advisories INTEGER NOT NULL DEFAULT 0,
+    last_csms_risk_assessment_date TEXT,
+    last_ot_backup_restore_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iec62443_ics_ot_component_audits_org_key
+    ON k_govcon_iec62443_ics_ot_component_audits (org_id, record_code);
+"""
+
+
+GOVCON_IEC62443_ICS_OT_TIERS = (
+    "sl4_critical_safety_sis", "sl3_defense_manufacturing", "sl2_industrial_scada",
+    "sl3_substation_rtu", "sl2_building_bms_ot",
+)
+
+
+GOVCON_IEC62443_ICS_OT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_IEC62443_ICS_OT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_IEC62443_ICS_OT_CSMS_MAX_AGE_DAYS = 365
+
+
+GOVCON_IEC62443_ICS_OT_BACKUP_DRILL_MAX_AGE_DAYS = 180
+
+
+GOVCON_IEC62443_ICS_OT_CONTROLS = (
+    ("OT-01", "Purdue Zone & Conduit Network Segmentation Enforced",
+     "IEC 62443-3-2 / 4-2 CR 5.1"),
+    ("OT-02", "Signed PLC/RTU Firmware & Secure-Boot Integrity Enforced",
+     "IEC 62443-4-2 CR 3.4 / EDR 3.12"),
+    ("OT-03", "Unique Device & Engineer Credentials and RBAC Enforced",
+     "IEC 62443-4-2 FR 1 & FR 2"),
+    ("OT-04", "Continuous OT Event Log Forwarding & Tamper-Evident Retention",
+     "IEC 62443-4-2 FR 6"),
+    ("OT-05", "Zero Unresolved CISA ICS-CERT / KEV Critical Advisories",
+     "CISA ICS-CERT / KEV"),
+    ("OT-06", "Annual CSMS Risk Review & Semi-Annual PLC/HMI Backup Restore Drill Cadence",
+     "IEC 62443-2-1 CSMS / 4-2 CR 7.3 & 7.4"),
+)
+
+
+GOVCON_IEC62443_ICS_OT_CLAUSE_REFS = [
+    "IEC 62443-3-2 / 4-2 CR 5.1",
+    "IEC 62443-4-2 CR 3.4 / EDR 3.12",
+    "IEC 62443-4-2 FR 1 & FR 2",
+    "IEC 62443-4-2 FR 6",
+    "CISA ICS-CERT / KEV",
+    "IEC 62443-2-1 CSMS",
+    "IEC 62443-4-2 CR 7.3 & 7.4",
+    "IEC 62443-2-1 CSMS / 4-2 CR 7.3 & 7.4",
+]
+
+
+def ensure_govcon_iec62443_ics_ot_component_audits_table() -> None:
+    """Create k_govcon_iec62443_ics_ot_component_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_IEC62443_ICS_OT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ics3380_norm(v) -> str:
+    """Normalize spellings (SL4-Critical-Safety-SIS, SL2 Industrial SCADA, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ics3380_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ics3380_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _ics3380_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, plant_system_name, security_level_tier, "
+        "contract_value_usd, zone_and_conduit_segmentation_enforced, "
+        "signed_firmware_and_secure_boot_enforced, unique_device_auth_and_rbac_enforced, "
+        "ot_audit_log_forwarding_and_tamper_lock, unpatched_known_ics_kev_advisories, "
+        "last_csms_risk_assessment_date, last_ot_backup_restore_drill_date, notes, updated_at "
+        "FROM k_govcon_iec62443_ics_ot_component_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_iec62443_ics_ot_component_audit(s, org_id, *, security_level_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise industrial automation and control system
+    components across SL 4 critical safety SIS, SL 3 defense manufacturing,
+    SL 2 industrial SCADA, SL 3 substation RTU and SL 2 building BMS OT
+    security level tiers for IEC 62443-4-2 component security and ISA/IEC
+    62443-2-1 CSMS requirements (public framework IDs and clause references only):
+    OT-01 Purdue zone and conduit network segmentation enforced;
+    OT-02 signed PLC/RTU firmware and secure-boot integrity enforced;
+    OT-03 unique device and engineer credentials and RBAC enforced;
+    OT-04 continuous OT event log forwarding and tamper-evident retention;
+    OT-05 zero unresolved CISA ICS-CERT / KEV critical advisories;
+    OT-06 annual CSMS risk review and semi-annual PLC/HMI backup restore drill cadence.
+
+    Non-compliant: zone and conduit segmentation missing, signed firmware and
+    secure boot missing, unique device credentials and RBAC missing (shared
+    default logins present), OT audit log forwarding and tamper lock missing,
+    or unresolved ICS KEV advisories without approved compensating controls.
+    At risk: last CSMS risk assessment missing or more than 365 days old, last
+    OT backup restore drill missing or more than 180 days old, or a security
+    level tier outside sl4_critical_safety_sis/sl3_defense_manufacturing/
+    sl2_industrial_scada/sl3_substation_rtu/sl2_building_bms_ot.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _ics3380_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ics3380_norm(security_level_tier)
+    if tier_filter not in GOVCON_IEC62443_ICS_OT_TIERS:
+        tier_filter = ""
+    status_filter = _ics3380_norm(status)
+    if status_filter not in GOVCON_IEC62443_ICS_OT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _ics3380_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("plant_system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ics3380_norm(r.get("security_level_tier"))
+        zones = _ics3380_flag(r.get("zone_and_conduit_segmentation_enforced"), 1)
+        firmware = _ics3380_flag(r.get("signed_firmware_and_secure_boot_enforced"), 1)
+        rbac = _ics3380_flag(r.get("unique_device_auth_and_rbac_enforced"), 1)
+        logs = _ics3380_flag(r.get("ot_audit_log_forwarding_and_tamper_lock"), 1)
+        kev = max(0, _ci_int(r.get("unpatched_known_ics_kev_advisories"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        csms_date = _lof_date(r.get("last_csms_risk_assessment_date"))
+        csms_age = (today - csms_date).days if csms_date is not None else None
+        csms_stale = bool(csms_date is None
+                          or csms_age > GOVCON_IEC62443_ICS_OT_CSMS_MAX_AGE_DAYS)
+        drill_date = _lof_date(r.get("last_ot_backup_restore_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_IEC62443_ICS_OT_BACKUP_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "zone_and_conduit_segmentation_missing": bool(zones == 0),
+            "signed_firmware_and_secure_boot_missing": bool(firmware == 0),
+            "unique_device_auth_and_rbac_missing": bool(rbac == 0),
+            "ot_audit_log_forwarding_and_tamper_lock_missing": bool(logs == 0),
+            "unpatched_known_ics_kev_advisories_present": bool(kev > 0),
+            "stale_csms_risk_assessment": csms_stale,
+            "stale_ot_backup_restore_drill": drill_stale,
+            "invalid_security_level_tier": bool(tier not in GOVCON_IEC62443_ICS_OT_TIERS),
+        }
+        nc_keys = (
+            "zone_and_conduit_segmentation_missing", "signed_firmware_and_secure_boot_missing",
+            "unique_device_auth_and_rbac_missing", "ot_audit_log_forwarding_and_tamper_lock_missing",
+            "unpatched_known_ics_kev_advisories_present",
+        )
+        ar_keys = ("stale_csms_risk_assessment", "stale_ot_backup_restore_drill", "invalid_security_level_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "OT-01": "fail" if flags["zone_and_conduit_segmentation_missing"] else "pass",
+            "OT-02": "fail" if flags["signed_firmware_and_secure_boot_missing"] else "pass",
+            "OT-03": "fail" if flags["unique_device_auth_and_rbac_missing"] else "pass",
+            "OT-04": "fail" if flags["ot_audit_log_forwarding_and_tamper_lock_missing"] else "pass",
+            "OT-05": "fail" if flags["unpatched_known_ics_kev_advisories_present"] else "pass",
+            "OT-06": ("at_risk" if (flags["stale_csms_risk_assessment"]
+                                     or flags["stale_ot_backup_restore_drill"]
+                                     or flags["invalid_security_level_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "plant_system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["zone_and_conduit_segmentation_missing"]:
+            add_finding("zone_and_conduit_segmentation_missing", "high", "OT-01",
+                        f"{label}: Purdue zone and conduit network segmentation is not enforced",
+                        "IEC 62443-3-2 / 4-2 CR 5.1",
+                        "Partition the ICS network into Purdue zones and restrict traffic between zones to defined conduits")
+        if flags["signed_firmware_and_secure_boot_missing"]:
+            add_finding("signed_firmware_and_secure_boot_missing", "high", "OT-02",
+                        f"{label}: signed PLC/RTU firmware or secure-boot integrity verification is not enforced",
+                        "IEC 62443-4-2 CR 3.4 / EDR 3.12",
+                        "Require vendor-signed PLC/RTU firmware and enable secure boot so only verified images load")
+        if flags["unique_device_auth_and_rbac_missing"]:
+            add_finding("unique_device_auth_and_rbac_missing", "high", "OT-03",
+                        f"{label}: unique device and engineer credentials or RBAC are not enforced (shared default logins present)",
+                        "IEC 62443-4-2 FR 1 & FR 2",
+                        "Replace shared default logins with unique device and engineer credentials and enforce role-based access")
+        if flags["ot_audit_log_forwarding_and_tamper_lock_missing"]:
+            add_finding("ot_audit_log_forwarding_and_tamper_lock_missing", "high", "OT-04",
+                        f"{label}: continuous OT event log forwarding or tamper-evident retention is missing",
+                        "IEC 62443-4-2 FR 6",
+                        "Forward OT event logs continuously to a central collector and retain them in tamper-evident storage")
+        if flags["unpatched_known_ics_kev_advisories_present"]:
+            add_finding("unpatched_known_ics_kev_advisories_present", "high", "OT-05",
+                        f"{label}: {kev} unresolved CISA ICS-CERT / KEV critical advisory(ies) without approved compensating controls",
+                        "CISA ICS-CERT / KEV",
+                        "Patch or apply approved compensating controls for every unresolved CISA ICS-CERT / KEV critical advisory")
+        if flags["stale_csms_risk_assessment"]:
+            detail = "has no recorded date" if csms_age is None else f"was {csms_age} days ago"
+            add_finding("stale_csms_risk_assessment", "medium", "OT-06",
+                        f"{label}: last CSMS risk and zone-conduit review {detail} (limit 365 days)",
+                        "IEC 62443-2-1 CSMS",
+                        "Run and record a CSMS risk and zone-conduit review at least every 365 days")
+        if flags["stale_ot_backup_restore_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_ot_backup_restore_drill", "medium", "OT-06",
+                        f"{label}: last PLC/HMI offline backup and restore drill {detail} (limit 180 days)",
+                        "IEC 62443-4-2 CR 7.3 & 7.4",
+                        "Run and record an offline PLC/HMI backup and restore drill at least every 180 days")
+        if flags["invalid_security_level_tier"]:
+            add_finding("invalid_security_level_tier", "medium", "OT-06",
+                        f"{label}: security level tier is missing or not a recognized IEC 62443 "
+                        "security level tier",
+                        "IEC 62443-2-1 CSMS / 4-2 CR 7.3 & 7.4",
+                        "Set the security level tier to sl4_critical_safety_sis, sl3_defense_manufacturing, "
+                        "sl2_industrial_scada, sl3_substation_rtu or sl2_building_bms_ot")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "plant_system_name": name,
+            "security_level_tier": tier,
+            "contract_value_usd": value,
+            "zone_and_conduit_segmentation_enforced": zones,
+            "signed_firmware_and_secure_boot_enforced": firmware,
+            "unique_device_auth_and_rbac_enforced": rbac,
+            "ot_audit_log_forwarding_and_tamper_lock": logs,
+            "unpatched_known_ics_kev_advisories": kev,
+            "last_csms_risk_assessment_date": r.get("last_csms_risk_assessment_date"),
+            "csms_risk_assessment_age_days": csms_age,
+            "last_ot_backup_restore_drill_date": r.get("last_ot_backup_restore_drill_date"),
+            "ot_backup_restore_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["security_level_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_IEC62443_ICS_OT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_IEC62443_ICS_OT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"security_level_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_IEC62443_ICS_OT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_iec62443_ics_ot_component_markdown(report: dict) -> str:
+    """Render the IEC 62443-4-2 and ISA/IEC 62443-2-1 industrial automation and ICS component security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# IEC 62443-4-2 & ISA/IEC 62443-2-1 Industrial Automation & ICS Component Security Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Plant system | Security level tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('plant_system_name')} | {x.get('security_level_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-iec62443-ics-ot-component-audit")
+def api_contracts_govcon_iec62443_ics_ot_component_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_iec62443_ics_ot_component_audit(
+        None, org_id, security_level_tier=p.get("security_level_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_iec62443_ics_ot_component_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iec62443-ics-ot-component-audit.md"'},
         )
     return JSONResponse(report)

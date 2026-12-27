@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 31.4.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon application, API and industrial security:**
+  - Added the OWASP ASVS v5.0 and OWASP API Security Top 10 Application and API Assurance auditor, and registered its table in the combined landmark GovCon rollup.
+  - Added the IEC 62443-4-2 and ISA/IEC 62443-2-1 Industrial Automation and ICS Component Security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server package vulnerability scanning:**
+  - Added live, keyless Google OSV.dev v1 batch auditing of server operating-system and application packages, flagging packages with known advisories.
+- **Firewall auditors:**
+  - Added FWV194A-FWV194D: live RIPE Stat address-space-hierarchy and RIR sub-allocation, Moodle / Canvas / Open edX / Chamilo e-learning LMS, MedusaJS / Saleor / PrestaShop / Magento e-commerce, and Snipe-IT / InvenTree / OpenMAINT / Atlas CMMS asset and maintenance firewall auditors.
+
 ## 31.3.0-beta.1 (2026-12-27)
 
 ### Highlights

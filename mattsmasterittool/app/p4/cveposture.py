@@ -366,3 +366,100 @@ def enrich_server_cves_with_mitre_cna(cve_ids: list[str], *, http_get=None) -> d
         "records": records,
         "findings": findings,
     }
+OSV_DEV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
+_OSV_MAX_BYTES = 2 * 1024 * 1024
+_OSV_MAX_BATCH = 100
+
+
+def query_osv_dev_batch(
+    packages: list[dict],
+    *,
+    http_post=None,
+    timeout: int = 15,
+) -> dict:
+    """Query Google OSV.dev v1 querybatch API for Linux OS & app package CVEs (zero-key, SSRF-locked, 2 MiB)."""
+    import json as _json
+
+    batch = list(packages or [])[:_OSV_MAX_BATCH]
+    queries = []
+    for pkg in batch:
+        name = str(pkg.get("name") or "").strip()
+        eco = str(pkg.get("ecosystem") or "").strip()
+        ver = str(pkg.get("version") or "").strip()
+        if not name or not eco:
+            continue
+        q: dict = {"package": {"name": name, "ecosystem": eco}}
+        if ver:
+            q["version"] = ver
+        queries.append(q)
+
+    if not queries:
+        return {"source_url": OSV_DEV_BATCH_URL, "queries": [], "results": []}
+
+    payload = {"queries": queries}
+    if http_post is not None:
+        raw = http_post(OSV_DEV_BATCH_URL, payload)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.post(
+            OSV_DEV_BATCH_URL,
+            json=payload,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-OSVBatchAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _OSV_MAX_BYTES + 1]
+        if len(body) > _OSV_MAX_BYTES:
+            raise ValueError("OSV.dev querybatch response exceeded 2 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    return {
+        "source_url": OSV_DEV_BATCH_URL,
+        "queries": queries,
+        "results": list(data.get("results") or []),
+    }
+
+
+def audit_server_packages_osv_batch(
+    server_packages: list[dict],
+    *,
+    http_post=None,
+) -> dict:
+    """Audit server OS & application packages in bulk against live Google OSV.dev v1 vulnerability advisories."""
+    resp = query_osv_dev_batch(server_packages, http_post=http_post)
+    findings = []
+    total_vulns = 0
+
+    for pkg, res in zip(server_packages or [], resp["results"]):
+        vulns = list((res or {}).get("vulns") or [])
+        if not vulns:
+            continue
+        vuln_ids = [str(v.get("id") or "") for v in vulns if isinstance(v, dict) and v.get("id")]
+        total_vulns += len(vuln_ids)
+        sev = "critical" if len(vuln_ids) >= 5 else "high"
+        findings.append({
+            "severity": sev,
+            "type": "osv_known_package_vulnerabilities",
+            "host": str(pkg.get("host") or ""),
+            "ecosystem": str(pkg.get("ecosystem") or ""),
+            "package": str(pkg.get("name") or ""),
+            "version": str(pkg.get("version") or ""),
+            "vuln_count": len(vuln_ids),
+            "sample_ids": vuln_ids[:5],
+        })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    score = max(0, 100 - crit * 25 - high * 12)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.osv_batch_audit.v1",
+        "packages_audited": len(resp["queries"]),
+        "vulnerable_packages": len(findings),
+        "total_vulnerabilities": total_vulns,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
