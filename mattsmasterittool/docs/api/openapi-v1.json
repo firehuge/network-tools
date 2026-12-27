@@ -162094,6 +162094,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-ffiec-occ-swift-cscf-bank-audit": {
+      "get": {
+        "description": "Audits k_govcon_ffiec_occ_swift_cscf_bank_audits records from the caller organization for FFIEC CAT, OCC 12 CFR Part 30 and SWIFT CSCF v2025 banking and critical-payments cyber posture: BNK-01 SWIFT CSCF v2025 independent assessment or KYC-SA annual attestation not current, or open CSCF gaps present; BNK-02 SWIFT secure zone segmentation or Alliance/HSM physical and logical isolation missing (CSCF 1.1 / 1.4); BNK-03 OCC 12 CFR Part 30 App. B / FFIEC board cyber oversight or inherent-risk profile not current; BNK-04 12 CFR Part 53 banking-agency computer-security incident notification readiness missing or incident notice SLA above 36 hours; BNK-05 third-party fintech or core-banking processor risk assessment missing; or BNK-06 privileged-access hardware MFA, dual-control wire release or real-time payment-fraud anomaly monitoring missing (CSCF 4.2 / 6.4) are non-compliant; last SWIFT CSCF assessment missing or older than 365 days, last annual BCP resilience test missing or older than 365 days, or a banking regime outside swift_cscf_v2025/occ_part30_ffiec/dual_ffiec_swift/fedwire_chips_payment/community_bank_ffiec is at risk. Read-only; returns empty zeros when the table is absent. Optional banking_regime (swift_cscf_v2025, occ_part30_ffiec, dual_ffiec_swift, fedwire_chips_payment, community_bank_ffiec) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconFfiecOccSwiftCscfBankAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "FFIEC CAT / OCC 12 CFR Part 30 & SWIFT CSCF v2025 Banking & Critical-Payments Cyber Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-gdpr-ccpa-cpra-privacy-audit": {
       "get": {
         "description": "Audits k_govcon_gdpr_ccpa_cpra_privacy_audits records from the caller organization for EU GDPR (Regulation 2016/679) and US state privacy (CCPA/CPRA) data-subject rights and cross-border transfers across enterprise and GovCon privacy programs: PRV-01 DSAR / consumer rights fulfillment SLA not met, intake not identity-verified, overdue DSAR backlog, or longest DSAR response above 30 days (GDPR Art. 12) / 45 days (CPRA section 1798.130); PRV-02 DPA, sub-processor register or cross-border transfer guardrails (GDPR Art. 28/46 SCCs, EU-US DPF, TIA) not current; PRV-03 72-hour supervisory breach notification playbook not active (GDPR Art. 33/34); PRV-04 Art. 30 RoPA not current or Art. 35 DPIA / CPRA risk assessment not signed off; PRV-05 retention schedule not enforced or right-to-erasure deletions not verified as propagated to backups and processors (GDPR Art. 17, CPRA section 1798.105); or PRV-06 Global Privacy Control opt-out, cookie consent or sensitive-PI limits not enforced (CPRA section 1798.121, ePrivacy) are non-compliant; last 72-hour breach-notice drill missing or older than 365 days, last annual privacy program review missing or older than 365 days, or a jurisdiction scope outside eu_gdpr/us_ccpa_cpra/dual_eu_us/uk_gdpr/global_multinational is at risk. Read-only; returns empty zeros when the table is absent. Optional jurisdiction_scope (eu_gdpr, us_ccpa_cpra, dual_eu_us, uk_gdpr, global_multinational) and status (compliant, at_risk, non_compliant) filters.",
@@ -191901,6 +191969,111 @@
           }
         ],
         "summary": "Audit data-orchestration firewalls for Apache Airflow Webserver 8080 & Worker Log 8793 isolation, Dagster/Prefect API lockdown, and worker SSRF/credential-exfil egress containment",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/alfresco8080-mayan-documenso-stirling-dms-fw-sec/audit": {
+      "post": {
+        "operationId": "auditAlfresco8080MayanDocumensoStirlingDmsFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Alfresco 8080 / Mayan-EDMS / Documenso / Stirling-PDF DMS Firewall Posture",
         "tags": [
           "Firewall"
         ]
@@ -263096,6 +263269,111 @@
         ]
       }
     },
+    "/api/v1/network/odoo8069-erpnext-dolibarr-suitecrm-erp-fw-sec/audit": {
+      "post": {
+        "operationId": "auditOdoo8069ErpnextDolibarrSuitecrmErpFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Odoo 8069 / ERPNext / Dolibarr / SuiteCRM ERP/CRM Firewall Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ollama11434-vllm8000-litellm4000-llm-api-fw-sec/audit": {
       "post": {
         "operationId": "auditOllama11434Vllm8000Litellm4000LlmApiFwSec",
@@ -267498,6 +267776,111 @@
           }
         ],
         "summary": "Audit physical security (CCTV/badge/PoE IoT) networks for dedicated L3 VLANs, exterior PoE 802.1X/MACsec, blocked P2P relays & TLS feeds",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/pihole-adguard3000-technitium5380-blocky-dnsflt-fw-sec/audit": {
+      "post": {
+        "operationId": "auditPiholeAdguard3000Technitium5380BlockyDnsfltFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Pi-hole / AdGuard-Home / Technitium-DNS 5380 / Blocky DNS-Filter FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -275445,6 +275828,119 @@
           }
         ],
         "summary": "Audit RIPE Stat BGP Routing-Status & Global RIS Peer Visibility",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ripe-bgp-update-activity-flap/audit": {
+      "post": {
+        "operationId": "auditRipeBgpUpdateActivityFlap",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "BGP Route-Flap & Churn Findings",
+                      "type": "array"
+                    },
+                    "live_queried": {
+                      "description": "Live RIPE Stat API Queried",
+                      "type": "boolean"
+                    },
+                    "peak_bucket_churn": {
+                      "description": "Peak Single-Bucket Churn (Ann+Wdr)",
+                      "type": "integer"
+                    },
+                    "resource": {
+                      "description": "Evaluated Perimeter CIDR or ASN",
+                      "type": "string"
+                    },
+                    "sample_buckets": {
+                      "description": "Sampling Buckets Evaluated",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_announcements": {
+                      "description": "Total BGP Announcements Observed",
+                      "type": "integer"
+                    },
+                    "total_withdrawals": {
+                      "description": "Total BGP Withdrawals Observed",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RIPE Stat BGP Update-Activity & Route-Flap Instability",
         "tags": [
           "Firewall"
         ]

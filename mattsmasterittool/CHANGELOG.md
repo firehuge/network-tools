@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 30.1.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon banking and critical-payments compliance:**
+  - Added the FFIEC Cybersecurity Assessment Tool (CAT), OCC 12 CFR Part 30 and SWIFT Customer Security Controls Framework (CSCF) v2025 banking and critical-payments cyber auditor.
+  - Registered the new banking compliance audit table in the combined landmark GovCon rollup.
+- **Server software bill of materials:**
+  - Added a live, keyless Google deps.dev v3 audit that checks server SBOM packages for license, deprecation and published security advisory status.
+- **Firewall auditors:**
+  - Added FWV181A-FWV181D: live RIPE Stat BGP update-activity and route-flap, Alfresco / Mayan EDMS / Documenso / Stirling-PDF document management, Odoo / ERPNext / Dolibarr / SuiteCRM ERP, and Pi-hole / AdGuard Home / Technitium DNS / Blocky DNS-filter firewall auditors.
+
 ## 30.0.0-beta.1 (2026-12-27)
 
 ### Highlights

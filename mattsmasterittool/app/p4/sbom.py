@@ -4878,3 +4878,120 @@ def audit_server_dependencies_openssf_scorecard(
         "repos": results,
         "findings": findings,
     }
+DEPS_DEV_API_BASE = "https://api.deps.dev/v3/systems"
+_DEPS_DEV_SYSTEMS = frozenset({"pypi", "npm", "go", "cargo", "maven", "nuget"})
+_DEPS_DEV_MAX_BYTES = 1024 * 1024
+
+
+def fetch_deps_dev_package_insights(
+    system: str,
+    package: str,
+    version: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch live Google deps.dev v3 package license, deprecation, and advisory insights (zero-key, SSRF-locked, 1 MiB)."""
+    import json as _json
+    import urllib.parse as _up
+
+    sys_name = (system or "").strip().lower()
+    if sys_name not in _DEPS_DEV_SYSTEMS:
+        raise ValueError(f"Unsupported deps.dev ecosystem: {system!r}")
+    pkg = (package or "").strip()
+    ver = (version or "").strip()
+    if not pkg or not ver or len(pkg) > 200 or len(ver) > 80:
+        raise ValueError("Invalid package or version for deps.dev lookup")
+    url = f"{DEPS_DEV_API_BASE}/{sys_name}/packages/{_up.quote(pkg, safe='')}/versions/{_up.quote(ver, safe='')}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-DepsDev/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _DEPS_DEV_MAX_BYTES + 1]
+        if len(body) > _DEPS_DEV_MAX_BYTES:
+            raise ValueError("deps.dev response exceeded 1 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    advisories = [str((a or {}).get("id") or "") for a in (data.get("advisoryKeys") or []) if isinstance(a, dict)]
+    return {
+        "source_url": url,
+        "system": sys_name,
+        "package": pkg,
+        "version": ver,
+        "licenses": [str(x) for x in (data.get("licenses") or [])],
+        "is_deprecated": bool(data.get("isDeprecated", False)),
+        "advisory_ids": [x for x in advisories if x],
+        "advisory_count": len([x for x in advisories if x]),
+    }
+
+
+def audit_server_sbom_deps_dev_licenses_and_advisories(
+    packages: list[dict],
+    *,
+    forbidden_licenses: list[str] | None = None,
+    http_get=None,
+) -> dict:
+    """Audit server SBOM packages against live Google deps.dev v3 for forbidden licenses, deprecation, and advisories."""
+    forb = {x.strip().upper() for x in (forbidden_licenses or ["AGPL-3.0", "AGPL-3.0-ONLY", "SSPL-1.0"]) if x.strip()}
+    findings = []
+    inspected = []
+
+    for row in packages or []:
+        ins = fetch_deps_dev_package_insights(
+            str(row.get("system") or ""),
+            str(row.get("package") or ""),
+            str(row.get("version") or ""),
+            http_get=http_get,
+        )
+        inspected.append({
+            "system": ins["system"],
+            "package": ins["package"],
+            "version": ins["version"],
+            "licenses": ins["licenses"],
+            "advisory_count": ins["advisory_count"],
+        })
+        bad_lic = [lic for lic in ins["licenses"] if lic.upper() in forb]
+        if bad_lic:
+            findings.append({
+                "severity": "high",
+                "type": "forbidden_spdx_license",
+                "package": f"{ins['system']}:{ins['package']}@{ins['version']}",
+                "licenses": bad_lic,
+            })
+        if ins["is_deprecated"]:
+            findings.append({
+                "severity": "medium",
+                "type": "deprecated_package_version",
+                "package": f"{ins['system']}:{ins['package']}@{ins['version']}",
+            })
+        if ins["advisory_count"] > 0:
+            findings.append({
+                "severity": "critical" if ins["advisory_count"] >= 3 else "high",
+                "type": "active_deps_dev_security_advisories",
+                "package": f"{ins['system']}:{ins['package']}@{ins['version']}",
+                "advisory_count": ins["advisory_count"],
+                "advisory_ids": ins["advisory_ids"][:10],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 25 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.deps_dev_sbom_audit.v1",
+        "packages_audited": len(inspected),
+        "score": score,
+        "grade": grade,
+        "packages": inspected,
+        "findings": findings,
+    }

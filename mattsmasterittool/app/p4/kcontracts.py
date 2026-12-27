@@ -691,6 +691,7 @@ def migrate():
         ensure_govcon_stateramp_txramp_sled_audits_table()
         ensure_govcon_hitrust_csf_part2_health_audits_table()
         ensure_govcon_dod_srg_il4_il6_cnssi1253_audits_table()
+        ensure_govcon_ffiec_occ_swift_cscf_bank_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -66626,3 +66627,419 @@ def api_contracts_govcon_dod_srg_il4_il6_cnssi1253_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_dod_srg_il4_il6_cnssi1253_audit(
         org_id=org_id, impact_level=p.get("impact_level") or "", status=p.get("status") or ""))
+
+
+# ---------------- v31.10 GovCon FFIEC CAT / OCC 12 CFR Part 30 and SWIFT CSCF v2025 banking and critical-payments cyber auditor ----------------
+GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_TABLE = "k_govcon_ffiec_occ_swift_cscf_bank_audits"
+
+
+GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_ffiec_occ_swift_cscf_bank_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    banking_regime TEXT NOT NULL,
+    ciso_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    swift_cscf_independent_assessment_current INTEGER DEFAULT 1,
+    kyc_sa_annual_attestation_current INTEGER DEFAULT 1,
+    swift_secure_zone_segmented INTEGER DEFAULT 1,
+    alliance_hsm_isolation_enforced INTEGER DEFAULT 1,
+    board_cyber_oversight_current INTEGER DEFAULT 1,
+    inherent_risk_profile_current INTEGER DEFAULT 1,
+    incident_notification_ready INTEGER DEFAULT 1,
+    third_party_fintech_risk_assessed INTEGER DEFAULT 1,
+    core_banking_processor_risk_assessed INTEGER DEFAULT 1,
+    privileged_hardware_mfa_enforced INTEGER DEFAULT 1,
+    dual_control_wire_release_enforced INTEGER DEFAULT 1,
+    payment_fraud_monitoring_active INTEGER DEFAULT 1,
+    open_cscf_gaps INTEGER NOT NULL DEFAULT 0,
+    incident_notice_sla_hours INTEGER NOT NULL DEFAULT 24,
+    last_cscf_assessment_date TEXT,
+    last_bcp_resilience_test_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_ffiec_occ_swift_cscf_bank_audits_org_key
+    ON k_govcon_ffiec_occ_swift_cscf_bank_audits (org_id, program_code);
+"""
+
+
+GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_REGIMES = (
+    "swift_cscf_v2025", "occ_part30_ffiec", "dual_ffiec_swift", "fedwire_chips_payment", "community_bank_ffiec",
+)
+
+
+GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_ASSESSMENT_MAX_AGE_DAYS = 365
+
+
+GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_BCP_TEST_MAX_AGE_DAYS = 365
+
+
+GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_INCIDENT_NOTICE_MAX_HOURS = 36
+
+
+GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_CONTROLS = (
+    ("BNK-01", "SWIFT CSCF v2025 Independent Assessment & KYC-SA Annual Attestation Currency", "SWIFT CSCF v2025"),
+    ("BNK-02", "SWIFT Secure Zone Segmentation, Alliance/HSM Physical & Logical Isolation", "SWIFT CSCF v2025 1.1 / 1.4"),
+    ("BNK-03", "OCC 12 CFR Part 30 App. B / FFIEC Board Cyber Oversight & Inherent-Risk Profile Currency", "OCC 12 CFR Part 30 App. B"),
+    ("BNK-04", "12 CFR Part 53 36-Hour Banking-Agency Computer-Security Incident Notification Readiness", "12 CFR Part 53"),
+    ("BNK-05", "Third-Party Fintech / Core-Banking Processor Risk Assessment & Annual BCP Resilience Testing", "FFIEC IT Examination Handbook"),
+    ("BNK-06", "Privileged-Access Hardware MFA, Dual-Control Wire Release & Real-Time Payment-Fraud Anomaly Monitoring", "SWIFT CSCF v2025 4.2 / 6.4"),
+)
+
+
+GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_CLAUSE_REFS = [
+    "SWIFT CSCF v2025", "SWIFT CSCF v2025 1.1", "SWIFT CSCF v2025 1.4", "SWIFT CSCF v2025 1.1 / 1.4",
+    "SWIFT CSCF v2025 4.2", "SWIFT CSCF v2025 6.4", "SWIFT CSCF v2025 4.2 / 6.4", "OCC 12 CFR Part 30 App. B", "12 CFR Part 53", "FFIEC IT Examination Handbook",
+    "NIST SP 800-53 Rev. 5", "NIST SP 800-53 Rev. 5 AC-2", "NIST SP 800-53 Rev. 5 AC-6",
+    "NIST SP 800-53 Rev. 5 CP-4", "NIST SP 800-53 Rev. 5 IA-2", "NIST SP 800-53 Rev. 5 IR-6",
+    "NIST SP 800-53 Rev. 5 PM-9", "NIST SP 800-53 Rev. 5 SC-7", "NIST SP 800-53 Rev. 5 SI-4",
+    "NIST SP 800-53 Rev. 5 SR-6",
+]
+
+
+def ensure_govcon_ffiec_occ_swift_cscf_bank_audits_table() -> None:
+    """Create k_govcon_ffiec_occ_swift_cscf_bank_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_SCHEMA)
+    except Exception:
+        pass
+
+
+def _bnk_norm(v) -> str:
+    """Normalize spellings (SWIFT CSCF v2025, occ-part30-ffiec, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _bnk_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_ffiec_occ_swift_cscf_bank_audit(org_id=None, banking_regime: str = "", status: str = "") -> dict:
+    """Audit banking and critical-payments programs against FFIEC CAT, OCC 12 CFR Part 30 and
+    SWIFT CSCF v2025 expectations (public framework IDs only):
+    BNK-01 SWIFT CSCF v2025 independent assessment and KYC-SA annual attestation currency (zero open
+    CSCF gaps); BNK-02 SWIFT secure zone segmentation and Alliance/HSM physical and logical isolation
+    (CSCF 1.1 / 1.4); BNK-03 OCC 12 CFR Part 30 App. B / FFIEC board cyber oversight and inherent-risk
+    profile currency; BNK-04 12 CFR Part 53 36-hour banking-agency computer-security incident
+    notification readiness (incident notice SLA at most 36 hours); BNK-05 third-party fintech /
+    core-banking processor risk assessment and annual BCP resilience testing; BNK-06 privileged-access
+    hardware MFA, dual-control wire release and real-time payment-fraud anomaly monitoring
+    (CSCF 4.2 / 6.4).
+
+    Non-compliant: any BNK-01..BNK-06 control flag failing, open CSCF gaps, or an incident notice SLA
+    above 36 hours.
+    At risk: last CSCF assessment or last BCP resilience test missing or more than 365 days old, or a
+    banking regime outside swift_cscf_v2025/occ_part30_ffiec/dual_ffiec_swift/fedwire_chips_payment/
+    community_bank_ffiec.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    regime_filter = _bnk_norm(banking_regime)
+    if regime_filter not in GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_REGIMES:
+        regime_filter = ""
+    status_filter = _bnk_norm(status)
+    if status_filter not in GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, banking_regime, "
+            "ciso_lead, contract_value_usd, swift_cscf_independent_assessment_current, "
+            "kyc_sa_annual_attestation_current, swift_secure_zone_segmented, alliance_hsm_isolation_enforced, "
+            "board_cyber_oversight_current, inherent_risk_profile_current, incident_notification_ready, "
+            "third_party_fintech_risk_assessed, core_banking_processor_risk_assessed, "
+            "privileged_hardware_mfa_enforced, dual_control_wire_release_enforced, payment_fraud_monitoring_active, "
+            "open_cscf_gaps, incident_notice_sla_hours, last_cscf_assessment_date, last_bcp_resilience_test_date, "
+            "notes, updated_at "
+            "FROM k_govcon_ffiec_occ_swift_cscf_bank_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        regime = _bnk_norm(r.get("banking_regime"))
+        assessment = _bnk_flag(r.get("swift_cscf_independent_assessment_current"), 1)
+        kyc_sa = _bnk_flag(r.get("kyc_sa_annual_attestation_current"), 1)
+        secure_zone = _bnk_flag(r.get("swift_secure_zone_segmented"), 1)
+        hsm_isolation = _bnk_flag(r.get("alliance_hsm_isolation_enforced"), 1)
+        board = _bnk_flag(r.get("board_cyber_oversight_current"), 1)
+        risk_profile = _bnk_flag(r.get("inherent_risk_profile_current"), 1)
+        notice_ready = _bnk_flag(r.get("incident_notification_ready"), 1)
+        fintech = _bnk_flag(r.get("third_party_fintech_risk_assessed"), 1)
+        processor = _bnk_flag(r.get("core_banking_processor_risk_assessed"), 1)
+        hw_mfa = _bnk_flag(r.get("privileged_hardware_mfa_enforced"), 1)
+        dual_control = _bnk_flag(r.get("dual_control_wire_release_enforced"), 1)
+        fraud_monitor = _bnk_flag(r.get("payment_fraud_monitoring_active"), 1)
+        open_gaps = max(0, _ci_int(r.get("open_cscf_gaps"), 0))
+        sla_hours = max(0, _ci_int(r.get("incident_notice_sla_hours"), 24))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        cscf = _lof_date(r.get("last_cscf_assessment_date"))
+        cscf_age = (today - cscf).days if cscf is not None else None
+        cscf_stale = bool(cscf is None or cscf_age > GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_ASSESSMENT_MAX_AGE_DAYS)
+        bcp = _lof_date(r.get("last_bcp_resilience_test_date"))
+        bcp_age = (today - bcp).days if bcp is not None else None
+        bcp_stale = bool(bcp is None or bcp_age > GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_BCP_TEST_MAX_AGE_DAYS)
+
+        flags = {
+            "swift_cscf_independent_assessment_not_current": bool(assessment == 0),
+            "kyc_sa_annual_attestation_not_current": bool(kyc_sa == 0),
+            "open_cscf_gaps_present": bool(open_gaps > 0),
+            "swift_secure_zone_not_segmented": bool(secure_zone == 0),
+            "alliance_hsm_isolation_missing": bool(hsm_isolation == 0),
+            "board_cyber_oversight_not_current": bool(board == 0),
+            "inherent_risk_profile_not_current": bool(risk_profile == 0),
+            "incident_notification_not_ready": bool(notice_ready == 0),
+            "incident_notice_sla_exceeds_36h": bool(sla_hours > GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_INCIDENT_NOTICE_MAX_HOURS),
+            "third_party_fintech_risk_not_assessed": bool(fintech == 0),
+            "core_banking_processor_risk_not_assessed": bool(processor == 0),
+            "privileged_hardware_mfa_missing": bool(hw_mfa == 0),
+            "dual_control_wire_release_missing": bool(dual_control == 0),
+            "payment_fraud_monitoring_inactive": bool(fraud_monitor == 0),
+            "stale_cscf_assessment": cscf_stale,
+            "stale_bcp_resilience_test": bcp_stale,
+            "invalid_banking_regime": bool(regime not in GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_REGIMES),
+        }
+        nc_keys = (
+            "swift_cscf_independent_assessment_not_current", "kyc_sa_annual_attestation_not_current",
+            "open_cscf_gaps_present",
+            "swift_secure_zone_not_segmented", "alliance_hsm_isolation_missing",
+            "board_cyber_oversight_not_current", "inherent_risk_profile_not_current",
+            "incident_notification_not_ready", "incident_notice_sla_exceeds_36h",
+            "third_party_fintech_risk_not_assessed", "core_banking_processor_risk_not_assessed",
+            "privileged_hardware_mfa_missing", "dual_control_wire_release_missing",
+            "payment_fraud_monitoring_inactive",
+        )
+        ar_keys = ("stale_cscf_assessment", "stale_bcp_resilience_test", "invalid_banking_regime")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "BNK-01": ("fail" if any(flags[k] for k in nc_keys[0:3])
+                       else "at_risk" if (flags["stale_cscf_assessment"] or flags["invalid_banking_regime"])
+                       else "pass"),
+            "BNK-02": "fail" if any(flags[k] for k in nc_keys[3:5]) else "pass",
+            "BNK-03": "fail" if any(flags[k] for k in nc_keys[5:7]) else "pass",
+            "BNK-04": "fail" if any(flags[k] for k in nc_keys[7:9]) else "pass",
+            "BNK-05": ("fail" if any(flags[k] for k in nc_keys[9:11])
+                       else "at_risk" if flags["stale_bcp_resilience_test"] else "pass"),
+            "BNK-06": "fail" if any(flags[k] for k in nc_keys[11:14]) else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["swift_cscf_independent_assessment_not_current"]:
+            add_finding("swift_cscf_independent_assessment_not_current", "high", "BNK-01",
+                        f"{label}: SWIFT CSCF v2025 independent assessment is not current",
+                        "SWIFT CSCF v2025",
+                        "Complete the SWIFT CSCF v2025 independent assessment and record the result")
+        if flags["kyc_sa_annual_attestation_not_current"]:
+            add_finding("kyc_sa_annual_attestation_not_current", "high", "BNK-01",
+                        f"{label}: KYC-SA annual attestation is not current",
+                        "SWIFT CSCF v2025",
+                        "Submit the annual KYC-SA attestation for the SWIFT CSCF v2025 controls")
+        if flags["open_cscf_gaps_present"]:
+            add_finding("open_cscf_gaps_present", "high", "BNK-01",
+                        f"{label}: {open_gaps} open SWIFT CSCF gap(s)",
+                        "SWIFT CSCF v2025",
+                        "Close all open SWIFT CSCF gaps with documented evidence")
+        if flags["swift_secure_zone_not_segmented"]:
+            add_finding("swift_secure_zone_not_segmented", "high", "BNK-02",
+                        f"{label}: SWIFT secure zone is not segmented from the general IT estate",
+                        "SWIFT CSCF v2025 1.1",
+                        "Segment the SWIFT secure zone from the general IT estate")
+        if flags["alliance_hsm_isolation_missing"]:
+            add_finding("alliance_hsm_isolation_missing", "high", "BNK-02",
+                        f"{label}: Alliance/HSM physical and logical isolation is not enforced",
+                        "SWIFT CSCF v2025 1.4",
+                        "Enforce physical and logical isolation of Alliance interfaces and HSMs")
+        if flags["board_cyber_oversight_not_current"]:
+            add_finding("board_cyber_oversight_not_current", "high", "BNK-03",
+                        f"{label}: board cyber oversight reporting is not current",
+                        "OCC 12 CFR Part 30 App. B",
+                        "Refresh board cyber oversight reporting under OCC 12 CFR Part 30 App. B")
+        if flags["inherent_risk_profile_not_current"]:
+            add_finding("inherent_risk_profile_not_current", "high", "BNK-03",
+                        f"{label}: FFIEC inherent-risk profile is not current",
+                        "FFIEC IT Examination Handbook",
+                        "Update the FFIEC inherent-risk profile and record board review")
+        if flags["incident_notification_not_ready"]:
+            add_finding("incident_notification_not_ready", "high", "BNK-04",
+                        f"{label}: banking-agency computer-security incident notification readiness is not in place",
+                        "12 CFR Part 53",
+                        "Put in place the 36-hour banking-agency computer-security incident notification playbook")
+        if flags["incident_notice_sla_exceeds_36h"]:
+            add_finding("incident_notice_sla_exceeds_36h", "high", "BNK-04",
+                        f"{label}: incident notice SLA is {sla_hours} hours (limit 36 hours)",
+                        "12 CFR Part 53",
+                        "Shorten the banking-agency incident notice SLA to 36 hours or less")
+        if flags["third_party_fintech_risk_not_assessed"]:
+            add_finding("third_party_fintech_risk_not_assessed", "high", "BNK-05",
+                        f"{label}: third-party fintech risk assessment is not current",
+                        "NIST SP 800-53 Rev. 5 SR-6",
+                        "Complete the third-party fintech risk assessment and record findings")
+        if flags["core_banking_processor_risk_not_assessed"]:
+            add_finding("core_banking_processor_risk_not_assessed", "high", "BNK-05",
+                        f"{label}: core-banking processor risk assessment is not current",
+                        "FFIEC IT Examination Handbook",
+                        "Complete the core-banking processor risk assessment and record findings")
+        if flags["privileged_hardware_mfa_missing"]:
+            add_finding("privileged_hardware_mfa_missing", "high", "BNK-06",
+                        f"{label}: privileged-access hardware MFA is not enforced",
+                        "SWIFT CSCF v2025 4.2",
+                        "Enforce hardware MFA for all privileged access to payment systems")
+        if flags["dual_control_wire_release_missing"]:
+            add_finding("dual_control_wire_release_missing", "high", "BNK-06",
+                        f"{label}: dual-control wire release is not enforced",
+                        "NIST SP 800-53 Rev. 5 AC-6",
+                        "Enforce dual-control approval before any wire release")
+        if flags["payment_fraud_monitoring_inactive"]:
+            add_finding("payment_fraud_monitoring_inactive", "high", "BNK-06",
+                        f"{label}: real-time payment-fraud anomaly monitoring is not active",
+                        "SWIFT CSCF v2025 6.4",
+                        "Activate real-time payment-fraud anomaly monitoring on payment flows")
+        if flags["stale_cscf_assessment"]:
+            detail = "has no recorded date" if cscf_age is None else f"was {cscf_age} days ago"
+            add_finding("stale_cscf_assessment", "medium", "BNK-01",
+                        f"{label}: last SWIFT CSCF assessment {detail} (limit 365 days)",
+                        "SWIFT CSCF v2025",
+                        "Schedule and record the annual SWIFT CSCF independent assessment")
+        if flags["stale_bcp_resilience_test"]:
+            detail = "has no recorded date" if bcp_age is None else f"was {bcp_age} days ago"
+            add_finding("stale_bcp_resilience_test", "medium", "BNK-05",
+                        f"{label}: last annual BCP resilience test {detail} (limit 365 days)",
+                        "NIST SP 800-53 Rev. 5 CP-4",
+                        "Run and record the annual BCP resilience test")
+        if flags["invalid_banking_regime"]:
+            add_finding("invalid_banking_regime", "medium", "BNK-01",
+                        f"{label}: banking regime is missing or not a recognized FFIEC / SWIFT banking regime",
+                        "FFIEC IT Examination Handbook",
+                        "Set the banking regime to swift_cscf_v2025, occ_part30_ffiec, dual_ffiec_swift, "
+                        "fedwire_chips_payment or community_bank_ffiec")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "banking_regime": regime,
+            "ciso_lead": str(r.get("ciso_lead") or "").strip(),
+            "contract_value_usd": value,
+            "swift_cscf_independent_assessment_current": assessment,
+            "kyc_sa_annual_attestation_current": kyc_sa,
+            "swift_secure_zone_segmented": secure_zone,
+            "alliance_hsm_isolation_enforced": hsm_isolation,
+            "board_cyber_oversight_current": board,
+            "inherent_risk_profile_current": risk_profile,
+            "incident_notification_ready": notice_ready,
+            "third_party_fintech_risk_assessed": fintech,
+            "core_banking_processor_risk_assessed": processor,
+            "privileged_hardware_mfa_enforced": hw_mfa,
+            "dual_control_wire_release_enforced": dual_control,
+            "payment_fraud_monitoring_active": fraud_monitor,
+            "open_cscf_gaps": open_gaps,
+            "incident_notice_sla_hours": sla_hours,
+            "last_cscf_assessment_date": r.get("last_cscf_assessment_date"),
+            "cscf_assessment_age_days": cscf_age,
+            "last_bcp_resilience_test_date": r.get("last_bcp_resilience_test_date"),
+            "bcp_resilience_test_age_days": bcp_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if regime_filter:
+        records = [x for x in records if x["banking_regime"] == regime_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"banking_regime": regime_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FFIEC_OCC_SWIFT_CSCF_BANK_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-ffiec-occ-swift-cscf-bank-audit")
+def api_contracts_govcon_ffiec_occ_swift_cscf_bank_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_ffiec_occ_swift_cscf_bank_audit(
+        org_id=org_id, banking_regime=p.get("banking_regime") or "", status=p.get("status") or ""))
