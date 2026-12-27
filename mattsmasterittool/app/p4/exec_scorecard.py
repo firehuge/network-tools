@@ -4817,6 +4817,150 @@ def v28_sam_far31_wawf_protest_lof_rollups(org_id=None):
     return out
 
 
+
+V29_MILESTONE = "27.5.0-beta.1"
+V29_FRAMEWORKS_ADDED = [
+    "FAR 52.219-14 Limitations on Subcontracting and 13 CFR 125.6",
+    "DFARS 252.244-7001 Contractor Purchasing System Criteria and FAR Subpart 44.3",
+    "DFARS 252.215-7002 Cost Estimating System Requirements and FAR 15.407-5",
+    "GSA MAS GSAR 552.238-81 Price Reductions Clause, Industrial Funding Fee and GSAR 552.238-80 Transactional Data Reporting",
+    "FAR 52.204-24, FAR 52.204-25, FAR 52.204-26 Section 889 and FAR 52.204-30 FASCSA Supply-Chain Exclusion Orders",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V29_TABLES = {
+    "far1914_subcontract_limits": "k_govcon_far1914_subcontract_limits",
+    "dfars244_cpsr_purchasing": "k_govcon_dfars244_cpsr_files",
+    "dfars215_estimating_system": "k_govcon_dfars215_estimating_boes",
+    "gsa_mas_prc_iff": "k_govcon_gsa_mas_prc_iff_records",
+    "sec889_fascsa_supply_chain": "k_govcon_sec889_fascsa_attestations",
+}
+V29_BUILDERS = {
+    "far1914_subcontract_limits": "build_govcon_far1914_subcontract_limits_audit",
+    "dfars244_cpsr_purchasing": "build_govcon_dfars244_cpsr_purchasing_audit",
+    "dfars215_estimating_system": "build_govcon_dfars215_estimating_system_audit",
+    "gsa_mas_prc_iff": "build_govcon_gsa_mas_prc_iff_audit",
+    "sec889_fascsa_supply_chain": "build_govcon_sec889_fascsa_supply_chain_audit",
+}
+V29_AUDIT_ENDPOINTS = {
+    "far1914_subcontract_limits": "/api/v1/contracts/govcon-far1914-subcontract-limits-audit",
+    "dfars244_cpsr_purchasing": "/api/v1/contracts/govcon-dfars244-cpsr-purchasing-audit",
+    "dfars215_estimating_system": "/api/v1/contracts/govcon-dfars215-estimating-system-audit",
+    "gsa_mas_prc_iff": "/api/v1/contracts/govcon-gsa-mas-prc-iff-audit",
+    "sec889_fascsa_supply_chain": "/api/v1/contracts/govcon-sec889-fascsa-supply-chain-audit",
+}
+# (output key, auditor summary key, value kind)
+V29_FIELDS = {
+    "far1914_subcontract_limits": (
+        ("total_contracts", "total_contracts", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("at_risk_contract_value_usd", "at_risk_contract_value_usd", "usd"),
+        ("readiness_pct", "overall_readiness_pct", "pct"),
+    ),
+    "dfars244_cpsr_purchasing": (
+        ("total_files", "total_files", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("open_car_total", "open_car_total", "int"),
+        ("dfars242_withhold_exposure_usd", "dfars242_withhold_exposure_usd", "usd"),
+        ("cpsr_approval_readiness_pct", "cpsr_approval_readiness_pct", "pct"),
+    ),
+    "dfars215_estimating_system": (
+        ("total_boes", "total_boes", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("open_deficiency_total", "open_deficiency_total", "int"),
+        ("dfars242_withhold_exposure_usd", "dfars242_withhold_exposure_usd", "usd"),
+        ("estimating_system_readiness_pct", "estimating_system_readiness_pct", "pct"),
+    ),
+    "gsa_mas_prc_iff": (
+        ("total_schedules", "total_schedules", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("prc_breach_count", "prc_breach_count", "int"),
+        ("total_iff_shortfall_usd", "total_iff_shortfall_usd", "usd"),
+        ("mas_compliance_readiness_pct", "mas_compliance_readiness_pct", "pct"),
+    ),
+    "sec889_fascsa_supply_chain": (
+        ("total_attestations", "total_attestations", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("sec889_part_a_breach_count", "sec889_part_a_breach_count", "int"),
+        ("fascsa_hit_count", "fascsa_hit_count", "int"),
+        ("at_risk_contract_value_usd", "at_risk_contract_value_usd", "usd"),
+        ("supply_chain_readiness_pct", "supply_chain_readiness_pct", "pct"),
+    ),
+}
+V29_TOTAL_KEYS = {
+    "far1914_subcontract_limits": "total_contracts",
+    "dfars244_cpsr_purchasing": "total_files",
+    "dfars215_estimating_system": "total_boes",
+    "gsa_mas_prc_iff": "total_schedules",
+    "sec889_fascsa_supply_chain": "total_attestations",
+}
+
+
+def _v29_summary(group, org):
+    """Return the auditor summary for one v29 register scoped to the caller organization, or {} when unavailable."""
+    if not isinstance(org, int):
+        return {}
+    try:
+        if not _table_present(V29_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V29_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def v29_los_cpsr_estimating_gsa_sec889_rollups(org_id=None):
+    """Live 27.5.0-beta.1 rollups for the caller's organization: FAR 52.219-14 limitations on subcontracting contracts, compliant, at-risk and non-compliant counts, at-risk contract value and readiness; DFARS 252.244-7001 purchasing system review files, status counts, open purchasing corrective action requests, DFARS 252.242-7005 payment withhold exposure and CPSR approval readiness; DFARS 252.215-7002 cost estimating system basis-of-estimate records, status counts, open estimating deficiencies, withhold exposure and estimating system readiness; GSA MAS price reductions clause and industrial funding fee schedules, status counts, price reduction breaches, industrial funding fee shortfall and MAS compliance readiness; and Section 889 / FASCSA supply-chain attestations, status counts, Part A breaches, FASCSA exclusion hits, at-risk contract value and supply-chain readiness; plus a combined v29_rollup_summary. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V29_MILESTONE,
+        "cert_pack_tier": "v29",
+    }
+    for group, fields in V29_FIELDS.items():
+        summ = _v29_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in fields:
+            raw = summ.get(src_key)
+            if kind == "int":
+                block[out_key] = int(raw or 0)
+            elif kind == "usd":
+                block[out_key] = round(float(raw or 0.0), 2)
+            else:
+                block[out_key] = round(float(raw), 1) if raw is not None else 100.0
+        block["register_present"] = bool(isinstance(org, int) and _table_present(V29_TABLES[group]))
+        block["audit_endpoint"] = V29_AUDIT_ENDPOINTS[group]
+        out[group] = block
+    total = sum(out[g][k] for g, k in V29_TOTAL_KEYS.items())
+    compliant = sum(out[g]["compliant_count"] for g in V29_TOTAL_KEYS)
+    at_risk = sum(out[g]["at_risk_count"] for g in V29_TOTAL_KEYS)
+    non_compliant = sum(out[g]["non_compliant_count"] for g in V29_TOTAL_KEYS)
+    out["v29_rollup_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": at_risk,
+        "non_compliant_records": non_compliant,
+        "combined_dfars242_withhold_exposure_usd": round(
+            out["dfars244_cpsr_purchasing"]["dfars242_withhold_exposure_usd"]
+            + out["dfars215_estimating_system"]["dfars242_withhold_exposure_usd"], 2),
+        "combined_iff_shortfall_usd": out["gsa_mas_prc_iff"]["total_iff_shortfall_usd"],
+        "overall_v29_readiness_pct": round(compliant * 100.0 / total, 1) if total else 100.0,
+    }
+    out["frameworks_added"] = list(V29_FRAMEWORKS_ADDED)
+    out["org_id"] = org if isinstance(org, int) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -4858,6 +5002,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v26 = v26_oci_cas_tina_closeout_rollups(org_id)
     v27 = v27_ip_ethics_ctip_rollups(org_id)
     v28 = v28_sam_far31_wawf_protest_lof_rollups(org_id)
+    v29 = v29_los_cpsr_estimating_gsa_sec889_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -4922,6 +5067,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v26_milestone": V26_MILESTONE,
         "v27_milestone": V27_MILESTONE,
         "v28_milestone": V28_MILESTONE,
+        "v29_milestone": V29_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -4978,6 +5124,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v26_oci_cas_tina_closeout_rollups": v26,
         "v27_ip_ethics_ctip_rollups": v27,
         "v28_sam_far31_wawf_protest_lof_rollups": v28,
+        "v29_los_cpsr_estimating_gsa_sec889_rollups": v29,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

@@ -654,6 +654,7 @@ def migrate():
         ensure_govcon_dfars215_estimating_boes_table()
         ensure_govcon_gsa_mas_prc_iff_records_table()
         ensure_govcon_sec889_fascsa_attestations_table()
+        ensure_govcon_federal_feed_snapshots_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -55733,3 +55734,495 @@ def api_contracts_govcon_sec889_fascsa_supply_chain_audit(request: Request):
     return JSONResponse(build_govcon_sec889_fascsa_supply_chain_audit(
         org_id=org_id, supply_tier=p.get("supply_tier") or "", status=p.get("status") or "",
         fascsa_hit=p.get("fascsa_hit") or ""))
+
+
+# ---------------- v25.80 enterprise GovCon live zero-key federal data feed sync and currency auditor (eCFR Title 48 FAR/DFARS and Title 32 CMMC, Federal Register rulemaking, USAspending award intel, CISA KEV catalog, FIRST EPSS scores) ----------------
+GOVCON_FEDERAL_FEED_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_federal_feed_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    feed_key TEXT NOT NULL,
+    feed_name TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    auth_mode TEXT NOT NULL DEFAULT 'zero_key',
+    last_synced_date TEXT,
+    source_version_tag TEXT,
+    record_count INTEGER NOT NULL DEFAULT 0,
+    http_status INTEGER NOT NULL DEFAULT 200,
+    max_stale_days INTEGER NOT NULL DEFAULT 14,
+    sync_mode TEXT NOT NULL DEFAULT 'offline_cache',
+    payload_sha256 TEXT,
+    summary_json TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_federal_feed_snapshots_org_feed
+    ON k_govcon_federal_feed_snapshots (org_id, feed_key);
+"""
+
+
+# Hard-coded allowlist: feed_key -> (feed_name, method, exact verified HTTPS URL). Nothing outside this map is ever fetched.
+FEDERAL_FEED_ALLOWLIST = {
+    "ecfr_title48_far": ("eCFR Title 48 Federal Acquisition Regulations System (FAR / DFARS)", "GET",
+                         "https://www.ecfr.gov/api/versioner/v1/titles.json"),
+    "ecfr_title32_cmmc": ("eCFR Title 32 National Defense (CMMC / DFARS)", "GET",
+                          "https://www.ecfr.gov/api/versioner/v1/titles.json"),
+    "fedreg_cmmc_rules": ("Federal Register CMMC Rulemaking Documents", "GET",
+                          "https://www.federalregister.gov/api/v1/documents.json?conditions[term]=CMMC&per_page=10"),
+    "usaspending_awards": ("USAspending Award Intel (Contracts)", "POST",
+                           "https://api.usaspending.gov/api/v2/search/spending_by_award/"),
+    "cisa_kev_catalog": ("CISA Known Exploited Vulnerabilities Catalog", "GET",
+                         "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"),
+    "first_epss_scores": ("FIRST EPSS Exploit Prediction Scores", "GET",
+                          "https://api.first.org/data/v1/epss?order=!epss&limit=25"),
+}
+
+
+GOVCON_FEDERAL_FEED_KEYS = tuple(FEDERAL_FEED_ALLOWLIST.keys())
+
+
+GOVCON_FEDERAL_FEED_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FEDERAL_FEED_SYNC_MODES = ("live_https", "offline_cache")
+
+
+GOVCON_FEDERAL_FEED_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FEDERAL_FEED_NONCOMPLIANT_FLAGS = ("feed_never_synced", "feed_http_error", "feed_zero_records", "feed_stale")
+
+
+GOVCON_FEDERAL_FEED_AT_RISK_FLAGS = ("feed_aging", "missing_payload_digest")
+
+
+GOVCON_FEDERAL_FEED_AGING_RATIO = 0.7
+
+
+GOVCON_FEDERAL_FEED_CLAUSE_REFS = ["FAR Title 48", "32 CFR Part 170 (CMMC)", "BOD 22-01 (CISA KEV)", "OMB M-24-18"]
+
+
+GOVCON_FEDERAL_FEED_USER_AGENT = "MMIT-GovCon-Federal-Feed-Sync/1.0"
+
+
+def ensure_govcon_federal_feed_snapshots_table() -> None:
+    """Create k_govcon_federal_feed_snapshots if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FEDERAL_FEED_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fedfeed_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _fedfeed_int(v, default: int = 0) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _fedfeed_requests_fetcher(method: str, url: str, timeout_s: float, body=None):
+    """Default HTTPS fetcher built on requests (explicit timeout, TLS verification on, no redirects)."""
+    import requests
+
+    headers = {"Accept": "application/json", "User-Agent": GOVCON_FEDERAL_FEED_USER_AGENT}
+    if method == "POST":
+        headers["Content-Type"] = "application/json"
+        return requests.post(url, json=body, headers=headers, timeout=timeout_s, verify=True, allow_redirects=False)
+    return requests.get(url, headers=headers, timeout=timeout_s, verify=True, allow_redirects=False)
+
+
+def _fedfeed_usaspending_body(today) -> dict:
+    return {
+        "fields": ["Award ID", "Recipient Name", "Award Amount", "Awarding Agency", "Start Date", "End Date"],
+        "filters": {"award_type_codes": ["A", "B", "C", "D"],
+                    "time_period": [{"start_date": f"{today.year}-01-01", "end_date": today.isoformat()}]},
+        "limit": 10,
+        "page": 1,
+    }
+
+
+def _fedfeed_parse_ecfr(payload, title_number: int) -> tuple:
+    titles = payload.get("titles") if isinstance(payload, dict) else None
+    titles = titles if isinstance(titles, list) else []
+    match = next((t for t in titles if isinstance(t, dict) and _fedfeed_int(t.get("number"), -1) == title_number), None)
+    meta = payload.get("meta") if isinstance(payload, dict) and isinstance(payload.get("meta"), dict) else {}
+    if match is None:
+        return None, 0, {"title_number": title_number, "title_found": False, "titles_listed": len(titles)}
+    tag = str(match.get("up_to_date_as_of") or meta.get("date") or "").strip() or None
+    summary = {
+        "title_number": title_number,
+        "title_name": str(match.get("name") or ""),
+        "latest_amended_on": match.get("latest_amended_on"),
+        "latest_issue_date": match.get("latest_issue_date"),
+        "up_to_date_as_of": match.get("up_to_date_as_of"),
+        "reserved": bool(match.get("reserved")),
+        "titles_listed": len(titles),
+    }
+    return tag, (len(titles) if titles else 0), summary
+
+
+def _fedfeed_parse_fedreg(payload) -> tuple:
+    results = payload.get("results") if isinstance(payload, dict) else None
+    results = [r for r in results if isinstance(r, dict)] if isinstance(results, list) else []
+    count = _fedfeed_int(payload.get("count"), len(results)) if isinstance(payload, dict) else 0
+    dates = sorted(str(r.get("publication_date") or "") for r in results if r.get("publication_date"))
+    latest = max(results, key=lambda r: str(r.get("publication_date") or "")) if results else {}
+    summary = {
+        "document_count": count,
+        "results_returned": len(results),
+        "latest_title": str(latest.get("title") or ""),
+        "latest_document_number": str(latest.get("document_number") or ""),
+        "latest_type": str(latest.get("type") or ""),
+        "latest_publication_date": dates[-1] if dates else None,
+    }
+    return (dates[-1] if dates else None), count, summary
+
+
+def _fedfeed_parse_usaspending(payload) -> tuple:
+    results = payload.get("results") if isinstance(payload, dict) else None
+    results = [r for r in results if isinstance(r, dict)] if isinstance(results, list) else []
+    level = str(payload.get("spending_level") or "").strip() or None if isinstance(payload, dict) else None
+    total = 0.0
+    for r in results:
+        try:
+            total += float(r.get("Award Amount") or 0)
+        except (TypeError, ValueError):
+            pass
+    starts = sorted(str(r.get("Start Date") or "") for r in results if r.get("Start Date"))
+    meta = payload.get("page_metadata") if isinstance(payload, dict) and isinstance(payload.get("page_metadata"), dict) else {}
+    summary = {
+        "spending_level": level,
+        "award_count": len(results),
+        "page_award_amount_usd": round(total, 2),
+        "latest_start_date": starts[-1] if starts else None,
+        "has_next_page": bool(meta.get("hasNext")),
+    }
+    return level, len(results), summary
+
+
+def _fedfeed_parse_kev(payload) -> tuple:
+    vulns = payload.get("vulnerabilities") if isinstance(payload, dict) else None
+    vulns = vulns if isinstance(vulns, list) else []
+    count = _fedfeed_int(payload.get("count"), len(vulns)) if isinstance(payload, dict) else 0
+    tag = str(payload.get("catalogVersion") or "").strip() or None if isinstance(payload, dict) else None
+    ransom = sum(1 for v in vulns if isinstance(v, dict)
+                 and str(v.get("knownRansomwareCampaignUse") or "").strip().lower() == "known")
+    summary = {
+        "catalog_title": str(payload.get("title") or "") if isinstance(payload, dict) else "",
+        "catalog_version": tag,
+        "date_released": payload.get("dateReleased") if isinstance(payload, dict) else None,
+        "kev_count": count,
+        "vulnerabilities_listed": len(vulns),
+        "known_ransomware_use_count": ransom,
+    }
+    return tag, count, summary
+
+
+def _fedfeed_parse_epss(payload) -> tuple:
+    data = payload.get("data") if isinstance(payload, dict) else None
+    data = [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
+    dates = sorted(str(d.get("date") or "") for d in data if d.get("date"))
+    top = data[0] if data else {}
+    summary = {
+        "status": str(payload.get("status") or "") if isinstance(payload, dict) else "",
+        "version": str(payload.get("version") or "") if isinstance(payload, dict) else "",
+        "total_scored_cves": _fedfeed_int(payload.get("total"), 0) if isinstance(payload, dict) else 0,
+        "scores_returned": len(data),
+        "score_date": dates[-1] if dates else None,
+        "first_cve": str(top.get("cve") or ""),
+        "first_epss": str(top.get("epss") or ""),
+    }
+    return (dates[-1] if dates else None), len(data), summary
+
+
+def _fedfeed_parse(feed_key: str, payload) -> tuple:
+    if feed_key == "ecfr_title48_far":
+        return _fedfeed_parse_ecfr(payload, 48)
+    if feed_key == "ecfr_title32_cmmc":
+        return _fedfeed_parse_ecfr(payload, 32)
+    if feed_key == "fedreg_cmmc_rules":
+        return _fedfeed_parse_fedreg(payload)
+    if feed_key == "usaspending_awards":
+        return _fedfeed_parse_usaspending(payload)
+    if feed_key == "cisa_kev_catalog":
+        return _fedfeed_parse_kev(payload)
+    if feed_key == "first_epss_scores":
+        return _fedfeed_parse_epss(payload)
+    raise ValueError("feed_key not allowlisted")
+
+
+def _fedfeed_compact_json(summary: dict) -> str:
+    """Serialize a summary dict to compact, key-sorted JSON (no insignificant whitespace)."""
+    text = json.dumps(summary, sort_keys=True, default=str)
+    out = []
+    in_str = False
+    esc = False
+    for ch in text:
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+            out.append(ch)
+        elif ch != " ":
+            out.append(ch)
+    return "".join(out)
+
+
+def _fedfeed_digest(summary: dict) -> str:
+    compact = _fedfeed_compact_json(summary)
+    return hashlib.sha256(compact.encode("utf-8")).hexdigest()
+
+
+def _fedfeed_upsert_success(con, org_id: int, feed_key: str, tag, record_count: int, http_status: int,
+                            digest: str, summary_json: str, today_s: str) -> None:
+    name, _method, url = FEDERAL_FEED_ALLOWLIST[feed_key]
+    con.execute(
+        "INSERT INTO k_govcon_federal_feed_snapshots(org_id, feed_key, feed_name, source_url, auth_mode, "
+        "last_synced_date, source_version_tag, record_count, http_status, max_stale_days, sync_mode, "
+        "payload_sha256, summary_json, notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(org_id, feed_key) DO UPDATE SET feed_name=excluded.feed_name, source_url=excluded.source_url, "
+        "auth_mode=excluded.auth_mode, last_synced_date=excluded.last_synced_date, "
+        "source_version_tag=excluded.source_version_tag, record_count=excluded.record_count, "
+        "http_status=excluded.http_status, sync_mode=excluded.sync_mode, payload_sha256=excluded.payload_sha256, "
+        "summary_json=excluded.summary_json, notes=excluded.notes",
+        (org_id, feed_key, name, url, "zero_key", today_s, tag, int(record_count), int(http_status), 14,
+         "live_https", digest, summary_json, "Live zero-key HTTPS sync completed"),
+    )
+
+
+def _fedfeed_upsert_error(con, org_id: int, feed_key: str, http_status: int, note: str) -> None:
+    """Record a failed live attempt: keep the cached payload, digest and last good sync date."""
+    name, _method, url = FEDERAL_FEED_ALLOWLIST[feed_key]
+    con.execute(
+        "INSERT INTO k_govcon_federal_feed_snapshots(org_id, feed_key, feed_name, source_url, auth_mode, "
+        "last_synced_date, source_version_tag, record_count, http_status, max_stale_days, sync_mode, "
+        "payload_sha256, summary_json, notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(org_id, feed_key) DO UPDATE SET http_status=excluded.http_status, notes=excluded.notes",
+        (org_id, feed_key, name, url, "zero_key", None, None, 0, int(http_status), 14,
+         "live_https", None, None, note),
+    )
+
+
+def sync_govcon_federal_feeds_live(con, org_id, feeds=None, timeout_s=12, fetcher=None) -> dict:
+    """Sync allowlisted zero-key federal data feeds over HTTPS into k_govcon_federal_feed_snapshots for one organization.
+
+    Only the exact HTTPS URLs in FEDERAL_FEED_ALLOWLIST are ever requested (no caller-supplied URLs, no redirects),
+    so there is no SSRF path. Each feed is fetched independently; a network or HTTP error on one feed is recorded
+    on that feed's snapshot (http_status and notes) without stopping the rest of the batch. Pass fetcher for
+    deterministic offline tests; it is called as fetcher(method, url, timeout_s, body) and must return an object
+    with status_code and json()."""
+    con.executescript(GOVCON_FEDERAL_FEED_SCHEMA)
+    org = _lof_org_int(org_id)
+    today = dt.date.today()
+    today_s = today.isoformat()
+    wanted = list(GOVCON_FEDERAL_FEED_KEYS) if feeds is None else [str(f or "").strip() for f in feeds]
+    fetch = fetcher or _fedfeed_requests_fetcher
+    results: list[dict] = []
+    rejected: list[dict] = []
+    if org is None or org < 0:
+        return {"org_id": org, "synced_at": today_s, "results": [], "rejected": [], "error": "org_id required"}
+    for feed_key in wanted:
+        if feed_key not in FEDERAL_FEED_ALLOWLIST:
+            rejected.append({"feed_key": feed_key, "reason": "feed_key_not_allowlisted"})
+            continue
+        _name, method, url = FEDERAL_FEED_ALLOWLIST[feed_key]
+        if not str(url).startswith("https://"):
+            rejected.append({"feed_key": feed_key, "reason": "source_url_not_https"})
+            continue
+        body = _fedfeed_usaspending_body(today) if method == "POST" else None
+        http_status = 0
+        try:
+            resp = fetch(method, url, timeout_s, body)
+            http_status = _fedfeed_int(getattr(resp, "status_code", 0), 0)
+            if http_status < 200 or http_status >= 300:
+                raise RuntimeError(f"HTTP {http_status}")
+            payload = resp.json()
+            tag, record_count, summary = _fedfeed_parse(feed_key, payload)
+            summary_json = _fedfeed_compact_json(summary)
+            digest = hashlib.sha256(summary_json.encode("utf-8")).hexdigest()
+            _fedfeed_upsert_success(con, org, feed_key, tag, record_count, http_status, digest, summary_json, today_s)
+            results.append({"feed_key": feed_key, "ok": True, "http_status": http_status, "record_count": int(record_count),
+                            "source_version_tag": tag, "payload_sha256": digest, "sync_mode": "live_https",
+                            "last_synced_date": today_s, "summary": summary})
+        except Exception as exc:  # network, HTTP, or parse failure: record and continue
+            note = f"Live sync failed on {today_s}: {type(exc).__name__}: {str(exc)[:160]}"
+            try:
+                _fedfeed_upsert_error(con, org, feed_key, http_status, note)
+            except Exception:
+                pass
+            results.append({"feed_key": feed_key, "ok": False, "http_status": http_status, "error": note})
+    try:
+        con.commit()
+    except Exception:
+        pass
+    return {"org_id": org, "synced_at": today_s, "results": results, "rejected": rejected,
+            "ok_count": sum(1 for r in results if r.get("ok")),
+            "error_count": sum(1 for r in results if not r.get("ok"))}
+
+
+def build_govcon_federal_feed_sync_audit(org_id=None, feed_key: str = "", status: str = "", sync_mode: str = "") -> dict:
+    """Audit cached zero-key federal data feed snapshots (eCFR Title 48 FAR/DFARS and Title 32 CMMC, Federal Register CMMC rulemaking, USAspending award intel, CISA KEV catalog, FIRST EPSS scores) for currency: feeds never synced, HTTP errors, zero records, stale or aging snapshots, and missing SHA-256 payload digests. Offline-first: reads only local snapshots and never makes outbound network calls."""
+    ensure_govcon_federal_feed_snapshots_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    key_filter = _fedfeed_norm(feed_key)
+    if key_filter not in GOVCON_FEDERAL_FEED_KEYS:
+        key_filter = ""
+    status_filter = _fedfeed_norm(status)
+    if status_filter not in GOVCON_FEDERAL_FEED_STATUSES:
+        status_filter = ""
+    mode_filter = _fedfeed_norm(sync_mode)
+    if mode_filter not in GOVCON_FEDERAL_FEED_SYNC_MODES:
+        mode_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, feed_key, feed_name, source_url, auth_mode, last_synced_date, source_version_tag, "
+            "record_count, http_status, max_stale_days, sync_mode, payload_sha256, summary_json, notes, created_at "
+            "FROM k_govcon_federal_feed_snapshots WHERE org_id = ? ORDER BY feed_key, id",
+            (org_filter,),
+        )
+
+    feeds_out: list[dict] = []
+    for r in rows:
+        key = str(r.get("feed_key") or "").strip()
+        name = str(r.get("feed_name") or "").strip()
+        label = f"{key} ({name})" if name else key
+        synced_raw = str(r.get("last_synced_date") or "").strip()
+        synced_d = _lof_date(synced_raw)
+        days_since_sync = (today - synced_d).days if synced_d is not None else None
+        http_status = _fedfeed_int(r.get("http_status"), 0)
+        record_count = _fedfeed_int(r.get("record_count"), 0)
+        max_stale = _fedfeed_int(r.get("max_stale_days"), 14)
+        digest = str(r.get("payload_sha256") or "").strip()
+        mode = _fedfeed_norm(r.get("sync_mode")) or "offline_cache"
+        summary_obj = None
+        try:
+            summary_obj = json.loads(r.get("summary_json")) if r.get("summary_json") else None
+        except Exception:
+            summary_obj = None
+
+        flags = {
+            "feed_never_synced": bool(not synced_raw or synced_d is None),
+            "feed_http_error": bool(http_status < 200 or http_status >= 300),
+            "feed_zero_records": bool(record_count <= 0),
+            "feed_stale": bool(days_since_sync is not None and days_since_sync > max_stale),
+            "feed_aging": bool(days_since_sync is not None
+                               and max_stale * GOVCON_FEDERAL_FEED_AGING_RATIO <= days_since_sync <= max_stale),
+            "missing_payload_digest": bool(not digest or len(digest) != 64),
+        }
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "feed_key": key, "feed_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["feed_never_synced"]:
+            add("feed_never_synced", "high", f"{label}: the federal data feed has never been synced", "OMB M-24-18")
+        if flags["feed_http_error"]:
+            add("feed_http_error", "high", f"{label}: the last sync returned HTTP {http_status} instead of a success status",
+                "OMB M-24-18")
+        if flags["feed_zero_records"]:
+            add("feed_zero_records", "high", f"{label}: the cached snapshot holds zero records", "OMB M-24-18")
+        if flags["feed_stale"]:
+            add("feed_stale", "high",
+                f"{label}: last synced {synced_raw}, {days_since_sync} days ago, past the {max_stale}-day freshness limit",
+                "FAR Title 48")
+        if flags["feed_aging"]:
+            add("feed_aging", "medium",
+                f"{label}: last synced {synced_raw}, {days_since_sync} days ago, approaching the {max_stale}-day freshness limit",
+                "FAR Title 48")
+        if flags["missing_payload_digest"]:
+            add("missing_payload_digest", "medium",
+                f"{label}: the snapshot has no valid 64-character SHA-256 payload digest for the tamper-evident audit trail",
+                "OMB M-24-18")
+
+        if any(flags[k] for k in GOVCON_FEDERAL_FEED_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_FEDERAL_FEED_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "feed_key": key,
+            "feed_name": name,
+            "source_url": str(r.get("source_url") or ""),
+            "auth_mode": str(r.get("auth_mode") or "zero_key"),
+            "last_synced_date": synced_raw or None,
+            "days_since_sync": days_since_sync,
+            "source_version_tag": str(r.get("source_version_tag") or "").strip() or None,
+            "record_count": record_count,
+            "http_status": http_status,
+            "max_stale_days": max_stale,
+            "sync_mode": mode,
+            "payload_sha256": digest or None,
+            "summary": summary_obj,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = comp
+        feeds_out.append(item)
+
+    if key_filter:
+        feeds_out = [x for x in feeds_out if _fedfeed_norm(x["feed_key"]) == key_filter]
+    if status_filter:
+        feeds_out = [x for x in feeds_out if x["status"] == status_filter]
+    if mode_filter:
+        feeds_out = [x for x in feeds_out if x["sync_mode"] == mode_filter]
+    feeds_out.sort(key=lambda x: (GOVCON_FEDERAL_FEED_SEVERITY_ORDER[x["status"]], x["feed_key"], x["id"]))
+
+    findings = [f for x in feeds_out for f in x["findings"]]
+    n = len(feeds_out)
+    compliant_n = sum(1 for x in feeds_out if x["status"] == "compliant")
+    summary = {
+        "total_feeds": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": sum(1 for x in feeds_out if x["status"] == "at_risk"),
+        "non_compliant_count": sum(1 for x in feeds_out if x["status"] == "non_compliant"),
+        "live_https_count": sum(1 for x in feeds_out if x["sync_mode"] == "live_https"),
+        "offline_cache_count": sum(1 for x in feeds_out if x["sync_mode"] == "offline_cache"),
+        "total_cached_records": sum(max(0, x["record_count"]) for x in feeds_out),
+        "stale_feed_count": sum(1 for x in feeds_out if x["feed_stale"]),
+        "http_error_count": sum(1 for x in feeds_out if x["feed_http_error"]),
+        "feed_currency_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"feed_key": key_filter or None, "status": status_filter or None, "sync_mode": mode_filter or None},
+        "summary": summary,
+        "feeds": feeds_out,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FEDERAL_FEED_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-federal-feed-sync-audit")
+def api_contracts_govcon_federal_feed_sync_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_federal_feed_sync_audit(
+        org_id=org_id, feed_key=p.get("feed_key") or "", status=p.get("status") or "",
+        sync_mode=p.get("sync_mode") or ""))

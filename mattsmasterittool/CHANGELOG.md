@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 27.2.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v29 and buyer docs:**
+  - Added Certification Pack v29 for the 27.5.0-beta.1 milestone, rolling up limitations on subcontracting, purchasing-system review, cost estimating, GSA MAS price reduction and industrial funding fee, and Section 889 / FASCSA supply-chain records. Refreshed the buyer overview, battlecard, GovCon capture-to-delivery guide and testing matrix, and added docs/BACKLOG.md with the v1.0 GA exit checklist.
+- **Live zero-key federal data feed sync:**
+  - Added the GovCon live zero-key federal data feed sync and currency auditor for eCFR Title 48 and Title 32, Federal Register CMMC rulemaking, USAspending award intel, the CISA KEV catalog and FIRST EPSS scores, with GET /api/v1/contracts/govcon-federal-feed-sync-audit.
+- **Upgrade and schema migration safety gate:**
+  - Added a regression gate that upgrades a legacy 1.6.0-beta.1 database to the current schema and checks table, column and index parity, integrity, idempotent re-boot and zero data loss.
+- **Enterprise Firewall Suite FWV159A-FWV159D:**
+  - Added Logstash (5044), Fluentd (24224) and Cribl Stream log-pipeline FW; Terraform Enterprise (8800), Ansible AWX (8043) and SaltStack (4505) configuration-management FW; Siemens S7comm (102), Profinet, EtherNet/IP CIP (44818) and CoAP PLC/OT FW; and NetApp ONTAP (11104), FlashArray, PowerScale OneFS (8080) and Ceph storage-management FW. Enterprise modules: 986.
+
 ## 27.1.0-beta.1 (2026-12-27)
 
 ### Highlights
