@@ -5718,3 +5718,164 @@ def audit_server_nuget_dependencies_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+_PACKAGIST_PKG_RE = r"^[a-z0-9](?:[_.-]?[a-z0-9]+)*/[a-z0-9](?:[_.-]?[a-z0-9]+)*$"
+_PACKAGIST_PRERELEASE_RE = r"(?:^|[.-])(?:alpha|beta|rc|dev|a|b|p|patch)(?:[0-9.-]|$)"
+_PACKAGIST_MAX_BYTES = 4 * 1024 * 1024  # 4 MiB bounded read for Composer v2 minified JSON
+
+
+def _parse_packagist_semver(ver: str) -> tuple[int, int, int]:
+    """Parse a Packagist/Composer version string (e.g. 'v8.2.2') into (major, minor, patch)."""
+    import re as _re
+    cleaned = str(ver or "").strip().lstrip("vV")
+    nums = [int(x) for x in _re.findall(r"\d+", cleaned)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_packagist_v2_metadata(
+    package_name: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Packagist Composer v2 package metadata (zero-key, SSRF-locked, 4 MiB)."""
+    import json as _json
+    import re as _re
+
+    pkg = str(package_name or "").strip().lower()
+    if not pkg or ".." in pkg or not _re.match(_PACKAGIST_PKG_RE, pkg):
+        raise ValueError(f"Invalid Packagist package name: {package_name!r}")
+    url = f"https://repo.packagist.org/p2/{pkg}.json"
+
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-PackagistAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _PACKAGIST_MAX_BYTES + 1]
+        if len(body) > _PACKAGIST_MAX_BYTES:
+            raise ValueError("Packagist metadata response exceeded 4 MiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    packages_map = payload.get("packages") if isinstance(payload, dict) else None
+    releases = packages_map.get(pkg) if isinstance(packages_map, dict) else None
+    if not isinstance(releases, list) or not releases:
+        raise ValueError(f"Unexpected Packagist response for {pkg!r}")
+
+    abandoned_val = None
+    stable_versions: list[str] = []
+    latest_time = ""
+    for entry in releases:
+        if not isinstance(entry, dict):
+            continue
+        if abandoned_val is None and entry.get("abandoned") not in (None, False, ""):
+            abandoned_val = entry.get("abandoned")
+        v = str(entry.get("version") or "").strip()
+        if not v:
+            continue
+        if "-" not in v and not _re.search(_PACKAGIST_PRERELEASE_RE, v.lstrip("vV"), _re.IGNORECASE):
+            if not stable_versions:
+                latest_time = str(entry.get("time") or "")
+            stable_versions.append(v)
+
+    latest_stable = stable_versions[0] if stable_versions else str(releases[0].get("version") or "")
+    return {
+        "package": pkg,
+        "latest_stable": latest_stable,
+        "latest_time": latest_time,
+        "total_releases": len(releases),
+        "abandoned": bool(abandoned_val),
+        "replacement": str(abandoned_val) if isinstance(abandoned_val, str) else "",
+        "source_url": url,
+    }
+
+
+def audit_server_packagist_dependencies_drift(
+    deps: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit PHP Composer (Laravel/Symfony/Drupal/Magento) server deps for abandonment, prerelease & drift."""
+    import re as _re
+
+    _fetch = fetcher or fetch_packagist_v2_metadata
+    cache: dict[str, dict] = {}
+    findings: list[dict] = []
+
+    for item in deps or []:
+        host = str(item.get("host") or "unknown-server")
+        pkg = str(item.get("package") or "").strip().lower()
+        ver = str(item.get("version") or "").strip()
+        if not pkg or not ver:
+            continue
+        if pkg not in cache:
+            cache[pkg] = _fetch(pkg)
+        meta = cache[pkg]
+        latest = str(meta.get("latest_stable") or "")
+        if meta.get("abandoned"):
+            findings.append({
+                "severity": "critical",
+                "type": "abandoned_packagist_package_deployed",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_stable": latest,
+                "replacement": str(meta.get("replacement") or ""),
+            })
+            continue
+        if "-" in ver or _re.search(_PACKAGIST_PRERELEASE_RE, ver.lstrip("vV"), _re.IGNORECASE):
+            findings.append({
+                "severity": "high",
+                "type": "prerelease_packagist_package_deployed",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_stable": latest,
+            })
+            continue
+        if not latest:
+            continue
+        iv = _parse_packagist_semver(ver)
+        lv = _parse_packagist_semver(latest)
+        if iv[0] < lv[0]:
+            findings.append({
+                "severity": "critical",
+                "type": "major_packagist_version_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_stable": latest,
+            })
+        elif iv < lv:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_packagist_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": ver,
+                "latest_stable": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.packagist_composer_drift.v1",
+        "dependencies_audited": len(deps or []),
+        "packages_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

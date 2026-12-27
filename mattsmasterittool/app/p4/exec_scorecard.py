@@ -8392,6 +8392,145 @@ def v52_logging_ics_zt_rollups(org_id=None):
     return out
 
 
+
+V53_MILESTONE = "32.3.0-beta.1"
+V53_FRAMEWORKS_ADDED = [
+    "NIST SP 800-218A (SSDF for GenAI) and OWASP Top 10 for LLM Applications enterprise AI and model security programs: prompt-injection guardrails and output sanitization active, training-data provenance recorded and model SBOM signed, RAG tenant ACL isolation and PII DLP redaction enforced, agentic tool least privilege and human approval enforced, and no unvetted shadow models or critical jailbreaks open past the periodic review",
+    "DoD 8140 and NIST SP 800-181 (NICE) cyber workforce qualification and privileged-access readiness programs: DoD 8140 work-role qualification and baseline met, privileged user agreements and annual role-based training current, hands-on range skills checks and continuing-education hours tracked, insider-threat and phishing-simulation programs active, and no unqualified privileged personnel on the DCWF roster",
+    "NIST SP 800-115 and CREST / PTES enterprise penetration testing, red-team and attack-surface validation programs: signed rules of engagement and independent tester accreditation verified, external, internal and API attack vectors tested, critical and high findings remediated and retested within the SLA, purple-team SOC detection mapping and MITRE ATT&CK reporting done, and no overdue critical or high penetration-test findings",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V53_TABLES = {
+    "nist800218a_owasp_llm_ai": "k_govcon_nist800218a_owasp_llm_ai_audits",
+    "dod8140_nist800181_cyber_workforce": "k_govcon_dod8140_nist800181_cyber_workforce_audits",
+    "nist800115_crest_pentest_redteam": "k_govcon_nist800115_crest_pentest_redteam_audits",
+}
+V53_BUILDERS = {
+    "nist800218a_owasp_llm_ai": "build_govcon_nist800218a_owasp_llm_ai_audit",
+    "dod8140_nist800181_cyber_workforce": "build_govcon_dod8140_nist800181_cyber_workforce_audit",
+    "nist800115_crest_pentest_redteam": "build_govcon_nist800115_crest_pentest_redteam_audit",
+}
+V53_AUDIT_ENDPOINTS = {
+    "nist800218a_owasp_llm_ai": "/api/v1/contracts/govcon-nist800218a-owasp-llm-ai-audit",
+    "dod8140_nist800181_cyber_workforce": "/api/v1/contracts/govcon-dod8140-nist800181-cyber-workforce-audit",
+    "nist800115_crest_pentest_redteam": "/api/v1/contracts/govcon-nist800115-crest-pentest-redteam-audit",
+}
+# (output key, summary key, kind) per register. The v3570-v3590 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V53_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V53_CONTROL_PREFIXES = {
+    "nist800218a_owasp_llm_ai": "AI-",
+    "dod8140_nist800181_cyber_workforce": "CW-",
+    "nist800115_crest_pentest_redteam": "PT-",
+}
+
+
+def _v53_summary(group, org):
+    """Return the auditor summary for one v53 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V53_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3570-v3590 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V53_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v53_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v53_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v53_llm_workforce_pentest_rollups(org_id=None):
+    """Live 32.3.0-beta.1 rollups for the caller's organization: NIST SP 800-218A (SSDF for GenAI) and OWASP Top 10 for LLM Applications enterprise AI and model security programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; DoD 8140 and NIST SP 800-181 (NICE) cyber workforce qualification and privileged-access readiness programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-115 and CREST / PTES enterprise penetration testing, red-team and attack-surface validation programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v53_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V53_MILESTONE,
+        "cert_pack_tier": "v53",
+    }
+    blocks = {}
+    for group in V53_TABLES:
+        summ = _v53_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V53_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3570-v3590 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v53_control_counts(summ, V53_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V53_TABLES[group]))
+        block["audit_endpoint"] = V53_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V53_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V53_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v53_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V53_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V53_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V53_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V53_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v53_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V53_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V53_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -8457,6 +8596,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v50 = v50_pcissf_csms_samm_rollups(org_id)
     v51 = v51_storage_scuba_k8s_rollups(org_id)
     v52 = v52_logging_ics_zt_rollups(org_id)
+    v53 = v53_llm_workforce_pentest_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -8545,6 +8685,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v50_milestone": V50_MILESTONE,
         "v51_milestone": V51_MILESTONE,
         "v52_milestone": V52_MILESTONE,
+        "v53_milestone": V53_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -8625,6 +8766,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v50_pcissf_csms_samm_rollups": v50,
         "v51_storage_scuba_k8s_rollups": v51,
         "v52_logging_ics_zt_rollups": v52,
+        "v53_llm_workforce_pentest_rollups": v53,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -9300,7 +9442,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51 and v52 rollups in the Markdown export (v52 follows v51).
+    # Certification Pack v48, v49, v50, v51, v52 and v53 rollups in the Markdown export (v53 follows v52).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -9327,6 +9469,11 @@ def render_certification_pack_markdown(rep):
          (("omb_m2131_nist80092_logging_siem", "OMB M-21-31 / NIST SP 800-92 federal enterprise logging, SIEM retention and EL3 event telemetry maturity"),
           ("nist80082_cisa_ics_ot_purdue", "NIST SP 800-82 Rev 3 / CISA ICS/OT Purdue-model critical-infrastructure control-system segmentation"),
           ("nist800207_dod_zt_pillar", "NIST SP 800-207 / DoD Zero Trust Reference Architecture v2.0 enterprise pillar maturity"))),
+        ("v53", "v53_llm_workforce_pentest_rollups",
+         "NIST SP 800-218A / OWASP LLM Top 10 AI & Model Security, DoD 8140 / NIST SP 800-181 Cyber Workforce Readiness & NIST SP 800-115 / CREST/PTES Penetration Testing & Red-Team Validation Rollup",
+         (("nist800218a_owasp_llm_ai", "NIST SP 800-218A / OWASP LLM Top 10 enterprise AI and model security"),
+          ("dod8140_nist800181_cyber_workforce", "DoD 8140 / NIST SP 800-181 cyber workforce qualification and privileged-access readiness"),
+          ("nist800115_crest_pentest_redteam", "NIST SP 800-115 / CREST/PTES penetration testing, red-team and attack-surface validation"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

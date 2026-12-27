@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 32.5.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon penetration testing and red-team auditor:**
+  - Added the NIST SP 800-115 and CREST / PTES enterprise penetration testing, red-team and attack-surface validation auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v53 and executive documentation refresh:**
+  - Added Certification Pack v53 rollups spanning enterprise AI and model security, cyber workforce readiness, and penetration testing and red-team validation, plus refreshed buyer and executive overview guides.
+- **Server Packagist Composer dependency auditing:**
+  - Added live, keyless official Packagist Composer v2 auditing of PHP server dependencies (Laravel, Symfony, Drupal and Magento), flagging abandoned packages with replacements, prerelease builds and version drift.
+- **Firewall auditors:**
+  - Added FWV205A-FWV205D: live Google DNS-over-HTTPS CAA and DNSSEC AD-flag validation, OpenCart / Sylius / Shopware / Bagisto e-commerce and PCI-checkout WAF, Wiki.js / DokuWiki / MediaWiki / XWiki enterprise knowledge-base and SSO, and Ntfy / Gotify / Apprise / Pushbits self-hosted alert-broker and push-relay firewall auditors.
+
 ## 32.4.0-beta.1 (2026-12-27)
 
 ### Highlights

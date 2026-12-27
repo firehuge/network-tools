@@ -727,6 +727,7 @@ def migrate():
         ensure_govcon_nist800207_dod_zt_pillar_audits_table()
         ensure_govcon_nist800218a_owasp_llm_ai_audits_table()
         ensure_govcon_dod8140_nist800181_cyber_workforce_audits_table()
+        ensure_govcon_nist800115_crest_pentest_redteam_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -81481,5 +81482,408 @@ def api_contracts_govcon_dod8140_nist800181_cyber_workforce_audit(request: Reque
             render_govcon_dod8140_nist800181_cyber_workforce_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-dod8140-nist800181-cyber-workforce-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v35.90 GovCon / Enterprise NIST SP 800-115 and CREST / PTES enterprise penetration testing, red-team and attack-surface validation auditor ----------------
+GOVCON_NIST800115_CREST_PENTEST_REDTEAM_TABLE = "k_govcon_nist800115_crest_pentest_redteam_audits"
+
+
+GOVCON_NIST800115_CREST_PENTEST_REDTEAM_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800115_crest_pentest_redteam_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    engagement_program_name TEXT,
+    assessment_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    signed_roe_and_independent_tester_accreditation_verified INTEGER DEFAULT 1,
+    external_internal_and_api_attack_vectors_tested INTEGER DEFAULT 1,
+    critical_high_findings_remediated_and_retested_on_sla INTEGER DEFAULT 1,
+    purple_team_soc_detection_mapping_and_mitre_ttpreport_done INTEGER DEFAULT 1,
+    overdue_critical_or_high_pentest_findings_count INTEGER NOT NULL DEFAULT 0,
+    last_external_asm_and_bas_validation_date TEXT,
+    last_full_pentest_or_redteam_engagement_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800115_crest_pentest_redteam_audits_org_key
+    ON k_govcon_nist800115_crest_pentest_redteam_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800115_CREST_PENTEST_REDTEAM_TIERS = (
+    "fedramp_annual_3pao_pentest", "crest_cbist_redteam_adversary_emul", "external_web_api_ptes_pentest",
+    "internal_ad_cloud_assume_breach", "continuous_asm_bas_validation",
+)
+
+
+GOVCON_NIST800115_CREST_PENTEST_REDTEAM_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800115_CREST_PENTEST_REDTEAM_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800115_CREST_PENTEST_REDTEAM_ASM_BAS_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800115_CREST_PENTEST_REDTEAM_FULL_ENGAGEMENT_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST800115_CREST_PENTEST_REDTEAM_CONTROLS = (
+    ("PT-01", "Signed Rules of Engagement, Written Test Authorization & Independent CREST/OSCP/3PAO Tester Vetting",
+     "NIST SP 800-115 Sec 7 & CREST"),
+    ("PT-02", "Full-Scope External Perimeter, Internal Lateral-Movement & Authenticated API/Web Exploitation Testing",
+     "NIST SP 800-115 Sec 5-6 & PTES"),
+    ("PT-03", "Critical Findings Remediated & Independently Retested Within 30 Days and High Findings Within 90 Days",
+     "FedRAMP/CREST Remediation SLA"),
+    ("PT-04", "Purple-Team Debrief Mapping Adversary TTPs to SIEM/EDR Detection Rules",
+     "MITRE ATT&CK / CREST"),
+    ("PT-05", "No Open Critical or High Pentest/Red-Team Findings Past Remediation SLA Without Verified Retest",
+     "FedRAMP/CREST Remediation SLA"),
+    ("PT-06", "Quarterly Continuous Attack Surface Management & Breach-and-Attack Simulation Validation & Semi-Annual "
+     "Full-Scope NIST SP 800-115 Penetration Test or CREST Adversary Emulation",
+     "NIST SP 800-115 Periodic Review"),
+)
+
+GOVCON_NIST800115_CREST_PENTEST_REDTEAM_CLAUSE_REFS = [
+    "NIST SP 800-115 Sec 7 & CREST",
+    "NIST SP 800-115 Sec 5-6 & PTES",
+    "FedRAMP/CREST Remediation SLA",
+    "MITRE ATT&CK / CREST",
+    "NIST SP 800-115 Periodic Review",
+]
+
+
+def ensure_govcon_nist800115_crest_pentest_redteam_audits_table() -> None:
+    """Create k_govcon_nist800115_crest_pentest_redteam_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800115_CREST_PENTEST_REDTEAM_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pen3590_norm(v) -> str:
+    """Normalize spellings (FedRAMP-Annual-3PAO-Pentest, External Web API PTES Pentest, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pen3590_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pen3590_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _pen3590_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, engagement_program_name, assessment_tier, "
+        "contract_value_usd, signed_roe_and_independent_tester_accreditation_verified, "
+        "external_internal_and_api_attack_vectors_tested, critical_high_findings_remediated_and_retested_on_sla, "
+        "purple_team_soc_detection_mapping_and_mitre_ttpreport_done, overdue_critical_or_high_pentest_findings_count, "
+        "last_external_asm_and_bas_validation_date, last_full_pentest_or_redteam_engagement_date, notes, updated_at "
+        "FROM k_govcon_nist800115_crest_pentest_redteam_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800115_crest_pentest_redteam_audit(s, org_id, *, assessment_tier=None, status=None,
+                                                        as_of=None) -> dict:
+    """Audit GovCon and enterprise penetration testing and red-team engagement programs
+    across fedramp annual 3pao pentest, crest cbist redteam adversary emul, external web api ptes pentest,
+    internal ad cloud assume breach and continuous asm bas validation assessment tiers for NIST SP 800-115
+    and CREST / PTES enterprise penetration testing, red-team and attack-surface validation readiness
+    (public framework IDs and clause references only):
+    PT-01 signed rules of engagement, written test authorization and independent CREST/OSCP/3PAO tester vetting;
+    PT-02 full-scope external perimeter, internal lateral-movement and authenticated API/web exploitation testing;
+    PT-03 critical findings remediated and independently retested within 30 days and high findings within 90 days;
+    PT-04 purple-team debrief mapping adversary TTPs to SIEM/EDR detection rules;
+    PT-05 no open critical or high pentest/red-team findings past remediation SLA without verified retest;
+    PT-06 quarterly continuous attack surface management and breach-and-attack simulation validation and semi-annual
+    full-scope NIST SP 800-115 penetration test or CREST adversary emulation.
+
+    Non-compliant: signed rules of engagement and independent tester accreditation missing, external, internal and
+    API attack vectors not tested, critical/high findings not remediated and retested on SLA, purple-team SOC
+    detection mapping and MITRE TTP report missing, or one or more overdue critical or high pentest findings.
+    At risk: last quarterly external ASM and BAS validation missing or more than 90 days old, last semi-annual
+    full pentest or red-team engagement missing or more than 180 days old, or an assessment tier outside
+    fedramp_annual_3pao_pentest/crest_cbist_redteam_adversary_emul/external_web_api_ptes_pentest/
+    internal_ad_cloud_assume_breach/continuous_asm_bas_validation.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _pen3590_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _pen3590_norm(assessment_tier)
+    if tier_filter not in GOVCON_NIST800115_CREST_PENTEST_REDTEAM_TIERS:
+        tier_filter = ""
+    status_filter = _pen3590_norm(status)
+    if status_filter not in GOVCON_NIST800115_CREST_PENTEST_REDTEAM_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _pen3590_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("engagement_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _pen3590_norm(r.get("assessment_tier"))
+        roe = _pen3590_flag(r.get("signed_roe_and_independent_tester_accreditation_verified"), 1)
+        vectors = _pen3590_flag(r.get("external_internal_and_api_attack_vectors_tested"), 1)
+        sla = _pen3590_flag(r.get("critical_high_findings_remediated_and_retested_on_sla"), 1)
+        purple = _pen3590_flag(r.get("purple_team_soc_detection_mapping_and_mitre_ttpreport_done"), 1)
+        overdue = max(0, _ci_int(r.get("overdue_critical_or_high_pentest_findings_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        asm_date = _lof_date(r.get("last_external_asm_and_bas_validation_date"))
+        asm_age = (today - asm_date).days if asm_date is not None else None
+        asm_stale = bool(asm_date is None
+                         or asm_age > GOVCON_NIST800115_CREST_PENTEST_REDTEAM_ASM_BAS_MAX_AGE_DAYS)
+        full_date = _lof_date(r.get("last_full_pentest_or_redteam_engagement_date"))
+        full_age = (today - full_date).days if full_date is not None else None
+        full_stale = bool(full_date is None
+                          or full_age > GOVCON_NIST800115_CREST_PENTEST_REDTEAM_FULL_ENGAGEMENT_MAX_AGE_DAYS)
+
+        flags = {
+            "signed_roe_and_independent_tester_accreditation_missing": bool(roe == 0),
+            "external_internal_and_api_attack_vectors_untested": bool(vectors == 0),
+            "critical_high_findings_remediation_and_retest_on_sla_missing": bool(sla == 0),
+            "purple_team_soc_detection_mapping_and_mitre_ttpreport_missing": bool(purple == 0),
+            "overdue_critical_or_high_pentest_findings_present": bool(overdue > 0),
+            "stale_external_asm_and_bas_validation": asm_stale,
+            "stale_full_pentest_or_redteam_engagement": full_stale,
+            "invalid_assessment_tier": bool(tier not in GOVCON_NIST800115_CREST_PENTEST_REDTEAM_TIERS),
+        }
+        nc_keys = (
+            "signed_roe_and_independent_tester_accreditation_missing",
+            "external_internal_and_api_attack_vectors_untested",
+            "critical_high_findings_remediation_and_retest_on_sla_missing",
+            "purple_team_soc_detection_mapping_and_mitre_ttpreport_missing",
+            "overdue_critical_or_high_pentest_findings_present",
+        )
+        ar_keys = ("stale_external_asm_and_bas_validation", "stale_full_pentest_or_redteam_engagement",
+                   "invalid_assessment_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PT-01": "fail" if flags["signed_roe_and_independent_tester_accreditation_missing"] else "pass",
+            "PT-02": "fail" if flags["external_internal_and_api_attack_vectors_untested"] else "pass",
+            "PT-03": "fail" if flags["critical_high_findings_remediation_and_retest_on_sla_missing"] else "pass",
+            "PT-04": "fail" if flags["purple_team_soc_detection_mapping_and_mitre_ttpreport_missing"] else "pass",
+            "PT-05": "fail" if flags["overdue_critical_or_high_pentest_findings_present"] else "pass",
+            "PT-06": ("at_risk" if (flags["stale_external_asm_and_bas_validation"]
+                                     or flags["stale_full_pentest_or_redteam_engagement"]
+                                     or flags["invalid_assessment_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "engagement_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["signed_roe_and_independent_tester_accreditation_missing"]:
+            add_finding("signed_roe_and_independent_tester_accreditation_missing", "high", "PT-01",
+                        f"{label}: signed rules of engagement, written test authorization and independent CREST/OSCP/3PAO tester vetting are not verified",
+                        "NIST SP 800-115 Sec 7 & CREST",
+                        "Sign the rules of engagement, record written test authorization and vet testers for independent CREST/OSCP/3PAO accreditation")
+        if flags["external_internal_and_api_attack_vectors_untested"]:
+            add_finding("external_internal_and_api_attack_vectors_untested", "high", "PT-02",
+                        f"{label}: full-scope external perimeter, internal lateral-movement and authenticated API/web exploitation testing are not complete",
+                        "NIST SP 800-115 Sec 5-6 & PTES",
+                        "Test the full-scope external perimeter, internal lateral-movement paths and authenticated API/web attack vectors")
+        if flags["critical_high_findings_remediation_and_retest_on_sla_missing"]:
+            add_finding("critical_high_findings_remediation_and_retest_on_sla_missing", "high", "PT-03",
+                        f"{label}: critical findings are not remediated and independently retested within 30 days and high findings within 90 days",
+                        "FedRAMP/CREST Remediation SLA",
+                        "Remediate and independently retest critical findings within 30 days and high findings within 90 days")
+        if flags["purple_team_soc_detection_mapping_and_mitre_ttpreport_missing"]:
+            add_finding("purple_team_soc_detection_mapping_and_mitre_ttpreport_missing", "high", "PT-04",
+                        f"{label}: purple-team debrief mapping adversary TTPs to SIEM/EDR detection rules is not done",
+                        "MITRE ATT&CK / CREST",
+                        "Hold a purple-team debrief and map adversary TTPs to SIEM/EDR detection rules in a MITRE ATT&CK TTP report")
+        if flags["overdue_critical_or_high_pentest_findings_present"]:
+            add_finding("overdue_critical_or_high_pentest_findings_present", "high", "PT-05",
+                        f"{label}: {overdue} open critical or high pentest/red-team finding(s) past remediation SLA without verified retest",
+                        "FedRAMP/CREST Remediation SLA",
+                        "Remediate and independently retest every open critical or high pentest/red-team finding past its remediation SLA")
+        if flags["stale_external_asm_and_bas_validation"]:
+            detail = "has no recorded date" if asm_age is None else f"was {asm_age} days ago"
+            add_finding("stale_external_asm_and_bas_validation", "medium", "PT-06",
+                        f"{label}: last quarterly continuous attack surface management and breach-and-attack simulation validation {detail} (limit 90 days)",
+                        "NIST SP 800-115 Periodic Review",
+                        "Run and record continuous attack surface management and breach-and-attack simulation validation at least every 90 days")
+        if flags["stale_full_pentest_or_redteam_engagement"]:
+            detail = "has no recorded date" if full_age is None else f"was {full_age} days ago"
+            add_finding("stale_full_pentest_or_redteam_engagement", "medium", "PT-06",
+                        f"{label}: last semi-annual full-scope NIST SP 800-115 penetration test or CREST adversary emulation {detail} (limit 180 days)",
+                        "NIST SP 800-115 Periodic Review",
+                        "Run and record a full-scope NIST SP 800-115 penetration test or CREST adversary emulation at least every 180 days")
+        if flags["invalid_assessment_tier"]:
+            add_finding("invalid_assessment_tier", "medium", "PT-06",
+                        f"{label}: assessment tier is missing or not a recognized penetration testing assessment tier",
+                        "NIST SP 800-115 Periodic Review",
+                        "Set the assessment tier to fedramp_annual_3pao_pentest, crest_cbist_redteam_adversary_emul, "
+                        "external_web_api_ptes_pentest, internal_ad_cloud_assume_breach or continuous_asm_bas_validation")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "engagement_program_name": name,
+            "assessment_tier": tier,
+            "contract_value_usd": value,
+            "signed_roe_and_independent_tester_accreditation_verified": roe,
+            "external_internal_and_api_attack_vectors_tested": vectors,
+            "critical_high_findings_remediated_and_retested_on_sla": sla,
+            "purple_team_soc_detection_mapping_and_mitre_ttpreport_done": purple,
+            "overdue_critical_or_high_pentest_findings_count": overdue,
+            "last_external_asm_and_bas_validation_date": r.get("last_external_asm_and_bas_validation_date"),
+            "external_asm_and_bas_validation_age_days": asm_age,
+            "last_full_pentest_or_redteam_engagement_date": r.get("last_full_pentest_or_redteam_engagement_date"),
+            "full_pentest_or_redteam_engagement_age_days": full_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["assessment_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800115_CREST_PENTEST_REDTEAM_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800115_CREST_PENTEST_REDTEAM_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"assessment_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800115_CREST_PENTEST_REDTEAM_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800115_crest_pentest_redteam_markdown(report: dict) -> str:
+    """Render the NIST SP 800-115 and CREST / PTES enterprise penetration testing, red-team and attack-surface validation audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-115 & CREST / PTES Enterprise Penetration Testing, Red-Team & Attack-Surface Validation Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Engagement program | Assessment tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('engagement_program_name')} | {x.get('assessment_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800115-crest-pentest-redteam-audit")
+def api_contracts_govcon_nist800115_crest_pentest_redteam_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800115_crest_pentest_redteam_audit(
+        None, org_id, assessment_tier=p.get("assessment_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800115_crest_pentest_redteam_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800115-crest-pentest-redteam-audit.md"'},
         )
     return JSONResponse(report)
