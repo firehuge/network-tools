@@ -1325,3 +1325,137 @@ def audit_postgresql_server_fleet_currency(
         "grade": grade,
         "findings": findings,
     }
+DOTNET_RELEASES_INDEX_URL = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
+_DOTNET_MAX_BYTES = 256 * 1024
+
+
+def fetch_dotnet_official_releases(*, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official Microsoft .NET release-metadata index (zero-key, SSRF-locked, 256 KiB)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(DOTNET_RELEASES_INDEX_URL)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            DOTNET_RELEASES_INDEX_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-DotNetAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _DOTNET_MAX_BYTES + 1]
+        if len(body) > _DOTNET_MAX_BYTES:
+            raise ValueError("Microsoft .NET releases-index response exceeded 256 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    by_channel = {}
+    for row in (data.get("releases-index") or []):
+        if not isinstance(row, dict):
+            continue
+        ch = str(row.get("channel-version") or "").strip()
+        if not ch:
+            continue
+        by_channel[ch] = {
+            "channel": ch,
+            "release_type": str(row.get("release-type") or "").lower(),
+            "support_phase": str(row.get("support-phase") or "").lower(),
+            "latest_release": str(row.get("latest-release") or ""),
+            "eol_date": str(row.get("eol-date") or ""),
+            "security": bool(row.get("security")),
+        }
+    active_channels = sorted(
+        (c for c, m in by_channel.items() if m["support_phase"] in ("active", "maintenance")),
+        key=lambda x: [int(p) if p.isdigit() else 0 for p in x.split(".")],
+        reverse=True,
+    )
+    return {
+        "source_url": DOTNET_RELEASES_INDEX_URL,
+        "by_channel": by_channel,
+        "active_channels": active_channels,
+    }
+
+
+def _ver_tuple(v: str) -> tuple[int, ...]:
+    import re as _re
+    nums = _re.findall(r"\d+", str(v or ""))
+    return tuple(int(n) for n in nums[:3]) if nums else (0,)
+
+
+def audit_server_dotnet_runtime_currency(
+    dotnet_hosts: list[dict],
+    *,
+    require_lts: bool = False,
+    http_get=None,
+) -> dict:
+    """Audit Windows & Linux server .NET runtimes against live Microsoft release-metadata support & patch currency."""
+    dn = fetch_dotnet_official_releases(http_get=http_get)
+    by_channel = dn["by_channel"]
+    findings = []
+
+    for row in dotnet_hosts or []:
+        host = str(row.get("host") or "")
+        raw_ver = str(row.get("dotnet_version") or "").strip()
+        parts = raw_ver.split(".")
+        ch = f"{parts[0]}.{parts[1]}" if len(parts) >= 2 else raw_ver
+        info = by_channel.get(ch)
+        if not info:
+            findings.append({
+                "severity": "high",
+                "type": "unknown_dotnet_channel",
+                "host": host,
+                "dotnet_version": raw_ver,
+            })
+            continue
+        phase = info["support_phase"]
+        if phase == "eol":
+            findings.append({
+                "severity": "critical",
+                "type": "eol_dotnet_runtime",
+                "host": host,
+                "channel": ch,
+                "dotnet_version": raw_ver,
+                "eol_date": info["eol_date"],
+            })
+            continue
+        if phase in ("preview", "go-live"):
+            findings.append({
+                "severity": "high",
+                "type": "prerelease_dotnet_in_server_fleet",
+                "host": host,
+                "channel": ch,
+                "support_phase": phase,
+            })
+            continue
+        if require_lts and info["release_type"] != "lts":
+            findings.append({
+                "severity": "medium",
+                "type": "non_lts_sts_dotnet_channel",
+                "host": host,
+                "channel": ch,
+                "release_type": info["release_type"],
+            })
+        if info["latest_release"] and _ver_tuple(raw_ver) < _ver_tuple(info["latest_release"]):
+            findings.append({
+                "severity": "high",
+                "type": "outdated_dotnet_security_patch",
+                "host": host,
+                "channel": ch,
+                "installed_version": raw_ver,
+                "latest_release": info["latest_release"],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.dotnet_runtime_currency.v1",
+        "active_channels": dn["active_channels"],
+        "hosts_audited": len(dotnet_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

@@ -712,6 +712,7 @@ def migrate():
         ensure_govcon_iso20000_itsm_itil4_sla_audits_table()
         ensure_govcon_owasp_asvs_api_sec_audits_table()
         ensure_govcon_iec62443_ics_ot_component_audits_table()
+        ensure_govcon_uk_fca_pra_ops_resilience_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -75415,5 +75416,410 @@ def api_contracts_govcon_iec62443_ics_ot_component_audit(request: Request):
             render_govcon_iec62443_ics_ot_component_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iec62443-ics-ot-component-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v33.90 GovCon / Enterprise UK FCA PS21/3 and PRA SS1/21 operational resilience and important business services auditor ----------------
+GOVCON_UK_FCA_PRA_OPS_TABLE = "k_govcon_uk_fca_pra_ops_resilience_audits"
+
+
+GOVCON_UK_FCA_PRA_OPS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_uk_fca_pra_ops_resilience_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    firm_service_name TEXT,
+    firm_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    important_business_services_identified INTEGER DEFAULT 1,
+    impact_tolerances_set_and_board_approved INTEGER DEFAULT 1,
+    end_to_end_resource_mapping_complete INTEGER DEFAULT 1,
+    third_party_ctp_exit_and_comms_plan_active INTEGER DEFAULT 1,
+    unremediated_impact_tolerance_breaches INTEGER NOT NULL DEFAULT 0,
+    last_board_self_assessment_date TEXT,
+    last_severe_plausible_scenario_test_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_uk_fca_pra_ops_resilience_audits_org_key
+    ON k_govcon_uk_fca_pra_ops_resilience_audits (org_id, record_code);
+"""
+
+
+GOVCON_UK_FCA_PRA_OPS_TIERS = (
+    "ring_fenced_bank", "pra_designated_insurer", "enhanced_smcr_firm",
+    "uk_payment_institution", "critical_third_party_ctp",
+)
+
+
+GOVCON_UK_FCA_PRA_OPS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_UK_FCA_PRA_OPS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_UK_FCA_PRA_OPS_SELF_ASSESSMENT_MAX_AGE_DAYS = 365
+
+
+GOVCON_UK_FCA_PRA_OPS_SCENARIO_TEST_MAX_AGE_DAYS = 180
+
+
+GOVCON_UK_FCA_PRA_OPS_CONTROLS = (
+    ("OR-01", "Important Business Services Catalog Identified & Board Approved",
+     "FCA SYSC 15A.2.1R & PRA SS1/21 Ch. 2"),
+    ("OR-02", "Quantifiable Impact Tolerances Set & Board Approved",
+     "FCA SYSC 15A.2.5R & PRA SS1/21 Ch. 3"),
+    ("OR-03", "End-to-End People, Process, Technology, Facility & Third-Party Resource Mapping",
+     "FCA SYSC 15A.4.1R & PRA SS1/21 Ch. 4"),
+    ("OR-04", "Critical Third-Party Exit Strategy & Internal/External Disruption Communications Plan",
+     "PRA SS2/21 & FCA SYSC 15A.8"),
+    ("OR-05", "Zero Unremediated Impact Tolerance Breaches in Severe-but-Plausible Scenarios",
+     "FCA SYSC 15A.5 & PRA SS1/21 Ch. 5"),
+    ("OR-06", "Annual Board Self-Assessment & Semi-Annual Severe-but-Plausible Scenario Test Cadence",
+     "FCA SYSC 15A.6.1R & SYSC 15A.5.3R"),
+)
+
+
+GOVCON_UK_FCA_PRA_OPS_CLAUSE_REFS = [
+    "FCA SYSC 15A.2.1R & PRA SS1/21 Ch. 2",
+    "FCA SYSC 15A.2.5R & PRA SS1/21 Ch. 3",
+    "FCA SYSC 15A.4.1R & PRA SS1/21 Ch. 4",
+    "PRA SS2/21 & FCA SYSC 15A.8",
+    "FCA SYSC 15A.5 & PRA SS1/21 Ch. 5",
+    "FCA SYSC 15A.6.1R",
+    "FCA SYSC 15A.5.3R",
+    "FCA SYSC 15A.6.1R & SYSC 15A.5.3R",
+]
+
+
+def ensure_govcon_uk_fca_pra_ops_resilience_audits_table() -> None:
+    """Create k_govcon_uk_fca_pra_ops_resilience_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_UK_FCA_PRA_OPS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ops3390_norm(v) -> str:
+    """Normalize spellings (Ring-Fenced-Bank, UK Payment Institution, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ops3390_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ops3390_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _ops3390_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, firm_service_name, firm_tier, "
+        "contract_value_usd, important_business_services_identified, "
+        "impact_tolerances_set_and_board_approved, end_to_end_resource_mapping_complete, "
+        "third_party_ctp_exit_and_comms_plan_active, unremediated_impact_tolerance_breaches, "
+        "last_board_self_assessment_date, last_severe_plausible_scenario_test_date, notes, updated_at "
+        "FROM k_govcon_uk_fca_pra_ops_resilience_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_uk_fca_pra_ops_resilience_audit(s, org_id, *, firm_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise UK financial-services firms across ring-fenced
+    bank, PRA designated insurer, enhanced SMCR firm, UK payment institution and
+    critical third party (CTP) firm tiers for UK FCA PS21/3 (SYSC 15A) and PRA
+    SS1/21 operational resilience and important business services requirements
+    (public framework IDs and clause references only):
+    OR-01 important business services catalog identified and board approved;
+    OR-02 quantifiable impact tolerances set and board approved;
+    OR-03 end-to-end people, process, technology, facility and third-party resource mapping;
+    OR-04 critical third-party exit strategy and internal/external disruption communications plan;
+    OR-05 zero unremediated impact tolerance breaches in severe-but-plausible scenarios;
+    OR-06 annual board self-assessment and semi-annual severe-but-plausible scenario test cadence.
+
+    Non-compliant: important business services catalog or board approval missing,
+    impact tolerances missing, end-to-end resource mapping incomplete, critical
+    third-party exit strategy or disruption communications plan missing, or one
+    or more important business services exceeded an impact tolerance without
+    closed remediation.
+    At risk: last board self-assessment missing or more than 365 days old, last
+    severe-but-plausible scenario test missing or more than 180 days old, or a
+    firm tier outside ring_fenced_bank/pra_designated_insurer/enhanced_smcr_firm/
+    uk_payment_institution/critical_third_party_ctp.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _ops3390_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ops3390_norm(firm_tier)
+    if tier_filter not in GOVCON_UK_FCA_PRA_OPS_TIERS:
+        tier_filter = ""
+    status_filter = _ops3390_norm(status)
+    if status_filter not in GOVCON_UK_FCA_PRA_OPS_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _ops3390_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("firm_service_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ops3390_norm(r.get("firm_tier"))
+        ibs = _ops3390_flag(r.get("important_business_services_identified"), 1)
+        tolerances = _ops3390_flag(r.get("impact_tolerances_set_and_board_approved"), 1)
+        mapping = _ops3390_flag(r.get("end_to_end_resource_mapping_complete"), 1)
+        exit_plan = _ops3390_flag(r.get("third_party_ctp_exit_and_comms_plan_active"), 1)
+        breaches = max(0, _ci_int(r.get("unremediated_impact_tolerance_breaches"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        self_date = _lof_date(r.get("last_board_self_assessment_date"))
+        self_age = (today - self_date).days if self_date is not None else None
+        self_stale = bool(self_date is None
+                          or self_age > GOVCON_UK_FCA_PRA_OPS_SELF_ASSESSMENT_MAX_AGE_DAYS)
+        scen_date = _lof_date(r.get("last_severe_plausible_scenario_test_date"))
+        scen_age = (today - scen_date).days if scen_date is not None else None
+        scen_stale = bool(scen_date is None
+                          or scen_age > GOVCON_UK_FCA_PRA_OPS_SCENARIO_TEST_MAX_AGE_DAYS)
+
+        flags = {
+            "important_business_services_not_identified": bool(ibs == 0),
+            "impact_tolerances_not_set_or_board_approved": bool(tolerances == 0),
+            "end_to_end_resource_mapping_incomplete": bool(mapping == 0),
+            "third_party_ctp_exit_and_comms_plan_missing": bool(exit_plan == 0),
+            "unremediated_impact_tolerance_breaches_present": bool(breaches > 0),
+            "stale_board_self_assessment": self_stale,
+            "stale_severe_plausible_scenario_test": scen_stale,
+            "invalid_firm_tier": bool(tier not in GOVCON_UK_FCA_PRA_OPS_TIERS),
+        }
+        nc_keys = (
+            "important_business_services_not_identified", "impact_tolerances_not_set_or_board_approved",
+            "end_to_end_resource_mapping_incomplete", "third_party_ctp_exit_and_comms_plan_missing",
+            "unremediated_impact_tolerance_breaches_present",
+        )
+        ar_keys = ("stale_board_self_assessment", "stale_severe_plausible_scenario_test", "invalid_firm_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "OR-01": "fail" if flags["important_business_services_not_identified"] else "pass",
+            "OR-02": "fail" if flags["impact_tolerances_not_set_or_board_approved"] else "pass",
+            "OR-03": "fail" if flags["end_to_end_resource_mapping_incomplete"] else "pass",
+            "OR-04": "fail" if flags["third_party_ctp_exit_and_comms_plan_missing"] else "pass",
+            "OR-05": "fail" if flags["unremediated_impact_tolerance_breaches_present"] else "pass",
+            "OR-06": ("at_risk" if (flags["stale_board_self_assessment"]
+                                     or flags["stale_severe_plausible_scenario_test"]
+                                     or flags["invalid_firm_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "firm_service_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["important_business_services_not_identified"]:
+            add_finding("important_business_services_not_identified", "high", "OR-01",
+                        f"{label}: important business services catalog is not identified or not board approved",
+                        "FCA SYSC 15A.2.1R & PRA SS1/21 Ch. 2",
+                        "Identify the important business services catalog and obtain board approval")
+        if flags["impact_tolerances_not_set_or_board_approved"]:
+            add_finding("impact_tolerances_not_set_or_board_approved", "high", "OR-02",
+                        f"{label}: quantifiable maximum tolerable disruption impact tolerances are not set or not board approved",
+                        "FCA SYSC 15A.2.5R & PRA SS1/21 Ch. 3",
+                        "Set quantifiable impact tolerances for each important business service and obtain board approval")
+        if flags["end_to_end_resource_mapping_incomplete"]:
+            add_finding("end_to_end_resource_mapping_incomplete", "high", "OR-03",
+                        f"{label}: end-to-end people, process, technology, facility and third-party resource mapping is incomplete",
+                        "FCA SYSC 15A.4.1R & PRA SS1/21 Ch. 4",
+                        "Complete end-to-end mapping of people, process, technology, facility and third-party resources")
+        if flags["third_party_ctp_exit_and_comms_plan_missing"]:
+            add_finding("third_party_ctp_exit_and_comms_plan_missing", "high", "OR-04",
+                        f"{label}: critical third-party exit strategy or internal/external disruption communications plan is missing",
+                        "PRA SS2/21 & FCA SYSC 15A.8",
+                        "Put a critical third-party exit strategy and an internal/external disruption communications plan in place")
+        if flags["unremediated_impact_tolerance_breaches_present"]:
+            add_finding("unremediated_impact_tolerance_breaches_present", "high", "OR-05",
+                        f"{label}: {breaches} important business service impact tolerance breach(es) without closed remediation",
+                        "FCA SYSC 15A.5 & PRA SS1/21 Ch. 5",
+                        "Close remediation for every important business service that exceeded its impact tolerance")
+        if flags["stale_board_self_assessment"]:
+            detail = "has no recorded date" if self_age is None else f"was {self_age} days ago"
+            add_finding("stale_board_self_assessment", "medium", "OR-06",
+                        f"{label}: last board-approved operational resilience self-assessment {detail} (limit 365 days)",
+                        "FCA SYSC 15A.6.1R",
+                        "Complete and record a board-approved operational resilience self-assessment at least every 365 days")
+        if flags["stale_severe_plausible_scenario_test"]:
+            detail = "has no recorded date" if scen_age is None else f"was {scen_age} days ago"
+            add_finding("stale_severe_plausible_scenario_test", "medium", "OR-06",
+                        f"{label}: last severe-but-plausible disruption scenario test {detail} (limit 180 days)",
+                        "FCA SYSC 15A.5.3R",
+                        "Run and record a severe-but-plausible disruption scenario test at least every 180 days")
+        if flags["invalid_firm_tier"]:
+            add_finding("invalid_firm_tier", "medium", "OR-06",
+                        f"{label}: firm tier is missing or not a recognized UK FCA / PRA operational resilience firm tier",
+                        "FCA SYSC 15A.6.1R & SYSC 15A.5.3R",
+                        "Set the firm tier to ring_fenced_bank, pra_designated_insurer, "
+                        "enhanced_smcr_firm, uk_payment_institution or critical_third_party_ctp")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "firm_service_name": name,
+            "firm_tier": tier,
+            "contract_value_usd": value,
+            "important_business_services_identified": ibs,
+            "impact_tolerances_set_and_board_approved": tolerances,
+            "end_to_end_resource_mapping_complete": mapping,
+            "third_party_ctp_exit_and_comms_plan_active": exit_plan,
+            "unremediated_impact_tolerance_breaches": breaches,
+            "last_board_self_assessment_date": r.get("last_board_self_assessment_date"),
+            "board_self_assessment_age_days": self_age,
+            "last_severe_plausible_scenario_test_date": r.get("last_severe_plausible_scenario_test_date"),
+            "severe_plausible_scenario_test_age_days": scen_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["firm_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_UK_FCA_PRA_OPS_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_UK_FCA_PRA_OPS_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"firm_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_UK_FCA_PRA_OPS_CLAUSE_REFS),
+    }
+
+
+def render_govcon_uk_fca_pra_ops_resilience_markdown(report: dict) -> str:
+    """Render the UK FCA PS21/3 and PRA SS1/21 operational resilience and important business services audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# UK FCA PS21/3 & PRA SS1/21 Operational Resilience & Important Business Services Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Firm service | Firm tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('firm_service_name')} | {x.get('firm_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-uk-fca-pra-ops-resilience-audit")
+def api_contracts_govcon_uk_fca_pra_ops_resilience_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_uk_fca_pra_ops_resilience_audit(
+        None, org_id, firm_tier=p.get("firm_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_uk_fca_pra_ops_resilience_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-uk-fca-pra-ops-resilience-audit.md"'},
         )
     return JSONResponse(report)

@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 31.5.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon operational resilience and Executive Certification Pack v48:**
+  - Added the UK FCA PS21/3 and PRA SS1/21 Operational Resilience and Important Business Services auditor, and registered its table in the combined landmark GovCon rollup.
+  - Added Executive Certification Pack v48 rolling up OWASP ASVS v5.0 / OWASP API Security Top 10 application and API assurance, IEC 62443-4-2 / ISA/IEC 62443-2-1 industrial ICS component security, and UK FCA PS21/3 / PRA SS1/21 operational resilience records alongside refreshed buyer and backlog docs.
+- **Server .NET runtime lifecycle auditing:**
+  - Added live, keyless official Microsoft .NET release-metadata auditing for Windows and Linux server fleets, flagging end-of-life channels, outdated security patches, non-LTS STS channels, and prerelease runtimes.
+- **Firewall auditors:**
+  - Added FWV195A-FWV195D: live RIPE Stat IANA registry-info and bogon/special-use, GeoServer / QGIS Server / Martin / TileServer GL geospatial GIS, Aleph / DocAssemble / OpenSemanticSearch e-discovery legal-hold, and Senaite LIMS / eLabFTW / REDCap / OpenSpecimen clinical and lab research firewall auditors.
+- **Signed Public Beta Landmark:**
+  - Published Ed25519-signed release archives, SHA-256 checksums, and CycloneDX SBOM artifacts.
+
 ## 31.4.0-beta.1 (2026-12-27)
 
 ### Highlights
