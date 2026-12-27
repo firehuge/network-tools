@@ -76,7 +76,7 @@ for u in ("http://controller.example.com", "https://169.254.169.254", "https://u
     except ValueError: pass
 assert cd.normalize_base("controller.example.com/") == "https://controller.example.com" and cd.normalize_base("https://192.0.2.5:8443") == "https://192.0.2.5:8443"
 ok("URL policy: https only, no credentials in the URL, no path, link-local / metadata and unspecified addresses refused")
-assert sd.parse_expiry(ms(10))[:4] == str(dt.date.today().year) and sd.parse_expiry("2030-01-02T03:04:05Z") == "2030-01-02 03:04:05"
+assert sd.parse_expiry(ms(10))[:4] == str((dt.date.today() + dt.timedelta(days=10)).year) and sd.parse_expiry("2030-01-02T03:04:05Z") == "2030-01-02 03:04:05"
 assert sd.parse_expiry("Jan 05 10:00:00 2031 GMT") == "2031-01-05 10:00:00" and sd.parse_expiry("") is None and sd.parse_expiry("garbage") is None
 ok("SD-WAN expiry parsing: epoch milliseconds, ISO and vManage text dates")
 da = cd.dnac_assets(DNAC_DEVICES, [], IFACES, COMP)

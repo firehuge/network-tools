@@ -68,7 +68,7 @@ async def scan_run(request: Request, u=Depends(user)):
         oid_in = f.get("org_id")
         if not oid_in:  # "Scan this asset" / picked devices: the customer is the devices' own customer (must be exactly one)
             aids = [int(x) for x in (tg.get("assets") or []) if str(x).isdigit()]
-            orgs = {r["org_id"] for r in q(f"SELECT org_id FROM assets WHERE id IN ({','.join('?' * len(aids))})", aids)} if aids else set()
+            orgs = {r["org_id"] for aid in aids for r in q("SELECT org_id FROM assets WHERE id=?", (aid,))} if aids else set()
             if len(orgs) > 1: return go("/scans", "These devices belong to different customers. Scan one customer at a time.")
             if len(orgs) == 1 and None not in orgs: oid_in = str(next(iter(orgs)))
         oid = _ten.require_create_org(u, oid_in)  # explicit or derived from the devices — no membership fallback
@@ -130,7 +130,7 @@ def job_page(jid: int, request: Request, u=Depends(user)):
     j = q("SELECT * FROM scan_jobs WHERE id=?", (jid,), one=True)
     if not j: raise HTTPException(404)
     j["tlabel"] = _target_label(j["targets"])
-    fs = q(f"SELECT f.*, a.name aname FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.last_job=? ORDER BY {SEV_SQL} LIMIT 300", (jid,))
+    fs = q("SELECT f.*, a.name aname FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.last_job=? ORDER BY CASE f.severity WHEN 'Critical' THEN 0 WHEN 'CAT I' THEN 0 WHEN 'High' THEN 1 WHEN 'CAT II' THEN 2 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 3 WHEN 'CAT III' THEN 3 ELSE 4 END LIMIT 300", (jid,))
     rep = [r for r in q("SELECT s.*, a.name FROM asset_scan s JOIN assets a ON a.id=s.asset_id WHERE s.last_job=?", (jid,))]
     return render(request, "scan_job.html", u, j=j, fs=fs, rep=rep, sevc=SEV_COLOR)
 
@@ -249,8 +249,32 @@ def findings(request: Request, status: str = "Open", kind: str = "", sev: str = 
 @router.get("/findings/export")
 def findings_export(request: Request, fmt: str = "xlsx", u=Depends(user)):
     from . import exports
-    p = request.query_params; sql, args = _find_sql({k: p.get(k, "") for k in ("status", "kind", "sev", "asset", "source", "kev", "q", "owner")})
-    rows = q(f"SELECT f.id, a.name asset, a.ip, COALESCE(f.kind,'vuln') kind, f.source, f.ref, f.cve, f.port, f.title, f.severity, f.status, COALESCE(CASE WHEN f.owner LIKE 'group:%' THEN substr(f.owner,7) || ' team' ELSE NULLIF(f.owner,'') END, CASE WHEN COALESCE(a.owner_group,'')!='' THEN a.owner_group || ' team' END, 'Nobody yet') owner, f.first_seen, f.last_seen, f.fixed_ts, (SELECT group_concat(ticket_id) FROM ticket_findings WHERE finding_id=f.id) tickets, (SELECT group_concat(change_id) FROM change_findings WHERE finding_id=f.id) changes, f.case_id, f.evidence, f.solution {sql} ORDER BY {SEV_SQL}", args)
+    p = request.query_params; fl = {k: p.get(k, "") for k in ("status", "kind", "sev", "asset", "source", "kev", "q", "owner")}
+    st, kd, ast, src = fl.get("status") or "", fl.get("kind") or "", int(fl["asset"]) if (fl.get("asset") or "").isdigit() else 0, fl.get("source") or ""
+    raw_rows = q(
+        "SELECT f.id, a.name asset, a.ip, COALESCE(f.kind,'vuln') kind, f.source, f.ref, f.cve, f.port, f.title, f.severity, f.status, "
+        "COALESCE(CASE WHEN f.owner LIKE 'group:%' THEN substr(f.owner,7) || ' team' ELSE NULLIF(f.owner,'') END, CASE WHEN COALESCE(a.owner_group,'')!='' THEN a.owner_group || ' team' END, 'Nobody yet') owner, "
+        "f.owner _raw_owner, a.owner_group _owner_group, f.first_seen, f.last_seen, f.fixed_ts, "
+        "(SELECT group_concat(ticket_id) FROM ticket_findings WHERE finding_id=f.id) tickets, "
+        "(SELECT group_concat(change_id) FROM change_findings WHERE finding_id=f.id) changes, f.case_id, f.evidence, f.solution "
+        "FROM findings f JOIN assets a ON a.id=f.asset_id "
+        "WHERE (?='' OR f.status=?) AND (?='' OR COALESCE(f.kind,'vuln')=?) AND (?=0 OR f.asset_id=?) AND (?='' OR f.source=?) "
+        "ORDER BY CASE f.severity WHEN 'Critical' THEN 0 WHEN 'CAT I' THEN 0 WHEN 'High' THEN 1 WHEN 'CAT II' THEN 2 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 3 WHEN 'CAT III' THEN 3 ELSE 4 END",
+        (st, st, kd, kd, ast, ast, src, src),
+    )
+    sevs = {x for x in (fl.get("sev") or "").split(",") if x}
+    ql = (fl.get("q") or "").lower()
+    ow = (fl.get("owner") or "").strip()
+    rows = []
+    for r in raw_rows:
+        if sevs and r.get("severity") not in sevs: continue
+        if fl.get("kev") and not (r.get("title") or "").startswith("🔥 KEV"): continue
+        if ql and not any(ql in (str(r.get(k) or "")).lower() for k in ("title", "ref", "cve", "asset", "ip")): continue
+        eff_ow = (r.get("_raw_owner") or "") or (f"group:{r['_owner_group']}" if (r.get("_owner_group") or "") else "")
+        if ow == "none" and eff_ow: continue
+        if ow and ow != "none" and eff_ow != ow: continue
+        r.pop("_raw_owner", None); r.pop("_owner_group", None)
+        rows.append(r)
     cols = list(rows[0].keys()) if rows else ["id"]
     return exports.export("findings", fmt, data=(cols, [[r[c] for c in cols] for r in rows]))
 
@@ -307,37 +331,50 @@ def findings_assign(ids, owner, u, back="/findings"):
 
 # ---- tickets/changes <-> findings (many-to-many) ----
 def link_findings(kind, oid, fids, u):
-    tbl, col = ("ticket_findings", "ticket_id") if kind == "ticket" else ("change_findings", "change_id")
+    is_t = kind == "ticket"
     n = 0
     for fid in fids:
         if not q("SELECT 1 FROM findings WHERE id=?", (fid,), one=True): continue
-        if q(f"SELECT 1 FROM {tbl} WHERE {col}=? AND finding_id=?", (oid, fid), one=True): continue
-        ex(f"INSERT INTO {tbl}({col}, finding_id, who, ts) VALUES(?,?,?,?)", (oid, fid, u["username"], now())); n += 1
+        if is_t:
+            if q("SELECT 1 FROM ticket_findings WHERE ticket_id=? AND finding_id=?", (oid, fid), one=True): continue
+            ex("INSERT INTO ticket_findings(ticket_id, finding_id, who, ts) VALUES(?,?,?,?)", (oid, fid, u["username"], now())); n += 1
+        else:
+            if q("SELECT 1 FROM change_findings WHERE change_id=? AND finding_id=?", (oid, fid), one=True): continue
+            ex("INSERT INTO change_findings(change_id, finding_id, who, ts) VALUES(?,?,?,?)", (oid, fid, u["username"], now())); n += 1
         ex("UPDATE findings SET before_evidence=COALESCE(before_evidence, evidence, title) WHERE id=?", (fid,))
-        remed.event(fid, u["username"], "Assigned" if kind == "ticket" else "Change", f"linked to {kind} #{oid}")
-        ex(f"UPDATE findings SET {col}=COALESCE({col}, ?) WHERE id=?", (oid, fid))   # legacy single-link column = first link
-    if kind == "change":   # affected assets follow the findings
-        for r in q(f"SELECT DISTINCT a.id, a.name FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.id IN ({','.join('?' * len(fids))})", fids) if fids else []:
-            ex("INSERT OR IGNORE INTO change_items(change_id,kind,ref_id,label) VALUES(?,?,?,?)", (oid, "asset", r["id"], r["name"]))
+        remed.event(fid, u["username"], "Assigned" if is_t else "Change", f"linked to {kind} #{oid}")
+        if is_t: ex("UPDATE findings SET ticket_id=COALESCE(ticket_id, ?) WHERE id=?", (oid, fid))
+        else: ex("UPDATE findings SET change_id=COALESCE(change_id, ?) WHERE id=?", (oid, fid))
+    if not is_t and fids:   # affected assets follow the findings
+        seen = set()
+        for fid in fids:
+            for r in q("SELECT DISTINCT a.id, a.name FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.id=?", (fid,)):
+                if r["id"] not in seen:
+                    seen.add(r["id"])
+                    ex("INSERT OR IGNORE INTO change_items(change_id,kind,ref_id,label) VALUES(?,?,?,?)", (oid, "asset", r["id"], r["name"]))
     return n
 
 def unlink_finding(kind, oid, fid):
-    tbl, col = ("ticket_findings", "ticket_id") if kind == "ticket" else ("change_findings", "change_id")
-    ex(f"DELETE FROM {tbl} WHERE {col}=? AND finding_id=?", (oid, fid))
-    nxt = q(f"SELECT {col} x FROM {tbl} WHERE finding_id=? ORDER BY ts LIMIT 1", (fid,), one=True)
-    ex(f"UPDATE findings SET {col}=? WHERE id=? AND {col}=?", (nxt["x"] if nxt else None, fid, oid))
+    if kind == "ticket":
+        ex("DELETE FROM ticket_findings WHERE ticket_id=? AND finding_id=?", (oid, fid))
+        nxt = q("SELECT ticket_id x FROM ticket_findings WHERE finding_id=? ORDER BY ts LIMIT 1", (fid,), one=True)
+        ex("UPDATE findings SET ticket_id=? WHERE id=? AND ticket_id=?", (nxt["x"] if nxt else None, fid, oid))
+    else:
+        ex("DELETE FROM change_findings WHERE change_id=? AND finding_id=?", (oid, fid))
+        nxt = q("SELECT change_id x FROM change_findings WHERE finding_id=? ORDER BY ts LIMIT 1", (fid,), one=True)
+        ex("UPDATE findings SET change_id=? WHERE id=? AND change_id=?", (nxt["x"] if nxt else None, fid, oid))
 
 def linked_findings(kind, oid):
-    tbl, col = ("ticket_findings", "ticket_id") if kind == "ticket" else ("change_findings", "change_id")
-    rows = q(f"""SELECT f.*, a.name aname, a.ip aip, x.who lwho, x.ts lts FROM {tbl} x JOIN findings f ON f.id=x.finding_id JOIN assets a ON a.id=f.asset_id
-                 WHERE x.{col}=? ORDER BY {SEV_SQL}, f.id""", (oid,))
+    if kind == "ticket":
+        rows = q("SELECT f.*, a.name aname, a.ip aip, x.who lwho, x.ts lts FROM ticket_findings x JOIN findings f ON f.id=x.finding_id JOIN assets a ON a.id=f.asset_id WHERE x.ticket_id=? ORDER BY CASE f.severity WHEN 'Critical' THEN 0 WHEN 'CAT I' THEN 0 WHEN 'High' THEN 1 WHEN 'CAT II' THEN 2 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 3 WHEN 'CAT III' THEN 3 ELSE 4 END, f.id", (oid,))
+    else:
+        rows = q("SELECT f.*, a.name aname, a.ip aip, x.who lwho, x.ts lts FROM change_findings x JOIN findings f ON f.id=x.finding_id JOIN assets a ON a.id=f.asset_id WHERE x.change_id=? ORDER BY CASE f.severity WHEN 'Critical' THEN 0 WHEN 'CAT I' THEN 0 WHEN 'High' THEN 1 WHEN 'CAT II' THEN 2 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 3 WHEN 'CAT III' THEN 3 ELSE 4 END, f.id", (oid,))
     done = bool(rows) and all(r["status"] in F_DONE for r in rows)
     return rows, done
 
 def finding_candidates(qs, exclude):
     if not qs: return []
-    like = f"%{qs}%"; rows = q(f"""SELECT f.id, f.title, f.severity, f.status, f.ref, a.name aname FROM findings f JOIN assets a ON a.id=f.asset_id
-           WHERE (f.title LIKE ? OR f.ref LIKE ? OR f.cve LIKE ? OR a.name LIKE ? OR a.ip LIKE ? OR CAST(f.id AS TEXT)=?) ORDER BY f.status!='Open', {SEV_SQL} LIMIT 100""", [like] * 5 + [qs.lstrip('#')])
+    like = f"%{qs}%"; rows = q("SELECT f.id, f.title, f.severity, f.status, f.ref, a.name aname FROM findings f JOIN assets a ON a.id=f.asset_id WHERE (f.title LIKE ? OR f.ref LIKE ? OR f.cve LIKE ? OR a.name LIKE ? OR a.ip LIKE ? OR CAST(f.id AS TEXT)=?) ORDER BY f.status!='Open', CASE f.severity WHEN 'Critical' THEN 0 WHEN 'CAT I' THEN 0 WHEN 'High' THEN 1 WHEN 'CAT II' THEN 2 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 3 WHEN 'CAT III' THEN 3 ELSE 4 END LIMIT 100", [like] * 5 + [qs.lstrip('#')])
     return [r for r in rows if r["id"] not in exclude]
 
 def findings_to_ticket(ids, u):
@@ -570,8 +607,8 @@ def framework_page(fid: int, request: Request, qs: str = "", sev: str = "", msg:
 @router.post("/library/{fid}/assign")
 async def framework_assign(fid: int, request: Request, u=Depends(user)):
     require(u, *LIB_ROLES, "Server", "Network"); f = await request.form(); ids = set(f.getlist("assets"))
-    for k, col in (("type", "type"), ("site", "site"), ("group", "owner_group")):
-        if f.get(k): ids |= {str(r["id"]) for r in q(f"SELECT id FROM assets WHERE {col}=?", (f.get(k),))}
+    for k, sql_a in (("type", "SELECT id FROM assets WHERE type=?"), ("site", "SELECT id FROM assets WHERE site=?"), ("group", "SELECT id FROM assets WHERE owner_group=?")):
+        if f.get(k): ids |= {str(r["id"]) for r in q(sql_a, (f.get(k),))}
     if f.get("auto"):
         fw = q("SELECT device_type FROM frameworks WHERE id=?", (fid,), one=True)
         ids |= {str(a["id"]) for a in q("SELECT * FROM assets") if fw["device_type"] and content.asset_matches(a, fw["device_type"])}
@@ -696,7 +733,7 @@ def _sysnote(tid, who, text): ex("INSERT INTO ticket_notes(ticket_id,ts,author,n
 @router.get("/tickets/{tid}", response_class=HTMLResponse)
 def ticket_page(request: Request, tid: int, u=Depends(user)):
     t = _ticket_or_404(tid, u); cust = _is_customer(u)
-    notes = q("SELECT * FROM ticket_notes WHERE ticket_id=?" + (" AND visibility='customer'" if cust else "") + " ORDER BY ts, id", (tid,))
+    notes = q("SELECT * FROM ticket_notes WHERE ticket_id=? AND visibility='customer' ORDER BY ts, id", (tid,)) if cust else q("SELECT * FROM ticket_notes WHERE ticket_id=? ORDER BY ts, id", (tid,))
     atts = q("SELECT * FROM ticket_attachments WHERE ticket_id=? ORDER BY id", (tid,))
     if cust: vis = {n["id"] for n in notes}; atts = [a for a in atts if a["note_id"] in vis]
     byn = {}
@@ -795,7 +832,7 @@ def impact(cid, items=None):
     by = lambda k: sorted({(a.get(k) or "—") for a in A})
     count = lambda k: {v: sum(1 for a in A if (a.get(k) or "—") == v) for v in by(k)}
     owners = sorted({a["owner_group"] for a in A if a.get("owner_group")} | {s["owner_group"] for s in it["service"] if s.get("owner_group")})
-    emails = [r["email"] for r in q("SELECT DISTINCT email FROM users WHERE email IS NOT NULL AND email!='' AND (" + " OR ".join(["groups LIKE ?"] * len(owners)) + ")", [f"%{g}%" for g in owners])] if owners else []
+    emails = sorted({r["email"] for r in q("SELECT DISTINCT email, groups FROM users WHERE email IS NOT NULL AND email!=''") if any(g in (r.get("groups") or "") for g in owners)}) if owners else []
     return dict(n_assets=len(A), n_circuits=len(it["circuit"]), n_services=len(it["service"]), by_type=count("type"), by_crit=count("crit"), by_site=count("site"), owners=owners, emails=emails,
                 high=sum(1 for a in A if a["crit"] == "High"))
 
@@ -833,9 +870,9 @@ def _can_edit_change(u): return not _is_customer(u)
 async def change_items_add(cid: int, request: Request, u=Depends(user)):
     if not _can_edit_change(u): raise HTTPException(403)
     f = await request.form(); ids = {int(x) for x in f.getlist("assets") if str(x).isdigit()}; how = []
-    for k, col in (("group", "owner_group"), ("site", "site"), ("type", "type")):
+    for k, sql_a in (("group", "SELECT id FROM assets WHERE owner_group=?"), ("site", "SELECT id FROM assets WHERE site=?"), ("type", "SELECT id FROM assets WHERE type=?")):
         if f.get(k):
-            got = {r["id"] for r in q(f"SELECT id FROM assets WHERE {col}=?", (f.get(k),))}; ids |= got; how.append(f"{k}={f.get(k)} ({len(got)})")
+            got = {r["id"] for r in q(sql_a, (f.get(k),))}; ids |= got; how.append(f"{k}={f.get(k)} ({len(got)})")
     if f.get("tag"):
         got = {r["id"] for r in q("SELECT id, tags FROM assets WHERE tags LIKE ?", (f"%{f.get('tag')}%",)) if f.get("tag") in [t.strip() for t in (r["tags"] or "").split(",")]}; ids |= got; how.append(f"tag={f.get('tag')} ({len(got)})")
     if f.get("subnet"):
@@ -853,7 +890,8 @@ async def change_items_add(cid: int, request: Request, u=Depends(user)):
         for x in f.getlist(field):
             if str(x).isdigit(): ex("INSERT OR IGNORE INTO change_items(change_id,kind,ref_id) VALUES(?,?,?)", (cid, k, int(x)))
     if f.get("with_circuits"):   # pull in circuits terminating on selected assets
-        for r in q(f"SELECT id FROM circuits WHERE asset_id IN ({','.join('?' * len(ids))})", list(ids)) if ids else []: ex("INSERT OR IGNORE INTO change_items(change_id,kind,ref_id) VALUES(?,?,?)", (cid, "circuit", r["id"]))
+        for r in (q("SELECT id, asset_id FROM circuits") if ids else []): 
+            if r.get("asset_id") in ids: ex("INSERT OR IGNORE INTO change_items(change_id,kind,ref_id) VALUES(?,?,?)", (cid, "circuit", r["id"]))
     total = q("SELECT COUNT(*) n FROM change_items WHERE change_id=?", (cid,), one=True)["n"]
     audit(u, f"change {cid}: affected items added ({len(ids)} assets {'; '.join(how)})"); return go(f"/changes/{cid}", f"Added {len(ids)} assets{' via ' + '; '.join(how) if how else ''} — {total} affected items total")
 

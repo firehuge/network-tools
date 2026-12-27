@@ -312,12 +312,37 @@ def _exec_row(pid): return q("SELECT * FROM fortigate_patch_exec WHERE plan_id=?
 
 
 def _save(pid, org_id, who, **kw):
-    kw["updated"] = now()
-    if _exec_row(pid):
-        ex(f"UPDATE fortigate_patch_exec SET {', '.join(k + '=?' for k in kw)} WHERE plan_id=?", tuple(list(kw.values()) + [pid]))
+    ts = now()
+    cur = _exec_row(pid)
+    if cur:
+        m = dict(cur)
+        m.update(kw)
+        m["updated"] = ts
+        ex(
+            "UPDATE fortigate_patch_exec SET org_id=?, direction=?, target_version=?, status=?, current_step=?, "
+            "vdom=?, tls_verify=?, source=?, ack_multihop=?, preflight_json=?, path_json=?, steps_json=?, "
+            "evidence_json=?, error=?, updated=?, who=? WHERE plan_id=?",
+            (
+                m.get("org_id"), m.get("direction"), m.get("target_version"), m.get("status", "none"),
+                m.get("current_step", ""), m.get("vdom", "root"), m.get("tls_verify", 1),
+                m.get("source", "fortiguard"), m.get("ack_multihop", 0), m.get("preflight_json", "{}"),
+                m.get("path_json", "{}"), m.get("steps_json", "[]"), m.get("evidence_json", "{}"),
+                m.get("error", ""), m["updated"], m.get("who"), pid,
+            ),
+        )
     else:
-        kw.update(plan_id=pid, org_id=org_id, created=now(), who=who)
-        ex(f"INSERT INTO fortigate_patch_exec({', '.join(kw)}) VALUES({','.join('?' * len(kw))})", tuple(kw.values()))
+        ex(
+            "INSERT INTO fortigate_patch_exec(plan_id, org_id, direction, target_version, status, current_step, "
+            "vdom, tls_verify, source, ack_multihop, preflight_json, path_json, steps_json, evidence_json, "
+            "error, created, updated, who) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                pid, org_id, kw.get("direction"), kw.get("target_version"), kw.get("status", "none"),
+                kw.get("current_step", ""), kw.get("vdom", "root"), kw.get("tls_verify", 1),
+                kw.get("source", "fortiguard"), kw.get("ack_multihop", 0), kw.get("preflight_json", "{}"),
+                kw.get("path_json", "{}"), kw.get("steps_json", "[]"), kw.get("evidence_json", "{}"),
+                kw.get("error", ""), ts, ts, who,
+            ),
+        )
 
 
 def _backup_evidence(dev):

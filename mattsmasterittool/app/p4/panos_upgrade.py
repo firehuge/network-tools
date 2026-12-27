@@ -348,12 +348,34 @@ def _exec_row(pid): return q("SELECT * FROM network_patch_exec WHERE plan_id=?",
 
 
 def _save(pid, org_id, who, **kw):
-    kw["updated"] = now()
-    if _exec_row(pid):
-        ex(f"UPDATE network_patch_exec SET {', '.join(k + '=?' for k in kw)} WHERE plan_id=?", tuple(list(kw.values()) + [pid]))
+    ts = now()
+    cur = _exec_row(pid)
+    if cur:
+        m = dict(cur)
+        m.update(kw)
+        m["updated"] = ts
+        ex(
+            "UPDATE network_patch_exec SET org_id=?, mode=?, route=?, direction=?, target_version=?, "
+            "status=?, current_step=?, preflight_json=?, hops_json=?, steps_json=?, error=?, updated=?, who=? WHERE plan_id=?",
+            (
+                m.get("org_id"), m.get("mode"), m.get("route"), m.get("direction"), m.get("target_version"),
+                m.get("status", "none"), m.get("current_step", ""), m.get("preflight_json", "{}"),
+                m.get("hops_json", "{}"), m.get("steps_json", "[]"), m.get("error", ""),
+                m["updated"], m.get("who"), pid,
+            ),
+        )
     else:
-        kw.update(plan_id=pid, org_id=org_id, created=now(), who=who)
-        ex(f"INSERT INTO network_patch_exec({', '.join(kw)}) VALUES({','.join('?' * len(kw))})", tuple(kw.values()))
+        ex(
+            "INSERT INTO network_patch_exec(plan_id, org_id, mode, route, direction, target_version, "
+            "status, current_step, preflight_json, hops_json, steps_json, error, created, updated, who) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                pid, org_id, kw.get("mode"), kw.get("route"), kw.get("direction"), kw.get("target_version"),
+                kw.get("status", "none"), kw.get("current_step", ""), kw.get("preflight_json", "{}"),
+                kw.get("hops_json", "{}"), kw.get("steps_json", "[]"), kw.get("error", ""),
+                ts, ts, who,
+            ),
+        )
 
 
 def _find_member(devs, asset):

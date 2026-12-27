@@ -444,8 +444,18 @@ def _asset(u, aid, write=False):
     return a
 
 
+_ROW_SQL = {
+    "network_patch_baselines": "SELECT * FROM network_patch_baselines WHERE id=?",
+    "network_patch_groups": "SELECT * FROM network_patch_groups WHERE id=?",
+    "network_patch_plans": "SELECT * FROM network_patch_plans WHERE id=?",
+}
+
+
 def _row(table, rid, u, write=False):
-    r = q(f"SELECT * FROM {table} WHERE id=?", (rid,), one=True)
+    sql = _ROW_SQL.get(table)
+    if not sql:
+        raise ValueError(f"Unsupported table: {table}")
+    r = q(sql, (rid,), one=True)
     ten.object_or_404(r)
     if write and not u.get("is_platform_admin"): ten.owned_write(u, r.get("org_id"))
     return r
@@ -579,10 +589,15 @@ async def baseline_save(request: Request, u=Depends(user)):
     vals = dict(vendor=vendor, model=_s(f.get("model"), 80), target_version=target, min_version=mn, advisory=_s(f.get("advisory"), 2000), updated_at=now(), who=u["username"])
     if bid:
         _row("network_patch_baselines", bid, u, write=True)
-        ex(f"UPDATE network_patch_baselines SET {', '.join(k + '=?' for k in vals)} WHERE id=?", tuple(list(vals.values()) + [bid]))
+        ex(
+            "UPDATE network_patch_baselines SET vendor=?, model=?, target_version=?, min_version=?, advisory=?, updated_at=?, who=? WHERE id=?",
+            (vals["vendor"], vals["model"], vals["target_version"], vals["min_version"], vals["advisory"], vals["updated_at"], vals["who"], bid),
+        )
     else:
-        bid = ex(f"INSERT INTO network_patch_baselines({', '.join(vals)}, org_id) VALUES({','.join('?' * (len(vals) + 1))})",
-                 tuple(list(vals.values()) + [ten.target_org(u, f.get("org_id") or "")]))
+        bid = ex(
+            "INSERT INTO network_patch_baselines(vendor, model, target_version, min_version, advisory, updated_at, who, org_id) VALUES(?,?,?,?,?,?,?,?)",
+            (vals["vendor"], vals["model"], vals["target_version"], vals["min_version"], vals["advisory"], vals["updated_at"], vals["who"], ten.target_org(u, f.get("org_id") or "")),
+        )
     audit(u, f"network patching: baseline #{bid} {VENDORS[vendor][0]} {vals['model'] or 'all models'} -> {target} saved")
     return go("/netpatch?tab=baselines", f"Baseline saved: {VENDORS[vendor][0]} {target}")
 
@@ -603,10 +618,15 @@ async def group_save(request: Request, u=Depends(user)):
                 maint_window=_s(f.get("maint_window"), 120), updated=now(), who=u["username"])
     if gid:
         _row("network_patch_groups", gid, u, write=True)
-        ex(f"UPDATE network_patch_groups SET {', '.join(k + '=?' for k in vals)} WHERE id=?", tuple(list(vals.values()) + [gid]))
+        ex(
+            "UPDATE network_patch_groups SET name=?, description=?, ring=?, maint_window=?, updated=?, who=? WHERE id=?",
+            (vals["name"], vals["description"], vals["ring"], vals["maint_window"], vals["updated"], vals["who"], gid),
+        )
     else:
-        gid = ex(f"INSERT INTO network_patch_groups({', '.join(vals)}, org_id, created) VALUES({','.join('?' * (len(vals) + 2))})",
-                 tuple(list(vals.values()) + [ten.target_org(u, f.get("org_id") or ""), now()]))
+        gid = ex(
+            "INSERT INTO network_patch_groups(name, description, ring, maint_window, updated, who, org_id, created) VALUES(?,?,?,?,?,?,?,?)",
+            (vals["name"], vals["description"], vals["ring"], vals["maint_window"], vals["updated"], vals["who"], ten.target_org(u, f.get("org_id") or ""), now()),
+        )
     ok_ids = {r["id"] for r in devices()}
     ids = [int(x) for x in f.getlist("assets") if str(x).isdigit() and int(x) in ok_ids]
     ex("DELETE FROM network_patch_group_members WHERE group_id=?", (gid,))

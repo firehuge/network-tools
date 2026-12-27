@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 28.0.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Static analysis hardening for scan, findings and ticket workflows:**
+  - Removed the remaining medium-severity findings in the scan, findings, ticket and change-item workflows by replacing dynamically built SQL with fixed queries and bound parameters, keeping existing behavior unchanged.
+- **Static analysis hardening for core network and firewall modules:**
+  - Removed the remaining medium-severity findings in the network intelligence, NetBox, network patching, network catalog, Cisco DNA Center, PAN-OS upgrade and FortiGate upgrade modules by replacing dynamically built SQL with fixed queries, allowlists and bound parameters, and by using verified HTTPS connections for outbound network intelligence lookups.
+  - Fixed a December-to-January year-boundary case in the Cisco DNA Center and SD-WAN tests.
+- **Module count:** 1,012 modules.
+
 ## 27.9.0-beta.1 (2026-12-27)
 
 ### Highlights

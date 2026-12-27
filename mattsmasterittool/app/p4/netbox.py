@@ -724,12 +724,27 @@ def upsert_ip_address(c, ipd, subnets):
     return ip_id, created
 
 
+_MARK_MISSING_SEEN_SQL = {
+    "netbox_sites": "UPDATE netbox_sites SET present=0 WHERE conn_id=? AND remote_id NOT IN (SELECT value FROM json_each(?))",
+    "netbox_devices": "UPDATE netbox_devices SET present=0 WHERE conn_id=? AND remote_id NOT IN (SELECT value FROM json_each(?))",
+    "netbox_prefixes": "UPDATE netbox_prefixes SET present=0 WHERE conn_id=? AND remote_id NOT IN (SELECT value FROM json_each(?))",
+    "netbox_ip_addresses": "UPDATE netbox_ip_addresses SET present=0 WHERE conn_id=? AND remote_id NOT IN (SELECT value FROM json_each(?))",
+}
+_MARK_MISSING_ALL_SQL = {
+    "netbox_sites": "UPDATE netbox_sites SET present=0 WHERE conn_id=?",
+    "netbox_devices": "UPDATE netbox_devices SET present=0 WHERE conn_id=?",
+    "netbox_prefixes": "UPDATE netbox_prefixes SET present=0 WHERE conn_id=?",
+    "netbox_ip_addresses": "UPDATE netbox_ip_addresses SET present=0 WHERE conn_id=?",
+}
+
+
 def _mark_missing(table, conn_id, seen_ids):
+    if table not in _MARK_MISSING_ALL_SQL:
+        raise ValueError(f"Unsupported NetBox table: {table}")
     if seen_ids:
-        ph = ",".join("?" * len(seen_ids))
-        _x(f"UPDATE {table} SET present=0 WHERE conn_id=? AND remote_id NOT IN ({ph})", (conn_id, *seen_ids))
+        _x(_MARK_MISSING_SEEN_SQL[table], (conn_id, json.dumps(list(seen_ids))))
     else:
-        _x(f"UPDATE {table} SET present=0 WHERE conn_id=?", (conn_id,))
+        _x(_MARK_MISSING_ALL_SQL[table], (conn_id,))
 
 
 # ---------------------------------------------------------------- connection / sync
@@ -1060,8 +1075,7 @@ def api_netbox_sites(request: Request):
     if not ids:
         rows = []
     else:
-        ph = ",".join("?" * len(ids))
-        raw = _q(f"SELECT * FROM netbox_sites WHERE org_id IS NOT NULL AND org_id IN ({ph}) ORDER BY name, remote_id", tuple(ids))
+        raw = _q("SELECT * FROM netbox_sites WHERE org_id IS NOT NULL AND org_id IN (SELECT value FROM json_each(?)) ORDER BY name, remote_id", (json.dumps(list(ids)),))
         rows = [
             {
                 "id": idx,
@@ -1090,8 +1104,7 @@ def api_netbox_devices(request: Request):
     if not ids:
         rows = []
     else:
-        ph = ",".join("?" * len(ids))
-        raw = _q(f"SELECT * FROM netbox_devices WHERE org_id IS NOT NULL AND org_id IN ({ph}) ORDER BY name, remote_id", tuple(ids))
+        raw = _q("SELECT * FROM netbox_devices WHERE org_id IS NOT NULL AND org_id IN (SELECT value FROM json_each(?)) ORDER BY name, remote_id", (json.dumps(list(ids)),))
         rows = [
             {
                 "id": idx,
@@ -1123,8 +1136,7 @@ def api_netbox_prefixes(request: Request):
     if not ids:
         rows = []
     else:
-        ph = ",".join("?" * len(ids))
-        raw = _q(f"SELECT * FROM netbox_prefixes WHERE org_id IS NOT NULL AND org_id IN ({ph}) ORDER BY prefix, remote_id", tuple(ids))
+        raw = _q("SELECT * FROM netbox_prefixes WHERE org_id IS NOT NULL AND org_id IN (SELECT value FROM json_each(?)) ORDER BY prefix, remote_id", (json.dumps(list(ids)),))
         rows = [
             {
                 "id": idx,

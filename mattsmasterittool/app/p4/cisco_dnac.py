@@ -328,8 +328,10 @@ def upsert_asset(c, d, source, tag, who="system"):
 
 
 def mark_missing(c, seen):
-    if seen: _x(f"UPDATE cisco_devices SET present=0 WHERE conn_id=? AND remote_id NOT IN ({','.join('?' * len(seen))})", (c["id"], *seen))
-    else: _x("UPDATE cisco_devices SET present=0 WHERE conn_id=?", (c["id"],))
+    if seen:
+        _x("UPDATE cisco_devices SET present=0 WHERE conn_id=? AND remote_id NOT IN (SELECT value FROM json_each(?))", (c["id"], json.dumps(list(seen))))
+    else:
+        _x("UPDATE cisco_devices SET present=0 WHERE conn_id=?", (c["id"],))
 
 
 # ---------------------------------------------------------------- client factory / sync

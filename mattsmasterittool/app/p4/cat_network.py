@@ -1055,12 +1055,21 @@ def exec_cisco(plan, tgt):
     return (not bad), [{"step": f"configure {plan['interface']}", "ok": not bad, "commands": cmds}], None if not bad else f"Switch rejected a command: {bad.group(0)}"
 
 
+_ORG_CONN_SQL = {
+    "mk_connections": "SELECT * FROM mk_connections WHERE scope_key=? AND enabled=1",
+    "mist_connections": "SELECT * FROM mist_connections WHERE scope_key=? AND enabled=1",
+}
+
+
 def _org_conn(table, asset, extra=""):
+    sql = _ORG_CONN_SQL.get(table)
+    if not sql:
+        raise ValueError(f"Unsupported connection table: {table}")
     oid = asset.get("org_id")
     keys = [f"org:{int(oid)}"] if oid is not None else []
     keys.append("platform")
     for k in keys:
-        r = q(f"SELECT * FROM {table} WHERE scope_key=? AND enabled=1", (k,), one=True)
+        r = q(sql, (k,), one=True)
         if r:
             return r
     return None

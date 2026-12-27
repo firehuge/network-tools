@@ -317,9 +317,18 @@ def _fetch_json(
     hdrs = {"User-Agent": "MMIT-NetIntel/0.71", "Accept": "application/json"}
     if headers:
         hdrs.update(headers)
-    req = urllib.request.Request(url, data=post_body, headers=hdrs, method="POST" if post_body is not None else "GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # strict static HTTPS host allow-list above
+    path = parsed.path or "/"
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
+    conn_h = http.client.HTTPSConnection(parsed.hostname, parsed.port or 443, timeout=timeout)
+    try:
+        conn_h.request("POST" if post_body is not None else "GET", path, body=post_body, headers=hdrs)
+        resp = conn_h.getresponse()
         raw = resp.read(max_bytes)
+        if resp.status >= 400:
+            raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, None)
+    finally:
+        conn_h.close()
     return json.loads(raw.decode("utf-8"))
 
 
@@ -1552,27 +1561,21 @@ def render_cloud_egress_edl(
     lim = max(1, min(int(limit), 5000))
     svc = (service or "").strip().lower()
 
-    clauses: list[str] = []
-    params: list[Any] = []
-    if prov:
-        clauses.append("provider=?")
-        params.append(prov)
+    prov_f = prov or None
     if ipv in (4, 6):
-        clauses.append("ip_version=?")
-        params.append(ipv)
+        ipv_f: Optional[int] = ipv
     elif f in ("mikrotik", "vyos", "iosxe"):
-        clauses.append("ip_version=4")
-    if svc:
-        clauses.append("LOWER(service)=?")
-        params.append(svc)
-    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-    params.append(lim)
+        ipv_f = 4
+    else:
+        ipv_f = None
+    svc_f = svc or None
 
     with conn() as c:
         rows = c.execute(
-            f"SELECT cidr, provider, service, region FROM net_intel_cloud_prefixes{where} "
+            "SELECT cidr, provider, service, region FROM net_intel_cloud_prefixes "
+            "WHERE (? IS NULL OR provider=?) AND (? IS NULL OR ip_version=?) AND (? IS NULL OR LOWER(service)=?) "
             "ORDER BY provider ASC, service ASC, cidr ASC LIMIT ?",
-            params,
+            (prov_f, prov_f, ipv_f, ipv_f, svc_f, svc_f, lim),
         ).fetchall()
 
     seen: set[str] = set()
@@ -1673,12 +1676,20 @@ def _doh_query(name: str, rtype: str, *, fetcher=None) -> dict[str, Any]:
     url = f"{_DOH_BASE}?name={urllib.parse.quote(name)}&type={urllib.parse.quote(rtype)}"
     if fetcher is not None:
         return fetcher(url)
-    req = urllib.request.Request(
-        url,
-        headers={"Accept": "application/dns-json", "User-Agent": "MMIT-NetIntel/0.71"},
-    )
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("DoH endpoint must be HTTPS")
+    path = f"{parsed.path or '/'}?{parsed.query}" if parsed.query else (parsed.path or "/")
+    conn_h = http.client.HTTPSConnection(parsed.hostname, parsed.port or 443, timeout=10)
+    try:
+        conn_h.request("GET", path, headers={"Accept": "application/dns-json", "User-Agent": "MMIT-NetIntel/0.71"})
+        resp = conn_h.getresponse()
+        raw = resp.read()
+        if resp.status >= 400:
+            raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, None)
+    finally:
+        conn_h.close()
+    return json.loads(raw.decode("utf-8", errors="replace"))
 
 
 def _extract_txt_values(payload: dict[str, Any]) -> list[str]:
@@ -2109,15 +2120,15 @@ def audit_http_headers(host: str, *, live: bool = False, probe=None) -> dict[str
     if probe is not None:
         status_code, raw_hdrs = probe(h)
     else:
-        url = f"https://{h}/"
-        req = urllib.request.Request(url, method="GET", headers={"User-Agent": "MMIT-NetIntel/0.73"})
+        conn_h = http.client.HTTPSConnection(h, 443, timeout=10)
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                status_code = int(getattr(resp, "status", 200))
-                raw_hdrs = dict(resp.headers.items())
-        except urllib.error.HTTPError as err:
-            status_code = int(err.code)
-            raw_hdrs = dict(err.headers.items()) if err.headers else {}
+            conn_h.request("GET", "/", headers={"User-Agent": "MMIT-NetIntel/0.73"})
+            resp = conn_h.getresponse()
+            resp.read(4096)
+            status_code = int(getattr(resp, "status", 200))
+            raw_hdrs = dict(resp.getheaders())
+        finally:
+            conn_h.close()
 
     hdrs = {str(k).lower(): str(v) for k, v in (raw_hdrs or {}).items()}
     score, grade, owasp_ok, findings = _score_http_headers(hdrs)
@@ -2332,9 +2343,18 @@ def lookup_urlscan_domain(domain: str, *, size: int = 5, live: bool = False, fet
     if fetcher is not None:
         payload = fetcher(url)
     else:
-        req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "MMIT-NetIntel/0.75"})
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        parsed_u = urllib.parse.urlparse(url)
+        path_u = f"{parsed_u.path or '/'}?{parsed_u.query}" if parsed_u.query else (parsed_u.path or "/")
+        conn_h = http.client.HTTPSConnection("urlscan.io", 443, timeout=12)
+        try:
+            conn_h.request("GET", path_u, headers={"Accept": "application/json", "User-Agent": "MMIT-NetIntel/0.75"})
+            resp = conn_h.getresponse()
+            raw = resp.read()
+            if resp.status >= 400:
+                raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, None)
+        finally:
+            conn_h.close()
+        payload = json.loads(raw.decode("utf-8", errors="replace"))
 
     total_hits = int(payload.get("total") or 0)
     results = payload.get("results") or []
