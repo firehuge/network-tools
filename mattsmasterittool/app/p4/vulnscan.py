@@ -198,7 +198,8 @@ def ssh_collect(host, port, username, secret):
     else: kw["password"] = secret.get("password")
     c.connect(**kw)
     try:
-        _, o, _ = c.exec_command(LINUX_CMD, timeout=int(cfg("timeout", "20")) * 6)
+        from ..ssh_exec import exec_validated_ssh
+        _, o, _ = exec_validated_ssh(c, LINUX_CMD, timeout=int(cfg("timeout", "20")) * 6)
         return parse_linux(o.read().decode("utf-8", "replace"))
     finally: c.close()
 WIN_PS = ("$o=Get-CimInstance Win32_OperatingSystem; $u=(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion').UBR;"

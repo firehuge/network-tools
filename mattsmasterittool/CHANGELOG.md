@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 29.1.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v35:**
+  - Added Certification Pack v35, rolling up the GSA MAS and GWAC Industrial Funding Fee, Price Reductions Clause, Transactional Data Reporting and basis-of-award commercial-pricing auditor, the FAA/EASA AS9100D, RTCA DO-178C and DO-326A aerospace and avionics cyber assurance auditor, and the USCG MTSA and IMO MSC.428(98) maritime cyber-risk management auditor, with refreshed backlog, buyer and testing-matrix docs.
+- **Firewall auditors (FWV172A-D):**
+  - Added the live RIPE Stat AS-Overview and RIR allocation bogon-ASN consistency auditor, the Crossplane, Kargo, Rancher Fleet and Keptn multi-cluster control-plane firewall auditor, the ClickHouse Keeper, Patroni, PgBouncer and Odyssey HA-consensus firewall auditor, and the Envoy Gateway, kgateway, Higress and Emissary-Ingress xDS firewall auditor.
+- **GA Gate G2 static analysis hardening:**
+  - Cleared the remaining Bandit Medium findings in the server, compliance, DCIM and scanner files through a shared validated SSH session helper, with no suppressions added.
+
 ## 29.0.0-beta.1 (2026-12-27)
 
 ### Highlights

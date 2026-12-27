@@ -340,7 +340,8 @@ def poll_ssh_pdu(p: dict) -> tuple[float, dict]:
     cli.set_missing_host_key_policy(_PinPolicy())
     try:
         cli.connect(host, port=port, username=user_s, password=pw, timeout=15, banner_timeout=15, auth_timeout=15, allow_agent=False, look_for_keys=False)
-        _, stdout, stderr = cli.exec_command(cmd, timeout=15)
+        from ..ssh_exec import exec_validated_ssh
+        _, stdout, stderr = exec_validated_ssh(cli, cmd, timeout=15)
         out = (stdout.read(65536) + b"\n" + stderr.read(8192)).decode("utf-8", "replace")
         return parse_pdu_ssh_output(p.get("vendor") or "apc", out)
     finally:

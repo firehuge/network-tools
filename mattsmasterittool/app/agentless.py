@@ -180,13 +180,14 @@ def poll_ssh(vendor, host, port, cr):
         return dict(note=f"SSH port open ({banner[:60]}); install paramiko on the server for read-only command polling")
     cl = paramiko.SSHClient(); from . import sshpin; sshpin.apply(cl, host, port or 22)
     cl.connect(host, port=port or 22, username=cr["username"], password=cr.get("password"), timeout=8, look_for_keys=False, allow_agent=False)
+    from .ssh_exec import exec_validated_ssh
     try:
-        _, o, _ = cl.exec_command(SSH_CMDS.get(vendor, "show version"), timeout=10); txt = o.read().decode(errors="ignore")
+        _, o, _ = exec_validated_ssh(cl, SSH_CMDS.get(vendor, "show version"), timeout=10); txt = o.read().decode(errors="ignore")
         if vendor == "f5" and not re.search(r"(?m)^\s*Version\s+\S", txt):
             # account whose login shell is tmsh (not bash): the `tmsh` prefix is a syntax error there
-            _, o, _ = cl.exec_command("show sys version", timeout=10); txt = o.read().decode(errors="ignore")
+            _, o, _ = exec_validated_ssh(cl, "show sys version", timeout=10); txt = o.read().decode(errors="ignore")
             try:
-                _, o2, _ = cl.exec_command("list sys global-settings hostname", timeout=10); txt += "\n" + o2.read().decode(errors="ignore")
+                _, o2, _ = exec_validated_ssh(cl, "list sys global-settings hostname", timeout=10); txt += "\n" + o2.read().decode(errors="ignore")
             except Exception: pass
     finally: cl.close()
     return parse_ssh_identity(vendor, txt)

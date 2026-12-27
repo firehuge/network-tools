@@ -5748,6 +5748,176 @@ def v34_hipaa_sec889_labor_rollups(org_id=None):
     return out
 
 
+V35_MILESTONE = "29.0.0-beta.1"
+V35_FRAMEWORKS_ADDED = [
+    "GSA MAS / GWAC Industrial Funding Fee (0.75% IFF) remittance, Price Reductions Clause (GSAR 552.238-81 PRC), Transactional Data Reporting (GSAR 552.238-80 TDR) and Basis-of-Award commercial sales practice tracking",
+    "FAA / EASA AS9100D aerospace quality certification and surveillance, RTCA DO-178C design assurance levels (DAL A-E) and MC/DC structural readiness, and DO-326A / ED-202A airworthiness security threat assessment",
+    "USCG MTSA (33 CFR Part 101 Subpart F and Part 105) facility security officer cyber duties, approved cyber plans, IT / OT segmentation, MFA and drills, and IMO MSC.428(98) maritime cyber risk in the safety management system",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V35_TABLES = {
+    "gsa_mas_iff_prc": "k_govcon_gsa_mas_iff_prc_audits",
+    "as9100d_do178c_aviation": "k_govcon_as9100d_do178c_aviation_audits",
+    "mtsa_imo_maritime_cyber": "k_govcon_mtsa_imo_maritime_cyber_audits",
+}
+V35_BUILDERS = {
+    "gsa_mas_iff_prc": "build_govcon_gsa_mas_iff_prc_audit",
+    "as9100d_do178c_aviation": "build_govcon_as9100d_do178c_aviation_audit",
+    "mtsa_imo_maritime_cyber": "build_govcon_mtsa_imo_maritime_cyber_audit",
+}
+V35_AUDIT_ENDPOINTS = {
+    "gsa_mas_iff_prc": "/api/v1/contracts/govcon-gsa-mas-iff-prc-audit",
+    "as9100d_do178c_aviation": "/api/v1/contracts/govcon-as9100d-do178c-aviation-audit",
+    "mtsa_imo_maritime_cyber": "/api/v1/contracts/govcon-mtsa-imo-maritime-cyber-audit",
+}
+# (output key, summary key, kind) per register. The v2840-v2860 auditors report compliant / at_risk / non_compliant
+# without the _count suffix; they are reported as *_count so all three domains share one status vocabulary.
+V35_FIELDS = {
+    "gsa_mas_iff_prc": (
+        ("total_schedules", "total_vehicles", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("tdr_enrolled_count", "tdr_enrolled_count", "int"),
+        ("iff_overdue_count", "iff_overdue_count", "int"),
+        ("iff_shortfall_count", "iff_shortfall_count", "int"),
+        ("total_iff_shortfall_usd", "total_iff_shortfall_usd", "usd"),
+        ("prc_trigger_vehicles", "prc_trigger_vehicles", "int"),
+        ("total_prc_exposure_usd", "total_prc_exposure_usd", "usd"),
+        ("stale_catalog_count", "stale_catalog_count", "int"),
+        ("stale_ioa_cav_count", "stale_ioa_cav_count", "int"),
+        ("total_contract_ceiling_usd", "total_contract_ceiling_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("gsa_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "as9100d_do178c_aviation": (
+        ("total_programs", "total_systems", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("dal_a_count", "dal_a_count", "int"),
+        ("invalid_as9100d_certs", "invalid_as9100d_certs", "int"),
+        ("stale_surveillance_count", "stale_surveillance_count", "int"),
+        ("mcdc_deficiency_count", "mcdc_deficiency_count", "int"),
+        ("missing_do326a_count", "missing_do326a_count", "int"),
+        ("unscreened_as5553_count", "unscreened_as5553_count", "int"),
+        ("total_open_airworthiness_findings", "total_open_airworthiness_findings", "int"),
+        ("total_program_value_usd", "total_program_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("aviation_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "mtsa_imo_maritime_cyber": (
+        ("total_assets", "total_assets", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("missing_cyso_count", "missing_cyso_count", "int"),
+        ("unapproved_cyber_plan_count", "unapproved_cyber_plan_count", "int"),
+        ("unsegmented_it_ot_count", "unsegmented_it_ot_count", "int"),
+        ("missing_mfa_count", "missing_mfa_count", "int"),
+        ("stale_drill_count", "stale_drill_count", "int"),
+        ("missing_imo_sms_count", "missing_imo_sms_count", "int"),
+        ("total_unreported_incidents", "total_unreported_incidents", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("maritime_readiness_pct", "readiness_pct", "pct"),
+    ),
+}
+V35_TOTAL_KEYS = {
+    "gsa_mas_iff_prc": "total_schedules",
+    "as9100d_do178c_aviation": "total_programs",
+    "mtsa_imo_maritime_cyber": "total_assets",
+}
+V35_PORTFOLIO_USD_KEYS = {
+    "gsa_mas_iff_prc": "total_contract_ceiling_usd",
+    "as9100d_do178c_aviation": "total_program_value_usd",
+    "mtsa_imo_maritime_cyber": "total_contract_value_usd",
+}
+V35_READINESS_KEYS = {
+    "gsa_mas_iff_prc": "gsa_readiness_pct",
+    "as9100d_do178c_aviation": "aviation_readiness_pct",
+    "mtsa_imo_maritime_cyber": "maritime_readiness_pct",
+}
+
+
+def _v35_summary(group, org):
+    """Return the auditor summary for one v35 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V35_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V35_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v35_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v35_gsa_aviation_maritime_rollups(org_id=None):
+    """Live 29.0.0-beta.1 rollups for the caller's organization: GSA MAS / GWAC IFF, Price Reductions Clause, TDR and Basis-of-Award schedules with status counts, TDR enrollment, IFF overdue and shortfall counts, IFF shortfall and PRC exposure, stale GSA Advantage catalogs, stale IOA contractor assessment visits, contract ceiling, at-risk or non-compliant ceiling and GSA readiness; FAA / EASA AS9100D, DO-178C and DO-326A aviation programs with status counts, DAL A systems, invalid AS9100D certificates, stale surveillance, MC/DC deficiencies, missing DO-326A threat assessments, unscreened AS5553 counterfeit parts checks, open airworthiness findings, program value, at-risk or non-compliant value and aviation readiness; and USCG MTSA / IMO MSC.428(98) maritime cyber assets with status counts, missing cyber security officers, unapproved cyber plans, unsegmented IT / OT, missing MFA, stale drills, missing IMO safety management system cyber risk, unreported incidents, contract value, at-risk or non-compliant value and maritime readiness; plus a combined v35_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V35_MILESTONE,
+        "cert_pack_tier": "v35",
+    }
+    blocks = {}
+    for group, fields in V35_FIELDS.items():
+        summ = _v35_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in fields:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v2840-v2860 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V35_TABLES[group]))
+        block["audit_endpoint"] = V35_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g][k] for g, k in V35_TOTAL_KEYS.items())
+    compliant = sum(blocks[g]["compliant_count"] for g in V35_TOTAL_KEYS)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v35_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V35_TOTAL_KEYS),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V35_TOTAL_KEYS),
+        "total_portfolio_usd": round(sum(blocks[g][k] for g, k in V35_PORTFOLIO_USD_KEYS.items()), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_or_non_compliant_usd"] for g in V35_TOTAL_KEYS), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v35_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g][V35_TOTAL_KEYS[g]],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g][V35_PORTFOLIO_USD_KEYS[g]],
+                "at_risk_usd": blocks[g]["at_risk_or_non_compliant_usd"],
+                "readiness_pct": blocks[g][V35_READINESS_KEYS[g]],
+            }
+            for g in V35_TOTAL_KEYS
+        },
+    }
+    out["frameworks_added"] = list(V35_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -5795,6 +5965,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v32 = v32_capture_protest_evm_rollups(org_id)
     v33 = v33_accessibility_sox_sanctions_rollups(org_id)
     v34 = v34_hipaa_sec889_labor_rollups(org_id)
+    v35 = v35_gsa_aviation_maritime_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -5865,6 +6036,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v32_milestone": V32_MILESTONE,
         "v33_milestone": V33_MILESTONE,
         "v34_milestone": V34_MILESTONE,
+        "v35_milestone": V35_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -5927,6 +6099,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v32_capture_protest_evm_rollups": v32,
         "v33_accessibility_sox_sanctions_rollups": v33,
         "v34_hipaa_sec889_labor_rollups": v34,
+        "v35_gsa_aviation_maritime_rollups": v35,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

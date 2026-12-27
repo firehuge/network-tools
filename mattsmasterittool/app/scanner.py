@@ -491,7 +491,8 @@ def ssh_exec(host, cred, cmd, timeout=300):
     else: kw["password"] = cred["secret"]
     cl.connect(**kw)
     try:
-        _, o, e = cl.exec_command(cmd, timeout=timeout)
+        from .ssh_exec import exec_validated_ssh
+        _, o, e = exec_validated_ssh(cl, cmd, timeout=timeout)
         out = o.read().decode(errors="replace"); err = e.read().decode(errors="replace")
         return o.channel.recv_exit_status(), out, err
     finally: cl.close()

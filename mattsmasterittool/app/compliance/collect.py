@@ -73,7 +73,8 @@ def _ssh_exec(host, port, user, password, command, timeout=15):
     cl.connect(host, port=port or 22, username=user, password=password, timeout=min(timeout, 20),
                look_for_keys=False, allow_agent=False)
     try:
-        _, o, e = cl.exec_command(command, timeout=timeout)
+        from ..ssh_exec import exec_validated_ssh
+        _, o, e = exec_validated_ssh(cl, command, timeout=timeout)
         out = o.read().decode(errors="replace")
         err = e.read().decode(errors="replace")
         return (out or err or "").strip()

@@ -547,7 +547,7 @@ def test_master_backlog_exists_with_v34_and_g2_references():
                    "On Hold / Deferred", "28.1.0-beta.1", "28.4.0-beta.1", "28.5.0-beta.1", "28.6.0-beta.1",
                    "28.8.0-beta.1", "Certification Pack v33", "Certification Pack v34",
                    "v34_hipaa_sec889_labor_rollups", "v34_summary", "v2790", "v2800", "v2810", "v2820", "v2830",
-                   "d72d09d", "1,024 / 1,023", "pubfile:1", "1,028 / 1,027",
+                   "mmit-v28.5.0-beta.1", "d72d09d", "1,024 / 1,023", "pubfile:1", "1,028 / 1,027",
                    "GA Gate G2 SAST (`bandit -ll`) is now `0` Medium / `0` High repo-wide",
                    "AWS / Azure / GCP", "on hold pending live cloud test accounts", "Remaining free-work swarm",
                    "B-77", "B-79"):
