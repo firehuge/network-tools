@@ -5918,6 +5918,172 @@ def v35_gsa_aviation_maritime_rollups(org_id=None):
     return out
 
 
+
+V36_MILESTONE = "29.3.0-beta.1"
+V36_FRAMEWORKS_ADDED = [
+    "NERC CIP (CIP-002 through CIP-014) Bulk Electric System (BES) and energy utility contract cyber compliance: ESP segmentation, 35-day patch mitigation, configuration baselines, supply chain risk management and E-ISAC drills",
+    "FDA 21 CFR Part 11 electronic records and signatures, IEC 62304 software safety classes and FD&C Section 524B medical-device and life-sciences cyber compliance: audit trails, e-signature MFA, CSV, SBOM and penetration testing",
+    "TSA Pipeline Security Directive SD02E and Freight / Passenger Rail Security Directives SD 1580/82-2022-01 surface-transport OT cyber compliance: approved cyber implementation plans, IT / OT DMZ segmentation, MFA, OT monitoring and CISA 24-hour incident reporting",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V36_TABLES = {
+    "nerc_cip_bes_energy": "k_govcon_nerc_cip_bes_energy_audits",
+    "fda_part11_iec62304_medtech": "k_govcon_fda_part11_iec62304_medtech_audits",
+    "tsa_pipeline_rail_ot_cyber": "k_govcon_tsa_pipeline_rail_ot_cyber_audits",
+}
+V36_BUILDERS = {
+    "nerc_cip_bes_energy": "build_govcon_nerc_cip_bes_energy_audit",
+    "fda_part11_iec62304_medtech": "build_govcon_fda_part11_iec62304_medtech_audit",
+    "tsa_pipeline_rail_ot_cyber": "build_govcon_tsa_pipeline_rail_ot_cyber_audit",
+}
+V36_AUDIT_ENDPOINTS = {
+    "nerc_cip_bes_energy": "/api/v1/contracts/govcon-nerc-cip-bes-energy-audit",
+    "fda_part11_iec62304_medtech": "/api/v1/contracts/govcon-fda-part11-iec62304-medtech-audit",
+    "tsa_pipeline_rail_ot_cyber": "/api/v1/contracts/govcon-tsa-pipeline-rail-ot-cyber-audit",
+}
+# (output key, summary key, kind) per register. The v2890-v2910 auditors report compliant / at_risk / non_compliant
+# without the _count suffix; they are reported as *_count so all three domains share one status vocabulary.
+V36_FIELDS = {
+    "nerc_cip_bes_energy": (
+        ("total_sites", "total_sites", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("unsegmented_esp_count", "unsegmented_esp_count", "int"),
+        ("overdue_35d_patch_count", "overdue_35d_patch_count", "int"),
+        ("untracked_baseline_count", "untracked_baseline_count", "int"),
+        ("missing_scrm_count", "missing_scrm_count", "int"),
+        ("stale_eisac_drill_count", "stale_eisac_drill_count", "int"),
+        ("total_unreported_eisac_incidents", "total_unreported_eisac_incidents", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("energy_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "fda_part11_iec62304_medtech": (
+        ("total_systems", "total_systems", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("missing_audit_trail_count", "missing_audit_trail_count", "int"),
+        ("missing_esig_mfa_count", "missing_esig_mfa_count", "int"),
+        ("stale_csv_count", "stale_csv_count", "int"),
+        ("missing_sec524b_sbom_count", "missing_sec524b_sbom_count", "int"),
+        ("stale_pen_test_count", "stale_pen_test_count", "int"),
+        ("total_open_critical_cves_over_30d", "total_open_critical_cves_over_30d", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("medtech_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "tsa_pipeline_rail_ot_cyber": (
+        ("total_corridors", "total_corridors", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("unapproved_cip_count", "unapproved_cip_count", "int"),
+        ("unsegmented_it_ot_dmz_count", "unsegmented_it_ot_dmz_count", "int"),
+        ("missing_mfa_count", "missing_mfa_count", "int"),
+        ("missing_ot_monitoring_count", "missing_ot_monitoring_count", "int"),
+        ("stale_cap_audit_count", "stale_cap_audit_count", "int"),
+        ("total_unreported_cisa_24h_incidents", "total_unreported_cisa_24h_incidents", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("transport_readiness_pct", "readiness_pct", "pct"),
+    ),
+}
+V36_TOTAL_KEYS = {
+    "nerc_cip_bes_energy": "total_sites",
+    "fda_part11_iec62304_medtech": "total_systems",
+    "tsa_pipeline_rail_ot_cyber": "total_corridors",
+}
+V36_PORTFOLIO_USD_KEYS = {
+    "nerc_cip_bes_energy": "total_contract_value_usd",
+    "fda_part11_iec62304_medtech": "total_contract_value_usd",
+    "tsa_pipeline_rail_ot_cyber": "total_contract_value_usd",
+}
+V36_READINESS_KEYS = {
+    "nerc_cip_bes_energy": "energy_readiness_pct",
+    "fda_part11_iec62304_medtech": "medtech_readiness_pct",
+    "tsa_pipeline_rail_ot_cyber": "transport_readiness_pct",
+}
+
+
+def _v36_summary(group, org):
+    """Return the auditor summary for one v36 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V36_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V36_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v36_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v36_energy_medtech_transport_rollups(org_id=None):
+    """Live 29.3.0-beta.1 rollups for the caller's organization: NERC CIP BES energy utility sites with status counts, unsegmented ESPs, overdue 35-day patches, untracked baselines, missing SCRM plans, stale E-ISAC drills, unreported E-ISAC incidents, contract value, at-risk or non-compliant value and energy readiness; FDA 21 CFR Part 11 / IEC 62304 / FD&C Section 524B medical-device systems with status counts, missing audit trails, missing e-signature MFA, stale CSV, missing Section 524B SBOMs, stale penetration tests, open critical CVEs over 30 days, contract value, at-risk or non-compliant value and medtech readiness; and TSA pipeline (SD02E) and freight / passenger rail (SD 1580/82-2022-01) surface-transport OT corridors with status counts, unapproved cyber implementation plans, unsegmented IT / OT DMZs, missing MFA, missing OT monitoring, stale CAP audits, unreported CISA 24-hour incidents, contract value, at-risk or non-compliant value and transport readiness; plus a combined v36_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V36_MILESTONE,
+        "cert_pack_tier": "v36",
+    }
+    blocks = {}
+    for group, fields in V36_FIELDS.items():
+        summ = _v36_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in fields:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v2890-v2910 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V36_TABLES[group]))
+        block["audit_endpoint"] = V36_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g][k] for g, k in V36_TOTAL_KEYS.items())
+    compliant = sum(blocks[g]["compliant_count"] for g in V36_TOTAL_KEYS)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v36_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V36_TOTAL_KEYS),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V36_TOTAL_KEYS),
+        "total_portfolio_usd": round(sum(blocks[g][k] for g, k in V36_PORTFOLIO_USD_KEYS.items()), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_or_non_compliant_usd"] for g in V36_TOTAL_KEYS), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v36_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g][V36_TOTAL_KEYS[g]],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g][V36_PORTFOLIO_USD_KEYS[g]],
+                "at_risk_usd": blocks[g]["at_risk_or_non_compliant_usd"],
+                "readiness_pct": blocks[g][V36_READINESS_KEYS[g]],
+            }
+            for g in V36_TOTAL_KEYS
+        },
+    }
+    out["frameworks_added"] = list(V36_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -5966,6 +6132,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v33 = v33_accessibility_sox_sanctions_rollups(org_id)
     v34 = v34_hipaa_sec889_labor_rollups(org_id)
     v35 = v35_gsa_aviation_maritime_rollups(org_id)
+    v36 = v36_energy_medtech_transport_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -6037,6 +6204,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v33_milestone": V33_MILESTONE,
         "v34_milestone": V34_MILESTONE,
         "v35_milestone": V35_MILESTONE,
+        "v36_milestone": V36_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -6100,6 +6268,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v33_accessibility_sox_sanctions_rollups": v33,
         "v34_hipaa_sec889_labor_rollups": v34,
         "v35_gsa_aviation_maritime_rollups": v35,
+        "v36_energy_medtech_transport_rollups": v36,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

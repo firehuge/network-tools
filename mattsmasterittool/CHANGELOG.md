@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 29.4.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v36:**
+  - Rolled the NERC CIP Bulk Electric System energy, FDA 21 CFR Part 11 / IEC 62304 medical-device and TSA pipeline and rail OT cyber auditors into Certification Pack v36, and refreshed the backlog and buyer overview docs.
+- **GovCon payment card compliance:**
+  - Added the PCI-DSS v4.0.1 and NACHA/ACH payment cardholder data environment and merchant-contract compliance auditor.
+  - Registered the new payment card audit table in the combined landmark GovCon rollup.
+- **Server CVE exposure:**
+  - Added live, keyless CISA Known Exploited Vulnerabilities catalog sync and BOD 22-01 correlation for server CVE exposure, flagging overdue remediation deadlines and known ransomware use.
+- **Firewall auditors:**
+  - Added FWV174A-FWV174D: live RIPE Stat prefix-overview and origin-ASN MOAS consistency, BentoML / Ray Serve / KServe / Seldon Core ML serving, OpenTofu / Spacelift / Env0 / Pulumi IaC runner, and Nautobot / Infrahub / phpIPAM / Device42 IPAM firewall auditors.
+
 ## 29.3.0-beta.1 (2026-12-27)
 
 ### Highlights

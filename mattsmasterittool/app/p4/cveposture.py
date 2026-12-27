@@ -139,3 +139,105 @@ def cve_posture(request: Request, u=Depends(user), org: int = 0, kev: int = 0, m
                   data=data, kev=kev, msg=msg)
 
 JINJA = {}
+CISA_KEV_FEED_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+_CISA_KEV_MAX_BYTES = 4 * 1024 * 1024
+
+
+def fetch_cisa_kev_catalog(*, http_get=None, timeout: int = 15) -> dict:
+    """Fetch official CISA Known Exploited Vulnerabilities JSON feed (zero-key, SSRF-locked, bounded 4 MiB)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(CISA_KEV_FEED_URL)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            CISA_KEV_FEED_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-CISA-KEV/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _CISA_KEV_MAX_BYTES + 1]
+        if len(body) > _CISA_KEV_MAX_BYTES:
+            raise ValueError("CISA KEV feed exceeded 4 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    by_cve: dict[str, dict] = {}
+    for v in data.get("vulnerabilities") or []:
+        cid = str(v.get("cveID") or "").strip().upper()
+        if not cid:
+            continue
+        by_cve[cid] = {
+            "cve": cid,
+            "vendor": str(v.get("vendorProject") or ""),
+            "product": str(v.get("product") or ""),
+            "date_added": str(v.get("dateAdded") or ""),
+            "due_date": str(v.get("dueDate") or ""),
+            "ransomware": str(v.get("knownRansomwareCampaignUse") or "").lower() == "known",
+            "required_action": str(v.get("requiredAction") or ""),
+        }
+    return {
+        "source_url": CISA_KEV_FEED_URL,
+        "catalog_version": str(data.get("catalogVersion") or ""),
+        "date_released": str(data.get("dateReleased") or ""),
+        "count": len(by_cve),
+        "by_cve": by_cve,
+    }
+
+
+def correlate_server_cves_with_cisa_kev(
+    server_findings: list[dict],
+    *,
+    today: str | None = None,
+    http_get=None,
+) -> dict:
+    """Correlate server CVE findings against live CISA KEV catalog and flag BOD 22-01 overdue & ransomware exposures."""
+    import datetime as _dt
+
+    cat = fetch_cisa_kev_catalog(http_get=http_get)
+    by_cve = cat["by_cve"]
+    ref_day = today or _dt.date.today().isoformat()
+    matched = []
+    overdue_count = 0
+    ransomware_count = 0
+
+    for item in server_findings or []:
+        cid = str(item.get("cve") or "").strip().upper()
+        kev = by_cve.get(cid)
+        if not kev:
+            continue
+        due = kev["due_date"]
+        overdue = bool(due and due < ref_day)
+        if overdue:
+            overdue_count += 1
+        if kev["ransomware"]:
+            ransomware_count += 1
+        sev = "critical" if (overdue or kev["ransomware"]) else "high"
+        matched.append({
+            "severity": sev,
+            "host": str(item.get("host") or ""),
+            "cve": cid,
+            "vendor": kev["vendor"],
+            "product": kev["product"],
+            "due_date": due,
+            "bod2201_overdue": overdue,
+            "known_ransomware": kev["ransomware"],
+            "required_action": kev["required_action"],
+        })
+
+    score = max(0, 100 - overdue_count * 20 - ransomware_count * 10 - max(0, len(matched) - overdue_count) * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.cisa_kev_exposure.v1",
+        "catalog_version": cat["catalog_version"],
+        "catalog_count": cat["count"],
+        "reference_date": ref_day,
+        "score": score,
+        "grade": grade,
+        "matched_kev_count": len(matched),
+        "overdue_kev_count": overdue_count,
+        "ransomware_kev_count": ransomware_count,
+        "findings": matched,
+    }

@@ -677,6 +677,7 @@ def migrate():
         ensure_govcon_nerc_cip_bes_energy_audits_table()
         ensure_govcon_fda_part11_iec62304_medtech_audits_table()
         ensure_govcon_tsa_pipeline_rail_ot_cyber_audits_table()
+        ensure_govcon_pci_dss_v4_nacha_cde_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -62206,3 +62207,261 @@ def api_contracts_govcon_tsa_pipeline_rail_ot_cyber_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_tsa_pipeline_rail_ot_cyber_audit(
         org_id=org_id, transport_mode=p.get("transport_mode") or "", status=p.get("status") or ""))
+
+
+# ---------------- v29.30 GovCon PCI-DSS v4.0.1 and NACHA/ACH payment cardholder data environment (CDE) and merchant-contract compliance auditor ----------------
+GOVCON_PCI_DSS_NACHA_CDE_TABLE = "k_govcon_pci_dss_v4_nacha_cde_audits"
+
+
+GOVCON_PCI_DSS_NACHA_CDE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_pci_dss_v4_nacha_cde_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    cde_key TEXT NOT NULL,
+    contract_id INTEGER,
+    environment_name TEXT NOT NULL,
+    merchant_tier TEXT NOT NULL,
+    cde_segmented INTEGER DEFAULT 1,
+    pan_encrypted_tokenized INTEGER DEFAULT 1,
+    cde_mfa_enforced INTEGER DEFAULT 1,
+    script_integrity_monitored INTEGER DEFAULT 1,
+    last_asv_scan_date TEXT,
+    last_aoc_roc_date TEXT,
+    unreported_card_brand_incidents INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_pci_dss_v4_nacha_cde_audits_org_key
+    ON k_govcon_pci_dss_v4_nacha_cde_audits (org_id, cde_key);
+"""
+
+
+GOVCON_PCI_DSS_NACHA_CDE_TIERS = (
+    "level_1_roc", "level_2_saq_d", "service_provider_l1", "nacha_ach_origin", "saq_a_ecom",
+)
+
+
+GOVCON_PCI_DSS_NACHA_CDE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_PCI_DSS_NACHA_CDE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_PCI_DSS_NACHA_CDE_ASV_MAX_AGE_DAYS = 90
+
+
+GOVCON_PCI_DSS_NACHA_CDE_AOC_MAX_AGE_DAYS = 365
+
+
+GOVCON_PCI_DSS_NACHA_CDE_CLAUSE_REFS = [
+    "PCI-DSS v4.0.1 Req 1.3", "PCI-DSS v4.0.1 Req 3.5", "PCI-DSS v4.0.1 Req 6.4.3 / 11.6.1",
+    "PCI-DSS v4.0.1 Req 8.4.2", "PCI-DSS v4.0.1 Req 11.3.2", "PCI-DSS v4.0.1 Req 12.10", "NACHA Art 1.6",
+]
+
+
+def ensure_govcon_pci_dss_v4_nacha_cde_audits_table() -> None:
+    """Create k_govcon_pci_dss_v4_nacha_cde_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_PCI_DSS_NACHA_CDE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pci_nacha_cde_norm(v) -> str:
+    """Normalize spellings (Level 1 ROC, level-1-roc, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _pci_nacha_cde_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_pci_dss_v4_nacha_cde_audit(org_id=None, merchant_tier: str = "", status: str = "") -> dict:
+    """Audit payment cardholder data environments (CDE) and ACH origin environments on GovCon merchant contracts
+    against PCI-DSS v4.0.1 and NACHA Operating Rules requirement IDs: CDE network segmentation (Req 1.3), PAN
+    encryption or tokenization with zero sensitive authentication data storage (Req 3.5), multi-factor
+    authentication for all CDE access (Req 8.4.2), payment-page script integrity and tamper detection
+    (Req 6.4.3 / 11.6.1), quarterly ASV external scans (Req 11.3.2), annual AOC/ROC attestation and card brand
+    breach notice (Req 12.10, NACHA Art 1.6).
+
+    Non-compliant: CDE not segmented, PAN not encrypted or tokenized, CDE MFA not enforced, payment-page script
+    integrity not monitored, or one or more card brand incidents not reported.
+    At risk: last ASV scan missing or more than 90 days old, last AOC/ROC attestation missing or more than
+    365 days old, or a merchant tier outside
+    level_1_roc/level_2_saq_d/service_provider_l1/nacha_ach_origin/saq_a_ecom.
+    Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _pci_nacha_cde_norm(merchant_tier)
+    if tier_filter not in GOVCON_PCI_DSS_NACHA_CDE_TIERS:
+        tier_filter = ""
+    status_filter = _pci_nacha_cde_norm(status)
+    if status_filter not in GOVCON_PCI_DSS_NACHA_CDE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, cde_key, contract_id, environment_name, merchant_tier, "
+            "cde_segmented, pan_encrypted_tokenized, cde_mfa_enforced, script_integrity_monitored, "
+            "last_asv_scan_date, last_aoc_roc_date, unreported_card_brand_incidents, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_pci_dss_v4_nacha_cde_audits WHERE org_id = ? ORDER BY cde_key, id",
+            (org_filter,),
+        )
+
+    environments: list[dict] = []
+    for r in rows:
+        key = str(r.get("cde_key") or "").strip()
+        name = str(r.get("environment_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _pci_nacha_cde_norm(r.get("merchant_tier"))
+        seg = _pci_nacha_cde_flag(r.get("cde_segmented"), 1)
+        pan = _pci_nacha_cde_flag(r.get("pan_encrypted_tokenized"), 1)
+        mfa = _pci_nacha_cde_flag(r.get("cde_mfa_enforced"), 1)
+        scr = _pci_nacha_cde_flag(r.get("script_integrity_monitored"), 1)
+        incidents = max(0, _ci_int(r.get("unreported_card_brand_incidents"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        asv = _lof_date(r.get("last_asv_scan_date"))
+        asv_age = (today - asv).days if asv is not None else None
+        asv_stale = bool(asv is None or asv_age > GOVCON_PCI_DSS_NACHA_CDE_ASV_MAX_AGE_DAYS)
+        aoc = _lof_date(r.get("last_aoc_roc_date"))
+        aoc_age = (today - aoc).days if aoc is not None else None
+        aoc_stale = bool(aoc is None or aoc_age > GOVCON_PCI_DSS_NACHA_CDE_AOC_MAX_AGE_DAYS)
+
+        flags = {
+            "unsegmented_cde": bool(seg == 0),
+            "unencrypted_pan": bool(pan == 0),
+            "missing_cde_mfa": bool(mfa == 0),
+            "missing_script_integrity": bool(scr == 0),
+            "unreported_card_brand_incidents_flag": bool(incidents > 0),
+            "stale_asv_scan": asv_stale,
+            "stale_aoc_roc": aoc_stale,
+            "invalid_merchant_tier": bool(tier not in GOVCON_PCI_DSS_NACHA_CDE_TIERS),
+        }
+        nc = bool(flags["unsegmented_cde"] or flags["unencrypted_pan"] or flags["missing_cde_mfa"]
+                  or flags["missing_script_integrity"] or flags["unreported_card_brand_incidents_flag"])
+        ar = bool(flags["stale_asv_scan"] or flags["stale_aoc_roc"] or flags["invalid_merchant_tier"])
+
+        found: list[dict] = []
+
+        def add(code, severity, message, clause_ref):
+            found.append({"code": code, "severity": severity, "cde_key": key, "environment_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["unsegmented_cde"]:
+            add("unsegmented_cde", "high",
+                f"{label}: cardholder data environment network segmentation is not in place",
+                "PCI-DSS v4.0.1 Req 1.3")
+        if flags["unencrypted_pan"]:
+            add("unencrypted_pan", "high",
+                f"{label}: stored PAN is not encrypted or tokenized, or sensitive authentication data is retained",
+                "PCI-DSS v4.0.1 Req 3.5")
+        if flags["missing_cde_mfa"]:
+            add("missing_cde_mfa", "high",
+                f"{label}: multi-factor authentication is not enforced for all access into the CDE",
+                "PCI-DSS v4.0.1 Req 8.4.2")
+        if flags["missing_script_integrity"]:
+            add("missing_script_integrity", "high",
+                f"{label}: payment-page script integrity and tamper detection monitoring is not in place",
+                "PCI-DSS v4.0.1 Req 6.4.3 / 11.6.1")
+        if flags["unreported_card_brand_incidents_flag"]:
+            add("unreported_card_brand_incidents", "high",
+                f"{label}: {incidents} card brand or ACH incident(s) not reported under the incident response plan",
+                "PCI-DSS v4.0.1 Req 12.10" if tier != "nacha_ach_origin" else "NACHA Art 1.6")
+        if flags["stale_asv_scan"]:
+            detail = "has no recorded date" if asv_age is None else f"was {asv_age} days ago"
+            add("stale_asv_scan", "medium",
+                f"{label}: last quarterly ASV external scan {detail} (quarterly limit 90 days)",
+                "PCI-DSS v4.0.1 Req 11.3.2")
+        if flags["stale_aoc_roc"]:
+            detail = "has no recorded date" if aoc_age is None else f"was {aoc_age} days ago"
+            add("stale_aoc_roc", "medium",
+                f"{label}: last annual AOC/ROC attestation {detail} (annual limit 365 days)",
+                "PCI-DSS v4.0.1 Req 12.10")
+        if flags["invalid_merchant_tier"]:
+            add("invalid_merchant_tier", "medium",
+                f"{label}: merchant tier is missing or not a recognized merchant, service provider or ACH origin tier",
+                "NACHA Art 1.6" if tier.startswith("nacha") else "PCI-DSS v4.0.1 Req 12.10")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "cde_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "environment_name": name,
+            "merchant_tier": tier,
+            "cde_segmented": seg,
+            "pan_encrypted_tokenized": pan,
+            "cde_mfa_enforced": mfa,
+            "script_integrity_monitored": scr,
+            "last_asv_scan_date": r.get("last_asv_scan_date"),
+            "asv_scan_age_days": asv_age,
+            "last_aoc_roc_date": r.get("last_aoc_roc_date"),
+            "aoc_roc_age_days": aoc_age,
+            "unreported_card_brand_incidents": incidents,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        environments.append(item)
+
+    if tier_filter:
+        environments = [x for x in environments if x["merchant_tier"] == tier_filter]
+    if status_filter:
+        environments = [x for x in environments if x["status"] == status_filter]
+    environments.sort(key=lambda x: (GOVCON_PCI_DSS_NACHA_CDE_SEVERITY_ORDER[x["status"]], x["cde_key"], x["id"]))
+
+    findings = [f for x in environments for f in x["findings"]]
+    n = len(environments)
+    compliant_n = sum(1 for x in environments if x["status"] == "compliant")
+    summary = {
+        "total_environments": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in environments if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in environments if x["status"] == "non_compliant"),
+        "unsegmented_cde_count": sum(1 for x in environments if x["unsegmented_cde"]),
+        "unencrypted_pan_count": sum(1 for x in environments if x["unencrypted_pan"]),
+        "missing_cde_mfa_count": sum(1 for x in environments if x["missing_cde_mfa"]),
+        "missing_script_integrity_count": sum(1 for x in environments if x["missing_script_integrity"]),
+        "stale_asv_scan_count": sum(1 for x in environments if x["stale_asv_scan"]),
+        "stale_aoc_roc_count": sum(1 for x in environments if x["stale_aoc_roc"]),
+        "total_unreported_incidents": sum(x["unreported_card_brand_incidents"] for x in environments),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in environments), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_value_usd"] for x in environments if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"merchant_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "environments": environments,
+        "findings": findings,
+        "clause_refs": list(GOVCON_PCI_DSS_NACHA_CDE_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-pci-dss-v4-nacha-cde-audit")
+def api_contracts_govcon_pci_dss_v4_nacha_cde_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_pci_dss_v4_nacha_cde_audit(
+        org_id=org_id, merchant_tier=p.get("merchant_tier") or "", status=p.get("status") or ""))
