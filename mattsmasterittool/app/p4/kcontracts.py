@@ -659,6 +659,9 @@ def migrate():
         ensure_govcon_cmmc2_sprs_poam_assessments_table()
         ensure_govcon_fedramp20x_conmon_packages_table()
         ensure_govcon_samgov_vendor_screenings_table()
+        ensure_govcon_eo14028_sbom_attestations_table()
+        ensure_govcon_sca_dba_wage_audits_table()
+        ensure_govcon_itar_ear_export_programs_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -57482,3 +57485,855 @@ def api_contracts_govcon_samgov_exclusion_screening_audit(request: Request):
     return JSONResponse(build_govcon_samgov_exclusion_screening_audit(
         org_id=org_id, registration_status=p.get("registration_status") or "", status=p.get("status") or "",
         above_35k_only=p.get("above_35k_only") or ""))
+
+
+# ---------------- v26.40 GovCon EO 14028 Sec 4 / OMB M-22-18 & M-23-16 / NIST SP 800-218 SSDF secure software self-attestation, SPDX / CycloneDX SBOM minimum elements and live NVD 2.0 software supply-chain auditor ----------------
+GOVCON_EO14028_SBOM_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_eo14028_sbom_attestations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    sbom_ref TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    software_tier TEXT NOT NULL DEFAULT 'critical',
+    contract_value_usd REAL NOT NULL DEFAULT 0.0,
+    sbom_format TEXT NOT NULL DEFAULT 'CycloneDX-1.5',
+    ntia_min_elements_complete INTEGER NOT NULL DEFAULT 1,
+    m2218_self_attestation_signed INTEGER NOT NULL DEFAULT 1,
+    m2218_poam_extension_expires TEXT,
+    ssdf_practice_pct REAL NOT NULL DEFAULT 100.0,
+    open_kev_cve_count INTEGER NOT NULL DEFAULT 0,
+    open_critical_nvd_cve_count INTEGER NOT NULL DEFAULT 0,
+    vex_statement_published INTEGER NOT NULL DEFAULT 1,
+    last_nvd_scan_at TEXT,
+    nvd_response_sha256 TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_eo14028_sbom_attestations_org_ref
+    ON k_govcon_eo14028_sbom_attestations (org_id, sbom_ref);
+"""
+
+
+GOVCON_EO14028_SOFTWARE_TIERS = ("critical", "standard", "agency_custom")
+
+
+GOVCON_EO14028_SBOM_FORMATS = ("cyclonedx-1.5", "spdx-2.3", "none")
+
+
+GOVCON_EO14028_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_EO14028_SSDF_BREACH_PCT = 85.0
+
+
+GOVCON_EO14028_SSDF_WATCH_PCT = 95.0
+
+
+GOVCON_EO14028_STALE_SCAN_DAYS = 30
+
+
+GOVCON_EO14028_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_EO14028_NONCOMPLIANT_FLAGS = (
+    "open_cisa_kev_cve", "open_critical_nvd_cve", "missing_m2218_self_attestation",
+    "m2218_poam_extension_expired", "sbom_missing_or_incomplete", "ssdf_score_below_85pct",
+)
+
+
+GOVCON_EO14028_AT_RISK_FLAGS = ("ssdf_score_watch", "missing_vex_statement", "nvd_scan_stale_over_30d")
+
+
+GOVCON_EO14028_CLAUSE_REFS = ["EO 14028 Sec 4", "OMB M-22-18", "OMB M-23-16", "NIST SP 800-218 SSDF",
+                             "NTIA SBOM Minimum Elements"]
+
+
+NVD_CVE_API_V2_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+
+
+def ensure_govcon_eo14028_sbom_attestations_table() -> None:
+    """Create k_govcon_eo14028_sbom_attestations if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_EO14028_SBOM_SCHEMA)
+    except Exception:
+        pass
+
+
+def _eo14028_norm(v) -> str:
+    return str(v or "").strip().lower().replace(" ", "_")
+
+
+def _eo14028_tier(v) -> str:
+    return _eo14028_norm(v).replace("-", "_")
+
+
+def _nvd_redact(text, secret: str = "") -> str:
+    """Remove any NVD API key value from a string before it is returned."""
+    s = str(text or "")
+    if secret:
+        s = s.replace(secret, "[redacted]")
+        s = s.replace(urllib.parse.quote(secret, safe=""), "[redacted]")
+    return re.sub(r"(?i)(apikey[=:]\s*)[^&\s\"',}]*", r"\1[redacted]", s)
+
+
+def sync_nvd_cve_live(cve_id: str = "", results_per_page: int = 5, api_key: str | None = None,
+                      timeout_sec: float = 15.0) -> dict:
+    """Look up CVEs on the live NIST NVD CVE API 2.0 over HTTPS.
+
+    The optional API key is read from the api_key argument or the NVD_API_KEY environment variable and is
+    sent only in the apiKey request header. It is never logged, stored or returned, and any error text is
+    redacted before it is returned. NVD 2.0 also answers without a key at a lower rate limit."""
+    import os
+    key = str(api_key or os.environ.get("NVD_API_KEY", "") or "").strip()
+    cve = str(cve_id or "").strip().upper()
+    try:
+        per_page = max(1, min(int(results_per_page), 2000))
+    except (TypeError, ValueError):
+        per_page = 5
+    scanned_at = dt.date.today().isoformat()
+    out = {"ok": False, "http_status": 0, "total_results": 0, "returned_count": 0, "sample_cve_ids": [],
+           "response_sha256": None, "authenticated": bool(key), "scanned_at": scanned_at,
+           "source_mode": "live_nvd_api_2_0"}
+    base = NVD_CVE_API_V2_URL
+    if not str(base).startswith("https://"):
+        out["error"] = "source_url_not_https"
+        return out
+    params = {"cveId": cve} if cve else {"resultsPerPage": str(per_page)}
+    if cve:
+        out["cve_id"] = cve
+    url = base + "?" + urllib.parse.urlencode(params)
+    headers = {"Accept": "application/json", "User-Agent": "MMIT govcon software supply chain audit"}
+    if key:
+        headers["apiKey"] = key
+    req = urllib.request.Request(url, headers=headers)
+    raw = b""
+    status = 0
+    err = ""
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            status = int(getattr(resp, "status", 0) or resp.getcode() or 0)
+            raw = resp.read() or b""
+    except urllib.error.HTTPError as exc:
+        status = int(exc.code or 0)
+        try:
+            raw = exc.read() or b""
+        except Exception:
+            raw = b""
+        err = f"HTTP {status}"
+    except Exception as exc:
+        err = f"{type(exc).__name__}: {str(exc)[:160]}"
+    out["http_status"] = status
+    out["response_sha256"] = hashlib.sha256(raw).hexdigest()
+    parsed = None
+    if raw:
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except Exception:
+            parsed = None
+    if isinstance(parsed, dict):
+        vulns = parsed.get("vulnerabilities")
+        vulns = vulns if isinstance(vulns, list) else []
+        ids = []
+        for v in vulns:
+            c = v.get("cve") if isinstance(v, dict) else None
+            cid = str((c or {}).get("id") or "").strip() if isinstance(c, dict) else ""
+            if cid:
+                ids.append(cid)
+        out["returned_count"] = len(vulns)
+        out["total_results"] = _ci_int(parsed.get("totalResults"), len(vulns))
+        out["sample_cve_ids"] = ids[:10]
+    out["ok"] = bool(200 <= status < 300 and isinstance(parsed, dict) and not err)
+    if not out["ok"]:
+        if not err:
+            err = f"HTTP {status}" if status else "nvd_request_failed"
+        out["error"] = _nvd_redact(err, key)
+    return out
+
+
+def build_govcon_eo14028_sbom_ssdf_audit(org_id=None, software_tier: str = "", sbom_format: str = "",
+                                        status: str = "") -> dict:
+    """Audit GovCon software product SBOM and secure software self-attestation records: open CISA KEV CVEs, open critical NVD CVEs (CVSS 9.0 or higher), missing OMB M-22-18 self-attestation, expired OMB M-23-16 POA&M extension, missing or incomplete SBOM (NTIA minimum elements), NIST SP 800-218 SSDF practice score below 85 percent or in the 85 to 95 percent watch band, missing VEX statement, and NVD scans older than 30 days (EO 14028 Sec 4)."""
+    ensure_govcon_eo14028_sbom_attestations_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _eo14028_tier(software_tier)
+    if tier_filter not in GOVCON_EO14028_SOFTWARE_TIERS:
+        tier_filter = ""
+    fmt_filter = _eo14028_norm(sbom_format)
+    if fmt_filter not in GOVCON_EO14028_SBOM_FORMATS:
+        fmt_filter = ""
+    status_filter = _eo14028_norm(status).replace("-", "_")
+    if status_filter not in GOVCON_EO14028_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, sbom_ref, product_name, software_tier, contract_value_usd, "
+            "sbom_format, ntia_min_elements_complete, m2218_self_attestation_signed, m2218_poam_extension_expires, "
+            "ssdf_practice_pct, open_kev_cve_count, open_critical_nvd_cve_count, vex_statement_published, "
+            "last_nvd_scan_at, nvd_response_sha256, notes, created_at "
+            "FROM k_govcon_eo14028_sbom_attestations WHERE org_id = ? ORDER BY sbom_ref, id",
+            (org_filter,),
+        )
+
+    attestations: list[dict] = []
+    for r in rows:
+        ref = str(r.get("sbom_ref") or "").strip()
+        product = str(r.get("product_name") or "").strip()
+        label = f"{ref} ({product})".strip()
+        tier = _eo14028_tier(r.get("software_tier")) or "critical"
+        value = _lof_float(r.get("contract_value_usd"))
+        fmt_raw = str(r.get("sbom_format") or "").strip() or "CycloneDX-1.5"
+        fmt = _eo14028_norm(fmt_raw)
+        ntia_ok = _lof_flag(r.get("ntia_min_elements_complete"), 1)
+        signed = _lof_flag(r.get("m2218_self_attestation_signed"), 1)
+        poam_raw = str(r.get("m2218_poam_extension_expires") or "").strip()
+        poam_d = _lof_date(poam_raw)
+        ssdf = round(_lof_float(r.get("ssdf_practice_pct"), 100.0), 2)
+        kev = max(0, _ci_int(r.get("open_kev_cve_count"), 0))
+        crit = max(0, _ci_int(r.get("open_critical_nvd_cve_count"), 0))
+        vex = _lof_flag(r.get("vex_statement_published"), 1)
+        scan_raw = str(r.get("last_nvd_scan_at") or "").strip()
+        scan_d = _lof_date(scan_raw)
+        days_since_scan = (today - scan_d).days if scan_d is not None else None
+
+        flags = {
+            "open_cisa_kev_cve": bool(kev > 0),
+            "open_critical_nvd_cve": bool(crit > 0),
+            "missing_m2218_self_attestation": bool(signed == 0),
+            "m2218_poam_extension_expired": bool(poam_d is not None and poam_d < today and signed == 0),
+            "sbom_missing_or_incomplete": bool(fmt == "none" or ntia_ok == 0),
+            "ssdf_score_below_85pct": bool(ssdf < GOVCON_EO14028_SSDF_BREACH_PCT),
+            "ssdf_score_watch": bool(GOVCON_EO14028_SSDF_BREACH_PCT <= ssdf < GOVCON_EO14028_SSDF_WATCH_PCT),
+            "missing_vex_statement": bool(vex == 0),
+            "nvd_scan_stale_over_30d": bool(
+                scan_d is None or (days_since_scan is not None
+                                   and days_since_scan > GOVCON_EO14028_STALE_SCAN_DAYS)),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "sbom_ref": ref, "product_name": product,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["open_cisa_kev_cve"]:
+            add("open_cisa_kev_cve", "critical",
+                f"{label}: {kev} open CISA KEV actively exploited CVE(s) in the SBOM",
+                "EO 14028 Sec 4; OMB M-22-18")
+        if flags["open_critical_nvd_cve"]:
+            add("open_critical_nvd_cve", "critical",
+                f"{label}: {crit} open critical NVD CVE(s) (CVSS 9.0 or higher) open more than 15 days",
+                "EO 14028 Sec 4; NIST SP 800-218 SSDF")
+        if flags["missing_m2218_self_attestation"]:
+            add("missing_m2218_self_attestation", "high",
+                f"{label}: OMB M-22-18 secure software self-attestation form is not signed",
+                "OMB M-22-18")
+        if flags["m2218_poam_extension_expired"]:
+            add("m2218_poam_extension_expired", "high",
+                f"{label}: OMB M-23-16 POA&M extension expired on {poam_raw} while the self-attestation is still pending",
+                "OMB M-23-16")
+        if flags["sbom_missing_or_incomplete"]:
+            add("sbom_missing_or_incomplete", "high",
+                f"{label}: SBOM is missing (format {fmt_raw}) or lacks the NTIA minimum elements",
+                "EO 14028 Sec 4; NTIA SBOM Minimum Elements")
+        if flags["ssdf_score_below_85pct"]:
+            add("ssdf_score_below_85pct", "high",
+                f"{label}: NIST SP 800-218 SSDF practice score {ssdf:.2f} percent is below 85 percent",
+                "NIST SP 800-218 SSDF")
+        if flags["ssdf_score_watch"]:
+            add("ssdf_score_watch", "medium",
+                f"{label}: NIST SP 800-218 SSDF practice score {ssdf:.2f} percent is in the 85 to 95 percent watch band",
+                "NIST SP 800-218 SSDF")
+        if flags["missing_vex_statement"]:
+            add("missing_vex_statement", "medium",
+                f"{label}: no VEX exploitability statement is delivered with the SBOM",
+                "EO 14028 Sec 4; NTIA SBOM Minimum Elements")
+        if flags["nvd_scan_stale_over_30d"]:
+            if scan_d is None:
+                msg = f"{label}: no NVD scan date is recorded"
+            else:
+                msg = f"{label}: last NVD scan was {scan_raw} ({days_since_scan} days ago, over 30 days)"
+            add("nvd_scan_stale_over_30d", "low", msg, "NIST SP 800-218 SSDF")
+
+        if any(flags[k] for k in GOVCON_EO14028_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_EO14028_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "sbom_ref": ref,
+            "product_name": product,
+            "software_tier": tier,
+            "contract_value_usd": value,
+            "sbom_format": fmt_raw,
+            "ntia_min_elements_complete": ntia_ok,
+            "m2218_self_attestation_signed": signed,
+            "m2218_poam_extension_expires": poam_raw or None,
+            "ssdf_practice_pct": ssdf,
+            "open_kev_cve_count": kev,
+            "open_critical_nvd_cve_count": crit,
+            "vex_statement_published": vex,
+            "last_nvd_scan_at": scan_raw or None,
+            "days_since_last_nvd_scan": days_since_scan,
+            "nvd_response_sha256": str(r.get("nvd_response_sha256") or "") or None,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = comp
+        attestations.append(item)
+
+    if tier_filter:
+        attestations = [x for x in attestations if x["software_tier"] == tier_filter]
+    if fmt_filter:
+        attestations = [x for x in attestations if _eo14028_norm(x["sbom_format"]) == fmt_filter]
+    if status_filter:
+        attestations = [x for x in attestations if x["status"] == status_filter]
+    attestations.sort(key=lambda x: (GOVCON_EO14028_SEVERITY_ORDER[x["status"]], x["sbom_ref"], x["id"]))
+
+    findings = [f for x in attestations for f in x["findings"]]
+    n = len(attestations)
+    compliant_n = sum(1 for x in attestations if x["status"] == "compliant")
+    summary = {
+        "total_products": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": sum(1 for x in attestations if x["status"] == "at_risk"),
+        "non_compliant_count": sum(1 for x in attestations if x["status"] == "non_compliant"),
+        "open_kev_cve_total": sum(x["open_kev_cve_count"] for x in attestations),
+        "open_critical_nvd_cve_total": sum(x["open_critical_nvd_cve_count"] for x in attestations),
+        "missing_m2218_count": sum(1 for x in attestations if x["missing_m2218_self_attestation"]),
+        "incomplete_sbom_count": sum(1 for x in attestations if x["sbom_missing_or_incomplete"]),
+        "stale_scan_count": sum(1 for x in attestations if x["nvd_scan_stale_over_30d"]),
+        "avg_ssdf_practice_pct": round(sum(x["ssdf_practice_pct"] for x in attestations) / n, 2) if n else 100.0,
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in attestations), 2),
+        "at_risk_contract_value_usd": round(
+            sum(x["contract_value_usd"] for x in attestations if x["status"] != "compliant"), 2),
+        "sbom_ssdf_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"software_tier": tier_filter or None, "sbom_format": fmt_filter or None,
+                    "status": status_filter or None},
+        "summary": summary,
+        "attestations": attestations,
+        "findings": findings,
+        "clause_refs": list(GOVCON_EO14028_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-eo14028-sbom-ssdf-audit")
+def api_contracts_govcon_eo14028_sbom_ssdf_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_eo14028_sbom_ssdf_audit(
+        org_id=org_id, software_tier=p.get("software_tier") or "", sbom_format=p.get("sbom_format") or "",
+        status=p.get("status") or ""))
+
+
+# ---------------- v26.50 GovCon Service Contract Act (SCA / FAR 52.222-41 / 29 CFR Part 4) and Davis-Bacon Act (DBA / FAR 52.222-6 / 29 CFR Part 5) wage determination, health and welfare fringe benefit, SF 1444 conformance, WH-347 certified payroll and FAR 52.222-43 price-adjustment auditor ----------------
+GOVCON_SCA_DBA_WAGE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_sca_dba_wage_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    wd_audit_ref TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    wage_regime TEXT NOT NULL DEFAULT 'sca',
+    wd_number TEXT NOT NULL,
+    labor_headcount INTEGER NOT NULL DEFAULT 0,
+    annual_labor_value_usd REAL NOT NULL DEFAULT 0.0,
+    base_rate_underpaid_count INTEGER NOT NULL DEFAULT 0,
+    hw_fringe_required_usd REAL NOT NULL DEFAULT 5.36,
+    hw_fringe_paid_usd REAL NOT NULL DEFAULT 5.36,
+    unconformed_lcat_count INTEGER NOT NULL DEFAULT 0,
+    wh347_overdue_weeks INTEGER NOT NULL DEFAULT 0,
+    far52222_43_claim_due TEXT,
+    far52222_43_claim_submitted INTEGER NOT NULL DEFAULT 1,
+    estimated_back_wage_liability_usd REAL NOT NULL DEFAULT 0.0,
+    unclaimed_price_adj_usd REAL NOT NULL DEFAULT 0.0,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_sca_dba_wage_audits_org_ref
+    ON k_govcon_sca_dba_wage_audits (org_id, wd_audit_ref);
+"""
+
+
+GOVCON_SCA_DBA_REGIMES = ("sca", "dba")
+
+
+GOVCON_SCA_DBA_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_SCA_DBA_CLAIM_DUE_SOON_DAYS = 15
+
+
+GOVCON_SCA_DBA_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_SCA_DBA_NONCOMPLIANT_FLAGS = (
+    "wd_base_rate_underpayment", "hw_fringe_rate_shortfall", "missing_sf1444_conformance",
+    "dba_wh347_payroll_overdue",
+)
+
+
+GOVCON_SCA_DBA_AT_RISK_FLAGS = ("far52222_43_claim_window_missed", "far52222_43_claim_due_soon")
+
+
+GOVCON_SCA_DBA_CLAUSE_REFS = ["FAR 52.222-41", "FAR 52.222-43", "FAR 52.222-6", "29 CFR Part 4", "29 CFR Part 5"]
+
+
+def ensure_govcon_sca_dba_wage_audits_table() -> None:
+    """Create k_govcon_sca_dba_wage_audits if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SCA_DBA_WAGE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sca_dba_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def build_govcon_sca_dba_wage_determination_audit(org_id=None, wage_regime: str = "", status: str = "") -> dict:
+    """Audit GovCon service and construction contract wage determination records: employees paid below the DOL wage determination base hourly rate, health and welfare fringe paid below the required DOL hourly rate, unlisted labor categories missing an SF 1444 conformance request, DBA weekly WH-347 certified payroll weeks overdue, and FAR 52.222-43 / -44 price-adjustment claims that missed or are nearing the 30-day window after a wage determination modification (FAR 52.222-41, FAR 52.222-43, FAR 52.222-6, 29 CFR Part 4, 29 CFR Part 5)."""
+    ensure_govcon_sca_dba_wage_audits_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    soon_limit = today + dt.timedelta(days=GOVCON_SCA_DBA_CLAIM_DUE_SOON_DAYS)
+    org_filter = _lof_org_int(org_id)
+    regime_filter = _sca_dba_norm(wage_regime)
+    if regime_filter not in GOVCON_SCA_DBA_REGIMES:
+        regime_filter = ""
+    status_filter = _sca_dba_norm(status)
+    if status_filter not in GOVCON_SCA_DBA_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, wd_audit_ref, program_name, wage_regime, wd_number, labor_headcount, "
+            "annual_labor_value_usd, base_rate_underpaid_count, hw_fringe_required_usd, hw_fringe_paid_usd, "
+            "unconformed_lcat_count, wh347_overdue_weeks, far52222_43_claim_due, far52222_43_claim_submitted, "
+            "estimated_back_wage_liability_usd, unclaimed_price_adj_usd, notes, created_at "
+            "FROM k_govcon_sca_dba_wage_audits WHERE org_id = ? ORDER BY wd_audit_ref, id",
+            (org_filter,),
+        )
+
+    audits: list[dict] = []
+    for r in rows:
+        ref = str(r.get("wd_audit_ref") or "").strip()
+        program = str(r.get("program_name") or "").strip()
+        label = f"{ref} ({program})".strip()
+        regime = _sca_dba_norm(r.get("wage_regime")) or "sca"
+        wd_number = str(r.get("wd_number") or "").strip()
+        headcount = max(0, _ci_int(r.get("labor_headcount"), 0))
+        annual = _lof_float(r.get("annual_labor_value_usd"))
+        underpaid = max(0, _ci_int(r.get("base_rate_underpaid_count"), 0))
+        hw_req = round(_lof_float(r.get("hw_fringe_required_usd"), 5.36), 4)
+        hw_paid = round(_lof_float(r.get("hw_fringe_paid_usd"), 5.36), 4)
+        unconformed = max(0, _ci_int(r.get("unconformed_lcat_count"), 0))
+        wh347 = max(0, _ci_int(r.get("wh347_overdue_weeks"), 0))
+        due_raw = str(r.get("far52222_43_claim_due") or "").strip()
+        due_d = _lof_date(due_raw)
+        submitted = _lof_flag(r.get("far52222_43_claim_submitted"), 1)
+        back_wage = _lof_float(r.get("estimated_back_wage_liability_usd"))
+        unclaimed = _lof_float(r.get("unclaimed_price_adj_usd"))
+        days_to_claim_due = (due_d - today).days if due_d is not None else None
+        pending = submitted == 0 and due_d is not None
+
+        flags = {
+            "wd_base_rate_underpayment": bool(underpaid > 0),
+            "hw_fringe_rate_shortfall": bool(hw_paid < hw_req),
+            "missing_sf1444_conformance": bool(unconformed > 0),
+            "dba_wh347_payroll_overdue": bool(regime == "dba" and wh347 > 0),
+            "far52222_43_claim_window_missed": bool(pending and due_d < today),
+            "far52222_43_claim_due_soon": bool(pending and today <= due_d <= soon_limit),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "wd_audit_ref": ref, "program_name": program,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["wd_base_rate_underpayment"]:
+            add("wd_base_rate_underpayment", "critical",
+                f"{label}: {underpaid} employee(s) paid below the DOL wage determination {wd_number} base hourly rate",
+                "FAR 52.222-6; 29 CFR Part 5" if regime == "dba" else "FAR 52.222-41; 29 CFR Part 4")
+        if flags["hw_fringe_rate_shortfall"]:
+            add("hw_fringe_rate_shortfall", "high",
+                f"{label}: health and welfare fringe paid {hw_paid:.2f} USD per hour is below the required {hw_req:.2f} USD per hour",
+                "FAR 52.222-41; 29 CFR Part 4")
+        if flags["missing_sf1444_conformance"]:
+            add("missing_sf1444_conformance", "high",
+                f"{label}: {unconformed} unlisted labor category(ies) without a DOL SF 1444 conformance request",
+                "FAR 52.222-41; 29 CFR 4.6(b)")
+        if flags["dba_wh347_payroll_overdue"]:
+            add("dba_wh347_payroll_overdue", "high",
+                f"{label}: DBA weekly WH-347 certified payroll is {wh347} week(s) overdue",
+                "FAR 52.222-6; 29 CFR Part 5")
+        if flags["far52222_43_claim_window_missed"]:
+            add("far52222_43_claim_window_missed", "medium",
+                f"{label}: FAR 52.222-43 / -44 price-adjustment claim was due {due_raw} and is still pending "
+                f"({-days_to_claim_due} day(s) past the 30-day window)",
+                "FAR 52.222-43")
+        if flags["far52222_43_claim_due_soon"]:
+            add("far52222_43_claim_due_soon", "low",
+                f"{label}: FAR 52.222-43 / -44 price-adjustment claim is pending and due {due_raw} "
+                f"(in {days_to_claim_due} day(s))",
+                "FAR 52.222-43")
+
+        if any(flags[k] for k in GOVCON_SCA_DBA_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_SCA_DBA_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "wd_audit_ref": ref,
+            "program_name": program,
+            "wage_regime": regime,
+            "wd_number": wd_number,
+            "labor_headcount": headcount,
+            "annual_labor_value_usd": annual,
+            "base_rate_underpaid_count": underpaid,
+            "hw_fringe_required_usd": hw_req,
+            "hw_fringe_paid_usd": hw_paid,
+            "hw_fringe_shortfall_usd": round(max(0.0, hw_req - hw_paid), 4),
+            "unconformed_lcat_count": unconformed,
+            "wh347_overdue_weeks": wh347,
+            "far52222_43_claim_due": due_raw or None,
+            "days_to_far52222_43_claim_due": days_to_claim_due,
+            "far52222_43_claim_submitted": submitted,
+            "estimated_back_wage_liability_usd": back_wage,
+            "unclaimed_price_adj_usd": unclaimed,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = comp
+        audits.append(item)
+
+    if regime_filter:
+        audits = [x for x in audits if x["wage_regime"] == regime_filter]
+    if status_filter:
+        audits = [x for x in audits if x["status"] == status_filter]
+    audits.sort(key=lambda x: (GOVCON_SCA_DBA_SEVERITY_ORDER[x["status"]], x["wd_audit_ref"], x["id"]))
+
+    findings = [f for x in audits for f in x["findings"]]
+    n = len(audits)
+    compliant_n = sum(1 for x in audits if x["status"] == "compliant")
+    summary = {
+        "total_contracts": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": sum(1 for x in audits if x["status"] == "at_risk"),
+        "non_compliant_count": sum(1 for x in audits if x["status"] == "non_compliant"),
+        "total_labor_headcount": sum(x["labor_headcount"] for x in audits),
+        "base_rate_underpaid_total": sum(x["base_rate_underpaid_count"] for x in audits),
+        "hw_shortfall_contracts": sum(1 for x in audits if x["hw_fringe_rate_shortfall"]),
+        "unconformed_lcat_total": sum(x["unconformed_lcat_count"] for x in audits),
+        "wh347_overdue_weeks_total": sum(x["wh347_overdue_weeks"] for x in audits if x["wage_regime"] == "dba"),
+        "total_annual_labor_value_usd": round(sum(x["annual_labor_value_usd"] for x in audits), 2),
+        "total_back_wage_liability_usd": round(sum(x["estimated_back_wage_liability_usd"] for x in audits), 2),
+        "total_unclaimed_price_adj_usd": round(sum(x["unclaimed_price_adj_usd"] for x in audits), 2),
+        "sca_dba_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"wage_regime": regime_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "audits": audits,
+        "findings": findings,
+        "clause_refs": list(GOVCON_SCA_DBA_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-sca-dba-wage-determination-audit")
+def api_contracts_govcon_sca_dba_wage_determination_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_sca_dba_wage_determination_audit(
+        org_id=org_id, wage_regime=p.get("wage_regime") or "", status=p.get("status") or ""))
+
+
+# ---------------- v26.60 GovCon ITAR (22 CFR Parts 120-130) and EAR (15 CFR Parts 730-774) DDTC registration currency, Technology Control Plan, foreign-person deemed export, TAA / MLA and BIS ECCN license, Part 130 disclosure and Voluntary Self-Disclosure auditor ----------------
+GOVCON_ITAR_EAR_EXPORT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_itar_ear_export_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    export_ref TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    control_regime TEXT NOT NULL DEFAULT 'itar',
+    jurisdiction_code TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0.0,
+    ddtc_registration_expires TEXT,
+    tcp_signed_and_current INTEGER NOT NULL DEFAULT 1,
+    unlicensed_deemed_export_count INTEGER NOT NULL DEFAULT 0,
+    license_or_taa_expires TEXT,
+    part130_disclosure_required INTEGER NOT NULL DEFAULT 0,
+    part130_disclosure_filed INTEGER NOT NULL DEFAULT 1,
+    open_vsd_count INTEGER NOT NULL DEFAULT 0,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_itar_ear_export_programs_org_ref
+    ON k_govcon_itar_ear_export_programs (org_id, export_ref);
+"""
+
+
+GOVCON_ITAR_EAR_REGIMES = ("itar", "ear", "dual_itar_ear")
+
+
+GOVCON_ITAR_EAR_DDTC_REGIMES = ("itar", "dual_itar_ear")
+
+
+GOVCON_ITAR_EAR_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ITAR_EAR_DDTC_SOON_DAYS = 45
+
+
+GOVCON_ITAR_EAR_LICENSE_SOON_DAYS = 60
+
+
+GOVCON_ITAR_EAR_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ITAR_EAR_NONCOMPLIANT_FLAGS = (
+    "ddtc_registration_lapsed", "tcp_missing_or_outdated", "unlicensed_deemed_export_exposure",
+    "export_license_or_taa_expired", "missing_itar_part130_disclosure",
+)
+
+
+GOVCON_ITAR_EAR_AT_RISK_FLAGS = (
+    "ddtc_registration_expiring_soon", "export_license_or_taa_expiring_soon", "open_voluntary_self_disclosure",
+)
+
+
+GOVCON_ITAR_EAR_CLAUSE_REFS = [
+    "22 CFR Parts 120-130 (ITAR)", "22 CFR Part 122 (DDTC)", "22 CFR Part 130",
+    "15 CFR Parts 730-774 (EAR)", "15 CFR 734.13 (Deemed Export)",
+]
+
+
+def ensure_govcon_itar_ear_export_programs_table() -> None:
+    """Create k_govcon_itar_ear_export_programs if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ITAR_EAR_EXPORT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _itar_ear_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def build_govcon_itar_ear_export_control_audit(org_id=None, control_regime: str = "", status: str = "") -> dict:
+    """Audit GovCon export-controlled programs: DDTC registration lapsed or expiring within 45 days, Technology Control Plan missing or not reviewed within 12 months, foreign persons with technical-data access lacking a DDTC or BIS license or exemption (deemed export), TAA / MLA or BIS export license expired or expiring within 60 days, missing ITAR Part 130 political contribution or fee disclosure, and open Voluntary Self-Disclosures (22 CFR Parts 120-130, 22 CFR 127.12, 15 CFR Parts 730-774, 15 CFR 734.13, 15 CFR 764.5)."""
+    ensure_govcon_itar_ear_export_programs_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    ddtc_soon_limit = today + dt.timedelta(days=GOVCON_ITAR_EAR_DDTC_SOON_DAYS)
+    license_soon_limit = today + dt.timedelta(days=GOVCON_ITAR_EAR_LICENSE_SOON_DAYS)
+    org_filter = _lof_org_int(org_id)
+    regime_filter = _itar_ear_norm(control_regime)
+    if regime_filter not in GOVCON_ITAR_EAR_REGIMES:
+        regime_filter = ""
+    status_filter = _itar_ear_norm(status)
+    if status_filter not in GOVCON_ITAR_EAR_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, export_ref, program_name, control_regime, jurisdiction_code, "
+            "contract_value_usd, ddtc_registration_expires, tcp_signed_and_current, unlicensed_deemed_export_count, "
+            "license_or_taa_expires, part130_disclosure_required, part130_disclosure_filed, open_vsd_count, "
+            "notes, created_at FROM k_govcon_itar_ear_export_programs WHERE org_id = ? ORDER BY export_ref, id",
+            (org_filter,),
+        )
+
+    programs: list[dict] = []
+    for r in rows:
+        ref = str(r.get("export_ref") or "").strip()
+        program = str(r.get("program_name") or "").strip()
+        label = f"{ref} ({program})".strip()
+        regime = _itar_ear_norm(r.get("control_regime")) or "itar"
+        jurisdiction = str(r.get("jurisdiction_code") or "").strip()
+        value = _lof_float(r.get("contract_value_usd"))
+        ddtc_raw = str(r.get("ddtc_registration_expires") or "").strip()
+        ddtc_d = _lof_date(ddtc_raw)
+        tcp_ok = _lof_flag(r.get("tcp_signed_and_current"), 1)
+        deemed = max(0, _ci_int(r.get("unlicensed_deemed_export_count"), 0))
+        lic_raw = str(r.get("license_or_taa_expires") or "").strip()
+        lic_d = _lof_date(lic_raw)
+        p130_req = _lof_flag(r.get("part130_disclosure_required"), 0)
+        p130_filed = _lof_flag(r.get("part130_disclosure_filed"), 1)
+        vsd = max(0, _ci_int(r.get("open_vsd_count"), 0))
+        ddtc_applies = regime in GOVCON_ITAR_EAR_DDTC_REGIMES
+        days_to_ddtc = (ddtc_d - today).days if ddtc_d is not None else None
+        days_to_license = (lic_d - today).days if lic_d is not None else None
+
+        flags = {
+            "ddtc_registration_lapsed": bool(ddtc_applies and (ddtc_d is None or ddtc_d < today)),
+            "ddtc_registration_expiring_soon": bool(
+                ddtc_applies and ddtc_d is not None and today <= ddtc_d <= ddtc_soon_limit),
+            "tcp_missing_or_outdated": bool(tcp_ok == 0),
+            "unlicensed_deemed_export_exposure": bool(deemed > 0),
+            "export_license_or_taa_expired": bool(lic_d is not None and lic_d < today),
+            "export_license_or_taa_expiring_soon": bool(
+                lic_d is not None and today <= lic_d <= license_soon_limit),
+            "missing_itar_part130_disclosure": bool(p130_req == 1 and p130_filed == 0),
+            "open_voluntary_self_disclosure": bool(vsd > 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "export_ref": ref, "program_name": program,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["ddtc_registration_lapsed"]:
+            if ddtc_d is None:
+                msg = f"{label}: DDTC registration expiry is missing for an ITAR-controlled program"
+            else:
+                msg = (f"{label}: DDTC registration expired {ddtc_raw} "
+                       f"({-days_to_ddtc} day(s) ago)")
+            add("ddtc_registration_lapsed", "critical", msg, "22 CFR Part 122")
+        if flags["ddtc_registration_expiring_soon"]:
+            add("ddtc_registration_expiring_soon", "low",
+                f"{label}: DDTC registration expires {ddtc_raw} (in {days_to_ddtc} day(s))",
+                "22 CFR Part 122")
+        if flags["tcp_missing_or_outdated"]:
+            add("tcp_missing_or_outdated", "high",
+                f"{label}: Technology Control Plan is missing, unsigned or not reviewed within the last 12 months",
+                "22 CFR Parts 120-130 (ITAR)")
+        if flags["unlicensed_deemed_export_exposure"]:
+            add("unlicensed_deemed_export_exposure", "critical",
+                f"{label}: {deemed} foreign person(s) with technical-data access lack a DDTC or BIS license or exemption",
+                "15 CFR 734.13 (Deemed Export)")
+        if flags["export_license_or_taa_expired"]:
+            add("export_license_or_taa_expired", "critical",
+                f"{label}: TAA / MLA or BIS export license expired {lic_raw} ({-days_to_license} day(s) ago)",
+                "15 CFR Parts 730-774 (EAR)" if regime == "ear" else "22 CFR Parts 120-130 (ITAR)")
+        if flags["export_license_or_taa_expiring_soon"]:
+            add("export_license_or_taa_expiring_soon", "low",
+                f"{label}: TAA / MLA or BIS export license expires {lic_raw} (in {days_to_license} day(s))",
+                "15 CFR Parts 730-774 (EAR)" if regime == "ear" else "22 CFR Parts 120-130 (ITAR)")
+        if flags["missing_itar_part130_disclosure"]:
+            add("missing_itar_part130_disclosure", "high",
+                f"{label}: ITAR Part 130 political contribution or fee disclosure is required but not filed",
+                "22 CFR Part 130")
+        if flags["open_voluntary_self_disclosure"]:
+            add("open_voluntary_self_disclosure", "medium",
+                f"{label}: {vsd} open Voluntary Self-Disclosure(s) pending with DDTC or BIS",
+                "22 CFR 127.12; 15 CFR 764.5")
+
+        if any(flags[k] for k in GOVCON_ITAR_EAR_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_ITAR_EAR_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "export_ref": ref,
+            "program_name": program,
+            "control_regime": regime,
+            "jurisdiction_code": jurisdiction,
+            "contract_value_usd": value,
+            "ddtc_registration_expires": ddtc_raw or None,
+            "days_to_ddtc_registration_expiry": days_to_ddtc,
+            "tcp_signed_and_current": tcp_ok,
+            "unlicensed_deemed_export_count": deemed,
+            "license_or_taa_expires": lic_raw or None,
+            "days_to_license_or_taa_expiry": days_to_license,
+            "part130_disclosure_required": p130_req,
+            "part130_disclosure_filed": p130_filed,
+            "open_vsd_count": vsd,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = comp
+        programs.append(item)
+
+    if regime_filter:
+        programs = [x for x in programs if x["control_regime"] == regime_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    programs.sort(key=lambda x: (GOVCON_ITAR_EAR_SEVERITY_ORDER[x["status"]], x["export_ref"], x["id"]))
+
+    findings = [f for x in programs for f in x["findings"]]
+    n = len(programs)
+    compliant_n = sum(1 for x in programs if x["status"] == "compliant")
+    summary = {
+        "total_programs": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": sum(1 for x in programs if x["status"] == "at_risk"),
+        "non_compliant_count": sum(1 for x in programs if x["status"] == "non_compliant"),
+        "ddtc_lapsed_count": sum(1 for x in programs if x["ddtc_registration_lapsed"]),
+        "tcp_gap_count": sum(1 for x in programs if x["tcp_missing_or_outdated"]),
+        "unlicensed_deemed_export_total": sum(x["unlicensed_deemed_export_count"] for x in programs),
+        "expired_license_count": sum(1 for x in programs if x["export_license_or_taa_expired"]),
+        "open_vsd_total": sum(x["open_vsd_count"] for x in programs),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in programs), 2),
+        "at_risk_contract_value_usd": round(
+            sum(x["contract_value_usd"] for x in programs if x["status"] != "compliant"), 2),
+        "export_control_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"control_regime": regime_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "programs": programs,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ITAR_EAR_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-itar-ear-export-control-audit")
+def api_contracts_govcon_itar_ear_export_control_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_itar_ear_export_control_audit(
+        org_id=org_id, control_regime=p.get("control_regime") or "", status=p.get("status") or ""))

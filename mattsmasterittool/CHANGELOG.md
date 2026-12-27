@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 27.5.0-beta.1 (2026-12-27)
+
+### Highlights
+- **1,000-module landmark:**
+  - Reached 1,000 registered modules with the Enterprise Firewall Suite FWV162A-FWV162F: GlusterFS (24007), Lustre (988) and GPFS (1191) parallel-filesystem FW; Apache Airflow (8793), Dagster and Prefect data-orchestration FW; Pyroscope (4040), Sentry and Datadog (8126) APM FW; SonarQube (9000), Checkmarx, Snyk and Dependency-Track AppSec FW; Zabbix (10050), NRPE (5666), Icinga (5665) and Checkmk (6556) monitoring-agent FW; and the milestone 1,000th module zero-trust and federal perimeter master rollup.
+- **GovCon software supply chain, wage determination and export control auditors:**
+  - Added the EO 14028 Section 4 / OMB M-22-18 and M-23-16 / NIST SP 800-218 SSDF secure software attestation, SBOM minimum elements and NVD 2.0 software supply-chain auditor (GET /api/v1/contracts/govcon-eo14028-sbom-ssdf-audit).
+  - Added the Service Contract Act (FAR 52.222-41) and Davis-Bacon Act (FAR 52.222-6) wage determination, health and welfare fringe, SF 1444 conformance, WH-347 certified payroll and FAR 52.222-43 price-adjustment auditor (GET /api/v1/contracts/govcon-sca-dba-wage-determination-audit).
+  - Added the ITAR (22 CFR Parts 120-130) and EAR (15 CFR Parts 730-774) DDTC registration, technology control plan, deemed export, TAA/MLA and BIS license, Part 130 disclosure and voluntary self-disclosure auditor (GET /api/v1/contracts/govcon-itar-ear-export-control-audit).
+  - Wired all three new GovCon tables into the 1,700-server / 1,800-combined posture landmark rollup.
+- **Server and hypervisor OS lifecycle:**
+  - Added endoflife.date lifecycle mapping for Rocky Linux, AlmaLinux, RHEL, Ubuntu, Debian, Fedora, Oracle Linux, SLES, Windows Server, VMware ESXi and Proxmox VE, with release-cycle parsing for major-only Linux and Proxmox cycles and Windows Server release years.
+
 ## 27.4.0-beta.1 (2026-12-27)
 
 ### Highlights

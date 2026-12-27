@@ -30,7 +30,21 @@ EOL_OS_PRODUCTS = {
     "fortios": ("forti", "fortigate", "fortios"),
     "cisco-ios-xe": ("ios-xe", "ios xe", "cisco ios xe"),
     "ios": ("cisco ios",),  # classic IOS — careful with Apple; only if vendor is cisco
+    "rocky-linux": ("rocky linux", "rocky"),
+    "almalinux": ("almalinux", "alma linux"),
+    "rhel": ("red hat enterprise linux", "rhel", "redhat"),
+    "ubuntu": ("ubuntu",),
+    "debian": ("debian",),
+    "fedora": ("fedora",),
+    "oracle-linux": ("oracle linux",),
+    "sles": ("suse linux enterprise", "sles"),
+    "windows-server": ("windows server",),
+    "esxi": ("vmware esxi", "esxi"),
+    "proxmox-ve": ("proxmox",),
 }
+_MAJOR_ONLY_EOL_PRODUCTS = frozenset({
+    "rocky-linux", "almalinux", "rhel", "debian", "fedora", "oracle-linux", "proxmox-ve",
+})
 FIELDS = ("eosale", "eosoftware", "eosupport", "eol")
 FIELD_LABEL = {
     "eosale": "End of Sale",
@@ -356,17 +370,32 @@ def _guess_eol_product(vendor, os_version):
         return "cisco-ios-xe"
     if "cisco" in v and "ios" in ov and "xe" not in ov:
         return "ios"
+    if "windows server" in hay or ("microsoft" in v and re.search(r"\b20(1[269]|2[25])\b", ov)):
+        return "windows-server"
+    for slug in ("rocky-linux", "almalinux", "oracle-linux", "rhel", "ubuntu", "debian", "fedora", "sles", "esxi", "proxmox-ve"):
+        if any(k in hay for k in EOL_OS_PRODUCTS[slug]):
+            return slug
     return None
 
-def _parse_os_cycle(os_version):
-    """Extract major.minor cycle from 'PAN-OS 11.1.4-h1', 'v7.2.5', '7.4.2', etc."""
-    m = re.search(r"(\d+)\.(\d+)", os_version or "")
-    return f"{m.group(1)}.{m.group(2)}" if m else None
+def _parse_os_cycle(os_version, product=None):
+    """Extract endoflife.date release cycle for firewalls, Linux distros, hypervisors, and Windows Server."""
+    s = os_version or ""
+    if product == "windows-server":
+        m = re.search(r"\b(20\d{2}(?:\s*r2)?)\b", s, re.I)
+        return re.sub(r"\s+", "-", m.group(1).lower()) if m else None
+    if product in _MAJOR_ONLY_EOL_PRODUCTS:
+        m = re.search(r"\b(\d{1,2})(?:\.\d+)?\b", s)
+        return m.group(1) if m else None
+    m = re.search(r"(\d+)\.(\d+)", s)
+    if m:
+        return f"{m.group(1)}.{m.group(2)}"
+    m1 = re.search(r"\b(\d{1,2})\b", s)
+    return m1.group(1) if m1 else None
 
 def lookup_os_endoflife(vendor, os_version, http_get=None):
     """Query endoflife.date (MIT). http_get injectable for tests. → milestone list."""
     product = _guess_eol_product(vendor, os_version)
-    cycle = _parse_os_cycle(os_version)
+    cycle = _parse_os_cycle(os_version, product=product)
     if not product or not cycle: return []
     get = http_get or _http_get
     try:

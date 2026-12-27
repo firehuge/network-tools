@@ -160590,6 +160590,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-eo14028-sbom-ssdf-audit": {
+      "get": {
+        "description": "Audits k_govcon_eo14028_sbom_attestations rows from the caller's organization for secure software supply-chain readiness: open CISA KEV actively exploited CVEs, open critical NVD CVEs (CVSS 9.0 or higher), missing OMB M-22-18 self-attestation, expired OMB M-23-16 POA&M extension, missing or incomplete SBOM (NTIA minimum elements), NIST SP 800-218 SSDF practice score below 85 percent or in the 85 to 95 percent watch band, missing VEX statement, and NVD scans older than 30 days (EO 14028 Sec 4, OMB M-22-18, OMB M-23-16, NIST SP 800-218 SSDF, NTIA SBOM Minimum Elements). Optional software_tier (critical, standard, agency_custom), sbom_format (CycloneDX-1.5, SPDX-2.3, none) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconEo14028SbomSsdfAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon EO 14028 Sec 4 / OMB M-22-18 & M-23-16 / NIST SP 800-218 SSDF Secure Software Self-Attestation, SPDX / CycloneDX SBOM Minimum Elements & NVD 2.0 Software Supply-Chain auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-evms-eia748-cpi-spi-ibr-audit": {
       "get": {
         "description": "Audits k_govcon_evms_programs rows from the caller's organization for unapproved over-target baselines, missing DCMA EVMS validation on contracts at or above 50 million USD, CPI below 0.85, SPI below 0.85, overdue integrated baseline reviews, estimate-at-completion overruns of 10 percent or more, missing variance analysis reports, delinquent IPMDAR submissions, depleted management reserve and CPI/SPI watchlist performance (ANSI/EIA-748-D, DFARS 252.234-7002, DCMA EVMS, DoD IPMDAR).",
@@ -161609,6 +161677,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-itar-ear-export-control-audit": {
+      "get": {
+        "description": "Audits k_govcon_itar_ear_export_programs rows from the caller's organization for export control readiness: DDTC registration lapsed or expiring within 45 days, Technology Control Plan missing or not reviewed within 12 months, foreign persons with technical-data access lacking a DDTC or BIS license or exemption (deemed export), TAA / MLA or BIS export license expired or expiring within 60 days, missing ITAR Part 130 political contribution or fee disclosure, and open Voluntary Self-Disclosures (22 CFR Parts 120-130, 22 CFR 127.12, 15 CFR Parts 730-774, 15 CFR 734.13, 15 CFR 764.5). Optional control_regime (itar, ear, dual_itar_ear) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconItarEarExportControlAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon ITAR (22 CFR Parts 120-130) & EAR (15 CFR Parts 730-774) DDTC Registration Currency, Technology Control Plan (TCP), Foreign-Person Deemed Export, TAA/MLA & BIS ECCN License, Part 130 Disclosure & Voluntary Self-Disclosure (VSD) Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nispom-fcl-dcsa-clearance-scif-audit": {
       "get": {
         "description": "Audits k_govcon_nispom_facilities rows from the caller's organization for Unsatisfactory DCSA Security Vulnerability Assessments, lapsed SCIF / closed-area safeguarding accreditation, noncompliant Insider Threat programs, missing FSO certification, overdue personnel clearance reinvestigations, unreported foreign travel or foreign contact, stale Key Management Personnel lists, Continuous Vetting enrollment gaps, missed annual self-inspections and Marginal or stale DCSA assessments (32 CFR Part 117 NISPOM, DCSA SVA and NISS reporting, SEAD 3 and DISS Continuous Vetting, ICD 705).",
@@ -161876,6 +162012,74 @@
           }
         ],
         "summary": "Enterprise GovCon Service Contract Act (SCA / FAR 52.222-41) & Davis-Bacon Act (DBA / FAR 52.222-6) Prevailing-Wage, Fringe-Benefit & Certified-Payroll Compliance auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-sca-dba-wage-determination-audit": {
+      "get": {
+        "description": "Audits k_govcon_sca_dba_wage_audits rows from the caller's organization for SCA and DBA wage determination readiness: employees paid below the DOL wage determination base hourly rate, health and welfare fringe paid below the required DOL hourly rate, unlisted labor categories missing a DOL SF 1444 conformance request, DBA weekly WH-347 certified payroll weeks overdue, and FAR 52.222-43 / -44 price-adjustment claims that missed the 30-day window after a wage determination modification or are due within 15 days (FAR 52.222-41, FAR 52.222-43, FAR 52.222-6, 29 CFR Part 4, 29 CFR Part 5). Optional wage_regime (sca, dba) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconScaDbaWageDeterminationAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon Service Contract Act (SCA / FAR 52.222-41 / 29 CFR Part 4) & Davis-Bacon Act (DBA / FAR 52.222-6) Wage Determination, Health & Welfare (H&W) Fringe Benefit, SF 1444 Conformance, WH-347 Certified Payroll & FAR 52.222-43 Price-Adjustment Compliance auditor",
         "tags": [
           "Contracts"
         ]
@@ -189599,6 +189803,123 @@
           }
         ],
         "summary": "Audit GPU-cluster and data-science firewalls for unauthenticated Ray Dashboard TCP 8265 (ShadowRay), Jupyter Notebook 8888, Apache Spark Master 7077/8080, and MLflow 5000 isolation with SSO proxy and egress model-exfil controls",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/airflow8793-dagster-prefect-data-orch-fw-sec/audit": {
+      "post": {
+        "operationId": "auditAirflow8793DagsterPrefectDataOrchFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC ISO-8601 audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_count": {
+                      "description": "Critical findings count",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "High findings count",
+                      "type": "integer"
+                    },
+                    "remediation_cli": {
+                      "description": "Vendor-neutral CLI remediation lines",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Audit posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Compliance standards referenced",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit data-orchestration firewalls for Apache Airflow Webserver 8080 & Worker Log 8793 isolation, Dagster/Prefect API lockdown, and worker SSRF/credential-exfil egress containment",
         "tags": [
           "Firewall"
         ]
@@ -218496,6 +218817,123 @@
         ]
       }
     },
+    "/api/v1/network/gluster24007-lustre988-gpfs1191-parallel-fs-fw-sec/audit": {
+      "post": {
+        "operationId": "auditGluster24007Lustre988Gpfs1191ParallelFsFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC ISO-8601 audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_count": {
+                      "description": "Critical findings count",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "High findings count",
+                      "type": "integer"
+                    },
+                    "remediation_cli": {
+                      "description": "Vendor-neutral CLI remediation lines",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Audit posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Compliance standards referenced",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit HPC and parallel-filesystem firewalls for GlusterFS TCP 24007-24008 isolation, Lustre LNet 988 containment, IBM GPFS/Spectrum Scale 1191 lockdown, and zero untrusted WAN storage exposure",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/gmpls-lmp-rfc4204-optical-ctrl-ipsec-sec/audit": {
       "post": {
         "operationId": "auditGmplsLmpRfc4204OpticalCtrlIpsec",
@@ -243004,6 +243442,123 @@
         ]
       }
     },
+    "/api/v1/network/m1000-landmark-zero-trust-federal-perimeter-rollup-fw-sec/audit": {
+      "post": {
+        "operationId": "auditM1000LandmarkZeroTrustFederalPerimeterRollupFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC ISO-8601 audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_count": {
+                      "description": "Critical findings count",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "High findings count",
+                      "type": "integer"
+                    },
+                    "remediation_cli": {
+                      "description": "Vendor-neutral CLI remediation lines",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Audit posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Compliance standards referenced",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Milestone 1,000th MMIT module auditing enterprise firewall estates end-to-end against CISA ZTMM 2.0 Network Pillar, NIST SP 800-53 SC-7/SC-8/AC-4, default-deny egress, OOB management isolation, and EDL threat blocking",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/m160-live-edl-spamhaus-feodo-kev-sync-fw-sec/audit": {
       "post": {
         "operationId": "auditM160LiveEdlSpamhausFeodoKevSyncFwSec",
@@ -263788,6 +264343,123 @@
         ]
       }
     },
+    "/api/v1/network/pyroscope4040-sentry-datadog8126-apm-fw-sec/audit": {
+      "post": {
+        "operationId": "auditPyroscope4040SentryDatadog8126ApmFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC ISO-8601 audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_count": {
+                      "description": "Critical findings count",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "High findings count",
+                      "type": "integer"
+                    },
+                    "remediation_cli": {
+                      "description": "Vendor-neutral CLI remediation lines",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Audit posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Compliance standards referenced",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit APM and continuous-profiling firewalls for Pyroscope TCP 4040 isolation, Datadog DogStatsD/APM 8125-8126 loopback/subnet scoping, Sentry Relay ingestion lockdown, and PII-leak egress controls",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/qos-dscp-cs6-ef-starvation-sec/audit": {
       "post": {
         "operationId": "auditQosDscpCs6EfStarvation",
@@ -274963,6 +275635,123 @@
           }
         ],
         "summary": "Audit RAG/search-tier firewalls for Apache Solr 8983 (Log4Shell/ConfigSet RCE), Qdrant HTTP 6333/gRPC 6334, Milvus 19530, and Meilisearch 7700 isolation with TLS, API-key enforcement, and zero WAN exposure",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/sonarqube-checkmarx-snyk-deptrack-appsec-fw-sec/audit": {
+      "post": {
+        "operationId": "auditSonarqubeCheckmarxSnykDeptrackAppsecFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC ISO-8601 audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_count": {
+                      "description": "Critical findings count",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "High findings count",
+                      "type": "integer"
+                    },
+                    "remediation_cli": {
+                      "description": "Vendor-neutral CLI remediation lines",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Audit posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Compliance standards referenced",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AppSec scanner firewalls for SonarQube 9000/Dependency-Track 8081 isolation, Snyk Broker outbound-only tunnel pinning, source-code exfiltration prevention, and CI-only scanner access",
         "tags": [
           "Firewall"
         ]
@@ -287264,6 +288053,123 @@
           }
         ],
         "summary": "Audit perimeter and internal segmentation firewalls for blocking unencrypted XDMCP UDP 177, X11 TCP 6000-6063, and raw VNC TCP 5900-5909 across untrusted zones, enforcing TLS/SSH-tunneled remote desktop with MFA and SIEM scan alerts",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/zabbix10050-nrpe5666-icinga5665-checkmk6556-mon-fw-sec/audit": {
+      "post": {
+        "operationId": "auditZabbix10050Nrpe5666Icinga5665Checkmk6556MonFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC ISO-8601 audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_count": {
+                      "description": "Critical findings count",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "High findings count",
+                      "type": "integer"
+                    },
+                    "remediation_cli": {
+                      "description": "Vendor-neutral CLI remediation lines",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Audit posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Compliance standards referenced",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit infrastructure-monitoring firewalls for Zabbix Agent/Trapper 10050-10051 isolation, Nagios NRPE 5666 RCE containment, Icinga 5665 mTLS, and Checkmk 6556 encryption/poller-only allowlists",
         "tags": [
           "Firewall"
         ]
