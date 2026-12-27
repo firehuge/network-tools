@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 30.7.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v44:**
+  - Added Certification Pack v44, which rolls up the SEC Regulation S-P and FINRA Rule 4370 / 4511 broker-dealer and wealth-management cyber auditor, the NAIC Insurance Data Security Model Law (MDL-668) cyber auditor, and the ISO/IEC 27701 Privacy Information Management (PIMS) and ISO 22301 Business Continuity (BCMS) enterprise resilience auditor, and refreshed the backlog and buyer overview docs.
+- **Server Go and Node.js runtime currency:**
+  - Added live, keyless Go and Node.js official vendor runtime LTS and security currency auditing, flagging end-of-life Go and Node.js branches, non-LTS Node.js majors in production, and outdated security patches.
+- **Firewall auditors:**
+  - Added FWV187A-FWV187D: live RIPE Stat Country-ASNs national routing footprint and peer-ASN, Nebula-Lighthouse / ZTNet / ZeroTier-Controller overlay-mesh, Calibre-Web / Kavita / Komga technical-library, and Homebox / Grocy / Mealie / Tandoor facility-ops inventory firewall auditors.
+
 ## 30.6.0-beta.1 (2026-12-27)
 
 ### Highlights

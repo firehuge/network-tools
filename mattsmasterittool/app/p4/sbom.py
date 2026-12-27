@@ -4995,3 +4995,171 @@ def audit_server_sbom_deps_dev_licenses_and_advisories(
         "packages": inspected,
         "findings": findings,
     }
+GO_DL_JSON_URL = "https://go.dev/dl/?mode=json"
+NODEJS_DIST_INDEX_URL = "https://nodejs.org/dist/index.json"
+_RUNTIME_FEED_MAX_BYTES = 2 * 1024 * 1024
+
+
+def fetch_go_supported_releases(*, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official Go supported stable releases from go.dev/dl/?mode=json (zero-key, SSRF-locked, 2 MiB max)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(GO_DL_JSON_URL)
+        data = raw if isinstance(raw, list) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            GO_DL_JSON_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-RuntimeAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _RUNTIME_FEED_MAX_BYTES + 1]
+        if len(body) > _RUNTIME_FEED_MAX_BYTES:
+            raise ValueError("Go release feed exceeded 2 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    supported = []
+    by_minor: dict[str, str] = {}
+    for row in data or []:
+        if not row.get("stable", True):
+            continue
+        ver = str(row.get("version") or "").strip().removeprefix("go")
+        parts = ver.split(".")
+        if len(parts) >= 2:
+            minor = f"{parts[0]}.{parts[1]}"
+            by_minor[minor] = ver
+            supported.append(ver)
+    return {
+        "source_url": GO_DL_JSON_URL,
+        "supported_versions": supported,
+        "latest_by_minor": by_minor,
+    }
+
+
+def fetch_nodejs_lts_releases(*, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official Node.js LTS & security releases from nodejs.org/dist/index.json (zero-key, SSRF-locked, 2 MiB max)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(NODEJS_DIST_INDEX_URL)
+        data = raw if isinstance(raw, list) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            NODEJS_DIST_INDEX_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-RuntimeAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _RUNTIME_FEED_MAX_BYTES + 1]
+        if len(body) > _RUNTIME_FEED_MAX_BYTES:
+            raise ValueError("Node.js dist index exceeded 2 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    latest_lts_by_major: dict[int, dict] = {}
+    for row in data or []:
+        lts_name = row.get("lts")
+        if not lts_name:
+            continue
+        ver = str(row.get("version") or "").strip().lstrip("v")
+        maj_s = ver.split(".", 1)[0]
+        if not maj_s.isdigit():
+            continue
+        maj = int(maj_s)
+        if maj not in latest_lts_by_major:
+            latest_lts_by_major[maj] = {
+                "version": ver,
+                "lts": str(lts_name),
+                "security": bool(row.get("security", False)),
+                "date": str(row.get("date") or ""),
+            }
+    active_majors = sorted(latest_lts_by_major.keys(), reverse=True)[:3]
+    return {
+        "source_url": NODEJS_DIST_INDEX_URL,
+        "active_lts_majors": active_majors,
+        "latest_lts_by_major": {str(m): latest_lts_by_major[m] for m in active_majors},
+    }
+
+
+def audit_server_go_nodejs_runtime_currency(
+    server_runtimes: list[dict],
+    *,
+    go_http_get=None,
+    node_http_get=None,
+) -> dict:
+    """Audit server Go & Node.js runtime versions against live go.dev and nodejs.org LTS/security release feeds."""
+    go_feed = fetch_go_supported_releases(http_get=go_http_get)
+    node_feed = fetch_nodejs_lts_releases(http_get=node_http_get)
+    findings = []
+
+    for row in server_runtimes or []:
+        host = str(row.get("host") or "")
+        rt = str(row.get("runtime") or "").strip().lower()
+        ver = str(row.get("version") or "").strip().lstrip("v").removeprefix("go")
+        parts = ver.split(".")
+        if rt == "go" and len(parts) >= 2:
+            minor = f"{parts[0]}.{parts[1]}"
+            latest = go_feed["latest_by_minor"].get(minor)
+            if not latest:
+                findings.append({
+                    "severity": "critical",
+                    "type": "unsupported_go_minor_branch",
+                    "host": host,
+                    "installed_version": ver,
+                    "supported_versions": go_feed["supported_versions"],
+                })
+            elif ver != latest:
+                findings.append({
+                    "severity": "high",
+                    "type": "outdated_go_patch_release",
+                    "host": host,
+                    "installed_version": ver,
+                    "latest_version": latest,
+                })
+        elif rt in ("node", "nodejs") and parts and parts[0].isdigit():
+            maj = int(parts[0])
+            info = node_feed["latest_lts_by_major"].get(str(maj))
+            if maj % 2 == 1:
+                findings.append({
+                    "severity": "high",
+                    "type": "non_lts_nodejs_major_in_production",
+                    "host": host,
+                    "installed_version": ver,
+                    "active_lts_majors": node_feed["active_lts_majors"],
+                })
+            elif not info:
+                findings.append({
+                    "severity": "critical",
+                    "type": "eol_nodejs_lts_branch",
+                    "host": host,
+                    "installed_version": ver,
+                    "active_lts_majors": node_feed["active_lts_majors"],
+                })
+            elif ver != info["version"]:
+                findings.append({
+                    "severity": "high" if info["security"] else "medium",
+                    "type": "outdated_nodejs_lts_patch",
+                    "host": host,
+                    "installed_version": ver,
+                    "latest_version": info["version"],
+                    "security_release": info["security"],
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 6)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.runtime_lts_currency.v1",
+        "go_supported": go_feed["supported_versions"],
+        "nodejs_active_lts_majors": node_feed["active_lts_majors"],
+        "runtimes_audited": len(server_runtimes or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

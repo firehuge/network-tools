@@ -7144,6 +7144,144 @@ def v43_soc1_nrc_fcc_rollups(org_id=None):
     return out
 
 
+V44_MILESTONE = "30.4.0-beta.1"
+V44_FRAMEWORKS_ADDED = [
+    "SEC Regulation S-P (2024 Amendments, 17 CFR 248.30) and FINRA Rule 4370 / 4511 broker-dealer, investment adviser and wealth-management cyber programs: written incident-response programs, 30-day customer breach-notice readiness, service-provider 72-hour breach-notification clauses, third-party oversight, FINRA Rule 4370 business continuity plans, emergency contact registries, FINRA Rule 4511 / SEC Rule 17a-4 books-and-records retention, customer nonpublic personal information safeguards and incident-response tabletop exercises",
+    "NAIC Insurance Data Security Model Law (MDL-668) and state insurance-commissioner cyber programs: written information security programs, annual board cyber risk briefings, risk assessments, third-party service-provider oversight, incident response plans, 72-hour commissioner notification readiness, annual compliance certifications and closed corrective actions",
+    "ISO/IEC 27701 Privacy Information Management (PIMS) and ISO 22301 Business Continuity (BCMS) enterprise resilience programs: current PIMS certifications, PII controller and processor records of processing, privacy impact assessments, business impact analyses, continuity plans, RTO and RPO targets, continuity exercises and closed corrective actions",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V44_TABLES = {
+    "sec_reg_sp_finra_cyber": "k_govcon_sec_reg_sp_finra_cyber_audits",
+    "naic_mdl668_insurance": "k_govcon_naic_mdl668_insurance_audits",
+    "iso27701_pims_iso22301_bcms": "k_govcon_iso27701_pims_iso22301_bcms_audits",
+}
+V44_BUILDERS = {
+    "sec_reg_sp_finra_cyber": "build_govcon_sec_reg_sp_finra_cyber_audit",
+    "naic_mdl668_insurance": "build_govcon_naic_mdl668_insurance_audit",
+    "iso27701_pims_iso22301_bcms": "build_govcon_iso27701_pims_iso22301_bcms_audit",
+}
+V44_AUDIT_ENDPOINTS = {
+    "sec_reg_sp_finra_cyber": "/api/v1/contracts/govcon-sec-reg-sp-finra-cyber-audit",
+    "naic_mdl668_insurance": "/api/v1/contracts/govcon-naic-mdl668-insurance-audit",
+    "iso27701_pims_iso22301_bcms": "/api/v1/contracts/govcon-iso27701-pims-iso22301-bcms-audit",
+}
+# (output key, summary key, kind) per register. The v3210-v3230 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V44_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V44_CONTROL_PREFIXES = {
+    "sec_reg_sp_finra_cyber": "RSP-",
+    "naic_mdl668_insurance": "INS-",
+    "iso27701_pims_iso22301_bcms": "BCM-",
+}
+
+
+def _v44_summary(group, org):
+    """Return the auditor summary for one v44 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V44_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V44_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v44_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v44_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v44_sec_naic_iso_rollups(org_id=None):
+    """Live 30.4.0-beta.1 rollups for the caller's organization: SEC Regulation S-P and FINRA Rule 4370 / 4511 broker-dealer and wealth-management cyber programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NAIC MDL-668 insurance data security programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and ISO/IEC 27701 PIMS and ISO 22301 BCMS enterprise resilience programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v44_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V44_MILESTONE,
+        "cert_pack_tier": "v44",
+    }
+    blocks = {}
+    for group in V44_TABLES:
+        summ = _v44_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V44_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3210-v3230 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v44_control_counts(summ, V44_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V44_TABLES[group]))
+        block["audit_endpoint"] = V44_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V44_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V44_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v44_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V44_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V44_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V44_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V44_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v44_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V44_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V44_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -7200,6 +7338,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v41 = v41_hitrust_srg_ffiec_rollups(org_id)
     v42 = v42_cmmc_l3_cms_baa_taa_rollups(org_id)
     v43 = v43_soc1_nrc_fcc_rollups(org_id)
+    v44 = v44_sec_naic_iso_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -7279,6 +7418,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v41_milestone": V41_MILESTONE,
         "v42_milestone": V42_MILESTONE,
         "v43_milestone": V43_MILESTONE,
+        "v44_milestone": V44_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -7350,6 +7490,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v41_hitrust_srg_ffiec_rollups": v41,
         "v42_cmmc_l3_cms_baa_taa_rollups": v42,
         "v43_soc1_nrc_fcc_rollups": v43,
+        "v44_sec_naic_iso_rollups": v44,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
