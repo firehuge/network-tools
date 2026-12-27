@@ -5586,6 +5586,168 @@ def v33_accessibility_sox_sanctions_rollups(org_id=None):
     return out
 
 
+V34_MILESTONE = "28.8.0-beta.1"
+V34_FRAMEWORKS_ADDED = [
+    "HIPAA Security Rule (45 CFR 164.308-164.316) safeguards, HITECH breach notification (45 CFR 164.404-164.408), business associate agreement execution and PHI encryption at rest and in transit",
+    "FAR 52.204-25 Section 889 Part A and Part B, FAR 52.204-30 FASCSA orders, FAR 52.204-27 TikTok / ByteDance and FAR 52.204-23 Kaspersky prohibited-technology representations and subcontract flowdowns",
+    "Service Contract Act (FAR Subpart 22.10) and Davis-Bacon Act (FAR Subpart 22.4) wage determinations, health and welfare fringe, WH-347 certified payroll, and OFCCP / VEVRAA affirmative action and VETS-4212 reporting",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V34_TABLES = {
+    "hipaa_baa_phi_controls": "k_govcon_hipaa_baa_phi_controls",
+    "sec889_fascsa_prohibited_tech": "k_govcon_sec889_fascsa_prohibited_tech_attestations",
+    "sca_davis_bacon_ofccp_labor": "k_govcon_sca_dba_ofccp_labor_audits",
+}
+V34_BUILDERS = {
+    "hipaa_baa_phi_controls": "build_govcon_hipaa_baa_phi_controls_audit",
+    "sec889_fascsa_prohibited_tech": "build_govcon_sec889_fascsa_prohibited_tech_audit",
+    "sca_davis_bacon_ofccp_labor": "build_govcon_sca_davis_bacon_ofccp_labor_audit",
+}
+V34_AUDIT_ENDPOINTS = {
+    "hipaa_baa_phi_controls": "/api/v1/contracts/govcon-hipaa-baa-phi-controls-audit",
+    "sec889_fascsa_prohibited_tech": "/api/v1/contracts/govcon-sec889-fascsa-prohibited-tech-audit",
+    "sca_davis_bacon_ofccp_labor": "/api/v1/contracts/govcon-sca-davis-bacon-ofccp-labor-audit",
+}
+# (output key, summary key, kind) per register. The v2800-v2820 auditors report compliant / at_risk / non_compliant
+# without the _count suffix; they are reported as *_count so all three domains share one status vocabulary.
+V34_FIELDS = {
+    "hipaa_baa_phi_controls": (
+        ("total_programs", "total_programs", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("missing_baa_count", "missing_baa_count", "int"),
+        ("unencrypted_phi_count", "unencrypted_phi_count", "int"),
+        ("stale_sra_count", "stale_sra_count", "int"),
+        ("short_retention_count", "short_retention_count", "int"),
+        ("open_phi_breaches_total", "open_phi_breaches_total", "int"),
+        ("overdue_breach_notifications", "overdue_breach_notifications", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("hipaa_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "sec889_fascsa_prohibited_tech": (
+        ("total_suppliers", "total_suppliers", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("sec889_violations", "sec889_violations", "int"),
+        ("fascsa_hit_count", "fascsa_hit_count", "int"),
+        ("fascsa_unscreened_count", "fascsa_unscreened_count", "int"),
+        ("tiktok_or_kaspersky_violations", "tiktok_or_kaspersky_violations", "int"),
+        ("stale_sam_rep_count", "stale_sam_rep_count", "int"),
+        ("missing_flowdown_count", "missing_flowdown_count", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("prohibited_tech_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "sca_davis_bacon_ofccp_labor": (
+        ("total_programs", "total_programs", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("stale_wd_count", "stale_wd_count", "int"),
+        ("hw_fringe_deficiencies", "hw_fringe_deficiencies", "int"),
+        ("missing_wh347_count", "missing_wh347_count", "int"),
+        ("stale_ofccp_aap_count", "stale_ofccp_aap_count", "int"),
+        ("missing_vets4212_count", "missing_vets4212_count", "int"),
+        ("total_underpaid_workers", "total_underpaid_workers", "int"),
+        ("total_back_wages_exposure_usd", "total_back_wages_exposure_usd", "usd"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("labor_readiness_pct", "readiness_pct", "pct"),
+    ),
+}
+V34_TOTAL_KEYS = {
+    "hipaa_baa_phi_controls": "total_programs",
+    "sec889_fascsa_prohibited_tech": "total_suppliers",
+    "sca_davis_bacon_ofccp_labor": "total_programs",
+}
+V34_PORTFOLIO_USD_KEYS = {
+    "hipaa_baa_phi_controls": "total_contract_value_usd",
+    "sec889_fascsa_prohibited_tech": "total_contract_value_usd",
+    "sca_davis_bacon_ofccp_labor": "total_contract_value_usd",
+}
+V34_AT_RISK_USD_KEYS = {
+    "hipaa_baa_phi_controls": "at_risk_or_non_compliant_usd",
+    "sec889_fascsa_prohibited_tech": "at_risk_or_non_compliant_usd",
+    "sca_davis_bacon_ofccp_labor": "at_risk_or_non_compliant_usd",
+}
+V34_READINESS_KEYS = {
+    "hipaa_baa_phi_controls": "hipaa_readiness_pct",
+    "sec889_fascsa_prohibited_tech": "prohibited_tech_readiness_pct",
+    "sca_davis_bacon_ofccp_labor": "labor_readiness_pct",
+}
+
+
+def _v34_summary(group, org):
+    """Return the auditor summary for one v34 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V34_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V34_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def v34_hipaa_sec889_labor_rollups(org_id=None):
+    """Live 28.8.0-beta.1 rollups for the caller's organization: HIPAA Security Rule / HITECH breach notification / BAA and PHI controls with status counts, missing BAA, unencrypted PHI, stale security risk analysis, short retention, open PHI breaches, overdue breach notifications, contract value, at-risk or non-compliant value and HIPAA readiness; FAR Section 889 / FASCSA / TikTok / Kaspersky prohibited-technology attestations with status counts, Section 889 violations, FASCSA hits and unscreened suppliers, TikTok or Kaspersky violations, stale SAM representations, missing flowdowns, contract value, at-risk or non-compliant value and prohibited-tech readiness; and SCA / Davis-Bacon / OFCCP labor-compliance programs with status counts, stale wage determinations, health and welfare fringe deficiencies, missing WH-347 certified payroll, stale OFCCP affirmative action plans, missing VETS-4212 reports, underpaid workers, back-wages exposure, contract value, at-risk or non-compliant value and labor readiness; plus a combined v34_summary with a per-domain breakdown. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V34_MILESTONE,
+        "cert_pack_tier": "v34",
+    }
+    blocks = {}
+    for group, fields in V34_FIELDS.items():
+        summ = _v34_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in fields:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                block[out_key] = _v30_pct(summ, src_key)
+        if block[V34_TOTAL_KEYS[group]] == 0:
+            # The v2800-v2820 auditors report 0.0 readiness for an empty register; an empty register has no gaps.
+            block[V34_READINESS_KEYS[group]] = 100.0
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V34_TABLES[group]))
+        block["audit_endpoint"] = V34_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g][k] for g, k in V34_TOTAL_KEYS.items())
+    compliant = sum(blocks[g]["compliant_count"] for g in V34_TOTAL_KEYS)
+    out["v34_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V34_TOTAL_KEYS),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V34_TOTAL_KEYS),
+        "combined_portfolio_usd": round(sum(blocks[g][k] for g, k in V34_PORTFOLIO_USD_KEYS.items()), 2),
+        "combined_at_risk_usd": round(sum(blocks[g][k] for g, k in V34_AT_RISK_USD_KEYS.items()), 2),
+        "overall_readiness_pct": round(compliant * 100.0 / total, 1) if total else 100.0,
+        "domains": {
+            g: {
+                "total_records": blocks[g][V34_TOTAL_KEYS[g]],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g][V34_PORTFOLIO_USD_KEYS[g]],
+                "at_risk_usd": blocks[g][V34_AT_RISK_USD_KEYS[g]],
+                "readiness_pct": blocks[g][V34_READINESS_KEYS[g]],
+            }
+            for g in V34_TOTAL_KEYS
+        },
+    }
+    out["frameworks_added"] = list(V34_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -5632,6 +5794,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v31 = v31_samgov_sbom_sca_itar_rollups(org_id)
     v32 = v32_capture_protest_evm_rollups(org_id)
     v33 = v33_accessibility_sox_sanctions_rollups(org_id)
+    v34 = v34_hipaa_sec889_labor_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -5701,6 +5864,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v31_milestone": V31_MILESTONE,
         "v32_milestone": V32_MILESTONE,
         "v33_milestone": V33_MILESTONE,
+        "v34_milestone": V34_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -5762,6 +5926,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v31_samgov_sbom_sca_itar_rollups": v31,
         "v32_capture_protest_evm_rollups": v32,
         "v33_accessibility_sox_sanctions_rollups": v33,
+        "v34_hipaa_sec889_labor_rollups": v34,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

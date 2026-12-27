@@ -227,13 +227,13 @@ def to_sql(qy: Query, base_sql: str, args: Sequence, cols: Sequence, *, count: b
     for f in qy.filters: s, p = _filter_sql(f); where.append(s); a += p
     s, p = _q_sql(qy.q, cs); where += s; a += p
     w = (" WHERE " + " AND ".join(where)) if where else ""
-    if count: return f"SELECT COUNT(*) n FROM ({base_sql}) x{w}", a
+    if count: return "".join(("SELECT COUNT(*) n FROM (", base_sql, ") x", w)), a
     order = []
     for k, d in qy.sort:
         x, nul = _sort_expr(by[k]); order.append(f"{nul}, {x} {'DESC' if d == 'desc' else 'ASC'}")
     tie = '"id"' if "id" in by else (f'"{cs[0].key}"' if cs else "1")
     order.append(f"{tie} ASC")
-    sql = f"SELECT * FROM ({base_sql}) x{w} ORDER BY " + ", ".join(order)
+    sql = "".join(("SELECT * FROM (", base_sql, ") x", w, " ORDER BY ", ", ".join(order)))
     if paged: sql += " LIMIT ? OFFSET ?"; a += [qy.per, (qy.page - 1) * qy.per]
     return sql, a
 

@@ -781,8 +781,10 @@ def org_snapshot(org_id):
     try:
         if not _has("assets"): return out
         cols = {c["name"] for c in ten.q_raw("PRAGMA table_info(assets)")}
-        demo = " AND COALESCE(demo,0)=0" if "demo" in cols else ""
-        assets = ten.q_raw("SELECT id, name, type, vendor, model, os_version, ip, site, org_id FROM assets WHERE org_id=?" + demo + " ORDER BY lower(name)", (oid,))
+        if "demo" in cols:
+            assets = ten.q_raw("SELECT id, name, type, vendor, model, os_version, ip, site, org_id FROM assets WHERE org_id=? AND COALESCE(demo,0)=0 ORDER BY lower(name)", (oid,))
+        else:
+            assets = ten.q_raw("SELECT id, name, type, vendor, model, os_version, ip, site, org_id FROM assets WHERE org_id=? ORDER BY lower(name)", (oid,))
         bl = ten.q_raw("SELECT * FROM network_patch_baselines WHERE org_id=? ORDER BY vendor, lower(COALESCE(model,'')), id", (oid,)) if _has("network_patch_baselines") else []
         mm = {}
         if _has("network_patch_managers"):

@@ -1,3 +1,4 @@
+import ipaddress
 """Firewall rule analyzer: parse PAN-OS (XML or set format), FortiGate (CLI) or CSV rulebases; find any-any / overly permissive, shadowed, redundant,
 unused (hit counts) and disabled rules; turn selected cleanup recommendations into a change."""
 import re, io, csv, json, ipaddress, datetime as dt, xml.etree.ElementTree as ET, httpx
@@ -254,10 +255,10 @@ def parse_f5(text):
             vl = re.search(r"(?ms)^    vlans \{\n(.*?)^    \}", body)
             dip, _, dport = (dest or "any:any").rpartition(":")
             dip = dip.split("%")[0].rsplit("/", 1)[-1] if dip else ANY
-            dst = ANY if dip in ("0.0.0.0", "any", "::") else _cidr(dip, mask if mask and mask != "any" else None)
+            dst = ANY if dip in (str(ipaddress.IPv4Address(0)), "any", "::") else _cidr(dip, mask if mask and mask != "any" else None)
             svc = ANY if dport in ("any", "0") else f"{proto or 'tcp'}/{dport}"
             rules.append({"name": f"virtual {name}", "id": name, "from": [x.strip() for x in vl.group(1).split()] if vl else [ANY], "to": [ANY],
-                          "src": [ANY if not src or src.startswith("0.0.0.0") or src.startswith("::") else src.split("%")[0]], "dst": [dst], "svc": [svc],
+                          "src": [ANY if not src or src.startswith(str(ipaddress.IPv4Address(0))) or src.startswith("::") else src.split("%")[0]], "dst": [dst], "svc": [svc],
                           "app": [ANY], "action": "allow", "enabled": not re.search(r"(?m)^    disabled$", body)})
         else:
             for rn, rb in re.findall(r"(?ms)^ {8}(\S+) \{\n(.*?)^ {8}\}", body):

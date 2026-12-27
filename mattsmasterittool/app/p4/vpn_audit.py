@@ -664,8 +664,8 @@ def load_org_vpn_audit(
 
     ph = ",".join("?" for _ in org_list)
     assets = ten.q_raw(
-        "SELECT id, org_id, name, vendor FROM assets WHERE org_id IN (" + ph + ") ORDER BY id",
-        tuple(org_list),
+        "SELECT id, org_id, name, vendor FROM assets WHERE org_id IN (SELECT value FROM json_each(?)) ORDER BY id",
+        (json.dumps(list(org_list)),),
     )
 
     all_findings: list[dict[str, Any]] = []

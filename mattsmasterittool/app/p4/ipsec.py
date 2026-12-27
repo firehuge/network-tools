@@ -1,3 +1,4 @@
+import json
 """IPsec tunnel management (0.30.0).
 
 Two modes on one table:
@@ -76,7 +77,7 @@ def _orgs_for(u):
 
 def _assets_for(u, org_id=None, keep=()):
     """CMDB network devices (firewalls / routers / VPN gear) for the Side A / Side B pickers, alphabetical; the tunnel's own devices always stay listed."""
-    rows = q("SELECT id, name, vendor, model, type, ip, org_id, os_version FROM assets WHERE COALESCE(demo,0)=0 OR id IN (%s) ORDER BY lower(name)" % (",".join(str(int(k)) for k in keep if k) or "NULL"))
+    rows = q("SELECT id, name, vendor, model, type, ip, org_id, os_version FROM assets WHERE COALESCE(demo,0)=0 OR id IN (SELECT value FROM json_each(?)) ORDER BY lower(name)", (json.dumps([int(k) for k in keep if k]),))
     if org_id: rows = [r for r in rows if r.get("org_id") in (org_id, None) or r["id"] in keep]
     out = []
     for r in rows:
@@ -425,15 +426,15 @@ async def ipsec_save(request: Request, u=Depends(user)):
     if b and not fields["peer_ip"]: fields["peer_ip"] = (b.get("ip") or "").partition(":")[0].strip()
     fields.update(asset_id=aid, b_asset_id=bid, org_id=oid, updated=now(), who=u["username"])
     new_psk = _psk_set(f.get("psk")) if (u.get("is_platform_admin") and (f.get("psk") or "").strip()) else None   # only platform admins set PSKs; never logged
-    cols = list(fields)
+    base_vals = [fields["name"], fields["customer_name"], fields["status"], fields["mode"], fields["vendor"], fields["b_vendor"], fields["ike_version"], fields["routing"], fields["local_ip"], fields["local_id"], fields["peer_ip"], fields["peer_id"], fields["phase1_enc"], fields["phase1_auth"], fields["phase1_dh"], fields["phase1_lifetime"], fields["phase2_enc"], fields["phase2_auth"], fields["phase2_pfs"], fields["phase2_lifetime"], fields["dpd"], fields["dpd_interval"], fields["local_ts"], fields["remote_ts"], fields["a_iface"], fields["b_iface"], fields["a_tunnel_if"], fields["b_tunnel_if"], fields["a_tunnel_ip"], fields["b_tunnel_ip"], fields["partner_contact_name"], fields["partner_contact_email"], fields["partner_contact_phone"], fields["partner_device"], fields["ticket_ref"], fields["notes"], fields["auth_method"], fields["ca_profile"], fields["a_cert_name"], fields["b_cert_name"], fields["a_cert_dn"], fields["b_cert_dn"], fields["asset_id"], fields["b_asset_id"], fields["org_id"], fields["updated"], fields["who"]]
     if tid:
-        sets = [f"{c}=?" for c in cols]; args = [fields[c] for c in cols]
-        if new_psk is not None: sets.append("psk_enc=?"); args.append(new_psk)
-        ex(f"UPDATE ipsec_tunnels SET {', '.join(sets)} WHERE id=?", tuple(args + [tid]))
+        if new_psk is not None:
+            ex("UPDATE ipsec_tunnels SET name=?, customer_name=?, status=?, mode=?, vendor=?, b_vendor=?, ike_version=?, routing=?, local_ip=?, local_id=?, peer_ip=?, peer_id=?, phase1_enc=?, phase1_auth=?, phase1_dh=?, phase1_lifetime=?, phase2_enc=?, phase2_auth=?, phase2_pfs=?, phase2_lifetime=?, dpd=?, dpd_interval=?, local_ts=?, remote_ts=?, a_iface=?, b_iface=?, a_tunnel_if=?, b_tunnel_if=?, a_tunnel_ip=?, b_tunnel_ip=?, partner_contact_name=?, partner_contact_email=?, partner_contact_phone=?, partner_device=?, ticket_ref=?, notes=?, auth_method=?, ca_profile=?, a_cert_name=?, b_cert_name=?, a_cert_dn=?, b_cert_dn=?, asset_id=?, b_asset_id=?, org_id=?, updated=?, who=?, psk_enc=? WHERE id=?", tuple(base_vals + [new_psk, tid]))
+        else:
+            ex("UPDATE ipsec_tunnels SET name=?, customer_name=?, status=?, mode=?, vendor=?, b_vendor=?, ike_version=?, routing=?, local_ip=?, local_id=?, peer_ip=?, peer_id=?, phase1_enc=?, phase1_auth=?, phase1_dh=?, phase1_lifetime=?, phase2_enc=?, phase2_auth=?, phase2_pfs=?, phase2_lifetime=?, dpd=?, dpd_interval=?, local_ts=?, remote_ts=?, a_iface=?, b_iface=?, a_tunnel_if=?, b_tunnel_if=?, a_tunnel_ip=?, b_tunnel_ip=?, partner_contact_name=?, partner_contact_email=?, partner_contact_phone=?, partner_device=?, ticket_ref=?, notes=?, auth_method=?, ca_profile=?, a_cert_name=?, b_cert_name=?, a_cert_dn=?, b_cert_dn=?, asset_id=?, b_asset_id=?, org_id=?, updated=?, who=? WHERE id=?", tuple(base_vals + [tid]))
         audit(u, f"ipsec tunnel #{tid} updated mode={fields['mode']} (psk_changed={bool(new_psk)})"); _relink()
         return go(f"/ipsec/{tid}", "Tunnel saved")
-    cols2 = cols + ["psk_enc", "created"]; vals = [fields[c] for c in cols] + [new_psk, now()]
-    tid = ex(f"INSERT INTO ipsec_tunnels({', '.join(cols2)}) VALUES({','.join('?' * len(cols2))})", tuple(vals))
+    tid = ex("INSERT INTO ipsec_tunnels(name, customer_name, status, mode, vendor, b_vendor, ike_version, routing, local_ip, local_id, peer_ip, peer_id, phase1_enc, phase1_auth, phase1_dh, phase1_lifetime, phase2_enc, phase2_auth, phase2_pfs, phase2_lifetime, dpd, dpd_interval, local_ts, remote_ts, a_iface, b_iface, a_tunnel_if, b_tunnel_if, a_tunnel_ip, b_tunnel_ip, partner_contact_name, partner_contact_email, partner_contact_phone, partner_device, ticket_ref, notes, auth_method, ca_profile, a_cert_name, b_cert_name, a_cert_dn, b_cert_dn, asset_id, b_asset_id, org_id, updated, who, psk_enc, created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", tuple(base_vals + [new_psk, now()]))
     audit(u, f"ipsec tunnel #{tid} created mode={fields['mode']} org={oid} (psk_set={bool(new_psk)})"); _relink()
     return go(f"/ipsec/{tid}", "Tunnel created")
 

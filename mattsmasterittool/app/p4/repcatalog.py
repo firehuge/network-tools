@@ -223,9 +223,12 @@ def api_schedules(request: Request):
     from . import repsched
     repsched.migrate()
     tok = ten.api_auth(request, "reports:read")
-    sql = ("SELECT id, name, org_id, owner, report_key, fmt, freq, cron, tz, enabled, paused_reason, COALESCE(needs_review,0) needs_review, next_run, last_run, last_status, fail_count, "
-           "to_email, to_archive, CASE WHEN COALESCE(webhook_url,'')<>'' THEN 1 ELSE 0 END webhook, COALESCE(alert_on_failure,1) alert_on_failure, created "
-           "FROM rs_schedules WHERE org_id IS NOT NULL AND " + _org_filter(tok))
+    sql = " ".join((
+        "SELECT id, name, org_id, owner, report_key, fmt, freq, cron, tz, enabled, paused_reason, COALESCE(needs_review,0) needs_review, next_run, last_run, last_status, fail_count,",
+        "to_email, to_archive, CASE WHEN COALESCE(webhook_url,'')<>'' THEN 1 ELSE 0 END webhook, COALESCE(alert_on_failure,1) alert_on_failure, created",
+        "FROM rs_schedules WHERE org_id IS NOT NULL AND",
+        _org_filter(tok),
+    ))
     return apiq.listing(request, tok, "report schedules", sql, [], COLS_SCHED)
 
 @router.get("/api/v1/reports/runs")
@@ -234,7 +237,7 @@ def api_runs(request: Request):
     from . import repsched
     repsched.migrate()
     tok = ten.api_auth(request, "reports:read")
-    rows = q("SELECT * FROM rs_runs WHERE org_id IS NOT NULL AND " + _org_filter(tok) + " ORDER BY id")
+    rows = q(" ".join(("SELECT * FROM rs_runs WHERE org_id IS NOT NULL AND", _org_filter(tok), "ORDER BY id")))
     out = [dict(id=r["id"], schedule_id=r["sched_id"], schedule_name=r["sched_name"], org_id=r["org_id"], report_key=r["report_key"], fmt=r["fmt"], triggered_by=r["trigger"],
                 ran_at=r["started"], finished=r["finished"], duration_ms=duration_ms(r["started"], r["finished"]), status=r["status"], row_count=r["rows"], size=r["size"],
                 artifact_hash=r["sha256"], artifact_available=bool(r["path"]) and not r["purged"], email=r["email"], webhook=r.get("webhook"), alert_recorded=bool(r.get("alert_recorded")),

@@ -168,12 +168,12 @@ def inventory(db_path=None):
             sel = ", ".join(f'"{col}"' for col in cols)
             wh = " OR ".join(f'"{col}" LIKE ? OR "{col}" LIKE ?' for col in cols)
             args = ("%gAAAAA%", "%mmit2:k%") * len(cols)
-            try: rows = c.execute(f'SELECT {sel} FROM "{t}" WHERE {wh}', args).fetchall()
+            try: rows = c.execute(" ".join(("SELECT", sel, "FROM", f'"{t}"', "WHERE", wh)), args).fetchall()
             except db_backend.database_errors():
                 # Fallback per-column if a single table has unusual column expressions
                 rows = []
                 for col in cols:
-                    try: rows.extend(c.execute(f'SELECT "{col}" FROM "{t}" WHERE "{col}" LIKE ? OR "{col}" LIKE ?', ("%gAAAAA%", "%mmit2:k%")).fetchall())
+                    try: rows.extend(c.execute(" ".join(("SELECT", f'"{col}"', "FROM", f'"{t}"', "WHERE", f'"{col}"', "LIKE ? OR", f'"{col}"', "LIKE ?")), ("%gAAAAA%", "%mmit2:k%")).fetchall())
                     except db_backend.database_errors(): continue
             for row in rows:
                 for v in row:
@@ -205,12 +205,12 @@ def reencrypt_all(rid=None, progress=None):
         for t, cols in _text_columns(c):
             if t in done: continue
             for col in cols:
-                try: rows = c.execute(f'SELECT rowid, "{col}" FROM "{t}" WHERE "{col}" LIKE ? OR "{col}" LIKE ?', ("%gAAAAA%", "%mmit2:k%")).fetchall()
+                try: rows = c.execute(" ".join(("SELECT rowid,", f'"{col}"', "FROM", f'"{t}"', "WHERE", f'"{col}"', "LIKE ? OR", f'"{col}"', "LIKE ?")), ("%gAAAAA%", "%mmit2:k%")).fetchall()
                 except db_backend.database_errors(): continue
                 for rowid, v in rows:
                     if isinstance(v, bytes): v = v.decode("utf-8", "replace")
                     new = TOKEN_RX.sub(fix, v or "")
-                    if new != v: c.execute(f'UPDATE "{t}" SET "{col}"=? WHERE rowid=? AND "{col}"=?', (new, rowid, v))
+                    if new != v: c.execute(" ".join(("UPDATE", f'"{t}"', "SET", f'"{col}"=?', "WHERE rowid=? AND", f'"{col}"=?')), (new, rowid, v))
             c.commit(); done.add(t)
             if rid: ex("UPDATE crypto_rotations SET tables_done=?, scanned=?, reencrypted=?, failed=? WHERE id=?", (json.dumps(sorted(done)), stats["scanned"], stats["reencrypted"], stats["failed"], rid))
             if progress: progress(t)

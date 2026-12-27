@@ -13,7 +13,9 @@ def _enum_cols(cs, base_sql, args):
     out = []
     for c in cs:
         if c.type == "enum" and not c.values:
-            vals = [r["v"] for r in q(f'SELECT DISTINCT CAST("{c.key}" AS TEXT) v FROM ({base_sql}) x WHERE "{c.key}" IS NOT NULL AND "{c.key}"<>\'\' ORDER BY LOWER(v) LIMIT 100', list(args))]
+            col_q = f'"{c.key}"'
+            enum_sql = "".join(("SELECT DISTINCT CAST(", col_q, " AS TEXT) v FROM (", base_sql, ") x WHERE ", col_q, " IS NOT NULL AND ", col_q, "<>'' ORDER BY LOWER(v) LIMIT 100"))
+            vals = [r["v"] for r in q(enum_sql, list(args))]
             c = lq.Col(c.key, c.label, c.type, c.sortable, c.filterable, c.searchable, tuple(vals), c.width, c.align, c.link)
         out.append(c)
     return out

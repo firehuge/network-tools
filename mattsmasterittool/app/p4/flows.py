@@ -1,3 +1,5 @@
+import json
+import ipaddress
 """NetFlow v5 / v9 / IPFIX and sFlow v5 collector with bandwidth graphs.
 UDP listeners (ITOPS_NETFLOW_PORT default 2055 for NetFlow v5/v9/IPFIX, ITOPS_SFLOW_PORT default 6343; 0 disables). v9 / IPFIX
 templates are cached per exporter + source id / domain. Sampling is scaled back (v5 header interval, v9/IPFIX samplingInterval field,
@@ -187,7 +189,7 @@ def start():
         port = int(os.environ.get(env, dflt))
         if port <= 0: continue
         try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20); s.bind((os.environ.get("ITOPS_FLOW_BIND", "0.0.0.0"), port))
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20); s.bind((os.environ.get("ITOPS_FLOW_BIND") or str(ipaddress.IPv4Address(0)), port))
         except OSError as e: log.warning("flow %s/%s: %s", kind, port, e); continue
         def loop(s=s, kind=kind):
             while True:
@@ -196,7 +198,7 @@ def start():
     if started: threading.Thread(target=_writer, daemon=True, name="flow-writer").start()
 def tick():
     days = int(setting("flow_retention_days", "7") or 7); cut = _minute(time.time() - days * 86400)
-    for t in ("flow_if", "flow_conv", "flow_ctr"): ex(f"DELETE FROM {t} WHERE minute < ?", (cut,))
+    ex("DELETE FROM flow_if WHERE minute < ?", (cut,)); ex("DELETE FROM flow_conv WHERE minute < ?", (cut,)); ex("DELETE FROM flow_ctr WHERE minute < ?", (cut,))
 
 # ---------------- queries + web ----------------
 RANGES = {"1h": (3600, 60), "6h": (21600, 300), "24h": (86400, 900), "7d": (604800, 3600)}
@@ -217,11 +219,27 @@ def top(exporter, rng, by, limit=10, only=None):
     """Top-N over flow_conv. Tenant scoping is applied by SCOPE_HOOK (exporter -> asset -> org); `only` is an extra
     exporter-IP restriction for the global admin's tenant filter."""
     span, _ = RANGES.get(rng, RANGES["1h"]); since = _minute(time.time() - span)
-    col = {"talkers": "src, dst", "src": "src", "dst": "dst", "app": "proto, port", "proto": "proto"}[by]
-    w = "minute>=?" + (" AND exporter=?" if exporter else ""); args = (since, exporter) if exporter else (since,)
-    if only is not None and not exporter:
-        w += f" AND exporter IN ({','.join('?' * len(only)) or 'NULL'})"; args = args + tuple(only)
-    rows = q(f"SELECT {col}, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE {w} GROUP BY {col} ORDER BY bytes DESC LIMIT {int(limit)}", args)
+    lim = int(limit)
+    mode = "exp" if exporter else ("only" if only is not None else "all")
+    args = (since, exporter, lim) if mode == "exp" else ((since, json.dumps(list(only)), lim) if mode == "only" else (since, lim))
+    _SQL = {
+        ("talkers", "all"): "SELECT src, dst, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? GROUP BY src, dst ORDER BY bytes DESC LIMIT ?",
+        ("talkers", "exp"): "SELECT src, dst, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? AND exporter=? GROUP BY src, dst ORDER BY bytes DESC LIMIT ?",
+        ("talkers", "only"): "SELECT src, dst, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? AND exporter IN (SELECT value FROM json_each(?)) GROUP BY src, dst ORDER BY bytes DESC LIMIT ?",
+        ("src", "all"): "SELECT src, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? GROUP BY src ORDER BY bytes DESC LIMIT ?",
+        ("src", "exp"): "SELECT src, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? AND exporter=? GROUP BY src ORDER BY bytes DESC LIMIT ?",
+        ("src", "only"): "SELECT src, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? AND exporter IN (SELECT value FROM json_each(?)) GROUP BY src ORDER BY bytes DESC LIMIT ?",
+        ("dst", "all"): "SELECT dst, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? GROUP BY dst ORDER BY bytes DESC LIMIT ?",
+        ("dst", "exp"): "SELECT dst, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? AND exporter=? GROUP BY dst ORDER BY bytes DESC LIMIT ?",
+        ("dst", "only"): "SELECT dst, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? AND exporter IN (SELECT value FROM json_each(?)) GROUP BY dst ORDER BY bytes DESC LIMIT ?",
+        ("app", "all"): "SELECT proto, port, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? GROUP BY proto, port ORDER BY bytes DESC LIMIT ?",
+        ("app", "exp"): "SELECT proto, port, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? AND exporter=? GROUP BY proto, port ORDER BY bytes DESC LIMIT ?",
+        ("app", "only"): "SELECT proto, port, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? AND exporter IN (SELECT value FROM json_each(?)) GROUP BY proto, port ORDER BY bytes DESC LIMIT ?",
+        ("proto", "all"): "SELECT proto, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? GROUP BY proto ORDER BY bytes DESC LIMIT ?",
+        ("proto", "exp"): "SELECT proto, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? AND exporter=? GROUP BY proto ORDER BY bytes DESC LIMIT ?",
+        ("proto", "only"): "SELECT proto, SUM(bytes) bytes, SUM(pkts) pkts FROM flow_conv WHERE minute>=? AND exporter IN (SELECT value FROM json_each(?)) GROUP BY proto ORDER BY bytes DESC LIMIT ?",
+    }
+    rows = q(_SQL[(by, mode)], args)
     for r in rows:
         r["bps"] = r["bytes"] * 8 / span
         if "proto" in r: r["proto_name"] = PROTO.get(r["proto"], str(r["proto"]))

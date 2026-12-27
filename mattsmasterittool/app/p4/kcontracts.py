@@ -671,6 +671,7 @@ def migrate():
         ensure_govcon_hipaa_baa_phi_controls_table()
         ensure_govcon_sec889_fascsa_prohibited_tech_table()
         ensure_govcon_sca_dba_ofccp_labor_audits_table()
+        ensure_govcon_gsa_mas_iff_prc_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -60743,3 +60744,253 @@ def api_contracts_govcon_sca_davis_bacon_ofccp_labor_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_sca_davis_bacon_ofccp_labor_audit(
         org_id=org_id, labor_statute=p.get("labor_statute") or "", status=p.get("status") or ""))
+
+
+# ---------------- v28.40 GovCon GSA MAS / GWAC Industrial Funding Fee (0.75% IFF), Price Reductions Clause (GSAR 552.238-81 PRC), Transactional Data Reporting (GSAR 552.238-80 TDR) and Basis-of-Award (BOA) commercial sales practice auditor ----------------
+# NOTE: k_govcon_gsa_mas_prc_iff_records already belongs to the earlier GSA MAS PRC / IFF auditor, so this
+# IFF / PRC / TDR auditor keeps its own table.
+GOVCON_GSA_IFF_TABLE = "k_govcon_gsa_mas_iff_prc_audits"
+
+
+GOVCON_GSA_IFF_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_gsa_mas_iff_prc_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    schedule_key TEXT NOT NULL,
+    contract_id INTEGER,
+    vehicle_name TEXT NOT NULL,
+    vehicle_type TEXT NOT NULL,
+    tdr_enrolled INTEGER DEFAULT 0,
+    quarterly_reportable_sales_usd REAL DEFAULT 0,
+    iff_rate_pct REAL DEFAULT 0.75,
+    iff_remitted_usd REAL DEFAULT 0,
+    iff_remittance_overdue INTEGER DEFAULT 0,
+    prc_boa_trigger_events INTEGER DEFAULT 0,
+    prc_exposure_usd REAL DEFAULT 0,
+    gsa_advantage_catalog_current INTEGER DEFAULT 1,
+    last_ioa_cav_audit_date TEXT,
+    contract_ceiling_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_gsa_mas_iff_prc_audits_org_key
+    ON k_govcon_gsa_mas_iff_prc_audits (org_id, schedule_key);
+"""
+
+
+GOVCON_GSA_IFF_VEHICLE_TYPES = ("gsa_mas_it", "gsa_mas_prof", "sewp_gwac", "ciosp_gwac", "oasis_plus")
+
+
+GOVCON_GSA_IFF_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_GSA_IFF_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_GSA_IFF_DEFAULT_RATE_PCT = 0.75
+
+
+GOVCON_GSA_IFF_SHORTFALL_TOLERANCE_USD = 1.00
+
+
+GOVCON_GSA_IFF_IOA_CAV_MAX_AGE_DAYS = 730
+
+
+GOVCON_GSA_IFF_CLAUSE_REFS = ["GSAR 552.238-80", "GSAR 552.238-81", "GSAR 552.238-77"]
+
+
+def ensure_govcon_gsa_mas_iff_prc_audits_table() -> None:
+    """Create k_govcon_gsa_mas_iff_prc_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_GSA_IFF_SCHEMA)
+    except Exception:
+        pass
+
+
+def _gsa_iff_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_").replace(".", "_")
+
+
+def build_govcon_gsa_mas_iff_prc_audit(org_id=None, vehicle_type: str = "", status: str = "") -> dict:
+    """Audit GSA MAS / GWAC vehicles for IFF remittance, PRC / BOA price reductions and GSA Advantage catalog currency.
+
+    Expected IFF is quarterly reportable sales times the IFF rate; a shortfall above 1.00 USD is underpaid.
+    Non-compliant: IFF remittance overdue, IFF shortfall above 1.00 USD, or (not TDR enrolled and one or more
+    Basis-of-Award commercial discount trigger events or PRC exposure above zero). TDR enrollment exempts the
+    vehicle from BOA / PRC tracking. At risk: GSA Advantage catalog not current, or last IOA Contractor
+    Assessment Visit missing or more than 730 days old. Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _gsa_iff_norm(vehicle_type)
+    if type_filter not in GOVCON_GSA_IFF_VEHICLE_TYPES:
+        type_filter = ""
+    status_filter = _gsa_iff_norm(status)
+    if status_filter not in GOVCON_GSA_IFF_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, schedule_key, contract_id, vehicle_name, vehicle_type, tdr_enrolled, "
+            "quarterly_reportable_sales_usd, iff_rate_pct, iff_remitted_usd, iff_remittance_overdue, "
+            "prc_boa_trigger_events, prc_exposure_usd, gsa_advantage_catalog_current, last_ioa_cav_audit_date, "
+            "contract_ceiling_usd, notes, updated_at "
+            "FROM k_govcon_gsa_mas_iff_prc_audits WHERE org_id = ? ORDER BY schedule_key, id",
+            (org_filter,),
+        )
+
+    vehicles: list[dict] = []
+    for r in rows:
+        key = str(r.get("schedule_key") or "").strip()
+        name = str(r.get("vehicle_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        vtype = _gsa_iff_norm(r.get("vehicle_type"))
+        tdr = 1 if _ci_int(r.get("tdr_enrolled"), 0) else 0
+        sales = round(max(0.0, _lof_float(r.get("quarterly_reportable_sales_usd"))), 2)
+        rate_raw = r.get("iff_rate_pct")
+        rate = GOVCON_GSA_IFF_DEFAULT_RATE_PCT if rate_raw is None else max(0.0, _lof_float(rate_raw))
+        remitted = round(max(0.0, _lof_float(r.get("iff_remitted_usd"))), 2)
+        overdue = 1 if _ci_int(r.get("iff_remittance_overdue"), 0) else 0
+        triggers = max(0, _ci_int(r.get("prc_boa_trigger_events"), 0))
+        prc_exposure = round(max(0.0, _lof_float(r.get("prc_exposure_usd"))), 2)
+        catalog_ok = 1 if _ci_int(r.get("gsa_advantage_catalog_current"), 1) else 0
+        ceiling = _lof_float(r.get("contract_ceiling_usd"))
+
+        expected_iff = round(sales * (rate / 100.0), 2)
+        shortfall = max(0.0, round(expected_iff - remitted, 2))
+        short = bool(shortfall > GOVCON_GSA_IFF_SHORTFALL_TOLERANCE_USD)
+
+        ioa = _lof_date(r.get("last_ioa_cav_audit_date"))
+        ioa_age = (today - ioa).days if ioa is not None else None
+        ioa_stale = bool(ioa is None or ioa_age > GOVCON_GSA_IFF_IOA_CAV_MAX_AGE_DAYS)
+
+        prc_applies = tdr == 0
+        flags = {
+            "iff_overdue": bool(overdue == 1),
+            "iff_shortfall": short,
+            "prc_trigger": bool(prc_applies and triggers > 0),
+            "prc_exposure": bool(prc_applies and prc_exposure > 0),
+            "prc_exempt_tdr": bool(tdr == 1 and (triggers > 0 or prc_exposure > 0)),
+            "stale_catalog": bool(catalog_ok == 0),
+            "stale_ioa_cav": ioa_stale,
+        }
+        nc_keys = ("iff_overdue", "iff_shortfall", "prc_trigger", "prc_exposure")
+        ar_keys = ("stale_catalog", "stale_ioa_cav")
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "schedule_key": key, "vehicle_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["iff_overdue"]:
+            add("iff_overdue", "high",
+                f"{label}: quarterly Industrial Funding Fee remittance is overdue",
+                "GSAR 552.238-80")
+        if flags["iff_shortfall"]:
+            add("iff_shortfall", "high",
+                f"{label}: IFF remitted {remitted:.2f} USD is below the expected {expected_iff:.2f} USD "
+                f"({rate:g}% of {sales:.2f} USD reportable sales); shortfall {shortfall:.2f} USD",
+                "GSAR 552.238-80")
+        if flags["prc_trigger"]:
+            add("prc_trigger", "high",
+                f"{label}: {triggers} Basis-of-Award commercial discount trigger event(s) without a matching GSA price reduction",
+                "GSAR 552.238-81")
+        if flags["prc_exposure"]:
+            add("prc_exposure", "high",
+                f"{label}: Price Reductions Clause exposure of {prc_exposure:.2f} USD",
+                "GSAR 552.238-81")
+        if flags["stale_catalog"]:
+            add("stale_catalog", "medium",
+                f"{label}: GSA Advantage catalog price list is not current",
+                "GSAR 552.238-77")
+        if flags["stale_ioa_cav"]:
+            detail = "has no recorded date" if ioa_age is None else f"was {ioa_age} days ago"
+            add("stale_ioa_cav", "medium",
+                f"{label}: last IOA Contractor Assessment Visit {detail} (limit 730 days)",
+                "GSAR 552.238-80")
+
+        if any(flags[k] for k in nc_keys):
+            state = "non_compliant"
+        elif any(flags[k] for k in ar_keys):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "schedule_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "vehicle_name": name,
+            "vehicle_type": vtype,
+            "tdr_enrolled": tdr,
+            "quarterly_reportable_sales_usd": sales,
+            "iff_rate_pct": rate,
+            "expected_iff_usd": expected_iff,
+            "iff_remitted_usd": remitted,
+            "iff_shortfall_usd": shortfall,
+            "iff_remittance_overdue": overdue,
+            "prc_boa_trigger_events": triggers,
+            "prc_exposure_usd": prc_exposure,
+            "gsa_advantage_catalog_current": catalog_ok,
+            "last_ioa_cav_audit_date": r.get("last_ioa_cav_audit_date"),
+            "ioa_cav_age_days": ioa_age,
+            "contract_ceiling_usd": ceiling,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        vehicles.append(item)
+
+    if type_filter:
+        vehicles = [x for x in vehicles if x["vehicle_type"] == type_filter]
+    if status_filter:
+        vehicles = [x for x in vehicles if x["status"] == status_filter]
+    vehicles.sort(key=lambda x: (GOVCON_GSA_IFF_SEVERITY_ORDER[x["status"]], x["schedule_key"], x["id"]))
+
+    findings = [f for x in vehicles for f in x["findings"]]
+    n = len(vehicles)
+    compliant_n = sum(1 for x in vehicles if x["status"] == "compliant")
+    summary = {
+        "total_vehicles": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in vehicles if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in vehicles if x["status"] == "non_compliant"),
+        "tdr_enrolled_count": sum(1 for x in vehicles if x["tdr_enrolled"] == 1),
+        "iff_overdue_count": sum(1 for x in vehicles if x["iff_overdue"]),
+        "iff_shortfall_count": sum(1 for x in vehicles if x["iff_shortfall"]),
+        "total_iff_shortfall_usd": round(sum(x["iff_shortfall_usd"] for x in vehicles), 2),
+        "prc_trigger_vehicles": sum(1 for x in vehicles if x["prc_trigger"] or x["prc_exposure"]),
+        "total_prc_exposure_usd": round(sum(x["prc_exposure_usd"] for x in vehicles if x["tdr_enrolled"] == 0), 2),
+        "stale_catalog_count": sum(1 for x in vehicles if x["stale_catalog"]),
+        "stale_ioa_cav_count": sum(1 for x in vehicles if x["stale_ioa_cav"]),
+        "total_contract_ceiling_usd": round(sum(x["contract_ceiling_usd"] for x in vehicles), 2),
+        "at_risk_or_non_compliant_usd": round(
+            sum(x["contract_ceiling_usd"] for x in vehicles if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"vehicle_type": type_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "vehicles": vehicles,
+        "findings": findings,
+        "clause_refs": list(GOVCON_GSA_IFF_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-gsa-mas-iff-prc-audit")
+def api_contracts_govcon_gsa_mas_iff_prc_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_gsa_mas_iff_prc_audit(
+        org_id=org_id, vehicle_type=p.get("vehicle_type") or "", status=p.get("status") or ""))

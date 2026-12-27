@@ -310,8 +310,8 @@ def list_policies(allowed_orgs: set[int], *, target_org: Optional[int] = None) -
     ph = ",".join("?" for _ in org_list)
     rows = ten.q_raw(
         "SELECT id, org_id, src_zone, dst_zone, action, allowed_ports, severity, rationale, enabled, created_by, updated_at "
-        "FROM seg_matrix_policies WHERE enabled=1 AND org_id IN (" + ph + ") ORDER BY src_zone, dst_zone",
-        tuple(org_list),
+        "FROM seg_matrix_policies WHERE enabled=1 AND org_id IN (SELECT value FROM json_each(?)) ORDER BY src_zone, dst_zone",
+        (json.dumps(list(org_list)),),
     )
     return [dict(r) for r in rows]
 
@@ -422,8 +422,8 @@ def load_org_segmentation_audit(
 
     ph = ",".join("?" for _ in org_list)
     assets = ten.q_raw(
-        "SELECT id, org_id, name, vendor FROM assets WHERE org_id IN (" + ph + ") ORDER BY id",
-        tuple(org_list),
+        "SELECT id, org_id, name, vendor FROM assets WHERE org_id IN (SELECT value FROM json_each(?)) ORDER BY id",
+        (json.dumps(list(org_list)),),
     )
 
     all_violations: list[dict[str, Any]] = []

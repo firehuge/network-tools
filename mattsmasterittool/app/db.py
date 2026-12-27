@@ -297,7 +297,7 @@ def ex(sql, args=()):
     with conn() as c:
         if s: sql = s[0]; c.create_function("in_scope", 1, s[1], deterministic=True)
         cur = c.execute(sql, args)
-        if s and s[2] and cur.lastrowid: c.execute(f"UPDATE {s[2]} SET org_id=? WHERE id=? AND org_id IS NULL", (s[3], cur.lastrowid))
+        if s and s[2] and cur.lastrowid and str(s[2]).replace("_", "").isalnum(): c.execute(" ".join(("UPDATE", str(s[2]), "SET org_id=? WHERE id=? AND org_id IS NULL")), (s[3], cur.lastrowid))
         return cur.lastrowid
 
 from . import pwhash   # bcrypt (legacy) and PBKDF2-HMAC-SHA256 (FIPS) password hashes; see app/pwhash.py

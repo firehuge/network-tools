@@ -60,8 +60,12 @@ def guard(request, u):
 
 
 def _rows(where="", args=(), order="LOWER(a.name), a.id", limit=None):
-    sql = f"SELECT {_SEL} FROM assets a {where} ORDER BY {order}" + (f" LIMIT {int(limit)}" if limit else "")
-    return [dict(r) for r in q(sql, args)]
+    parts = ["SELECT", _SEL, "FROM assets a", where, "ORDER BY", order]
+    params = list(args)
+    if limit:
+        parts.append("LIMIT ?")
+        params.append(int(limit))
+    return [dict(r) for r in q(" ".join(p for p in parts if p), params)]
 
 
 def _fmt(k, v):

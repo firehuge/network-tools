@@ -81,8 +81,8 @@ def change_note(cid: int, u=Depends(user), note: str = Form(...), visibility: st
 
 def change_notes(cid): return q("SELECT * FROM change_notes WHERE change_id=? ORDER BY id DESC", (cid,))
 def rec_history(kind, oid):
-    pat = [f"{kind} {oid} %", f"{kind} #{oid} %", f"{kind} {oid}"] + ([f"page #%"] if False else [])
-    return q("SELECT * FROM audit WHERE " + " OR ".join(["action LIKE ?"] * len(pat)) + " ORDER BY id DESC LIMIT 200", pat)
+    pat = [f"{kind} {oid} %", f"{kind} #{oid} %", f"{kind} {oid}"]
+    return q("SELECT * FROM audit WHERE action LIKE ? OR action LIKE ? OR action LIKE ? ORDER BY id DESC LIMIT 200", pat)
 def change_steps(cid): return q("SELECT * FROM change_approvals WHERE change_id=? ORDER BY step", (cid,))
 JINJA = {"change_notes": change_notes, "rec_history": rec_history, "change_steps": change_steps}
 

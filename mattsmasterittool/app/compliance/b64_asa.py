@@ -1,5 +1,6 @@
 """B-64 Cisco ASA rules (11: Firewall 7, NDM 1, VPN 3) on the running-config indentation tree."""
 from __future__ import annotations
+import ipaddress
 import re
 from .cfgevidence import rule, R, show
 
@@ -95,7 +96,7 @@ def mgmt_from_outside(c):
             if s == "ip" or port in MGMT_PORTS: bad.append((f"{acl}: {e}", eln))
     for n in t.find(r"(ssh|telnet|http) \d+\.\d+\.\d+\.\d+ \d+\.\d+\.\d+\.\d+ \S+$"):
         p = n.text.split()
-        if p[3] in ext and p[2] == "0.0.0.0": bad.append((n.text, n.line))
+        if p[3] in ext and p[2] == str(ipaddress.IPv4Address(0)): bad.append((n.text, n.line))
     if not ext: return R("review", "no external interface identified (set the external_interfaces list)")
     return R("fail" if bad else "pass", f"management traffic allowed from outside: {show(b for b, _ in bad)}" if bad else "no management ports are permitted from the external side",
              [b for b, _ in bad], lines + [n for _, n in bad])

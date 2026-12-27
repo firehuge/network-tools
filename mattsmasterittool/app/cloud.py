@@ -97,7 +97,12 @@ def sync_gcp(acc, creds):
     from google.cloud import bigquery
     sa = service_account.Credentials.from_service_account_info(json.loads(creds["service_account_json"]))
     bq = bigquery.Client(credentials=sa, project=sa.project_id)
-    rows = bq.query(f"SELECT DATE(usage_start_time) d, service.description s, SUM(cost) c FROM `{creds['billing_table']}` WHERE usage_start_time > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY) GROUP BY 1,2").result()
+    import re as _re
+    tbl = str(creds.get("billing_table") or "").strip()
+    if not _re.fullmatch(r"[A-Za-z0-9_.-]{3,200}", tbl):
+        raise ValueError("Invalid BigQuery billing_table identifier")
+    bq_sql = " ".join(("SELECT DATE(usage_start_time) d, service.description s, SUM(cost) c FROM", f"`{tbl}`", "WHERE usage_start_time > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY) GROUP BY 1,2"))
+    rows = bq.query(bq_sql).result()
     ex("DELETE FROM cloud_costs WHERE account_id=? AND source='gcp-bq'", (acc["id"],))
     for r in rows: add_cost(acc, str(r["d"]), r["s"], float(r["c"]), "gcp-bq")
     return 0

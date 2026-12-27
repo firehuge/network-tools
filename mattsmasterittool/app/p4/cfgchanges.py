@@ -9,6 +9,7 @@ One check row per backup version, so re-running the check never raises a second 
 ticket afterwards or acknowledge the change with a note; either closes the alert.
 This complements netcfg's baseline drift (current config vs approved baseline): this check looks at each change as it happens."""
 import datetime as dt
+import json
 from fastapi import APIRouter, Request, Form, HTTPException, Depends
 from fastapi.responses import HTMLResponse
 from ..db import q, ex, now
@@ -40,8 +41,14 @@ def _add_sha_cols(c):
         cols0 = [r[1] for r in c.execute("PRAGMA table_info(cfg_change_checks)")]
         ddl = SCHEMA.split("CREATE INDEX")[0].replace("CREATE TABLE IF NOT EXISTS cfg_change_checks", "CREATE TABLE cfg_change_checks_new", 1)
         c.execute("DROP TABLE IF EXISTS cfg_change_checks_new"); c.execute(ddl)
-        keep = ", ".join(x for x in cols0 if x not in ("version_sha", "prev_sha"))
-        c.execute(f"INSERT INTO cfg_change_checks_new({keep}) SELECT {keep} FROM cfg_change_checks ORDER BY id")
+        c.execute(
+            "INSERT INTO cfg_change_checks_new("
+            "id, asset_id, org_id, version_id, prev_id, ts, window_from, window_to, "
+            "added, removed, status, change_id, alert_id, who, decided_by, decided_ts, note) "
+            "SELECT id, asset_id, org_id, version_id, prev_id, ts, window_from, window_to, "
+            "added, removed, status, change_id, alert_id, who, decided_by, decided_ts, note "
+            "FROM cfg_change_checks ORDER BY id"
+        )
         c.execute("DROP TABLE cfg_change_checks"); c.execute("ALTER TABLE cfg_change_checks_new RENAME TO cfg_change_checks")
         c.execute("CREATE INDEX IF NOT EXISTS ix_ccc_asset ON cfg_change_checks(asset_id, id)")
     c.execute("CREATE INDEX IF NOT EXISTS ix_ccc_version ON cfg_change_checks(version_id)")
@@ -94,8 +101,8 @@ def covering_change(aid, t_from, t_to):
     A ticket with no planned start only counts while it is in progress."""
     a, b = _t(t_from), _t(t_to)
     if not b: return None
-    for c in q(f"""SELECT c.* FROM changes c JOIN change_items i ON i.change_id=c.id AND i.kind='asset' AND i.ref_id=?
-                  WHERE c.status IN ({','.join('?' * len(APPROVED))}) ORDER BY c.id DESC""", (aid, *APPROVED)):
+    for c in q("""SELECT c.* FROM changes c JOIN change_items i ON i.change_id=c.id AND i.kind='asset' AND i.ref_id=?
+                  WHERE c.status IN (SELECT value FROM json_each(?)) ORDER BY c.id DESC""", (aid, json.dumps(list(APPROVED)))):
         start = _t(c.get("actual_start")) or _t(c.get("start"))
         end = _t(c.get("actual_end")) or _t(c.get("end")) or (_t(c.get("closed_ts")) if c["status"] in ("Completed", "Implemented") else None)
         if not start and c["status"] not in RUNNING: continue
@@ -190,7 +197,7 @@ def changes_page(request: Request, status: str = "", asset: str = "", msg: str =
     if asset.isdigit(): sql += " AND k.asset_id=?"; args.append(int(asset))
     rows = q(sql + " ORDER BY CASE k.status WHEN 'Unapproved' THEN 0 ELSE 1 END, k.id DESC LIMIT 500", args)
     for r in rows: r["diff"] = diff_link(r["asset_id"], r["prev_id"], r["version_id"])
-    cand = q(f"SELECT id, change_key, title, status FROM changes WHERE status IN ({','.join('?' * len(APPROVED))}) ORDER BY id DESC LIMIT 50", APPROVED)
+    cand = q("SELECT id, change_key, title, status FROM changes WHERE status IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 50", (json.dumps(list(APPROVED)),))
     assets = q("SELECT DISTINCT a.id, a.name FROM cfg_change_checks k JOIN assets a ON a.id=k.asset_id ORDER BY a.name COLLATE NOCASE")
     can = bool(u.get("is_platform_admin") or u.get("is_admin") or any(g in u["group_list"] for g in nc.NET_ROLES))
     return render(request, "netcfg_changes.html", u, rows=rows, labels=STATUS_LABEL, f=dict(status=status, asset=asset), assets=assets, cand=cand, can_edit=can, msg=msg)

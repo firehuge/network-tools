@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 28.9.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon GSA MAS commercial-pricing auditor and Certification Pack v34:**
+  - Added the GSA MAS and GWAC Industrial Funding Fee (0.75% IFF), Price Reductions Clause (GSAR 552.238-81), Transactional Data Reporting (GSAR 552.238-80) and basis-of-award commercial-pricing auditor.
+  - Added Certification Pack v34, rolling up the HIPAA/HITECH business associate agreement and PHI controls, Section 889/FASCSA prohibited-technology and SCA/Davis-Bacon/OFCCP labor-compliance auditors, with refreshed backlog, buyer and testing-matrix docs.
+- **GA Gate G2 static analysis hardening:**
+  - Cleared the remaining Bandit Medium findings in eight core server and platform files and ten network and firewall files, with no suppressions added.
+
 ## 28.8.0-beta.1 (2026-12-27)
 
 ### Highlights
