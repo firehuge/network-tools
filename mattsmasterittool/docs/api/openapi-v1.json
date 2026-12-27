@@ -160123,6 +160123,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-bsi-c5-irap-sovereign-cloud-audit": {
+      "get": {
+        "description": "Audits k_govcon_bsi_c5_irap_sovereign_cloud_audits records from the caller organization for BSI C5:2020 (German Federal Cloud) and ACSC ISM / IRAP PROTECTED sovereign cloud posture across BSI C5 Type 2 cloud, ACSC IRAP PROTECTED, BSI C5 / IRAP dual-region, EU sovereign EUCS High and Five Eyes protected enclave regimes: SOV-01 BSI C5:2020 Type 2 attestation or cloud system description scope verification not current; SOV-02 ACSC ISM / IRAP PROTECTED endorsed assessor report or Essential Eight Maturity Level 3 alignment not current; SOV-03 sovereign data-residency geo-fencing or cross-border data transfer approval controls not current, or unapproved cross-border transfers present; SOV-04 customer-managed sovereign encryption keys (BYOK/HYOK FIPS 140-3 HSM) or foreign-access legal-shield controls not current; SOV-05 sovereign tenant isolation or sub-processor transparency register and privileged-support access-approval gate not current; or SOV-06 annual independent re-assessment cadence or high/critical assessor finding closure not current, or open high/critical assessor findings present are non-compliant; last BSI C5 attestation missing or older than 365 days, last IRAP assessment missing or older than 365 days, or a sovereign regime outside bsi_c5_type2_cloud/acsc_irap_protected/bsi_c5_irap_dual_region/eu_sovereign_eucs_high/five_eyes_protected_enclave is at risk. Read-only; returns empty zeros when the table is absent. Optional sovereign_regime (bsi_c5_type2_cloud, acsc_irap_protected, bsi_c5_irap_dual_region, eu_sovereign_eucs_high, five_eyes_protected_enclave) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconBsiC5IrapSovereignCloudAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "BSI C5:2020 (German Federal Cloud) & Australian ISM / IRAP Protected Sovereign Cloud Compliance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-capture-gate-color-team-audit": {
       "get": {
         "description": "Audits k_govcon_capture_gate_color_teams pursuits from the caller's organization for capture-to-submission readiness: unsigned teaming agreements or mutual NDAs, missing Black-Hat review, Price-to-Win more than 5 percent above the IGCE ceiling, incomplete Pink-Team review, Red-Team score below 80 percent, missing Gold-Team executive sign-off, B&P budget overrun, low PWin at the bid gate or later, and RFP due within 14 days with open gaps. Optional capture_gate (gate_0_id, gate_1_qualify, gate_2_bid, gate_3_proposal, gate_4_submit) and status (ready, at_risk, blocked) filters.",
@@ -160254,6 +160322,74 @@
           }
         ],
         "summary": "Enterprise GovCon Cost Accounting Standards (CAS / FAR Part 30 / 48 CFR 9903) Disclosure Statement (DS-1), Practice-Change & Cost-Impact Compliance auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-cisa-bod2201-bod2301-kev-audit": {
+      "get": {
+        "description": "Audits k_govcon_cisa_bod2201_bod2301_kev_audits records from the caller organization for CISA BOD 22-01 KEV remediation and CISA BOD 23-01 asset visibility and vulnerability enumeration directive posture across FCEB agency enterprise, DoD DIB KEV-aligned, cloud IaaS/PaaS enclave, OT/ICS network segment and hybrid CDM federal boundary scopes: BOD-01 CISA BOD 22-01 KEV Catalog automated daily ingestion or zero-overdue KEV tracking not current, or overdue known-exploited vulnerabilities present; BOD-02 KEV patch / compensating-control remediation SLA enforcement (14-21 day federal due-date tracking) or exception sign-off not current; BOD-03 CISA BOD 23-01 automated 7-day IPv4/IPv6 asset enumeration or authoritative CMDB reconciliation not current, or unscanned subnets present; BOD-04 CISA BOD 23-01 14-day authenticated vulnerability enumeration or managed endpoint, server and network appliance vulnerability scope not current; BOD-05 CDM federal dashboard automated 72-hour telemetry ingestion or CISA reporting verification not current; or BOD-06 rogue / unmanaged asset quarantine enforcement or quarterly executive directive compliance attestation not current are non-compliant; last asset sweep missing or older than 7 days, last vulnerability enumeration missing or older than 14 days, or a directive scope outside fcebs_agency_enterprise/dod_dib_kev_aligned/cloud_iaas_paas_enclave/ot_ics_network_segment/hybrid_cdm_federal_boundary is at risk. Read-only; returns empty zeros when the table is absent. Optional directive_scope (fcebs_agency_enterprise, dod_dib_kev_aligned, cloud_iaas_paas_enclave, ot_ics_network_segment, hybrid_cdm_federal_boundary) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconCisaBod2201Bod2301KevAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CISA BOD 22-01 (KEV Remediation) & BOD 23-01 Asset Visibility / Vulnerability Enumeration Federal Directive Auditor",
         "tags": [
           "Contracts"
         ]
@@ -213736,6 +213872,111 @@
         ]
       }
     },
+    "/api/v1/network/discourse-flarum-nodebb-zulip-forum-fw-sec/audit": {
+      "post": {
+        "operationId": "auditDiscourseFlarumNodebbZulipForumFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Discourse / Flarum / NodeBB / Zulip Forum & Chat FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dlep-rfc8175-radio-modem-tls-auth-sec/audit": {
       "post": {
         "operationId": "auditDlepRfc8175RadioModemTlsAuth",
@@ -257669,6 +257910,111 @@
         ]
       }
     },
+    "/api/v1/network/n8n-activepieces-huginn-workflow-fw-sec/audit": {
+      "post": {
+        "operationId": "auditN8nActivepiecesHuginnWorkflowFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit n8n / Activepieces / Huginn Low-Code Workflow-Automation FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/nac-8021x-eaptls-posture-quarantine/audit": {
       "post": {
         "description": "Evaluates wired/wireless 802.1X NAC enforcement against NIST SP 800-53 AC-18/IA-3 and DoD Zero Trust NAC.",
@@ -262843,6 +263189,111 @@
           }
         ],
         "summary": "Audit storage firewalls and NAS gateways for NFSv4.1/4.2 RFC 8881 isolation, blocking legacy portmapper UDP/TCP 111, enforcing RPCSEC_GSS krb5p or RFC 9289 RPC-with-TLS, root_squash, and strict export subnet ACLs",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/nocodb-baserow-grist-teable-lowcode-db-fw-sec/audit": {
+      "post": {
+        "operationId": "auditNocodbBaserowGristTeableLowcodeDbFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NocoDB / Baserow / Grist / Teable Low-Code Spreadsheet-DB FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -277895,6 +278346,123 @@
           }
         ],
         "summary": "Audit Live RIPE Stat AS-Overview & RIR Allocation Bogon-ASN Consistency",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ripe-as-routing-consistency/audit": {
+      "post": {
+        "operationId": "auditRipeAsRoutingConsistency",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asn": {
+                      "description": "Evaluated Autonomous System Number",
+                      "type": "integer"
+                    },
+                    "bgp_only_unregistered": {
+                      "description": "BGP-Announced Prefixes Missing IRR/WHOIS",
+                      "type": "integer"
+                    },
+                    "consistency_pct": {
+                      "description": "BGP-to-IRR Consistency Ratio (%)",
+                      "type": "number"
+                    },
+                    "consistent_prefixes": {
+                      "description": "Prefixes Present in Both BGP and IRR/WHOIS",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "AS BGP-vs-IRR Consistency Findings",
+                      "type": "array"
+                    },
+                    "live_queried": {
+                      "description": "Live RIPE Stat AS-Routing-Consistency API Queried",
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_prefixes": {
+                      "description": "Total Prefixes Evaluated (BGP + WHOIS)",
+                      "type": "integer"
+                    },
+                    "whois_only_stale": {
+                      "description": "Stale IRR/WHOIS Prefixes Not in BGP",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RIPE Stat AS-Routing-Consistency (BGP vs IRR/WHOIS)",
         "tags": [
           "Firewall"
         ]

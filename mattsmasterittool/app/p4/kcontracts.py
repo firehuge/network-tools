@@ -701,6 +701,8 @@ def migrate():
         ensure_govcon_sec_reg_sp_finra_cyber_audits_table()
         ensure_govcon_naic_mdl668_insurance_audits_table()
         ensure_govcon_iso27701_pims_iso22301_bcms_audits_table()
+        ensure_govcon_bsi_c5_irap_sovereign_cloud_audits_table()
+        ensure_govcon_cisa_bod2201_bod2301_kev_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -70849,3 +70851,840 @@ def api_contracts_govcon_iso27701_pims_iso22301_bcms_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_iso27701_pims_iso22301_bcms_audit(
         org_id=org_id, resilience_scope=p.get("resilience_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v32.50 GovCon BSI C5:2020 (German Federal Cloud) and Australian ISM / IRAP Protected sovereign cloud compliance auditor ----------------
+GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_TABLE = "k_govcon_bsi_c5_irap_sovereign_cloud_audits"
+
+
+GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_bsi_c5_irap_sovereign_cloud_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    sovereign_regime TEXT NOT NULL,
+    sovereign_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    c5_type2_attestation_current INTEGER DEFAULT 1,
+    cloud_system_description_scope_verified INTEGER DEFAULT 1,
+    irap_endorsed_assessor_report_current INTEGER DEFAULT 1,
+    essential_eight_ml3_alignment_current INTEGER DEFAULT 1,
+    sovereign_data_residency_geo_fence_current INTEGER DEFAULT 1,
+    cross_border_transfer_controls_current INTEGER DEFAULT 1,
+    customer_managed_sovereign_keys_current INTEGER DEFAULT 1,
+    foreign_access_legal_shield_current INTEGER DEFAULT 1,
+    sovereign_tenant_isolation_current INTEGER DEFAULT 1,
+    subprocessor_transparency_support_gate_current INTEGER DEFAULT 1,
+    annual_independent_reassessment_current INTEGER DEFAULT 1,
+    assessor_finding_closure_current INTEGER DEFAULT 1,
+    open_assessor_findings INTEGER NOT NULL DEFAULT 0,
+    unapproved_cross_border_transfers INTEGER NOT NULL DEFAULT 0,
+    last_c5_attestation_date TEXT,
+    last_irap_assessment_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_bsi_c5_irap_sovereign_cloud_audits_org_key
+    ON k_govcon_bsi_c5_irap_sovereign_cloud_audits (org_id, program_code);
+"""
+
+
+GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_REGIMES = (
+    "bsi_c5_type2_cloud", "acsc_irap_protected", "bsi_c5_irap_dual_region",
+    "eu_sovereign_eucs_high", "five_eyes_protected_enclave",
+)
+
+
+GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_C5_ATTESTATION_MAX_AGE_DAYS = 365
+
+
+GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_IRAP_ASSESSMENT_MAX_AGE_DAYS = 365
+
+
+GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_CONTROLS = (
+    ("SOV-01", "BSI C5:2020 Type 2 Attestation Currency & Cloud System Description Scope Verification", "BSI C5:2020"),
+    ("SOV-02", "ACSC ISM / IRAP PROTECTED Endorsed Assessor Report & Essential Eight Maturity Level 3 Alignment", "ACSC ISM / IRAP PROTECTED"),
+    ("SOV-03", "Sovereign Data-Residency Geo-Fencing & Zero Unapproved Cross-Border Data Transfers", "BSI C5:2020 / SecNumCloud"),
+    ("SOV-04", "Customer-Managed Sovereign Encryption Keys (BYOK/HYOK FIPS 140-3 HSM) & Foreign-Access Legal-Shield Controls", "BSI C5:2020 CRY"),
+    ("SOV-05", "Sovereign Tenant Isolation, Sub-Processor Transparency Register & Privileged-Support Access-Approval Gate", "EUCS High"),
+    ("SOV-06", "Annual Independent Re-Assessment Cadence & Zero Open High/Critical Assessor Findings", "IRAP PROTECTED"),
+)
+
+
+GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_CLAUSE_REFS = [
+    "BSI C5:2020", "ACSC ISM / IRAP PROTECTED", "BSI C5:2020 / SecNumCloud",
+    "BSI C5:2020 CRY", "EUCS High", "IRAP PROTECTED",
+]
+
+
+def ensure_govcon_bsi_c5_irap_sovereign_cloud_audits_table() -> None:
+    """Create k_govcon_bsi_c5_irap_sovereign_cloud_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sov_norm(v) -> str:
+    """Normalize spellings (BSI C5 Type 2 Cloud, acsc-irap-protected, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _sov_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_bsi_c5_irap_sovereign_cloud_audit(org_id=None, sovereign_regime: str = "", status: str = "") -> dict:
+    """Audit BSI C5:2020 Type 2 cloud programs, ACSC ISM / IRAP PROTECTED programs,
+    BSI C5 / IRAP dual-region programs, EU sovereign EUCS High programs and
+    Five Eyes protected enclaves for sovereign cloud compliance (public framework
+    IDs and crosswalks only):
+    SOV-01 BSI C5:2020 Type 2 attestation currency and cloud system description
+    scope verification; SOV-02 ACSC ISM / IRAP PROTECTED endorsed assessor report
+    and Essential Eight Maturity Level 3 alignment; SOV-03 sovereign data-residency
+    geo-fencing and zero unapproved cross-border data transfers; SOV-04
+    customer-managed sovereign encryption keys (BYOK/HYOK FIPS 140-3 HSM) and
+    foreign-access legal-shield controls; SOV-05 sovereign tenant isolation,
+    sub-processor transparency register and privileged-support access-approval
+    gate; SOV-06 annual independent re-assessment cadence and zero open
+    high/critical assessor findings.
+
+    Non-compliant: any SOV-01..SOV-06 control flag failing, open high/critical
+    assessor findings, or unapproved cross-border transfers.
+    At risk: last BSI C5 attestation missing or more than 365 days old, last IRAP
+    assessment missing or more than 365 days old, or a sovereign regime outside
+    bsi_c5_type2_cloud/acsc_irap_protected/bsi_c5_irap_dual_region/
+    eu_sovereign_eucs_high/five_eyes_protected_enclave.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    regime_filter = _sov_norm(sovereign_regime)
+    if regime_filter not in GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_REGIMES:
+        regime_filter = ""
+    status_filter = _sov_norm(status)
+    if status_filter not in GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, sovereign_regime, "
+            "sovereign_lead, contract_value_usd, c5_type2_attestation_current, "
+            "cloud_system_description_scope_verified, irap_endorsed_assessor_report_current, "
+            "essential_eight_ml3_alignment_current, sovereign_data_residency_geo_fence_current, "
+            "cross_border_transfer_controls_current, customer_managed_sovereign_keys_current, "
+            "foreign_access_legal_shield_current, sovereign_tenant_isolation_current, "
+            "subprocessor_transparency_support_gate_current, annual_independent_reassessment_current, "
+            "assessor_finding_closure_current, open_assessor_findings, unapproved_cross_border_transfers, "
+            "last_c5_attestation_date, last_irap_assessment_date, notes, updated_at "
+            "FROM k_govcon_bsi_c5_irap_sovereign_cloud_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        regime = _sov_norm(r.get("sovereign_regime"))
+        c5_att = _sov_flag(r.get("c5_type2_attestation_current"), 1)
+        sys_desc = _sov_flag(r.get("cloud_system_description_scope_verified"), 1)
+        irap_report = _sov_flag(r.get("irap_endorsed_assessor_report_current"), 1)
+        e8_ml3 = _sov_flag(r.get("essential_eight_ml3_alignment_current"), 1)
+        geo_fence = _sov_flag(r.get("sovereign_data_residency_geo_fence_current"), 1)
+        xb_controls = _sov_flag(r.get("cross_border_transfer_controls_current"), 1)
+        cmk = _sov_flag(r.get("customer_managed_sovereign_keys_current"), 1)
+        legal_shield = _sov_flag(r.get("foreign_access_legal_shield_current"), 1)
+        tenant_iso = _sov_flag(r.get("sovereign_tenant_isolation_current"), 1)
+        subproc_gate = _sov_flag(r.get("subprocessor_transparency_support_gate_current"), 1)
+        reassess = _sov_flag(r.get("annual_independent_reassessment_current"), 1)
+        finding_closure = _sov_flag(r.get("assessor_finding_closure_current"), 1)
+        open_findings = max(0, _ci_int(r.get("open_assessor_findings"), 0))
+        xb_transfers = max(0, _ci_int(r.get("unapproved_cross_border_transfers"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        c5_date = _lof_date(r.get("last_c5_attestation_date"))
+        c5_age = (today - c5_date).days if c5_date is not None else None
+        c5_stale = bool(c5_date is None
+                        or c5_age > GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_C5_ATTESTATION_MAX_AGE_DAYS)
+        irap_date = _lof_date(r.get("last_irap_assessment_date"))
+        irap_age = (today - irap_date).days if irap_date is not None else None
+        irap_stale = bool(irap_date is None
+                          or irap_age > GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_IRAP_ASSESSMENT_MAX_AGE_DAYS)
+
+        flags = {
+            "c5_type2_attestation_not_current": bool(c5_att == 0),
+            "cloud_system_description_scope_not_verified": bool(sys_desc == 0),
+            "irap_endorsed_assessor_report_not_current": bool(irap_report == 0),
+            "essential_eight_ml3_alignment_not_current": bool(e8_ml3 == 0),
+            "sovereign_data_residency_geo_fence_not_current": bool(geo_fence == 0),
+            "cross_border_transfer_controls_not_current": bool(xb_controls == 0),
+            "unapproved_cross_border_transfers_present": bool(xb_transfers > 0),
+            "customer_managed_sovereign_keys_not_current": bool(cmk == 0),
+            "foreign_access_legal_shield_not_current": bool(legal_shield == 0),
+            "sovereign_tenant_isolation_not_current": bool(tenant_iso == 0),
+            "subprocessor_transparency_support_gate_not_current": bool(subproc_gate == 0),
+            "annual_independent_reassessment_not_current": bool(reassess == 0),
+            "assessor_finding_closure_not_current": bool(finding_closure == 0),
+            "open_assessor_findings_present": bool(open_findings > 0),
+            "stale_c5_attestation": c5_stale,
+            "stale_irap_assessment": irap_stale,
+            "invalid_sovereign_regime": bool(regime not in GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_REGIMES),
+        }
+        nc_keys = (
+            "c5_type2_attestation_not_current", "cloud_system_description_scope_not_verified",
+            "irap_endorsed_assessor_report_not_current", "essential_eight_ml3_alignment_not_current",
+            "sovereign_data_residency_geo_fence_not_current", "cross_border_transfer_controls_not_current",
+            "unapproved_cross_border_transfers_present",
+            "customer_managed_sovereign_keys_not_current", "foreign_access_legal_shield_not_current",
+            "sovereign_tenant_isolation_not_current", "subprocessor_transparency_support_gate_not_current",
+            "annual_independent_reassessment_not_current", "assessor_finding_closure_not_current",
+            "open_assessor_findings_present",
+        )
+        ar_keys = ("stale_c5_attestation", "stale_irap_assessment", "invalid_sovereign_regime")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SOV-01": ("fail" if any(flags[k] for k in nc_keys[0:2])
+                       else "at_risk" if (flags["stale_c5_attestation"] or flags["invalid_sovereign_regime"])
+                       else "pass"),
+            "SOV-02": ("fail" if any(flags[k] for k in nc_keys[2:4])
+                       else "at_risk" if flags["stale_irap_assessment"] else "pass"),
+            "SOV-03": "fail" if any(flags[k] for k in nc_keys[4:7]) else "pass",
+            "SOV-04": "fail" if any(flags[k] for k in nc_keys[7:9]) else "pass",
+            "SOV-05": "fail" if any(flags[k] for k in nc_keys[9:11]) else "pass",
+            "SOV-06": "fail" if any(flags[k] for k in nc_keys[11:14]) else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["c5_type2_attestation_not_current"]:
+            add_finding("c5_type2_attestation_not_current", "high", "SOV-01",
+                        f"{label}: BSI C5:2020 Type 2 attestation is not current",
+                        "BSI C5:2020",
+                        "Renew and record the BSI C5:2020 Type 2 attestation")
+        if flags["cloud_system_description_scope_not_verified"]:
+            add_finding("cloud_system_description_scope_not_verified", "high", "SOV-01",
+                        f"{label}: BSI C5:2020 cloud system description scope verification is not current",
+                        "BSI C5:2020",
+                        "Verify and record the cloud system description scope against the BSI C5:2020 criteria")
+        if flags["irap_endorsed_assessor_report_not_current"]:
+            add_finding("irap_endorsed_assessor_report_not_current", "high", "SOV-02",
+                        f"{label}: ACSC ISM / IRAP PROTECTED endorsed assessor report is not current",
+                        "ACSC ISM / IRAP PROTECTED",
+                        "Obtain and record a current IRAP PROTECTED endorsed assessor report")
+        if flags["essential_eight_ml3_alignment_not_current"]:
+            add_finding("essential_eight_ml3_alignment_not_current", "high", "SOV-02",
+                        f"{label}: Essential Eight Maturity Level 3 alignment is not current",
+                        "ACSC ISM / IRAP PROTECTED",
+                        "Align and record Essential Eight controls at Maturity Level 3")
+        if flags["sovereign_data_residency_geo_fence_not_current"]:
+            add_finding("sovereign_data_residency_geo_fence_not_current", "high", "SOV-03",
+                        f"{label}: sovereign data-residency geo-fencing is not current",
+                        "BSI C5:2020 / SecNumCloud",
+                        "Restore and verify sovereign data-residency geo-fencing for every in-scope region")
+        if flags["cross_border_transfer_controls_not_current"]:
+            add_finding("cross_border_transfer_controls_not_current", "high", "SOV-03",
+                        f"{label}: cross-border data transfer approval controls are not current",
+                        "BSI C5:2020 / SecNumCloud",
+                        "Restore the cross-border data transfer approval controls and record the review")
+        if flags["unapproved_cross_border_transfers_present"]:
+            add_finding("unapproved_cross_border_transfers_present", "high", "SOV-03",
+                        f"{label}: {xb_transfers} unapproved cross-border data transfer(s) recorded",
+                        "BSI C5:2020 / SecNumCloud",
+                        "Stop every unapproved cross-border data transfer and record the approval decision")
+        if flags["customer_managed_sovereign_keys_not_current"]:
+            add_finding("customer_managed_sovereign_keys_not_current", "high", "SOV-04",
+                        f"{label}: customer-managed sovereign encryption keys (BYOK/HYOK FIPS 140-3 HSM) are not current",
+                        "BSI C5:2020 CRY",
+                        "Move sovereign workloads to customer-managed BYOK/HYOK keys held in a FIPS 140-3 HSM")
+        if flags["foreign_access_legal_shield_not_current"]:
+            add_finding("foreign_access_legal_shield_not_current", "high", "SOV-04",
+                        f"{label}: foreign-access legal-shield controls are not current",
+                        "BSI C5:2020 CRY",
+                        "Put the foreign-access legal-shield controls in place and record the review")
+        if flags["sovereign_tenant_isolation_not_current"]:
+            add_finding("sovereign_tenant_isolation_not_current", "high", "SOV-05",
+                        f"{label}: sovereign tenant isolation is not current",
+                        "EUCS High",
+                        "Restore and verify sovereign tenant isolation")
+        if flags["subprocessor_transparency_support_gate_not_current"]:
+            add_finding("subprocessor_transparency_support_gate_not_current", "high", "SOV-05",
+                        f"{label}: sub-processor transparency register or privileged-support access-approval gate is not current",
+                        "EUCS High",
+                        "Update the sub-processor transparency register and enforce the privileged-support access-approval gate")
+        if flags["annual_independent_reassessment_not_current"]:
+            add_finding("annual_independent_reassessment_not_current", "high", "SOV-06",
+                        f"{label}: annual independent re-assessment cadence is not current",
+                        "IRAP PROTECTED",
+                        "Schedule and complete the annual independent re-assessment")
+        if flags["assessor_finding_closure_not_current"]:
+            add_finding("assessor_finding_closure_not_current", "high", "SOV-06",
+                        f"{label}: high/critical assessor finding closure is not current",
+                        "IRAP PROTECTED",
+                        "Close high/critical assessor findings with recorded evidence")
+        if flags["open_assessor_findings_present"]:
+            add_finding("open_assessor_findings_present", "high", "SOV-06",
+                        f"{label}: {open_findings} open high/critical assessor finding(s) recorded",
+                        "IRAP PROTECTED",
+                        "Close every open high/critical assessor finding and record the closure evidence")
+        if flags["stale_c5_attestation"]:
+            detail = "has no recorded date" if c5_age is None else f"was {c5_age} days ago"
+            add_finding("stale_c5_attestation", "medium", "SOV-01",
+                        f"{label}: last BSI C5:2020 attestation {detail} (limit 365 days)",
+                        "BSI C5:2020",
+                        "Renew and record the BSI C5:2020 attestation at least every 365 days")
+        if flags["stale_irap_assessment"]:
+            detail = "has no recorded date" if irap_age is None else f"was {irap_age} days ago"
+            add_finding("stale_irap_assessment", "medium", "SOV-02",
+                        f"{label}: last IRAP PROTECTED assessment {detail} (limit 365 days)",
+                        "ACSC ISM / IRAP PROTECTED",
+                        "Complete and record an IRAP PROTECTED assessment at least every 365 days")
+        if flags["invalid_sovereign_regime"]:
+            add_finding("invalid_sovereign_regime", "medium", "SOV-01",
+                        f"{label}: sovereign regime is missing or not a recognized BSI C5:2020 / IRAP PROTECTED sovereign cloud regime",
+                        "BSI C5:2020",
+                        "Set the sovereign regime to bsi_c5_type2_cloud, acsc_irap_protected, "
+                        "bsi_c5_irap_dual_region, eu_sovereign_eucs_high or five_eyes_protected_enclave")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "sovereign_regime": regime,
+            "sovereign_lead": str(r.get("sovereign_lead") or "").strip(),
+            "contract_value_usd": value,
+            "c5_type2_attestation_current": c5_att,
+            "cloud_system_description_scope_verified": sys_desc,
+            "irap_endorsed_assessor_report_current": irap_report,
+            "essential_eight_ml3_alignment_current": e8_ml3,
+            "sovereign_data_residency_geo_fence_current": geo_fence,
+            "cross_border_transfer_controls_current": xb_controls,
+            "customer_managed_sovereign_keys_current": cmk,
+            "foreign_access_legal_shield_current": legal_shield,
+            "sovereign_tenant_isolation_current": tenant_iso,
+            "subprocessor_transparency_support_gate_current": subproc_gate,
+            "annual_independent_reassessment_current": reassess,
+            "assessor_finding_closure_current": finding_closure,
+            "open_assessor_findings": open_findings,
+            "unapproved_cross_border_transfers": xb_transfers,
+            "last_c5_attestation_date": r.get("last_c5_attestation_date"),
+            "c5_attestation_age_days": c5_age,
+            "last_irap_assessment_date": r.get("last_irap_assessment_date"),
+            "irap_assessment_age_days": irap_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if regime_filter:
+        records = [x for x in records if x["sovereign_regime"] == regime_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"sovereign_regime": regime_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_BSI_C5_IRAP_SOVEREIGN_CLOUD_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-bsi-c5-irap-sovereign-cloud-audit")
+def api_contracts_govcon_bsi_c5_irap_sovereign_cloud_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_bsi_c5_irap_sovereign_cloud_audit(
+        org_id=org_id, sovereign_regime=p.get("sovereign_regime") or "", status=p.get("status") or ""))
+
+
+# ---------------- v32.60 GovCon CISA BOD 22-01 (KEV Remediation) and BOD 23-01 Asset Visibility / Vulnerability Enumeration federal directive auditor ----------------
+GOVCON_CISA_BOD2201_BOD2301_KEV_TABLE = "k_govcon_cisa_bod2201_bod2301_kev_audits"
+
+
+GOVCON_CISA_BOD2201_BOD2301_KEV_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_cisa_bod2201_bod2301_kev_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    directive_scope TEXT NOT NULL,
+    directive_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    kev_catalog_daily_ingestion_current INTEGER DEFAULT 1,
+    kev_zero_overdue_tracking_current INTEGER DEFAULT 1,
+    kev_remediation_sla_current INTEGER DEFAULT 1,
+    kev_exception_signoff_current INTEGER DEFAULT 1,
+    asset_enumeration_7day_current INTEGER DEFAULT 1,
+    cmdb_reconciliation_current INTEGER DEFAULT 1,
+    authenticated_vuln_enumeration_current INTEGER DEFAULT 1,
+    managed_endpoint_vuln_scope_current INTEGER DEFAULT 1,
+    cdm_dashboard_telemetry_current INTEGER DEFAULT 1,
+    cisa_reporting_verification_current INTEGER DEFAULT 1,
+    rogue_asset_quarantine_current INTEGER DEFAULT 1,
+    quarterly_executive_attestation_current INTEGER DEFAULT 1,
+    overdue_kev_count INTEGER NOT NULL DEFAULT 0,
+    unscanned_subnet_count INTEGER NOT NULL DEFAULT 0,
+    last_asset_sweep_date TEXT,
+    last_vuln_enum_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_cisa_bod2201_bod2301_kev_audits_org_key
+    ON k_govcon_cisa_bod2201_bod2301_kev_audits (org_id, program_code);
+"""
+
+
+GOVCON_CISA_BOD2201_BOD2301_KEV_SCOPES = (
+    "fcebs_agency_enterprise", "dod_dib_kev_aligned", "cloud_iaas_paas_enclave",
+    "ot_ics_network_segment", "hybrid_cdm_federal_boundary",
+)
+
+
+GOVCON_CISA_BOD2201_BOD2301_KEV_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_CISA_BOD2201_BOD2301_KEV_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_CISA_BOD2201_BOD2301_KEV_ASSET_SWEEP_MAX_AGE_DAYS = 7
+
+
+GOVCON_CISA_BOD2201_BOD2301_KEV_VULN_ENUM_MAX_AGE_DAYS = 14
+
+
+GOVCON_CISA_BOD2201_BOD2301_KEV_CONTROLS = (
+    ("BOD-01", "CISA BOD 22-01 KEV Catalog Automated Daily Ingestion & Zero Overdue Known-Exploited Vulnerabilities", "CISA BOD 22-01 / KEV Catalog"),
+    ("BOD-02", "KEV Patch / Compensating-Control Remediation SLA Enforcement (14-21 Day Federal Due-Date Tracking & Exception Sign-Off)", "CISA BOD 22-01 / NIST SP 800-53 SI-2"),
+    ("BOD-03", "CISA BOD 23-01 Automated 7-Day IPv4/IPv6 Asset Enumeration & Authoritative CMDB Reconciliation", "CISA BOD 23-01 / NIST SP 800-53 CM-8"),
+    ("BOD-04", "CISA BOD 23-01 14-Day Authenticated Vulnerability Enumeration Across Managed Endpoints, Servers & Network Appliances", "CISA BOD 23-01 / NIST SP 800-53 RA-5"),
+    ("BOD-05", "CDM Federal Dashboard Automated 72-Hour Telemetry Ingestion & CISA Reporting Verification", "CDM Dashboard"),
+    ("BOD-06", "Rogue / Unmanaged Asset Quarantine Enforcement & Quarterly Executive Directive Compliance Attestation", "CISA BOD 22-01 / CISA BOD 23-01"),
+)
+
+
+GOVCON_CISA_BOD2201_BOD2301_KEV_CLAUSE_REFS = [
+    "CISA BOD 22-01 / KEV Catalog", "CISA BOD 22-01 / NIST SP 800-53 SI-2",
+    "CISA BOD 23-01 / NIST SP 800-53 CM-8", "CISA BOD 23-01 / NIST SP 800-53 RA-5",
+    "CDM Dashboard", "CISA BOD 22-01 / CISA BOD 23-01",
+]
+
+
+def ensure_govcon_cisa_bod2201_bod2301_kev_audits_table() -> None:
+    """Create k_govcon_cisa_bod2201_bod2301_kev_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CISA_BOD2201_BOD2301_KEV_SCHEMA)
+    except Exception:
+        pass
+
+
+def _bod_norm(v) -> str:
+    """Normalize spellings (FCEB Agency Enterprise, dod-dib-kev-aligned, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _bod_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_cisa_bod2201_bod2301_kev_audit(org_id=None, directive_scope: str = "", status: str = "") -> dict:
+    """Audit FCEB agency enterprise programs, DoD DIB KEV-aligned programs,
+    cloud IaaS/PaaS enclaves, OT/ICS network segments and hybrid CDM federal
+    boundaries for CISA BOD 22-01 KEV remediation and CISA BOD 23-01 asset
+    visibility and vulnerability enumeration posture (public directive IDs and
+    crosswalks only):
+    BOD-01 CISA BOD 22-01 KEV Catalog automated daily ingestion and zero overdue
+    known-exploited vulnerabilities; BOD-02 KEV patch / compensating-control
+    remediation SLA enforcement (14-21 day federal due-date tracking and
+    exception sign-off); BOD-03 CISA BOD 23-01 automated 7-day IPv4/IPv6 asset
+    enumeration and authoritative CMDB reconciliation; BOD-04 CISA BOD 23-01
+    14-day authenticated vulnerability enumeration across managed endpoints,
+    servers and network appliances; BOD-05 CDM federal dashboard automated
+    72-hour telemetry ingestion and CISA reporting verification; BOD-06 rogue /
+    unmanaged asset quarantine enforcement and quarterly executive directive
+    compliance attestation.
+
+    Non-compliant: any BOD-01..BOD-06 control flag failing, overdue KEV entries,
+    or unscanned subnets.
+    At risk: last asset sweep missing or more than 7 days old, last vulnerability
+    enumeration missing or more than 14 days old, or a directive scope outside
+    fcebs_agency_enterprise/dod_dib_kev_aligned/cloud_iaas_paas_enclave/
+    ot_ics_network_segment/hybrid_cdm_federal_boundary.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _bod_norm(directive_scope)
+    if scope_filter not in GOVCON_CISA_BOD2201_BOD2301_KEV_SCOPES:
+        scope_filter = ""
+    status_filter = _bod_norm(status)
+    if status_filter not in GOVCON_CISA_BOD2201_BOD2301_KEV_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, directive_scope, "
+            "directive_lead, contract_value_usd, kev_catalog_daily_ingestion_current, "
+            "kev_zero_overdue_tracking_current, kev_remediation_sla_current, "
+            "kev_exception_signoff_current, asset_enumeration_7day_current, "
+            "cmdb_reconciliation_current, authenticated_vuln_enumeration_current, "
+            "managed_endpoint_vuln_scope_current, cdm_dashboard_telemetry_current, "
+            "cisa_reporting_verification_current, rogue_asset_quarantine_current, "
+            "quarterly_executive_attestation_current, overdue_kev_count, unscanned_subnet_count, "
+            "last_asset_sweep_date, last_vuln_enum_date, notes, updated_at "
+            "FROM k_govcon_cisa_bod2201_bod2301_kev_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _bod_norm(r.get("directive_scope"))
+        kev_ingest = _bod_flag(r.get("kev_catalog_daily_ingestion_current"), 1)
+        kev_zero = _bod_flag(r.get("kev_zero_overdue_tracking_current"), 1)
+        kev_sla = _bod_flag(r.get("kev_remediation_sla_current"), 1)
+        kev_signoff = _bod_flag(r.get("kev_exception_signoff_current"), 1)
+        asset_enum = _bod_flag(r.get("asset_enumeration_7day_current"), 1)
+        cmdb_recon = _bod_flag(r.get("cmdb_reconciliation_current"), 1)
+        auth_vuln = _bod_flag(r.get("authenticated_vuln_enumeration_current"), 1)
+        vuln_scope = _bod_flag(r.get("managed_endpoint_vuln_scope_current"), 1)
+        cdm_telemetry = _bod_flag(r.get("cdm_dashboard_telemetry_current"), 1)
+        cisa_reporting = _bod_flag(r.get("cisa_reporting_verification_current"), 1)
+        quarantine = _bod_flag(r.get("rogue_asset_quarantine_current"), 1)
+        exec_attest = _bod_flag(r.get("quarterly_executive_attestation_current"), 1)
+        overdue_kev = max(0, _ci_int(r.get("overdue_kev_count"), 0))
+        unscanned = max(0, _ci_int(r.get("unscanned_subnet_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_asset_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_CISA_BOD2201_BOD2301_KEV_ASSET_SWEEP_MAX_AGE_DAYS)
+        vuln_date = _lof_date(r.get("last_vuln_enum_date"))
+        vuln_age = (today - vuln_date).days if vuln_date is not None else None
+        vuln_stale = bool(vuln_date is None
+                          or vuln_age > GOVCON_CISA_BOD2201_BOD2301_KEV_VULN_ENUM_MAX_AGE_DAYS)
+
+        flags = {
+            "kev_catalog_daily_ingestion_not_current": bool(kev_ingest == 0),
+            "kev_zero_overdue_tracking_not_current": bool(kev_zero == 0),
+            "overdue_kev_present": bool(overdue_kev > 0),
+            "kev_remediation_sla_not_current": bool(kev_sla == 0),
+            "kev_exception_signoff_not_current": bool(kev_signoff == 0),
+            "asset_enumeration_7day_not_current": bool(asset_enum == 0),
+            "cmdb_reconciliation_not_current": bool(cmdb_recon == 0),
+            "unscanned_subnets_present": bool(unscanned > 0),
+            "authenticated_vuln_enumeration_not_current": bool(auth_vuln == 0),
+            "managed_endpoint_vuln_scope_not_current": bool(vuln_scope == 0),
+            "cdm_dashboard_telemetry_not_current": bool(cdm_telemetry == 0),
+            "cisa_reporting_verification_not_current": bool(cisa_reporting == 0),
+            "rogue_asset_quarantine_not_current": bool(quarantine == 0),
+            "quarterly_executive_attestation_not_current": bool(exec_attest == 0),
+            "stale_asset_sweep": sweep_stale,
+            "stale_vuln_enumeration": vuln_stale,
+            "invalid_directive_scope": bool(scope not in GOVCON_CISA_BOD2201_BOD2301_KEV_SCOPES),
+        }
+        nc_keys = (
+            "kev_catalog_daily_ingestion_not_current", "kev_zero_overdue_tracking_not_current",
+            "overdue_kev_present",
+            "kev_remediation_sla_not_current", "kev_exception_signoff_not_current",
+            "asset_enumeration_7day_not_current", "cmdb_reconciliation_not_current",
+            "unscanned_subnets_present",
+            "authenticated_vuln_enumeration_not_current", "managed_endpoint_vuln_scope_not_current",
+            "cdm_dashboard_telemetry_not_current", "cisa_reporting_verification_not_current",
+            "rogue_asset_quarantine_not_current", "quarterly_executive_attestation_not_current",
+        )
+        ar_keys = ("stale_asset_sweep", "stale_vuln_enumeration", "invalid_directive_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "BOD-01": ("fail" if any(flags[k] for k in nc_keys[0:3])
+                       else "at_risk" if flags["invalid_directive_scope"] else "pass"),
+            "BOD-02": "fail" if any(flags[k] for k in nc_keys[3:5]) else "pass",
+            "BOD-03": ("fail" if any(flags[k] for k in nc_keys[5:8])
+                       else "at_risk" if flags["stale_asset_sweep"] else "pass"),
+            "BOD-04": ("fail" if any(flags[k] for k in nc_keys[8:10])
+                       else "at_risk" if flags["stale_vuln_enumeration"] else "pass"),
+            "BOD-05": "fail" if any(flags[k] for k in nc_keys[10:12]) else "pass",
+            "BOD-06": "fail" if any(flags[k] for k in nc_keys[12:14]) else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["kev_catalog_daily_ingestion_not_current"]:
+            add_finding("kev_catalog_daily_ingestion_not_current", "high", "BOD-01",
+                        f"{label}: CISA BOD 22-01 KEV Catalog automated daily ingestion is not current",
+                        "CISA BOD 22-01 / KEV Catalog",
+                        "Restore the automated daily KEV Catalog ingestion and record the run history")
+        if flags["kev_zero_overdue_tracking_not_current"]:
+            add_finding("kev_zero_overdue_tracking_not_current", "high", "BOD-01",
+                        f"{label}: zero-overdue KEV tracking is not current",
+                        "CISA BOD 22-01 / KEV Catalog",
+                        "Restore zero-overdue KEV tracking against the KEV Catalog due dates")
+        if flags["overdue_kev_present"]:
+            add_finding("overdue_kev_present", "high", "BOD-01",
+                        f"{label}: {overdue_kev} overdue known-exploited vulnerability(ies) recorded",
+                        "CISA BOD 22-01 / KEV Catalog",
+                        "Remediate every overdue KEV entry or record an approved exception")
+        if flags["kev_remediation_sla_not_current"]:
+            add_finding("kev_remediation_sla_not_current", "high", "BOD-02",
+                        f"{label}: KEV patch / compensating-control remediation SLA enforcement is not current",
+                        "CISA BOD 22-01 / NIST SP 800-53 SI-2",
+                        "Enforce the 14-21 day federal KEV remediation due dates and record the SLA review")
+        if flags["kev_exception_signoff_not_current"]:
+            add_finding("kev_exception_signoff_not_current", "high", "BOD-02",
+                        f"{label}: KEV remediation exception sign-off is not current",
+                        "CISA BOD 22-01 / NIST SP 800-53 SI-2",
+                        "Record the exception sign-off for every KEV entry past its federal due date")
+        if flags["asset_enumeration_7day_not_current"]:
+            add_finding("asset_enumeration_7day_not_current", "high", "BOD-03",
+                        f"{label}: CISA BOD 23-01 automated 7-day IPv4/IPv6 asset enumeration is not current",
+                        "CISA BOD 23-01 / NIST SP 800-53 CM-8",
+                        "Run the automated 7-day IPv4/IPv6 asset enumeration across every in-scope subnet")
+        if flags["cmdb_reconciliation_not_current"]:
+            add_finding("cmdb_reconciliation_not_current", "high", "BOD-03",
+                        f"{label}: authoritative CMDB reconciliation is not current",
+                        "CISA BOD 23-01 / NIST SP 800-53 CM-8",
+                        "Reconcile enumerated assets against the authoritative CMDB and record the result")
+        if flags["unscanned_subnets_present"]:
+            add_finding("unscanned_subnets_present", "high", "BOD-03",
+                        f"{label}: {unscanned} unscanned subnet(s) recorded",
+                        "CISA BOD 23-01 / NIST SP 800-53 CM-8",
+                        "Enumerate every unscanned subnet and add the results to the asset inventory")
+        if flags["authenticated_vuln_enumeration_not_current"]:
+            add_finding("authenticated_vuln_enumeration_not_current", "high", "BOD-04",
+                        f"{label}: CISA BOD 23-01 14-day authenticated vulnerability enumeration is not current",
+                        "CISA BOD 23-01 / NIST SP 800-53 RA-5",
+                        "Run the 14-day authenticated vulnerability enumeration on every managed asset")
+        if flags["managed_endpoint_vuln_scope_not_current"]:
+            add_finding("managed_endpoint_vuln_scope_not_current", "high", "BOD-04",
+                        f"{label}: vulnerability enumeration scope across managed endpoints, servers and network appliances is not current",
+                        "CISA BOD 23-01 / NIST SP 800-53 RA-5",
+                        "Extend authenticated vulnerability enumeration to all managed endpoints, servers and network appliances")
+        if flags["cdm_dashboard_telemetry_not_current"]:
+            add_finding("cdm_dashboard_telemetry_not_current", "high", "BOD-05",
+                        f"{label}: CDM federal dashboard automated 72-hour telemetry ingestion is not current",
+                        "CDM Dashboard",
+                        "Restore the automated 72-hour CDM federal dashboard telemetry ingestion")
+        if flags["cisa_reporting_verification_not_current"]:
+            add_finding("cisa_reporting_verification_not_current", "high", "BOD-05",
+                        f"{label}: CISA reporting verification is not current",
+                        "CDM Dashboard",
+                        "Verify and record the CISA reporting feed from the CDM federal dashboard")
+        if flags["rogue_asset_quarantine_not_current"]:
+            add_finding("rogue_asset_quarantine_not_current", "high", "BOD-06",
+                        f"{label}: rogue / unmanaged asset quarantine enforcement is not current",
+                        "CISA BOD 22-01 / CISA BOD 23-01",
+                        "Enforce quarantine for every rogue or unmanaged asset and record the action")
+        if flags["quarterly_executive_attestation_not_current"]:
+            add_finding("quarterly_executive_attestation_not_current", "high", "BOD-06",
+                        f"{label}: quarterly executive directive compliance attestation is not current",
+                        "CISA BOD 22-01 / CISA BOD 23-01",
+                        "Complete and record the quarterly executive directive compliance attestation")
+        if flags["stale_asset_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("stale_asset_sweep", "medium", "BOD-03",
+                        f"{label}: last asset sweep {detail} (limit 7 days)",
+                        "CISA BOD 23-01 / NIST SP 800-53 CM-8",
+                        "Run and record an asset sweep at least every 7 days")
+        if flags["stale_vuln_enumeration"]:
+            detail = "has no recorded date" if vuln_age is None else f"was {vuln_age} days ago"
+            add_finding("stale_vuln_enumeration", "medium", "BOD-04",
+                        f"{label}: last vulnerability enumeration {detail} (limit 14 days)",
+                        "CISA BOD 23-01 / NIST SP 800-53 RA-5",
+                        "Run and record an authenticated vulnerability enumeration at least every 14 days")
+        if flags["invalid_directive_scope"]:
+            add_finding("invalid_directive_scope", "medium", "BOD-01",
+                        f"{label}: directive scope is missing or not a recognized CISA BOD 22-01 / BOD 23-01 directive scope",
+                        "CISA BOD 22-01 / KEV Catalog",
+                        "Set the directive scope to fcebs_agency_enterprise, dod_dib_kev_aligned, "
+                        "cloud_iaas_paas_enclave, ot_ics_network_segment or hybrid_cdm_federal_boundary")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "directive_scope": scope,
+            "directive_lead": str(r.get("directive_lead") or "").strip(),
+            "contract_value_usd": value,
+            "kev_catalog_daily_ingestion_current": kev_ingest,
+            "kev_zero_overdue_tracking_current": kev_zero,
+            "kev_remediation_sla_current": kev_sla,
+            "kev_exception_signoff_current": kev_signoff,
+            "asset_enumeration_7day_current": asset_enum,
+            "cmdb_reconciliation_current": cmdb_recon,
+            "authenticated_vuln_enumeration_current": auth_vuln,
+            "managed_endpoint_vuln_scope_current": vuln_scope,
+            "cdm_dashboard_telemetry_current": cdm_telemetry,
+            "cisa_reporting_verification_current": cisa_reporting,
+            "rogue_asset_quarantine_current": quarantine,
+            "quarterly_executive_attestation_current": exec_attest,
+            "overdue_kev_count": overdue_kev,
+            "unscanned_subnet_count": unscanned,
+            "last_asset_sweep_date": r.get("last_asset_sweep_date"),
+            "asset_sweep_age_days": sweep_age,
+            "last_vuln_enum_date": r.get("last_vuln_enum_date"),
+            "vuln_enum_age_days": vuln_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["directive_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_CISA_BOD2201_BOD2301_KEV_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_CISA_BOD2201_BOD2301_KEV_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"directive_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_CISA_BOD2201_BOD2301_KEV_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-cisa-bod2201-bod2301-kev-audit")
+def api_contracts_govcon_cisa_bod2201_bod2301_kev_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_cisa_bod2201_bod2301_kev_audit(
+        org_id=org_id, directive_scope=p.get("directive_scope") or "", status=p.get("status") or ""))

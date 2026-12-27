@@ -1119,3 +1119,97 @@ def audit_cncf_server_daemon_drift(deployments: list[dict], *, http_get=None) ->
         "grade": grade,
         "findings": findings,
     }
+ADOPTIUM_RELEASES_URL = "https://api.adoptium.net/v3/info/available_releases"
+_ADOPTIUM_MAX_BYTES = 256 * 1024
+
+
+def fetch_adoptium_openjdk_releases(*, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official Eclipse Adoptium OpenJDK v3 available & LTS release metadata (zero-key, SSRF-locked, 256 KiB)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(ADOPTIUM_RELEASES_URL)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            ADOPTIUM_RELEASES_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-AdoptiumAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _ADOPTIUM_MAX_BYTES + 1]
+        if len(body) > _ADOPTIUM_MAX_BYTES:
+            raise ValueError("Adoptium OpenJDK response exceeded 256 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    lts = sorted({int(x) for x in (data.get("available_lts_releases") or [])})
+    avail = sorted({int(x) for x in (data.get("available_releases") or [])})
+    return {
+        "source_url": ADOPTIUM_RELEASES_URL,
+        "available_lts_releases": lts,
+        "available_releases": avail,
+        "most_recent_lts": int(data.get("most_recent_lts") or (lts[-1] if lts else 0)),
+        "most_recent_feature_release": int(data.get("most_recent_feature_release") or 0),
+        "tip_version": int(data.get("tip_version") or 0),
+    }
+
+
+def audit_server_openjdk_lts_currency(
+    jvm_hosts: list[dict],
+    *,
+    min_lts_major: int = 17,
+    http_get=None,
+) -> dict:
+    """Audit enterprise Java/OpenJDK server fleet against live Eclipse Adoptium LTS & feature release policy."""
+    rel = fetch_adoptium_openjdk_releases(http_get=http_get)
+    lts_set = set(rel["available_lts_releases"])
+    latest_feat = rel["most_recent_feature_release"]
+    findings = []
+
+    for row in jvm_hosts or []:
+        host = str(row.get("host") or "")
+        maj_raw = row.get("jdk_major")
+        try:
+            maj = int(maj_raw)
+        except (TypeError, ValueError):
+            findings.append({
+                "severity": "high",
+                "type": "unknown_jvm_major_version",
+                "host": host,
+                "jdk_major": maj_raw,
+            })
+            continue
+        if maj not in lts_set and maj != latest_feat:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_non_lts_jdk_major",
+                "host": host,
+                "jdk_major": maj,
+                "available_lts_releases": rel["available_lts_releases"],
+            })
+        elif maj in lts_set and maj < int(min_lts_major):
+            findings.append({
+                "severity": "high",
+                "type": "legacy_lts_jdk_below_floor",
+                "host": host,
+                "jdk_major": maj,
+                "min_lts_major": int(min_lts_major),
+                "most_recent_lts": rel["most_recent_lts"],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    score = max(0, 100 - crit * 30 - high * 15)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.openjdk_lts_currency.v1",
+        "available_lts_releases": rel["available_lts_releases"],
+        "most_recent_lts": rel["most_recent_lts"],
+        "min_lts_major": int(min_lts_major),
+        "hosts_audited": len(jvm_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

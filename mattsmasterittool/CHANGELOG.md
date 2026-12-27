@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 30.8.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon sovereign cloud and CISA federal directive compliance:**
+  - Added the BSI C5:2020 (German Federal Cloud) and Australian ISM / IRAP Protected sovereign cloud compliance auditor and the CISA BOD 22-01 (KEV remediation) and BOD 23-01 asset visibility and vulnerability enumeration federal directive auditor, and registered both tables in the combined landmark GovCon rollup.
+- **Server OpenJDK LTS currency:**
+  - Added live, keyless Eclipse Adoptium OpenJDK v3 server JVM LTS currency auditing, flagging end-of-life non-LTS JDK majors and legacy LTS branches below policy floor.
+- **Firewall auditors:**
+  - Added FWV188A-FWV188D: live RIPE Stat AS-Routing-Consistency (BGP vs IRR/WHOIS), Discourse / Flarum / NodeBB / Zulip forum and chat, n8n / Activepieces / Huginn workflow-automation, and NocoDB / Baserow / Grist / Teable low-code spreadsheet-DB firewall auditors.
+
 ## 30.7.0-beta.1 (2026-12-27)
 
 ### Highlights
