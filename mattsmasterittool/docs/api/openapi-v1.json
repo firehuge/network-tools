@@ -163386,6 +163386,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-iso27035-circia-csirt-incident-audit": {
+      "get": {
+        "description": "Audits k_govcon_iso27035_circia_csirt_incident_audits records from the caller organization for ISO/IEC 27035-1/2 incident management and CISA CIRCIA 6 USC 681b critical-infra incident reporting and CSIRT readiness across defense_industrial_base, energy_grid_utility, financial_services_infra, healthcare_public_health and it_comms_cloud_provider sector tiers: 72-hour substantial cyber incident filing workflow or CISA portal intake missing (CISA CIRCIA 6 USC 681b(a)(1)), 24-hour ransom payment disclosure or legal/executive escalation runbook missing (CISA CIRCIA 6 USC 681b(a)(2)), formal CSIRT charter, severity taxonomy or 24x7 triage playbook missing (ISO/IEC 27035-1 Sec 5, 27035-2), 2-year immutable incident logs or forensic evidence preservation missing (CISA CIRCIA 6 USC 681b(a)(4), ISO 27035-2), or one or more substantial cyber incidents or ransom payments past the 72h/24h filing window are non-compliant; last annual CSIRT/executive CIRCIA 72h tabletop drill missing or older than 365 days, last semi-annual ISO/IEC 27035-2 incident playbook and CISA contact roster review missing or older than 180 days, or a sector tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional sector_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconIso27035CirciaCsirtIncidentAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise ISO/IEC 27035 & CISA CIRCIA 72-Hour Critical-Infra Incident Reporting & CSIRT Readiness Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-iso27701-pims-iso22301-bcms-audit": {
       "get": {
         "description": "Audits k_govcon_iso27701_pims_iso22301_bcms_audits records from the caller organization for ISO/IEC 27701:2019 privacy information management (PIMS) and ISO 22301:2019 business continuity (BCMS) PII controller, PII processor, tier-1 enterprise BCMS, cloud region failover and dual-certified resilience posture: BCM-01 ISO/IEC 27701 PIMS certification or PII controller / processor record of processing activities (RoPA) register not current; BCM-02 privacy-by-design DPIA completion or sub-processor transfer-impact assessment (TIA) enforcement not current; BCM-03 ISO 22301 BCMS business impact analysis (BIA) or tiered RTO/RPO target alignment not current, or RTO SLA breaches present; BCM-04 immutable off-site backup air-gap or active-active / regional failover restoration-time verification not current; BCM-05 crisis-management executive communications tree or annual continuity tabletop exercise readiness not current; or BCM-06 accredited registrar surveillance-audit non-conformity closure or internal PIMS/BCMS audit cadence not current, or open surveillance NCRs present are non-compliant; last BIA refresh missing or older than 365 days, last failover exercise missing or older than 180 days, or a resilience scope outside iso27701_pii_controller/iso27701_pii_processor/iso22301_tier1_enterprise_bcms/iso22301_cloud_region_failover/iso27701_22301_dual_certified is at risk. Read-only; returns empty zeros when the table is absent. Optional resilience_scope (iso27701_pii_controller, iso27701_pii_processor, iso22301_tier1_enterprise_bcms, iso22301_cloud_region_failover, iso27701_22301_dual_certified) and status (compliant, at_risk, non_compliant) filters.",
@@ -164129,6 +164197,74 @@
           }
         ],
         "summary": "GovCon NIST AI RMF 1.0 (AI 100-1) & OMB M-24-10 Federal & Enterprise AI Governance & High-Impact System Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist80088-itad-media-sanitization-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80088_itad_media_sanitization_audits records from the caller organization for NIST SP 800-88 Rev 1, DoD 5220.22-M and NIST SP 800-53 MP-6 media sanitization and ITAD asset disposal across classified_scif_destroy, cui_nvme_crypto_erase, enterprise_datacenter_itad, healthcare_ephi_shred and cloud_hsm_zeroize media tiers: Clear/Purge/Destroy decision matrix or media-type sanitization policy missing (NIST SP 800-88 Rev 1 Sec 2.5, MP-6), serialized dual-person chain of custody or tamper-evident transport missing (NIST SP 800-88 Rev 1 Sec 4.7, DoD 5220.22-M), cryptographic erase, NVMe sanitize or degaussing purge verification missing (NIST SP 800-88 Rev 1 Appendix A), NAID AAA, R2v3 or e-Stewards certified ITAD disposal vendor attestation missing, or one or more retired drives or assets missing a signed Certificate of Sanitization or Destruction with serial numbers (NIST SP 800-88 Rev 1 Sec 4.8) are non-compliant; last ITAD disposal facility and certificate-of-destruction audit missing or older than 365 days, last post-sanitization forensic media sample verification missing or older than 180 days (NIST SP 800-88 Rev 1 Sec 4.7), or a media tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional media_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist80088ItadMediaSanitizationAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-88 Rev 1 & DoD 5220.22-M Media Sanitization & ITAD Asset Disposal Auditor",
         "tags": [
           "Contracts"
         ]
@@ -195218,6 +195354,111 @@
           }
         ],
         "summary": "Audit NGFW Layer-7 App-ID, User-ID/SGT identity binding & evasive app blocking against CISA ZTMM",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/appsmith-budibase-tooljet-lowcode-app-fw-sec/audit": {
+      "post": {
+        "operationId": "auditAppsmithBudibaseTooljetLowcodeAppFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Appsmith / Budibase / ToolJet Internal Low-Code App-Builder FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -251468,6 +251709,111 @@
         ]
       }
     },
+    "/api/v1/network/limesurvey-formbricks-typebot-heyform-forms-fw-sec/audit": {
+      "post": {
+        "operationId": "auditLimesurveyFormbricksTypebotHeyformFormsFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit LimeSurvey / Formbricks / Typebot / HeyForm Survey & Form-Builder FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/lisp-sdaccess-rfc9300-mapserver-sec/audit": {
       "post": {
         "description": "Evaluates campus LISP/SD-Access control-plane posture against IETF RFC 9300 and NIST SP 800-207.",
@@ -282594,6 +282940,123 @@
         ]
       }
     },
+    "/api/v1/network/ripe-prefix-size-dist/audit": {
+      "post": {
+        "operationId": "auditRipePrefixSizeDist",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asn": {
+                      "description": "Evaluated Autonomous System Number",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "BGP Deaggregation & Dual-Stack Findings",
+                      "type": "array"
+                    },
+                    "ipv4_slash24_count": {
+                      "description": "Announced IPv4 /24 Prefix Count",
+                      "type": "integer"
+                    },
+                    "ipv4_slash24_pct": {
+                      "description": "IPv4 /24 Deaggregation Share (%)",
+                      "type": "number"
+                    },
+                    "ipv4_total_prefixes": {
+                      "description": "Total Announced IPv4 Prefixes",
+                      "type": "integer"
+                    },
+                    "ipv6_slash48_count": {
+                      "description": "Announced IPv6 /48 Prefix Count",
+                      "type": "integer"
+                    },
+                    "ipv6_total_prefixes": {
+                      "description": "Total Announced IPv6 Prefixes",
+                      "type": "integer"
+                    },
+                    "live_queried": {
+                      "description": "Live RIPE Stat Prefix-Size API Queried",
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RIPE Stat Prefix-Size-Distribution & BGP Deaggregation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ripe-reverse-dns-ptr-egress-fw-sec/audit": {
       "post": {
         "operationId": "auditRipeReverseDnsPtrEgressFwSec",
@@ -299895,6 +300358,111 @@
           }
         ],
         "summary": "Audit Umami / Plausible / Matomo / PostHog Web-Analytics FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/unleash-flagsmith-growthbook-flipt-flags-fw-sec/audit": {
+      "post": {
+        "operationId": "auditUnleashFlagsmithGrowthbookFliptFlagsFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Unleash / Flagsmith / GrowthBook / Flipt Feature-Flag FW Posture",
         "tags": [
           "Firewall"
         ]

@@ -713,6 +713,8 @@ def migrate():
         ensure_govcon_owasp_asvs_api_sec_audits_table()
         ensure_govcon_iec62443_ics_ot_component_audits_table()
         ensure_govcon_uk_fca_pra_ops_resilience_audits_table()
+        ensure_govcon_nist80088_itad_media_sanitization_audits_table()
+        ensure_govcon_iso27035_circia_csirt_incident_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -75821,5 +75823,812 @@ def api_contracts_govcon_uk_fca_pra_ops_resilience_audit(request: Request):
             render_govcon_uk_fca_pra_ops_resilience_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-uk-fca-pra-ops-resilience-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v34.10 GovCon / Enterprise NIST SP 800-88 Rev 1 and DoD 5220.22-M media sanitization and ITAD asset disposal auditor ----------------
+GOVCON_NIST80088_ITAD_TABLE = "k_govcon_nist80088_itad_media_sanitization_audits"
+
+
+GOVCON_NIST80088_ITAD_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80088_itad_media_sanitization_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    facility_program_name TEXT,
+    media_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    clear_purge_destroy_policy_active INTEGER DEFAULT 1,
+    dual_person_chain_of_custody_enforced INTEGER DEFAULT 1,
+    crypto_erase_and_ssd_purge_verified INTEGER DEFAULT 1,
+    r2v3_naid_aaa_vendor_cert_current INTEGER DEFAULT 1,
+    unverified_disposal_certificates_count INTEGER NOT NULL DEFAULT 0,
+    last_itad_vendor_audit_date TEXT,
+    last_media_sample_verification_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80088_itad_media_sanitization_audits_org_key
+    ON k_govcon_nist80088_itad_media_sanitization_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80088_ITAD_TIERS = (
+    "classified_scif_destroy", "cui_nvme_crypto_erase", "enterprise_datacenter_itad",
+    "healthcare_ephi_shred", "cloud_hsm_zeroize",
+)
+
+
+GOVCON_NIST80088_ITAD_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80088_ITAD_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80088_ITAD_VENDOR_AUDIT_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST80088_ITAD_SAMPLE_VERIFICATION_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST80088_ITAD_CONTROLS = (
+    ("MS-01", "Clear, Purge & Destroy Decision Matrix & Media-Type Sanitization Policy Active",
+     "NIST SP 800-88 Rev 1 Sec 2.5 & MP-6"),
+    ("MS-02", "Serialized Dual-Person Chain of Custody & Tamper-Evident Transport Enforced",
+     "NIST SP 800-88 Rev 1 Sec 4.7 & DoD 5220.22-M"),
+    ("MS-03", "Cryptographic Erase, NVMe Sanitize & Degaussing Purge Verified",
+     "NIST SP 800-88 Rev 1 Appendix A"),
+    ("MS-04", "NAID AAA, R2v3 or e-Stewards Certified ITAD Disposal Vendor Attestation Current",
+     "NAID AAA / R2v3 / e-Stewards"),
+    ("MS-05", "Signed Certificate of Sanitization or Destruction with Serial Numbers for Every Retired Asset",
+     "NIST SP 800-88 Rev 1 Sec 4.8"),
+    ("MS-06", "Annual ITAD Vendor Audit & Semi-Annual Post-Sanitization Forensic Sample Verification Cadence",
+     "NIST SP 800-88 Rev 1 Sec 4.7 & MP-6"),
+)
+
+
+GOVCON_NIST80088_ITAD_CLAUSE_REFS = [
+    "NIST SP 800-88 Rev 1 Sec 2.5 & MP-6",
+    "NIST SP 800-88 Rev 1 Sec 4.7 & DoD 5220.22-M",
+    "NIST SP 800-88 Rev 1 Appendix A",
+    "NAID AAA / R2v3 / e-Stewards",
+    "NIST SP 800-88 Rev 1 Sec 4.8",
+    "NIST SP 800-88 Rev 1 Sec 4.7",
+    "NIST SP 800-88 Rev 1 Sec 4.7 & MP-6",
+]
+
+
+def ensure_govcon_nist80088_itad_media_sanitization_audits_table() -> None:
+    """Create k_govcon_nist80088_itad_media_sanitization_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80088_ITAD_SCHEMA)
+    except Exception:
+        pass
+
+
+def _itad3410_norm(v) -> str:
+    """Normalize spellings (Classified-SCIF-Destroy, CUI NVMe Crypto Erase, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _itad3410_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _itad3410_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _itad3410_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, facility_program_name, media_tier, "
+        "contract_value_usd, clear_purge_destroy_policy_active, "
+        "dual_person_chain_of_custody_enforced, crypto_erase_and_ssd_purge_verified, "
+        "r2v3_naid_aaa_vendor_cert_current, unverified_disposal_certificates_count, "
+        "last_itad_vendor_audit_date, last_media_sample_verification_date, notes, updated_at "
+        "FROM k_govcon_nist80088_itad_media_sanitization_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80088_itad_media_sanitization_audit(s, org_id, *, media_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise media sanitization and ITAD asset disposal programs
+    across classified SCIF destroy, CUI NVMe crypto erase, enterprise datacenter ITAD,
+    healthcare ePHI shred and cloud HSM zeroize media tiers for NIST SP 800-88 Rev 1,
+    DoD 5220.22-M and NIST SP 800-53 MP-6 media sanitization requirements
+    (public framework IDs and clause references only):
+    MS-01 Clear, Purge and Destroy decision matrix and media-type sanitization policy active;
+    MS-02 serialized dual-person chain of custody and tamper-evident transport enforced;
+    MS-03 cryptographic erase, NVMe sanitize and degaussing purge verified;
+    MS-04 NAID AAA, R2v3 or e-Stewards certified ITAD disposal vendor attestation current;
+    MS-05 signed Certificate of Sanitization or Destruction with serial numbers for every retired asset;
+    MS-06 annual ITAD vendor audit and semi-annual post-sanitization forensic sample verification cadence.
+
+    Non-compliant: Clear/Purge/Destroy decision matrix or media-type sanitization policy
+    missing, serialized dual-person chain of custody or tamper-evident transport missing,
+    cryptographic erase / NVMe sanitize / degaussing verification missing, certified ITAD
+    disposal vendor attestation missing, or one or more retired drives or assets missing a
+    signed Certificate of Sanitization or Destruction with serial numbers.
+    At risk: last ITAD vendor audit missing or more than 365 days old, last media sample
+    verification missing or more than 180 days old, or a media tier outside
+    classified_scif_destroy/cui_nvme_crypto_erase/enterprise_datacenter_itad/
+    healthcare_ephi_shred/cloud_hsm_zeroize.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _itad3410_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _itad3410_norm(media_tier)
+    if tier_filter not in GOVCON_NIST80088_ITAD_TIERS:
+        tier_filter = ""
+    status_filter = _itad3410_norm(status)
+    if status_filter not in GOVCON_NIST80088_ITAD_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _itad3410_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("facility_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _itad3410_norm(r.get("media_tier"))
+        policy = _itad3410_flag(r.get("clear_purge_destroy_policy_active"), 1)
+        custody = _itad3410_flag(r.get("dual_person_chain_of_custody_enforced"), 1)
+        crypto = _itad3410_flag(r.get("crypto_erase_and_ssd_purge_verified"), 1)
+        vendor = _itad3410_flag(r.get("r2v3_naid_aaa_vendor_cert_current"), 1)
+        unverified = max(0, _ci_int(r.get("unverified_disposal_certificates_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        vendor_date = _lof_date(r.get("last_itad_vendor_audit_date"))
+        vendor_age = (today - vendor_date).days if vendor_date is not None else None
+        vendor_stale = bool(vendor_date is None
+                            or vendor_age > GOVCON_NIST80088_ITAD_VENDOR_AUDIT_MAX_AGE_DAYS)
+        sample_date = _lof_date(r.get("last_media_sample_verification_date"))
+        sample_age = (today - sample_date).days if sample_date is not None else None
+        sample_stale = bool(sample_date is None
+                            or sample_age > GOVCON_NIST80088_ITAD_SAMPLE_VERIFICATION_MAX_AGE_DAYS)
+
+        flags = {
+            "clear_purge_destroy_policy_missing": bool(policy == 0),
+            "dual_person_chain_of_custody_missing": bool(custody == 0),
+            "crypto_erase_and_ssd_purge_not_verified": bool(crypto == 0),
+            "r2v3_naid_aaa_vendor_cert_not_current": bool(vendor == 0),
+            "unverified_disposal_certificates_present": bool(unverified > 0),
+            "stale_itad_vendor_audit": vendor_stale,
+            "stale_media_sample_verification": sample_stale,
+            "invalid_media_tier": bool(tier not in GOVCON_NIST80088_ITAD_TIERS),
+        }
+        nc_keys = (
+            "clear_purge_destroy_policy_missing", "dual_person_chain_of_custody_missing",
+            "crypto_erase_and_ssd_purge_not_verified", "r2v3_naid_aaa_vendor_cert_not_current",
+            "unverified_disposal_certificates_present",
+        )
+        ar_keys = ("stale_itad_vendor_audit", "stale_media_sample_verification", "invalid_media_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "MS-01": "fail" if flags["clear_purge_destroy_policy_missing"] else "pass",
+            "MS-02": "fail" if flags["dual_person_chain_of_custody_missing"] else "pass",
+            "MS-03": "fail" if flags["crypto_erase_and_ssd_purge_not_verified"] else "pass",
+            "MS-04": "fail" if flags["r2v3_naid_aaa_vendor_cert_not_current"] else "pass",
+            "MS-05": "fail" if flags["unverified_disposal_certificates_present"] else "pass",
+            "MS-06": ("at_risk" if (flags["stale_itad_vendor_audit"]
+                                     or flags["stale_media_sample_verification"]
+                                     or flags["invalid_media_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "facility_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["clear_purge_destroy_policy_missing"]:
+            add_finding("clear_purge_destroy_policy_missing", "high", "MS-01",
+                        f"{label}: Clear/Purge/Destroy decision matrix or media-type sanitization policy is not active",
+                        "NIST SP 800-88 Rev 1 Sec 2.5 & MP-6",
+                        "Adopt and activate a Clear/Purge/Destroy decision matrix and media-type sanitization policy")
+        if flags["dual_person_chain_of_custody_missing"]:
+            add_finding("dual_person_chain_of_custody_missing", "high", "MS-02",
+                        f"{label}: serialized dual-person chain of custody or tamper-evident transport is not enforced",
+                        "NIST SP 800-88 Rev 1 Sec 4.7 & DoD 5220.22-M",
+                        "Enforce serialized dual-person chain of custody and tamper-evident transport for retired media")
+        if flags["crypto_erase_and_ssd_purge_not_verified"]:
+            add_finding("crypto_erase_and_ssd_purge_not_verified", "high", "MS-03",
+                        f"{label}: cryptographic erase, NVMe sanitize or degaussing purge verification is missing",
+                        "NIST SP 800-88 Rev 1 Appendix A",
+                        "Verify cryptographic erase, NVMe sanitize and degaussing purge results for flash and magnetic media")
+        if flags["r2v3_naid_aaa_vendor_cert_not_current"]:
+            add_finding("r2v3_naid_aaa_vendor_cert_not_current", "high", "MS-04",
+                        f"{label}: NAID AAA, R2v3 or e-Stewards certified ITAD disposal vendor attestation is missing or not current",
+                        "NAID AAA / R2v3 / e-Stewards",
+                        "Obtain a current NAID AAA, R2v3 or e-Stewards certification attestation from the ITAD disposal vendor")
+        if flags["unverified_disposal_certificates_present"]:
+            add_finding("unverified_disposal_certificates_present", "high", "MS-05",
+                        f"{label}: {unverified} retired drive(s) or asset(s) missing a signed Certificate of Sanitization or Destruction with serial numbers",
+                        "NIST SP 800-88 Rev 1 Sec 4.8",
+                        "Collect a signed Certificate of Sanitization or Destruction listing serial numbers for every retired asset")
+        if flags["stale_itad_vendor_audit"]:
+            detail = "has no recorded date" if vendor_age is None else f"was {vendor_age} days ago"
+            add_finding("stale_itad_vendor_audit", "medium", "MS-06",
+                        f"{label}: last ITAD disposal facility and certificate-of-destruction audit {detail} (limit 365 days)",
+                        "NIST SP 800-88 Rev 1 Sec 4.7 & MP-6",
+                        "Audit the ITAD disposal facility and its certificates of destruction at least every 365 days")
+        if flags["stale_media_sample_verification"]:
+            detail = "has no recorded date" if sample_age is None else f"was {sample_age} days ago"
+            add_finding("stale_media_sample_verification", "medium", "MS-06",
+                        f"{label}: last post-sanitization forensic media sample verification {detail} (limit 180 days)",
+                        "NIST SP 800-88 Rev 1 Sec 4.7",
+                        "Run and record a post-sanitization forensic media sample verification at least every 180 days")
+        if flags["invalid_media_tier"]:
+            add_finding("invalid_media_tier", "medium", "MS-06",
+                        f"{label}: media tier is missing or not a recognized NIST SP 800-88 media sanitization tier",
+                        "NIST SP 800-88 Rev 1 Sec 4.7 & MP-6",
+                        "Set the media tier to classified_scif_destroy, cui_nvme_crypto_erase, "
+                        "enterprise_datacenter_itad, healthcare_ephi_shred or cloud_hsm_zeroize")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "facility_program_name": name,
+            "media_tier": tier,
+            "contract_value_usd": value,
+            "clear_purge_destroy_policy_active": policy,
+            "dual_person_chain_of_custody_enforced": custody,
+            "crypto_erase_and_ssd_purge_verified": crypto,
+            "r2v3_naid_aaa_vendor_cert_current": vendor,
+            "unverified_disposal_certificates_count": unverified,
+            "last_itad_vendor_audit_date": r.get("last_itad_vendor_audit_date"),
+            "itad_vendor_audit_age_days": vendor_age,
+            "last_media_sample_verification_date": r.get("last_media_sample_verification_date"),
+            "media_sample_verification_age_days": sample_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["media_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80088_ITAD_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80088_ITAD_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"media_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80088_ITAD_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80088_itad_media_sanitization_markdown(report: dict) -> str:
+    """Render the NIST SP 800-88 Rev 1 and DoD 5220.22-M media sanitization and ITAD asset disposal audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-88 Rev 1 & DoD 5220.22-M Media Sanitization & ITAD Asset Disposal Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Facility program | Media tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('facility_program_name')} | {x.get('media_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80088-itad-media-sanitization-audit")
+def api_contracts_govcon_nist80088_itad_media_sanitization_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80088_itad_media_sanitization_audit(
+        None, org_id, media_tier=p.get("media_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80088_itad_media_sanitization_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80088-itad-media-sanitization-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v34.20 GovCon / Enterprise ISO/IEC 27035 and CISA CIRCIA 72-hour critical-infra incident reporting and CSIRT readiness auditor ----------------
+GOVCON_ISO27035_CIRCIA_CSIRT_TABLE = "k_govcon_iso27035_circia_csirt_incident_audits"
+
+
+GOVCON_ISO27035_CIRCIA_CSIRT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27035_circia_csirt_incident_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    csirt_program_name TEXT,
+    sector_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    circia_72h_incident_reporting_workflow_active INTEGER DEFAULT 1,
+    circia_24h_ransom_payment_notice_active INTEGER DEFAULT 1,
+    iso27035_csirt_charter_and_triage_active INTEGER DEFAULT 1,
+    forensic_evidence_preservation_2yr_enforced INTEGER DEFAULT 1,
+    overdue_72h_incident_filings_count INTEGER NOT NULL DEFAULT 0,
+    last_tabletop_exercise_date TEXT,
+    last_playbook_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso27035_circia_csirt_incident_audits_org_key
+    ON k_govcon_iso27035_circia_csirt_incident_audits (org_id, record_code);
+"""
+
+
+GOVCON_ISO27035_CIRCIA_CSIRT_TIERS = (
+    "defense_industrial_base", "energy_grid_utility", "financial_services_infra",
+    "healthcare_public_health", "it_comms_cloud_provider",
+)
+
+
+GOVCON_ISO27035_CIRCIA_CSIRT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO27035_CIRCIA_CSIRT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO27035_CIRCIA_CSIRT_TABLETOP_MAX_AGE_DAYS = 365
+
+
+GOVCON_ISO27035_CIRCIA_CSIRT_PLAYBOOK_REVIEW_MAX_AGE_DAYS = 180
+
+
+GOVCON_ISO27035_CIRCIA_CSIRT_CONTROLS = (
+    ("CS-01", "72-Hour Substantial Cyber Incident Reporting Workflow & CISA Portal Intake Active",
+     "CISA CIRCIA 6 USC 681b(a)(1)"),
+    ("CS-02", "24-Hour Ransom Payment Disclosure & Legal/Executive Escalation Runbook Active",
+     "CISA CIRCIA 6 USC 681b(a)(2)"),
+    ("CS-03", "Formal CSIRT Charter, Severity Taxonomy & 24x7 Triage Playbook Active",
+     "ISO/IEC 27035-1 Sec 5 & 27035-2"),
+    ("CS-04", "2-Year Immutable Incident Logs & Forensic Evidence Preservation Enforced",
+     "CISA CIRCIA 6 USC 681b(a)(4) & ISO 27035-2"),
+    ("CS-05", "No Substantial Cyber Incidents or Ransom Payments Past the 72h/24h Filing Window",
+     "CISA CIRCIA 6 USC 681b(a)(1) & (a)(2)"),
+    ("CS-06", "Annual CSIRT/Executive CIRCIA 72h Tabletop Drill & Semi-Annual Playbook & CISA Contact Roster Review",
+     "ISO/IEC 27035-2 & CISA CIRCIA 6 USC 681b"),
+)
+
+
+GOVCON_ISO27035_CIRCIA_CSIRT_CLAUSE_REFS = [
+    "CISA CIRCIA 6 USC 681b(a)(1)",
+    "CISA CIRCIA 6 USC 681b(a)(2)",
+    "ISO/IEC 27035-1 Sec 5 & 27035-2",
+    "CISA CIRCIA 6 USC 681b(a)(4) & ISO 27035-2",
+    "CISA CIRCIA 6 USC 681b(a)(1) & (a)(2)",
+    "ISO/IEC 27035-2 & CISA CIRCIA 6 USC 681b",
+]
+
+
+def ensure_govcon_iso27035_circia_csirt_incident_audits_table() -> None:
+    """Create k_govcon_iso27035_circia_csirt_incident_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO27035_CIRCIA_CSIRT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _csirt3420_norm(v) -> str:
+    """Normalize spellings (Defense-Industrial-Base, Energy Grid Utility, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _csirt3420_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _csirt3420_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _csirt3420_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, csirt_program_name, sector_tier, "
+        "contract_value_usd, circia_72h_incident_reporting_workflow_active, "
+        "circia_24h_ransom_payment_notice_active, iso27035_csirt_charter_and_triage_active, "
+        "forensic_evidence_preservation_2yr_enforced, overdue_72h_incident_filings_count, "
+        "last_tabletop_exercise_date, last_playbook_review_date, notes, updated_at "
+        "FROM k_govcon_iso27035_circia_csirt_incident_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_iso27035_circia_csirt_incident_audit(s, org_id, *, sector_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise CSIRT and critical-infra incident reporting programs
+    across defense industrial base, energy grid utility, financial services infra,
+    healthcare public health and IT comms cloud provider sector tiers for ISO/IEC 27035-1/2
+    incident management and CISA CIRCIA 6 USC 681b incident reporting readiness
+    (public framework IDs and clause references only):
+    CS-01 72-hour substantial cyber incident reporting workflow and CISA portal intake active;
+    CS-02 24-hour ransom payment disclosure and legal/executive escalation runbook active;
+    CS-03 formal CSIRT charter, severity taxonomy and 24x7 triage playbook active;
+    CS-04 2-year immutable incident logs and forensic evidence preservation enforced;
+    CS-05 no substantial cyber incidents or ransom payments past the 72h/24h filing window;
+    CS-06 annual CSIRT/executive CIRCIA 72h tabletop drill and semi-annual playbook and CISA contact roster review.
+
+    Non-compliant: 72-hour substantial cyber incident filing workflow or CISA portal intake
+    missing, 24-hour ransom payment disclosure or legal/executive escalation runbook missing,
+    formal CSIRT charter, severity taxonomy or 24x7 triage playbook missing, 2-year immutable
+    incident logs or forensic evidence preservation missing, or one or more substantial cyber
+    incidents or ransom payments past the 72h/24h filing window.
+    At risk: last CSIRT/executive CIRCIA 72h tabletop drill missing or more than 365 days old,
+    last ISO/IEC 27035-2 incident playbook and CISA contact roster review missing or more than
+    180 days old, or a sector tier outside defense_industrial_base/energy_grid_utility/
+    financial_services_infra/healthcare_public_health/it_comms_cloud_provider.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _csirt3420_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _csirt3420_norm(sector_tier)
+    if tier_filter not in GOVCON_ISO27035_CIRCIA_CSIRT_TIERS:
+        tier_filter = ""
+    status_filter = _csirt3420_norm(status)
+    if status_filter not in GOVCON_ISO27035_CIRCIA_CSIRT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _csirt3420_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("csirt_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _csirt3420_norm(r.get("sector_tier"))
+        report72 = _csirt3420_flag(r.get("circia_72h_incident_reporting_workflow_active"), 1)
+        ransom24 = _csirt3420_flag(r.get("circia_24h_ransom_payment_notice_active"), 1)
+        charter = _csirt3420_flag(r.get("iso27035_csirt_charter_and_triage_active"), 1)
+        forensic = _csirt3420_flag(r.get("forensic_evidence_preservation_2yr_enforced"), 1)
+        overdue = max(0, _ci_int(r.get("overdue_72h_incident_filings_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        tabletop_date = _lof_date(r.get("last_tabletop_exercise_date"))
+        tabletop_age = (today - tabletop_date).days if tabletop_date is not None else None
+        tabletop_stale = bool(tabletop_date is None
+                              or tabletop_age > GOVCON_ISO27035_CIRCIA_CSIRT_TABLETOP_MAX_AGE_DAYS)
+        playbook_date = _lof_date(r.get("last_playbook_review_date"))
+        playbook_age = (today - playbook_date).days if playbook_date is not None else None
+        playbook_stale = bool(playbook_date is None
+                              or playbook_age > GOVCON_ISO27035_CIRCIA_CSIRT_PLAYBOOK_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "circia_72h_incident_reporting_workflow_missing": bool(report72 == 0),
+            "circia_24h_ransom_payment_notice_missing": bool(ransom24 == 0),
+            "iso27035_csirt_charter_and_triage_missing": bool(charter == 0),
+            "forensic_evidence_preservation_2yr_missing": bool(forensic == 0),
+            "overdue_72h_incident_filings_present": bool(overdue > 0),
+            "stale_tabletop_exercise": tabletop_stale,
+            "stale_playbook_review": playbook_stale,
+            "invalid_sector_tier": bool(tier not in GOVCON_ISO27035_CIRCIA_CSIRT_TIERS),
+        }
+        nc_keys = (
+            "circia_72h_incident_reporting_workflow_missing", "circia_24h_ransom_payment_notice_missing",
+            "iso27035_csirt_charter_and_triage_missing", "forensic_evidence_preservation_2yr_missing",
+            "overdue_72h_incident_filings_present",
+        )
+        ar_keys = ("stale_tabletop_exercise", "stale_playbook_review", "invalid_sector_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CS-01": "fail" if flags["circia_72h_incident_reporting_workflow_missing"] else "pass",
+            "CS-02": "fail" if flags["circia_24h_ransom_payment_notice_missing"] else "pass",
+            "CS-03": "fail" if flags["iso27035_csirt_charter_and_triage_missing"] else "pass",
+            "CS-04": "fail" if flags["forensic_evidence_preservation_2yr_missing"] else "pass",
+            "CS-05": "fail" if flags["overdue_72h_incident_filings_present"] else "pass",
+            "CS-06": ("at_risk" if (flags["stale_tabletop_exercise"]
+                                     or flags["stale_playbook_review"]
+                                     or flags["invalid_sector_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "csirt_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["circia_72h_incident_reporting_workflow_missing"]:
+            add_finding("circia_72h_incident_reporting_workflow_missing", "high", "CS-01",
+                        f"{label}: 72-hour substantial cyber incident filing workflow or CISA portal intake is not active",
+                        "CISA CIRCIA 6 USC 681b(a)(1)",
+                        "Activate a 72-hour substantial cyber incident filing workflow with CISA portal intake")
+        if flags["circia_24h_ransom_payment_notice_missing"]:
+            add_finding("circia_24h_ransom_payment_notice_missing", "high", "CS-02",
+                        f"{label}: 24-hour ransom payment disclosure or legal/executive escalation runbook is not active",
+                        "CISA CIRCIA 6 USC 681b(a)(2)",
+                        "Activate a 24-hour ransom payment disclosure process and legal/executive escalation runbook")
+        if flags["iso27035_csirt_charter_and_triage_missing"]:
+            add_finding("iso27035_csirt_charter_and_triage_missing", "high", "CS-03",
+                        f"{label}: formal CSIRT charter, severity taxonomy or 24x7 triage playbook is missing",
+                        "ISO/IEC 27035-1 Sec 5 & 27035-2",
+                        "Approve a formal CSIRT charter with a severity taxonomy and a 24x7 triage playbook")
+        if flags["forensic_evidence_preservation_2yr_missing"]:
+            add_finding("forensic_evidence_preservation_2yr_missing", "high", "CS-04",
+                        f"{label}: 2-year immutable incident logs or forensic evidence preservation is not enforced",
+                        "CISA CIRCIA 6 USC 681b(a)(4) & ISO 27035-2",
+                        "Enforce 2-year immutable incident log retention and forensic evidence preservation")
+        if flags["overdue_72h_incident_filings_present"]:
+            add_finding("overdue_72h_incident_filings_present", "high", "CS-05",
+                        f"{label}: {overdue} substantial cyber incident(s) or ransom payment(s) past the 72h/24h filing window",
+                        "CISA CIRCIA 6 USC 681b(a)(1) & (a)(2)",
+                        "File every overdue substantial cyber incident and ransom payment report with CISA and track closure")
+        if flags["stale_tabletop_exercise"]:
+            detail = "has no recorded date" if tabletop_age is None else f"was {tabletop_age} days ago"
+            add_finding("stale_tabletop_exercise", "medium", "CS-06",
+                        f"{label}: last annual CSIRT/executive CIRCIA 72h tabletop drill {detail} (limit 365 days)",
+                        "ISO/IEC 27035-2 & CISA CIRCIA 6 USC 681b",
+                        "Run and record a CSIRT/executive CIRCIA 72h tabletop drill at least every 365 days")
+        if flags["stale_playbook_review"]:
+            detail = "has no recorded date" if playbook_age is None else f"was {playbook_age} days ago"
+            add_finding("stale_playbook_review", "medium", "CS-06",
+                        f"{label}: last ISO/IEC 27035-2 incident playbook and CISA contact roster review {detail} (limit 180 days)",
+                        "ISO/IEC 27035-2 & CISA CIRCIA 6 USC 681b",
+                        "Review and record the ISO/IEC 27035-2 incident playbook and CISA contact roster at least every 180 days")
+        if flags["invalid_sector_tier"]:
+            add_finding("invalid_sector_tier", "medium", "CS-06",
+                        f"{label}: sector tier is missing or not a recognized critical infrastructure sector tier",
+                        "ISO/IEC 27035-2 & CISA CIRCIA 6 USC 681b",
+                        "Set the sector tier to defense_industrial_base, energy_grid_utility, "
+                        "financial_services_infra, healthcare_public_health or it_comms_cloud_provider")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "csirt_program_name": name,
+            "sector_tier": tier,
+            "contract_value_usd": value,
+            "circia_72h_incident_reporting_workflow_active": report72,
+            "circia_24h_ransom_payment_notice_active": ransom24,
+            "iso27035_csirt_charter_and_triage_active": charter,
+            "forensic_evidence_preservation_2yr_enforced": forensic,
+            "overdue_72h_incident_filings_count": overdue,
+            "last_tabletop_exercise_date": r.get("last_tabletop_exercise_date"),
+            "tabletop_exercise_age_days": tabletop_age,
+            "last_playbook_review_date": r.get("last_playbook_review_date"),
+            "playbook_review_age_days": playbook_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["sector_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_ISO27035_CIRCIA_CSIRT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO27035_CIRCIA_CSIRT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"sector_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO27035_CIRCIA_CSIRT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_iso27035_circia_csirt_incident_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27035 and CISA CIRCIA 72-hour critical-infra incident reporting and CSIRT readiness audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27035 & CISA CIRCIA 72-Hour Critical-Infra Incident Reporting & CSIRT Readiness Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | CSIRT program | Sector tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('csirt_program_name')} | {x.get('sector_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-iso27035-circia-csirt-incident-audit")
+def api_contracts_govcon_iso27035_circia_csirt_incident_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_iso27035_circia_csirt_incident_audit(
+        None, org_id, sector_tier=p.get("sector_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_iso27035_circia_csirt_incident_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27035-circia-csirt-incident-audit.md"'},
         )
     return JSONResponse(report)

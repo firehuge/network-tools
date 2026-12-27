@@ -5271,3 +5271,105 @@ def audit_server_python_runtime_currency(
         "grade": grade,
         "findings": findings,
     }
+PHP_ACTIVE_RELEASES_URL = "https://www.php.net/releases/active.php"
+_PHP_MAX_BYTES = 256 * 1024
+
+
+def fetch_php_active_releases(*, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official PHP.net active supported branches & latest patch versions (zero-key, SSRF-locked, 256 KiB)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(PHP_ACTIVE_RELEASES_URL)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            PHP_ACTIVE_RELEASES_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-PHPAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _PHP_MAX_BYTES + 1]
+        if len(body) > _PHP_MAX_BYTES:
+            raise ValueError("PHP.net active.php response exceeded 256 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    by_branch = {}
+    for _maj, branches in (data or {}).items():
+        if not isinstance(branches, dict):
+            continue
+        for br, info in branches.items():
+            if not isinstance(info, dict):
+                continue
+            by_branch[str(br)] = {
+                "branch": str(br),
+                "latest_version": str(info.get("version") or ""),
+                "date": str(info.get("date") or ""),
+            }
+    active_branches = sorted(
+        by_branch.keys(),
+        key=lambda x: [int(p) if p.isdigit() else 0 for p in x.split(".")],
+        reverse=True,
+    )
+    return {
+        "source_url": PHP_ACTIVE_RELEASES_URL,
+        "by_branch": by_branch,
+        "active_branches": active_branches,
+    }
+
+
+def _php_ver_tuple(v: str) -> tuple[int, ...]:
+    import re as _re
+    nums = _re.findall(r"\d+", str(v or ""))
+    return tuple(int(n) for n in nums[:3]) if nums else (0,)
+
+
+def audit_server_php_runtime_currency(
+    php_hosts: list[dict],
+    *,
+    http_get=None,
+) -> dict:
+    """Audit web/app server PHP runtimes against live php.net active branches & latest security patch releases."""
+    php = fetch_php_active_releases(http_get=http_get)
+    by_branch = php["by_branch"]
+    findings = []
+
+    for row in php_hosts or []:
+        host = str(row.get("host") or "")
+        raw_ver = str(row.get("php_version") or "").strip()
+        parts = raw_ver.split(".")
+        br = f"{parts[0]}.{parts[1]}" if len(parts) >= 2 else raw_ver
+        info = by_branch.get(br)
+        if not info:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_php_branch",
+                "host": host,
+                "branch": br,
+                "php_version": raw_ver,
+                "active_branches": php["active_branches"],
+            })
+        elif info["latest_version"] and _php_ver_tuple(raw_ver) < _php_ver_tuple(info["latest_version"]):
+            findings.append({
+                "severity": "high",
+                "type": "outdated_php_security_patch",
+                "host": host,
+                "branch": br,
+                "installed_version": raw_ver,
+                "latest_version": info["latest_version"],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    score = max(0, 100 - crit * 30 - high * 15)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.php_runtime_currency.v1",
+        "active_branches": php["active_branches"],
+        "hosts_audited": len(php_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

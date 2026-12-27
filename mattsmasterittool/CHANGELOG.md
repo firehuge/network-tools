@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 31.6.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon media sanitization and incident reporting auditors:**
+  - Added the NIST SP 800-88 Rev 1 and DoD 5220.22-M Media Sanitization and IT Asset Disposition auditor, and registered its table in the combined landmark GovCon rollup.
+  - Added the ISO/IEC 27035 and CISA CIRCIA 72-hour critical-infrastructure incident reporting and CSIRT readiness auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server PHP runtime lifecycle auditing:**
+  - Added live, keyless official PHP.net active-release auditing for web and application server fleets, flagging end-of-life PHP branches and outdated security patches.
+- **Firewall auditors:**
+  - Added FWV196A-FWV196D: live RIPE Stat prefix-size distribution and BGP deaggregation, Unleash / Flagsmith / GrowthBook / Flipt feature-flag, Appsmith / Budibase / ToolJet low-code app-builder, and LimeSurvey / Formbricks / Typebot / HeyForm survey and form-builder firewall auditors.
+
 ## 31.5.0-beta.1 (2026-12-27)
 
 ### Highlights
