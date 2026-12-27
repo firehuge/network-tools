@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 31.7.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon global cross-border privacy auditor:**
+  - Added the PIPEDA (Canada), LGPD (Brazil) and APEC CBPR global cross-border privacy and data-transfer auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v49:**
+  - Added Certification Pack v49 rollups for NIST SP 800-88 Rev 1 / DoD 5220.22-M IT asset disposition media sanitization, ISO/IEC 27035 / CISA CIRCIA 72-hour critical-infrastructure incident reporting and CSIRT readiness, and PIPEDA / LGPD / APEC CBPR global cross-border privacy, and refreshed the backlog and buyer go-to-market documents.
+- **Server container base-image currency auditing:**
+  - Added live, keyless Docker Hub official OCI base-image tag and SHA-256 digest currency auditing for container workloads, flagging mutable latest tags, missing digest pins, and stale base-image digest drift.
+- **Firewall auditors:**
+  - Added FWV197A-FWV197D: live RIPE Stat WHOIS and IRR autonomous-system authority, Xibo / Anthias / Screenly / Yodeck digital-signage and kiosk, Weblate / Tolgee / Mozilla Pontoon translation and localization, and Traccar / Fleetbase / OpenBoxes fleet-telemetry and logistics firewall auditors.
+
 ## 31.6.0-beta.1 (2026-12-27)
 
 ### Highlights

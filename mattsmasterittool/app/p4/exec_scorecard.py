@@ -7836,6 +7836,145 @@ def v48_asvs_ics_opsres_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+
+V49_MILESTONE = "31.4.0-beta.1"
+V49_FRAMEWORKS_ADDED = [
+    "NIST SP 800-88 Rev 1 and DoD 5220.22-M media sanitization and ITAD asset disposal programs: clear, purge and destroy decision matrix and media-type sanitization policy active, serialized dual-person custody and tamper-evident transport enforced, cryptographic erase, NVMe sanitize and degaussing purge verified, certified ITAD disposal vendor attestation current, certificate of sanitization and asset disposition record retained, and periodic media sanitization procedure review cadence",
+    "ISO/IEC 27035 and CISA CIRCIA 72-hour critical-infra incident reporting and CSIRT readiness programs: 72-hour substantial cyber incident reporting workflow and CISA portal intake active, 24-hour ransom payment disclosure and legal and executive escalation runbook active, formal CSIRT charter, severity taxonomy and 24x7 triage playbook active, immutable incident logs and forensic evidence preservation enforced, and periodic CSIRT tabletop exercise and incident response plan review cadence",
+    "PIPEDA, LGPD and APEC CBPR global cross-border privacy and data-transfer programs: lawful consent capture, purpose limitation and consent withdrawal mechanism active, cross-border transfer clauses, Quebec Law 25 transfer impact assessment and APEC CBPR safeguards verified, named privacy officer and DSAR fulfillment SLA active, breach notification workflow and breach register retention active, and periodic privacy impact assessment and cross-border transfer review cadence",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V49_TABLES = {
+    "nist80088_itad_media_sanitization": "k_govcon_nist80088_itad_media_sanitization_audits",
+    "iso27035_circia_csirt_incident": "k_govcon_iso27035_circia_csirt_incident_audits",
+    "pipeda_lgpd_apec_privacy": "k_govcon_pipeda_lgpd_apec_privacy_audits",
+}
+V49_BUILDERS = {
+    "nist80088_itad_media_sanitization": "build_govcon_nist80088_itad_media_sanitization_audit",
+    "iso27035_circia_csirt_incident": "build_govcon_iso27035_circia_csirt_incident_audit",
+    "pipeda_lgpd_apec_privacy": "build_govcon_pipeda_lgpd_apec_privacy_audit",
+}
+V49_AUDIT_ENDPOINTS = {
+    "nist80088_itad_media_sanitization": "/api/v1/contracts/govcon-nist80088-itad-media-sanitization-audit",
+    "iso27035_circia_csirt_incident": "/api/v1/contracts/govcon-iso27035-circia-csirt-incident-audit",
+    "pipeda_lgpd_apec_privacy": "/api/v1/contracts/govcon-pipeda-lgpd-apec-privacy-audit",
+}
+# (output key, summary key, kind) per register. The v3410-v3430 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V49_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V49_CONTROL_PREFIXES = {
+    "nist80088_itad_media_sanitization": "MS-",
+    "iso27035_circia_csirt_incident": "CS-",
+    "pipeda_lgpd_apec_privacy": "XB-",
+}
+
+
+def _v49_summary(group, org):
+    """Return the auditor summary for one v49 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V49_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3410-v3430 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V49_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v49_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v49_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v49_itad_circia_globalprivacy_rollups(org_id=None):
+    """Live 31.4.0-beta.1 rollups for the caller's organization: NIST SP 800-88 Rev 1 and DoD 5220.22-M media sanitization and ITAD asset disposal programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; ISO/IEC 27035 and CISA CIRCIA 72-hour critical-infra incident reporting and CSIRT readiness programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and PIPEDA, LGPD and APEC CBPR global cross-border privacy and data-transfer programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v49_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V49_MILESTONE,
+        "cert_pack_tier": "v49",
+    }
+    blocks = {}
+    for group in V49_TABLES:
+        summ = _v49_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V49_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3410-v3430 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v49_control_counts(summ, V49_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V49_TABLES[group]))
+        block["audit_endpoint"] = V49_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V49_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V49_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v49_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V49_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V49_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V49_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V49_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v49_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V49_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V49_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -7897,6 +8036,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v46 = v46_ccm_cis_fips_rollups(org_id)
     v47 = v47_ai_globalbank_itsm_rollups(org_id)
     v48 = v48_asvs_ics_opsres_rollups(org_id)
+    v49 = v49_itad_circia_globalprivacy_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -7981,6 +8121,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v46_milestone": V46_MILESTONE,
         "v47_milestone": V47_MILESTONE,
         "v48_milestone": V48_MILESTONE,
+        "v49_milestone": V49_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -8057,6 +8198,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v46_ccm_cis_fips_rollups": v46,
         "v47_ai_globalbank_itsm_rollups": v47,
         "v48_asvs_ics_opsres_rollups": v48,
+        "v49_itad_circia_globalprivacy_rollups": v49,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -8732,6 +8874,46 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
+    # Certification Pack v48 and v49 rollups in the Markdown export (v49 follows v48).
+    for tier, block_key, heading, groups in (
+        ("v48", "v48_asvs_ics_opsres_rollups",
+         "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
+         (("owasp_asvs_api_sec", "OWASP ASVS v5.0 / OWASP API Security Top 10 application and API assurance"),
+          ("iec62443_ics_ot_component", "IEC 62443-4-2 / ISA/IEC 62443-2-1 industrial ICS component security"),
+          ("uk_fca_pra_ops_resilience", "UK FCA PS21/3 / PRA SS1/21 ops resilience and important business services"))),
+        ("v49", "v49_itad_circia_globalprivacy_rollups",
+         "NIST SP 800-88 Rev 1 / DoD 5220.22-M ITAD Media Sanitization, ISO/IEC 27035 / CISA CIRCIA CSIRT & PIPEDA / LGPD / APEC CBPR Global Privacy Rollup",
+         (("nist80088_itad_media_sanitization", "NIST SP 800-88 Rev 1 / DoD 5220.22-M media sanitization and ITAD asset disposal"),
+          ("iso27035_circia_csirt_incident", "ISO/IEC 27035 / CISA CIRCIA 72-hour critical-infra incident reporting and CSIRT readiness"),
+          ("pipeda_lgpd_apec_privacy", "PIPEDA / LGPD / APEC CBPR global cross-border privacy and data transfer"))),
+    ):
+        blk = rep.get(block_key) or {}
+        if not blk:
+            continue
+        summ = blk.get(tier + "_summary") or {}
+        lines += ["", f"## Enterprise Certification Pack {tier} ({rep.get(tier + '_milestone', '')} - {heading})", "",
+                  f"| {tier} Domain | Records | Compliant | At Risk | Non-Compliant | Portfolio (USD) | At Risk (USD) | Readiness | Register |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+        for key, label in groups:
+            e = blk.get(key) or {}
+            note = "live" if e.get("register_present") else "not yet provisioned"
+            lines.append(
+                f"| {_md(label)} | {e.get('total_records', 0)} | {e.get('compliant_count', 0)} | "
+                f"{e.get('at_risk_count', 0)} | {e.get('non_compliant_count', 0)} | "
+                f"{float(e.get('portfolio_value_usd', 0.0) or 0.0):,.2f} | "
+                f"{float(e.get('at_risk_value_usd', 0.0) or 0.0):,.2f} | "
+                f"{float(e.get('readiness_pct', 0.0) or 0.0):.1f}% | {note} |")
+        lines += ["",
+                  f"| {tier} Combined | Value |", "|---|---|",
+                  f"| Total records ({tier}) | {summ.get('total_records', 0)} |",
+                  f"| Compliant records ({tier}) | {summ.get('compliant_records', 0)} |",
+                  f"| At-risk records ({tier}) | {summ.get('at_risk_records', 0)} |",
+                  f"| Non-compliant records ({tier}) | {summ.get('non_compliant_records', 0)} |",
+                  f"| Total portfolio USD ({tier}) | {float(summ.get('total_portfolio_usd', 0.0) or 0.0):,.2f} |",
+                  f"| At risk or non-compliant USD ({tier}) | {float(summ.get('at_risk_or_non_compliant_usd', 0.0) or 0.0):,.2f} |",
+                  f"| Combined readiness ({tier}) | {float(summ.get('combined_readiness_pct', 0.0) or 0.0):.1f}% |",
+                  f"| Status ({tier}) | {_md(summ.get('status', 'empty'))} |",
+                  ""]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

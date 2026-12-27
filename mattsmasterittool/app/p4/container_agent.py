@@ -1229,3 +1229,135 @@ def audit_kubernetes_cluster_version_skew(
         "grade": grade,
         "findings": findings,
     }
+DOCKERHUB_OFFICIAL_REPOS = frozenset({
+    "alpine", "debian", "ubuntu", "nginx", "postgres",
+    "redis", "python", "node", "golang", "httpd",
+})
+_DOCKERHUB_MAX_BYTES = 512 * 1024
+
+
+def fetch_dockerhub_official_image_tags(
+    repo: str,
+    *,
+    page_size: int = 25,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Docker Hub v2 library/* base-image tags & SHA-256 digests (zero-key, SSRF-locked, 512 KiB)."""
+    import json as _json
+
+    name = str(repo or "").strip().lower()
+    if name not in DOCKERHUB_OFFICIAL_REPOS:
+        raise ValueError(f"Unsupported official Docker Hub base image repo: {name!r}")
+    ps = max(1, min(int(page_size), 50))
+    url = f"https://hub.docker.com/v2/repositories/library/{name}/tags?page_size={ps}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-OCIBaseAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _DOCKERHUB_MAX_BYTES + 1]
+        if len(body) > _DOCKERHUB_MAX_BYTES:
+            raise ValueError("Docker Hub tags response exceeded 512 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    by_tag = {}
+    for row in (data.get("results") or []):
+        if not isinstance(row, dict):
+            continue
+        tname = str(row.get("name") or "").strip()
+        if not tname:
+            continue
+        by_tag[tname] = {
+            "name": tname,
+            "digest": str(row.get("digest") or ""),
+            "status": str(row.get("tag_status") or ""),
+            "last_pushed": str(row.get("tag_last_pushed") or ""),
+        }
+    return {
+        "repo": name,
+        "source_url": url,
+        "tag_count": int(data.get("count") or len(by_tag)),
+        "by_tag": by_tag,
+    }
+
+
+def audit_container_base_image_digest_currency(
+    workloads: list[dict],
+    *,
+    http_get=None,
+) -> dict:
+    """Audit container workloads for mutable :latest tags, missing SHA-256 pins, and stale base-image digest drift."""
+    cache: dict[str, dict] = {}
+    findings = []
+
+    for row in workloads or []:
+        svc = str(row.get("service") or "")
+        repo = str(row.get("image_repo") or "").strip().lower()
+        tag = str(row.get("tag") or "latest").strip()
+        pinned = str(row.get("pinned_digest") or "").strip()
+
+        if tag == "latest" and not pinned:
+            findings.append({
+                "severity": "critical",
+                "type": "unpinned_mutable_latest_tag",
+                "service": svc,
+                "image_repo": repo,
+                "tag": tag,
+            })
+            continue
+        if repo not in DOCKERHUB_OFFICIAL_REPOS:
+            continue
+        if repo not in cache:
+            cache[repo] = fetch_dockerhub_official_image_tags(repo, http_get=http_get)
+        info = cache[repo]["by_tag"].get(tag)
+        if not info:
+            findings.append({
+                "severity": "medium",
+                "type": "tag_not_in_recent_official_releases",
+                "service": svc,
+                "image_repo": repo,
+                "tag": tag,
+            })
+            continue
+        if not pinned:
+            findings.append({
+                "severity": "high",
+                "type": "missing_oci_sha256_digest_pin",
+                "service": svc,
+                "image_repo": repo,
+                "tag": tag,
+                "current_digest": info["digest"],
+            })
+        elif info["digest"] and pinned != info["digest"]:
+            findings.append({
+                "severity": "high",
+                "type": "stale_base_image_digest_drift",
+                "service": svc,
+                "image_repo": repo,
+                "tag": tag,
+                "pinned_digest": pinned,
+                "current_digest": info["digest"],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.oci_base_image_currency.v1",
+        "workloads_audited": len(workloads or []),
+        "repos_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

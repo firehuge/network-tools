@@ -715,6 +715,7 @@ def migrate():
         ensure_govcon_uk_fca_pra_ops_resilience_audits_table()
         ensure_govcon_nist80088_itad_media_sanitization_audits_table()
         ensure_govcon_iso27035_circia_csirt_incident_audits_table()
+        ensure_govcon_pipeda_lgpd_apec_privacy_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -76630,5 +76631,408 @@ def api_contracts_govcon_iso27035_circia_csirt_incident_audit(request: Request):
             render_govcon_iso27035_circia_csirt_incident_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27035-circia-csirt-incident-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v34.30 GovCon / Enterprise PIPEDA (Canada), LGPD (Brazil) and APEC CBPR global cross-border privacy and data-transfer auditor ----------------
+GOVCON_PIPEDA_LGPD_APEC_PRIVACY_TABLE = "k_govcon_pipeda_lgpd_apec_privacy_audits"
+
+
+GOVCON_PIPEDA_LGPD_APEC_PRIVACY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_pipeda_lgpd_apec_privacy_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    privacy_program_name TEXT,
+    jurisdiction_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    lawful_consent_and_purpose_limitation_active INTEGER DEFAULT 1,
+    cross_border_transfer_clauses_verified INTEGER DEFAULT 1,
+    dpo_privacy_officer_and_dsar_sla_active INTEGER DEFAULT 1,
+    breach_notification_and_log_retention_active INTEGER DEFAULT 1,
+    overdue_dsar_or_breach_notices_count INTEGER NOT NULL DEFAULT 0,
+    last_transfer_impact_assessment_date TEXT,
+    last_dsar_sla_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_pipeda_lgpd_apec_privacy_audits_org_key
+    ON k_govcon_pipeda_lgpd_apec_privacy_audits (org_id, record_code);
+"""
+
+
+GOVCON_PIPEDA_LGPD_APEC_PRIVACY_TIERS = (
+    "canada_pipeda_quebec_law25", "brazil_lgpd_anpd", "apec_cbpr_cross_border",
+    "apac_pdpa_privacy_act", "multi_region_global_saas",
+)
+
+
+GOVCON_PIPEDA_LGPD_APEC_PRIVACY_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_PIPEDA_LGPD_APEC_PRIVACY_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_PIPEDA_LGPD_APEC_PRIVACY_TIA_MAX_AGE_DAYS = 365
+
+
+GOVCON_PIPEDA_LGPD_APEC_PRIVACY_DSAR_AUDIT_MAX_AGE_DAYS = 180
+
+
+GOVCON_PIPEDA_LGPD_APEC_PRIVACY_CONTROLS = (
+    ("XB-01", "Lawful Consent Capture, Purpose Limitation & Consent Withdrawal Mechanism Active",
+     "PIPEDA Principles 2-3 & LGPD Art 7"),
+    ("XB-02", "Cross-Border Transfer Clauses, Quebec Law 25 Transfer Impact Assessment & APEC CBPR Safeguards Verified",
+     "LGPD Art 33 & Quebec Law 25 Sec 17"),
+    ("XB-03", "Named Privacy Officer / Encarregado DPO & 15/30-Day DSAR Fulfillment SLA Active",
+     "PIPEDA Principle 1 & LGPD Art 41"),
+    ("XB-04", "Breach Notification Workflow & 24-Month Breach Register Retention Active",
+     "PIPEDA Div 1.1 & LGPD Art 48"),
+    ("XB-05", "No Overdue Data Subject Access/Deletion Requests or Late Supervisory Breach Filings",
+     "PIPEDA Div 1.1 & LGPD Art 18-19"),
+    ("XB-06", "Annual Cross-Border Transfer Impact Assessment & Vendor DPA Audit & Semi-Annual DSAR SLA Audit",
+     "APEC CBPR Program Requirement 9 & Quebec Law 25"),
+)
+
+
+GOVCON_PIPEDA_LGPD_APEC_PRIVACY_CLAUSE_REFS = [
+    "PIPEDA Principles 2-3 & LGPD Art 7",
+    "LGPD Art 33 & Quebec Law 25 Sec 17",
+    "PIPEDA Principle 1 & LGPD Art 41",
+    "PIPEDA Div 1.1 & LGPD Art 48",
+    "PIPEDA Div 1.1 & LGPD Art 18-19",
+    "APEC CBPR Program Requirement 9 & Quebec Law 25",
+]
+
+
+def ensure_govcon_pipeda_lgpd_apec_privacy_audits_table() -> None:
+    """Create k_govcon_pipeda_lgpd_apec_privacy_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_PIPEDA_LGPD_APEC_PRIVACY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _xbp3430_norm(v) -> str:
+    """Normalize spellings (Canada-PIPEDA-Quebec-Law25, Brazil LGPD ANPD, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _xbp3430_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _xbp3430_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _xbp3430_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, privacy_program_name, jurisdiction_tier, "
+        "contract_value_usd, lawful_consent_and_purpose_limitation_active, "
+        "cross_border_transfer_clauses_verified, dpo_privacy_officer_and_dsar_sla_active, "
+        "breach_notification_and_log_retention_active, overdue_dsar_or_breach_notices_count, "
+        "last_transfer_impact_assessment_date, last_dsar_sla_audit_date, notes, updated_at "
+        "FROM k_govcon_pipeda_lgpd_apec_privacy_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_pipeda_lgpd_apec_privacy_audit(s, org_id, *, jurisdiction_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise global privacy programs
+    across canada pipeda quebec law25, brazil lgpd anpd, apec cbpr cross border,
+    apac pdpa privacy act and multi region global saas jurisdiction tiers for PIPEDA (Canada),
+    Quebec Law 25, LGPD (Brazil, ANPD) and APEC CBPR cross-border privacy and data-transfer readiness
+    (public framework IDs and clause references only):
+    XB-01 lawful consent capture, purpose limitation and consent withdrawal mechanism active;
+    XB-02 cross-border transfer clauses, Quebec Law 25 transfer impact assessment and APEC CBPR safeguards verified;
+    XB-03 named Privacy Officer / Encarregado DPO and 15/30-day DSAR fulfillment SLA active;
+    XB-04 breach notification workflow and 24-month breach register retention active;
+    XB-05 no overdue data subject access/deletion requests or late supervisory breach filings;
+    XB-06 annual cross-border transfer impact assessment and vendor DPA audit and semi-annual DSAR SLA audit.
+
+    Non-compliant: explicit consent capture, purpose limitation or withdrawal mechanism missing,
+    LGPD Art 33 / ANPD standard clauses, Quebec Law 25 transfer impact assessment or APEC CBPR
+    transfer safeguards missing, named Privacy Officer / Encarregado DPO or 15/30-day DSAR
+    fulfillment SLA missing, 24-month breach register or breach notice workflow missing, or one or
+    more overdue data subject access/deletion requests or late supervisory breach filings.
+    At risk: last annual cross-border transfer impact assessment and vendor DPA audit missing or more
+    than 365 days old, last semi-annual DSAR turnaround and consent-log verification missing or more
+    than 180 days old, or a jurisdiction tier outside canada_pipeda_quebec_law25/brazil_lgpd_anpd/
+    apec_cbpr_cross_border/apac_pdpa_privacy_act/multi_region_global_saas.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _xbp3430_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _xbp3430_norm(jurisdiction_tier)
+    if tier_filter not in GOVCON_PIPEDA_LGPD_APEC_PRIVACY_TIERS:
+        tier_filter = ""
+    status_filter = _xbp3430_norm(status)
+    if status_filter not in GOVCON_PIPEDA_LGPD_APEC_PRIVACY_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _xbp3430_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("privacy_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _xbp3430_norm(r.get("jurisdiction_tier"))
+        consent = _xbp3430_flag(r.get("lawful_consent_and_purpose_limitation_active"), 1)
+        transfer = _xbp3430_flag(r.get("cross_border_transfer_clauses_verified"), 1)
+        dpo = _xbp3430_flag(r.get("dpo_privacy_officer_and_dsar_sla_active"), 1)
+        breach = _xbp3430_flag(r.get("breach_notification_and_log_retention_active"), 1)
+        overdue = max(0, _ci_int(r.get("overdue_dsar_or_breach_notices_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        tia_date = _lof_date(r.get("last_transfer_impact_assessment_date"))
+        tia_age = (today - tia_date).days if tia_date is not None else None
+        tia_stale = bool(tia_date is None
+                         or tia_age > GOVCON_PIPEDA_LGPD_APEC_PRIVACY_TIA_MAX_AGE_DAYS)
+        dsar_date = _lof_date(r.get("last_dsar_sla_audit_date"))
+        dsar_age = (today - dsar_date).days if dsar_date is not None else None
+        dsar_stale = bool(dsar_date is None
+                          or dsar_age > GOVCON_PIPEDA_LGPD_APEC_PRIVACY_DSAR_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "lawful_consent_and_purpose_limitation_missing": bool(consent == 0),
+            "cross_border_transfer_clauses_missing": bool(transfer == 0),
+            "dpo_privacy_officer_and_dsar_sla_missing": bool(dpo == 0),
+            "breach_notification_and_log_retention_missing": bool(breach == 0),
+            "overdue_dsar_or_breach_notices_present": bool(overdue > 0),
+            "stale_transfer_impact_assessment": tia_stale,
+            "stale_dsar_sla_audit": dsar_stale,
+            "invalid_jurisdiction_tier": bool(tier not in GOVCON_PIPEDA_LGPD_APEC_PRIVACY_TIERS),
+        }
+        nc_keys = (
+            "lawful_consent_and_purpose_limitation_missing", "cross_border_transfer_clauses_missing",
+            "dpo_privacy_officer_and_dsar_sla_missing", "breach_notification_and_log_retention_missing",
+            "overdue_dsar_or_breach_notices_present",
+        )
+        ar_keys = ("stale_transfer_impact_assessment", "stale_dsar_sla_audit", "invalid_jurisdiction_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "XB-01": "fail" if flags["lawful_consent_and_purpose_limitation_missing"] else "pass",
+            "XB-02": "fail" if flags["cross_border_transfer_clauses_missing"] else "pass",
+            "XB-03": "fail" if flags["dpo_privacy_officer_and_dsar_sla_missing"] else "pass",
+            "XB-04": "fail" if flags["breach_notification_and_log_retention_missing"] else "pass",
+            "XB-05": "fail" if flags["overdue_dsar_or_breach_notices_present"] else "pass",
+            "XB-06": ("at_risk" if (flags["stale_transfer_impact_assessment"]
+                                     or flags["stale_dsar_sla_audit"]
+                                     or flags["invalid_jurisdiction_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "privacy_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["lawful_consent_and_purpose_limitation_missing"]:
+            add_finding("lawful_consent_and_purpose_limitation_missing", "high", "XB-01",
+                        f"{label}: explicit consent capture, purpose limitation or consent withdrawal mechanism is not active",
+                        "PIPEDA Principles 2-3 & LGPD Art 7",
+                        "Activate explicit consent capture with purpose limitation and a consent withdrawal mechanism")
+        if flags["cross_border_transfer_clauses_missing"]:
+            add_finding("cross_border_transfer_clauses_missing", "high", "XB-02",
+                        f"{label}: LGPD Art 33 / ANPD standard clauses, Quebec Law 25 transfer impact assessment or APEC CBPR transfer safeguards are not verified",
+                        "LGPD Art 33 & Quebec Law 25 Sec 17",
+                        "Verify LGPD Art 33 / ANPD standard clauses, the Quebec Law 25 transfer impact assessment and APEC CBPR transfer safeguards")
+        if flags["dpo_privacy_officer_and_dsar_sla_missing"]:
+            add_finding("dpo_privacy_officer_and_dsar_sla_missing", "high", "XB-03",
+                        f"{label}: named Privacy Officer / Encarregado DPO or 15/30-day DSAR fulfillment SLA is missing",
+                        "PIPEDA Principle 1 & LGPD Art 41",
+                        "Name a Privacy Officer / Encarregado DPO and adopt a 15/30-day DSAR fulfillment SLA")
+        if flags["breach_notification_and_log_retention_missing"]:
+            add_finding("breach_notification_and_log_retention_missing", "high", "XB-04",
+                        f"{label}: 24-month breach register or breach notice workflow is not active",
+                        "PIPEDA Div 1.1 & LGPD Art 48",
+                        "Keep a 24-month breach register and activate the breach notice workflow")
+        if flags["overdue_dsar_or_breach_notices_present"]:
+            add_finding("overdue_dsar_or_breach_notices_present", "high", "XB-05",
+                        f"{label}: {overdue} overdue data subject access/deletion request(s) or late supervisory breach filing(s)",
+                        "PIPEDA Div 1.1 & LGPD Art 18-19",
+                        "Fulfill every overdue data subject access/deletion request and submit every late supervisory breach filing")
+        if flags["stale_transfer_impact_assessment"]:
+            detail = "has no recorded date" if tia_age is None else f"was {tia_age} days ago"
+            add_finding("stale_transfer_impact_assessment", "medium", "XB-06",
+                        f"{label}: last annual cross-border transfer impact assessment and vendor DPA audit {detail} (limit 365 days)",
+                        "APEC CBPR Program Requirement 9 & Quebec Law 25",
+                        "Run and record a cross-border transfer impact assessment and vendor DPA audit at least every 365 days")
+        if flags["stale_dsar_sla_audit"]:
+            detail = "has no recorded date" if dsar_age is None else f"was {dsar_age} days ago"
+            add_finding("stale_dsar_sla_audit", "medium", "XB-06",
+                        f"{label}: last semi-annual DSAR turnaround and consent-log verification {detail} (limit 180 days)",
+                        "APEC CBPR Program Requirement 9 & Quebec Law 25",
+                        "Audit and record DSAR turnaround and consent-log verification at least every 180 days")
+        if flags["invalid_jurisdiction_tier"]:
+            add_finding("invalid_jurisdiction_tier", "medium", "XB-06",
+                        f"{label}: jurisdiction tier is missing or not a recognized global privacy jurisdiction tier",
+                        "APEC CBPR Program Requirement 9 & Quebec Law 25",
+                        "Set the jurisdiction tier to canada_pipeda_quebec_law25, brazil_lgpd_anpd, "
+                        "apec_cbpr_cross_border, apac_pdpa_privacy_act or multi_region_global_saas")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "privacy_program_name": name,
+            "jurisdiction_tier": tier,
+            "contract_value_usd": value,
+            "lawful_consent_and_purpose_limitation_active": consent,
+            "cross_border_transfer_clauses_verified": transfer,
+            "dpo_privacy_officer_and_dsar_sla_active": dpo,
+            "breach_notification_and_log_retention_active": breach,
+            "overdue_dsar_or_breach_notices_count": overdue,
+            "last_transfer_impact_assessment_date": r.get("last_transfer_impact_assessment_date"),
+            "transfer_impact_assessment_age_days": tia_age,
+            "last_dsar_sla_audit_date": r.get("last_dsar_sla_audit_date"),
+            "dsar_sla_audit_age_days": dsar_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["jurisdiction_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_PIPEDA_LGPD_APEC_PRIVACY_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_PIPEDA_LGPD_APEC_PRIVACY_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"jurisdiction_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_PIPEDA_LGPD_APEC_PRIVACY_CLAUSE_REFS),
+    }
+
+
+def render_govcon_pipeda_lgpd_apec_privacy_markdown(report: dict) -> str:
+    """Render the PIPEDA (Canada), LGPD (Brazil) and APEC CBPR global cross-border privacy and data-transfer audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# PIPEDA (Canada) / LGPD (Brazil) / APEC CBPR Global Cross-Border Privacy & Data-Transfer Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Privacy program | Jurisdiction tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('privacy_program_name')} | {x.get('jurisdiction_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-pipeda-lgpd-apec-privacy-audit")
+def api_contracts_govcon_pipeda_lgpd_apec_privacy_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_pipeda_lgpd_apec_privacy_audit(
+        None, org_id, jurisdiction_tier=p.get("jurisdiction_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_pipeda_lgpd_apec_privacy_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-pipeda-lgpd-apec-privacy-audit.md"'},
         )
     return JSONResponse(report)
