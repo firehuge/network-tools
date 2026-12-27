@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 30.5.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v43 & buyer docs refresh:**
+  - Rolled the SOC 1 Type II (SSAE 18 / AT-C 320) ICFR and CSA STAR Level 2 cloud assurance, NRC 10 CFR 73.54 nuclear cyber security and DOE O 205.1D national-lab security, and FCC 47 CFR Part 64 CPNI and CALEA telecom carrier security auditors into Certification Pack v43, and refreshed the backlog and buyer overview docs.
+- **GovCon telecom carrier compliance:**
+  - Added the FCC 47 CFR Part 64 CPNI telecom carrier and CALEA (47 U.S.C. 1001) lawful-intercept security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server container & Helm chart compliance:**
+  - Added live, keyless CNCF Artifact Hub v1 Kubernetes Helm chart security and drift auditing, flagging deprecated charts, container CVEs, unsigned releases, and version lag.
+- **Firewall auditors:**
+  - Added FWV185A-FWV185D: live RIPE Stat BGP routing-history and origin-ASN hijack, Passbolt / KeePassXC / Padloc team credential-vault, Dockge / Komodo / Yacht container-UI, and Actual-Budget / Firefly-III / Invoice-Ninja / Maybe finance firewall auditors.
+
 ## 30.4.0-beta.1 (2026-12-27)
 
 ### Highlights

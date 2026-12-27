@@ -1001,3 +1001,122 @@ def audit_alpine_container_packages(
         "grade": grade,
         "findings": findings,
     }
+ARTIFACTHUB_HELM_BASE = "https://artifacthub.io/api/v1/packages/helm"
+_AH_SLUG_RE = _alp_re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+_AH_MAX_BYTES = 1024 * 1024
+
+
+def fetch_artifacthub_helm_package(
+    repo_name: str,
+    package_name: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch live CNCF Artifact Hub v1 Helm chart security & version metadata (zero-key, SSRF-locked, 1 MiB max)."""
+    import json as _json
+
+    rn = (repo_name or "").strip().lower()
+    pn = (package_name or "").strip().lower()
+    if not _AH_SLUG_RE.match(rn) or not _AH_SLUG_RE.match(pn) or ".." in rn or ".." in pn:
+        raise ValueError(f"Invalid Artifact Hub Helm slug: {repo_name!r}/{package_name!r}")
+    url = f"{ARTIFACTHUB_HELM_BASE}/{rn}/{pn}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-ArtifactHub/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _AH_MAX_BYTES + 1]
+        if len(body) > _AH_MAX_BYTES:
+            raise ValueError("Artifact Hub response exceeded 1 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    sec = data.get("security_report_summary") if isinstance(data.get("security_report_summary"), dict) else {}
+    return {
+        "source_url": url,
+        "repo": rn,
+        "package": pn,
+        "latest_version": str(data.get("version") or ""),
+        "app_version": str(data.get("app_version") or ""),
+        "signed": bool(data.get("signed", False)),
+        "deprecated": bool(data.get("deprecated", False)),
+        "critical_cves": int(sec.get("critical") or 0),
+        "high_cves": int(sec.get("high") or 0),
+    }
+
+
+def audit_k8s_helm_charts_artifacthub(deployed_charts: list[dict], *, http_get=None) -> dict:
+    """Audit deployed Kubernetes Helm charts against live CNCF Artifact Hub for CVEs, deprecation, signing, and drift."""
+    findings = []
+    inspected = []
+
+    for row in deployed_charts or []:
+        cluster = str(row.get("cluster") or "")
+        repo = str(row.get("repo") or "")
+        chart = str(row.get("chart") or "")
+        installed = str(row.get("installed_version") or "").strip().lstrip("v")
+        pkg = fetch_artifacthub_helm_package(repo, chart, http_get=http_get)
+        latest = pkg["latest_version"].lstrip("v")
+        inspected.append({
+            "cluster": cluster,
+            "chart": f"{pkg['repo']}/{pkg['package']}",
+            "installed_version": installed,
+            "latest_version": latest,
+            "signed": pkg["signed"],
+            "critical_cves": pkg["critical_cves"],
+            "high_cves": pkg["high_cves"],
+        })
+        if pkg["deprecated"]:
+            findings.append({
+                "severity": "critical",
+                "type": "deprecated_helm_chart",
+                "cluster": cluster,
+                "chart": f"{pkg['repo']}/{pkg['package']}",
+            })
+        if pkg["critical_cves"] > 0 or pkg["high_cves"] > 0:
+            findings.append({
+                "severity": "critical" if pkg["critical_cves"] > 0 else "high",
+                "type": "helm_chart_container_cves",
+                "cluster": cluster,
+                "chart": f"{pkg['repo']}/{pkg['package']}",
+                "critical_cves": pkg["critical_cves"],
+                "high_cves": pkg["high_cves"],
+            })
+        if not pkg["signed"]:
+            findings.append({
+                "severity": "medium",
+                "type": "unsigned_helm_chart",
+                "cluster": cluster,
+                "chart": f"{pkg['repo']}/{pkg['package']}",
+            })
+        if installed and latest and installed != latest:
+            findings.append({
+                "severity": "medium",
+                "type": "helm_chart_version_drift",
+                "cluster": cluster,
+                "chart": f"{pkg['repo']}/{pkg['package']}",
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 25 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.artifacthub_helm_audit.v1",
+        "charts_audited": len(inspected),
+        "score": score,
+        "grade": grade,
+        "charts": inspected,
+        "findings": findings,
+    }

@@ -697,6 +697,7 @@ def migrate():
         ensure_govcon_far52225_baa_taa_sourcing_audits_table()
         ensure_govcon_soc1_ssae18_csa_star_audits_table()
         ensure_govcon_nrc_10cfr7354_doe205_audits_table()
+        ensure_govcon_fcc_cpni_calea_telecom_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -69180,3 +69181,418 @@ def api_contracts_govcon_nrc_10cfr7354_doe205_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_nrc_10cfr7354_doe205_audit(
         org_id=org_id, energy_scope=p.get("energy_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v31.90 GovCon FCC 47 CFR Part 64 CPNI telecom carrier and CALEA (47 U.S.C. 1001) lawful-intercept security auditor ----------------
+GOVCON_FCC_CPNI_CALEA_TELECOM_TABLE = "k_govcon_fcc_cpni_calea_telecom_audits"
+
+
+GOVCON_FCC_CPNI_CALEA_TELECOM_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_fcc_cpni_calea_telecom_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    telecom_scope TEXT NOT NULL,
+    telecom_compliance_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    cpni_annual_officer_filing_current INTEGER DEFAULT 1,
+    cpni_customer_consent_enforced INTEGER DEFAULT 1,
+    sim_swap_port_out_authentication_current INTEGER DEFAULT 1,
+    account_pin_lock_change_alerting_current INTEGER DEFAULT 1,
+    calea_mediation_isolation_current INTEGER DEFAULT 1,
+    calea_dual_custody_audit_logging_current INTEGER DEFAULT 1,
+    cpni_breach_notification_ready INTEGER DEFAULT 1,
+    cpni_customer_notice_runbook_ready INTEGER DEFAULT 1,
+    signaling_firewall_filtering_current INTEGER DEFAULT 1,
+    stir_shaken_signing_attestation_current INTEGER DEFAULT 1,
+    bgp_rpki_roa_prefix_signing_current INTEGER DEFAULT 1,
+    core_network_zero_trust_bastion_current INTEGER DEFAULT 1,
+    unreported_cpni_breaches INTEGER NOT NULL DEFAULT 0,
+    unsigned_bgp_prefixes INTEGER NOT NULL DEFAULT 0,
+    last_cpni_annual_filing_date TEXT,
+    last_ss7_diameter_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_fcc_cpni_calea_telecom_audits_org_key
+    ON k_govcon_fcc_cpni_calea_telecom_audits (org_id, program_code);
+"""
+
+
+GOVCON_FCC_CPNI_CALEA_TELECOM_SCOPES = (
+    "fcc_mobile_wireless_carrier", "fcc_wireline_voip_provider", "fcc_federal_eis_backbone",
+    "fcc_mvno_wholesale_core", "fcc_submarine_cable_landing",
+)
+
+
+GOVCON_FCC_CPNI_CALEA_TELECOM_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FCC_CPNI_CALEA_TELECOM_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FCC_CPNI_CALEA_TELECOM_CPNI_ANNUAL_FILING_MAX_AGE_DAYS = 365
+
+
+GOVCON_FCC_CPNI_CALEA_TELECOM_SS7_DIAMETER_AUDIT_MAX_AGE_DAYS = 180
+
+
+GOVCON_FCC_CPNI_CALEA_TELECOM_CONTROLS = (
+    ("TEL-01", "FCC 47 CFR 64.2009 Annual Officer CPNI Compliance Filing & Customer Opt-Out / Opt-In Consent Enforcement", "FCC 47 CFR 64.2009"),
+    ("TEL-02", "47 CFR 64.2010 SIM-Swap & Number-Port-Out Fraud Authentication, Account PIN-Lock & Immediate Change Alerting", "47 CFR 64.2010"),
+    ("TEL-03", "CALEA (47 U.S.C. 1001 / J-STD-025) Lawful-Intercept Mediation Isolation, Dual-Custody Access & Immutable Audit Logging", "CALEA 47 U.S.C. 1001"),
+    ("TEL-04", "47 CFR 64.2011 7-Business-Day Secret Service / FBI CPNI Breach Notification & Customer-Notice Runbook", "47 CFR 64.2011"),
+    ("TEL-05", "SS7 / Diameter / SIP Interconnect Signaling Firewall Filtering & STIR/SHAKEN Caller-ID Signing Attestation", "STIR/SHAKEN"),
+    ("TEL-06", "BGP RPKI ROA Cryptographic Prefix Signing & Telecom Core-Network Zero-Trust Bastion Access", "RPKI ROA"),
+)
+
+
+GOVCON_FCC_CPNI_CALEA_TELECOM_CLAUSE_REFS = [
+    "FCC 47 CFR 64.2009", "47 CFR 64.2010", "47 CFR 64.2011", "CALEA 47 U.S.C. 1001", "STIR/SHAKEN", "RPKI ROA",
+]
+
+
+def ensure_govcon_fcc_cpni_calea_telecom_audits_table() -> None:
+    """Create k_govcon_fcc_cpni_calea_telecom_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FCC_CPNI_CALEA_TELECOM_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fcc_telecom_norm(v) -> str:
+    """Normalize spellings (FCC Mobile Wireless Carrier, fcc-mvno-wholesale-core, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _fcc_telecom_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_fcc_cpni_calea_telecom_audit(org_id=None, telecom_scope: str = "", status: str = "") -> dict:
+    """Audit mobile wireless, wireline / VoIP, federal EIS backbone, MVNO wholesale and submarine cable
+    landing telecom carrier programs against FCC 47 CFR 64.2009, 47 CFR 64.2010, 47 CFR 64.2011,
+    CALEA 47 U.S.C. 1001, STIR/SHAKEN and RPKI ROA (public IDs only):
+    TEL-01 FCC 47 CFR 64.2009 annual officer CPNI compliance filing and customer opt-out / opt-in
+    consent enforcement; TEL-02 47 CFR 64.2010 SIM-swap and number-port-out fraud authentication,
+    account PIN-lock and immediate change alerting; TEL-03 CALEA (47 U.S.C. 1001 / J-STD-025)
+    lawful-intercept mediation isolation, dual-custody access and immutable audit logging; TEL-04
+    47 CFR 64.2011 7-business-day Secret Service / FBI CPNI breach notification and customer-notice
+    runbook (zero unreported CPNI breaches); TEL-05 SS7 / Diameter / SIP interconnect signaling
+    firewall filtering and STIR/SHAKEN caller-ID signing attestation; TEL-06 BGP RPKI ROA
+    cryptographic prefix signing (zero unsigned BGP prefixes) and telecom core-network zero-trust
+    bastion access.
+
+    Non-compliant: any TEL-01..TEL-06 control flag failing, unreported CPNI breaches, or unsigned
+    BGP prefixes.
+    At risk: last CPNI annual filing missing or more than 365 days old, last SS7 / Diameter audit
+    missing or more than 180 days old, or a telecom scope outside fcc_mobile_wireless_carrier/
+    fcc_wireline_voip_provider/fcc_federal_eis_backbone/fcc_mvno_wholesale_core/
+    fcc_submarine_cable_landing.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _fcc_telecom_norm(telecom_scope)
+    if scope_filter not in GOVCON_FCC_CPNI_CALEA_TELECOM_SCOPES:
+        scope_filter = ""
+    status_filter = _fcc_telecom_norm(status)
+    if status_filter not in GOVCON_FCC_CPNI_CALEA_TELECOM_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, telecom_scope, "
+            "telecom_compliance_lead, contract_value_usd, cpni_annual_officer_filing_current, "
+            "cpni_customer_consent_enforced, sim_swap_port_out_authentication_current, "
+            "account_pin_lock_change_alerting_current, calea_mediation_isolation_current, "
+            "calea_dual_custody_audit_logging_current, cpni_breach_notification_ready, "
+            "cpni_customer_notice_runbook_ready, signaling_firewall_filtering_current, "
+            "stir_shaken_signing_attestation_current, bgp_rpki_roa_prefix_signing_current, "
+            "core_network_zero_trust_bastion_current, unreported_cpni_breaches, "
+            "unsigned_bgp_prefixes, last_cpni_annual_filing_date, last_ss7_diameter_audit_date, notes, updated_at "
+            "FROM k_govcon_fcc_cpni_calea_telecom_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _fcc_telecom_norm(r.get("telecom_scope"))
+        filing = _fcc_telecom_flag(r.get("cpni_annual_officer_filing_current"), 1)
+        consent = _fcc_telecom_flag(r.get("cpni_customer_consent_enforced"), 1)
+        sim_swap = _fcc_telecom_flag(r.get("sim_swap_port_out_authentication_current"), 1)
+        pin_lock = _fcc_telecom_flag(r.get("account_pin_lock_change_alerting_current"), 1)
+        mediation = _fcc_telecom_flag(r.get("calea_mediation_isolation_current"), 1)
+        dual_custody = _fcc_telecom_flag(r.get("calea_dual_custody_audit_logging_current"), 1)
+        breach_notice = _fcc_telecom_flag(r.get("cpni_breach_notification_ready"), 1)
+        customer_notice = _fcc_telecom_flag(r.get("cpni_customer_notice_runbook_ready"), 1)
+        signaling = _fcc_telecom_flag(r.get("signaling_firewall_filtering_current"), 1)
+        stir = _fcc_telecom_flag(r.get("stir_shaken_signing_attestation_current"), 1)
+        rpki = _fcc_telecom_flag(r.get("bgp_rpki_roa_prefix_signing_current"), 1)
+        bastion = _fcc_telecom_flag(r.get("core_network_zero_trust_bastion_current"), 1)
+        breaches = max(0, _ci_int(r.get("unreported_cpni_breaches"), 0))
+        unsigned = max(0, _ci_int(r.get("unsigned_bgp_prefixes"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        filing_date = _lof_date(r.get("last_cpni_annual_filing_date"))
+        filing_age = (today - filing_date).days if filing_date is not None else None
+        filing_stale = bool(filing_date is None
+                            or filing_age > GOVCON_FCC_CPNI_CALEA_TELECOM_CPNI_ANNUAL_FILING_MAX_AGE_DAYS)
+        ss7_date = _lof_date(r.get("last_ss7_diameter_audit_date"))
+        ss7_age = (today - ss7_date).days if ss7_date is not None else None
+        ss7_stale = bool(ss7_date is None
+                         or ss7_age > GOVCON_FCC_CPNI_CALEA_TELECOM_SS7_DIAMETER_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "cpni_annual_officer_filing_not_current": bool(filing == 0),
+            "cpni_customer_consent_not_enforced": bool(consent == 0),
+            "sim_swap_port_out_authentication_not_current": bool(sim_swap == 0),
+            "account_pin_lock_change_alerting_not_current": bool(pin_lock == 0),
+            "calea_mediation_isolation_not_current": bool(mediation == 0),
+            "calea_dual_custody_audit_logging_not_current": bool(dual_custody == 0),
+            "cpni_breach_notification_not_ready": bool(breach_notice == 0),
+            "cpni_customer_notice_runbook_not_ready": bool(customer_notice == 0),
+            "unreported_cpni_breaches_present": bool(breaches > 0),
+            "signaling_firewall_filtering_not_current": bool(signaling == 0),
+            "stir_shaken_signing_attestation_not_current": bool(stir == 0),
+            "bgp_rpki_roa_prefix_signing_not_current": bool(rpki == 0),
+            "core_network_zero_trust_bastion_not_current": bool(bastion == 0),
+            "unsigned_bgp_prefixes_present": bool(unsigned > 0),
+            "stale_cpni_annual_filing": filing_stale,
+            "stale_ss7_diameter_audit": ss7_stale,
+            "invalid_telecom_scope": bool(scope not in GOVCON_FCC_CPNI_CALEA_TELECOM_SCOPES),
+        }
+        nc_keys = (
+            "cpni_annual_officer_filing_not_current", "cpni_customer_consent_not_enforced",
+            "sim_swap_port_out_authentication_not_current", "account_pin_lock_change_alerting_not_current",
+            "calea_mediation_isolation_not_current", "calea_dual_custody_audit_logging_not_current",
+            "cpni_breach_notification_not_ready", "cpni_customer_notice_runbook_not_ready",
+            "unreported_cpni_breaches_present",
+            "signaling_firewall_filtering_not_current", "stir_shaken_signing_attestation_not_current",
+            "bgp_rpki_roa_prefix_signing_not_current", "core_network_zero_trust_bastion_not_current",
+            "unsigned_bgp_prefixes_present",
+        )
+        ar_keys = ("stale_cpni_annual_filing", "stale_ss7_diameter_audit", "invalid_telecom_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "TEL-01": ("fail" if any(flags[k] for k in nc_keys[0:2])
+                       else "at_risk" if (flags["stale_cpni_annual_filing"] or flags["invalid_telecom_scope"])
+                       else "pass"),
+            "TEL-02": "fail" if any(flags[k] for k in nc_keys[2:4]) else "pass",
+            "TEL-03": "fail" if any(flags[k] for k in nc_keys[4:6]) else "pass",
+            "TEL-04": "fail" if any(flags[k] for k in nc_keys[6:9]) else "pass",
+            "TEL-05": ("fail" if any(flags[k] for k in nc_keys[9:11])
+                       else "at_risk" if flags["stale_ss7_diameter_audit"] else "pass"),
+            "TEL-06": "fail" if any(flags[k] for k in nc_keys[11:14]) else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["cpni_annual_officer_filing_not_current"]:
+            add_finding("cpni_annual_officer_filing_not_current", "high", "TEL-01",
+                        f"{label}: FCC 47 CFR 64.2009 annual officer CPNI compliance filing is not current",
+                        "FCC 47 CFR 64.2009",
+                        "File the FCC 47 CFR 64.2009 annual officer CPNI compliance certification")
+        if flags["cpni_customer_consent_not_enforced"]:
+            add_finding("cpni_customer_consent_not_enforced", "high", "TEL-01",
+                        f"{label}: CPNI customer opt-out / opt-in consent enforcement is missing",
+                        "FCC 47 CFR 64.2009",
+                        "Enforce CPNI customer opt-out / opt-in consent before any CPNI use or sharing")
+        if flags["sim_swap_port_out_authentication_not_current"]:
+            add_finding("sim_swap_port_out_authentication_not_current", "high", "TEL-02",
+                        f"{label}: 47 CFR 64.2010 SIM-swap and number-port-out fraud authentication is not current",
+                        "47 CFR 64.2010",
+                        "Restore 47 CFR 64.2010 SIM-swap and number-port-out fraud authentication")
+        if flags["account_pin_lock_change_alerting_not_current"]:
+            add_finding("account_pin_lock_change_alerting_not_current", "high", "TEL-02",
+                        f"{label}: account PIN-lock and immediate SIM / port-out change alerting is not current",
+                        "47 CFR 64.2010",
+                        "Enforce the account PIN-lock and immediate SIM / port-out change alerts to customers")
+        if flags["calea_mediation_isolation_not_current"]:
+            add_finding("calea_mediation_isolation_not_current", "high", "TEL-03",
+                        f"{label}: CALEA lawful-intercept mediation isolation is not current",
+                        "CALEA 47 U.S.C. 1001",
+                        "Isolate the CALEA lawful-intercept mediation function from general network access")
+        if flags["calea_dual_custody_audit_logging_not_current"]:
+            add_finding("calea_dual_custody_audit_logging_not_current", "high", "TEL-03",
+                        f"{label}: CALEA dual-custody access and immutable audit logging is not current",
+                        "CALEA 47 U.S.C. 1001",
+                        "Enforce CALEA dual-custody access and immutable audit logging on intercept systems")
+        if flags["cpni_breach_notification_not_ready"]:
+            add_finding("cpni_breach_notification_not_ready", "high", "TEL-04",
+                        f"{label}: 47 CFR 64.2011 7-business-day Secret Service / FBI CPNI breach notification readiness is missing",
+                        "47 CFR 64.2011",
+                        "Restore 47 CFR 64.2011 7-business-day Secret Service / FBI CPNI breach notification readiness")
+        if flags["cpni_customer_notice_runbook_not_ready"]:
+            add_finding("cpni_customer_notice_runbook_not_ready", "high", "TEL-04",
+                        f"{label}: CPNI breach customer-notice runbook is not ready",
+                        "47 CFR 64.2011",
+                        "Prepare the CPNI breach customer-notice runbook")
+        if flags["unreported_cpni_breaches_present"]:
+            add_finding("unreported_cpni_breaches_present", "high", "TEL-04",
+                        f"{label}: {breaches} unreported CPNI breach(es) recorded",
+                        "47 CFR 64.2011",
+                        "Report every unreported CPNI breach to the Secret Service and FBI and notify affected customers")
+        if flags["signaling_firewall_filtering_not_current"]:
+            add_finding("signaling_firewall_filtering_not_current", "high", "TEL-05",
+                        f"{label}: SS7 / Diameter / SIP interconnect signaling firewall filtering is not current",
+                        "STIR/SHAKEN",
+                        "Restore SS7 / Diameter / SIP interconnect signaling firewall filtering")
+        if flags["stir_shaken_signing_attestation_not_current"]:
+            add_finding("stir_shaken_signing_attestation_not_current", "high", "TEL-05",
+                        f"{label}: STIR/SHAKEN caller-ID signing attestation is not current",
+                        "STIR/SHAKEN",
+                        "Sign and attest outbound calls with STIR/SHAKEN caller-ID authentication")
+        if flags["bgp_rpki_roa_prefix_signing_not_current"]:
+            add_finding("bgp_rpki_roa_prefix_signing_not_current", "high", "TEL-06",
+                        f"{label}: BGP RPKI ROA cryptographic prefix signing is not current",
+                        "RPKI ROA",
+                        "Publish BGP RPKI ROA records for every announced telecom prefix")
+        if flags["core_network_zero_trust_bastion_not_current"]:
+            add_finding("core_network_zero_trust_bastion_not_current", "high", "TEL-06",
+                        f"{label}: telecom core-network zero-trust bastion access is not current",
+                        "RPKI ROA",
+                        "Route telecom core-network administration through zero-trust bastion access")
+        if flags["unsigned_bgp_prefixes_present"]:
+            add_finding("unsigned_bgp_prefixes_present", "high", "TEL-06",
+                        f"{label}: {unsigned} unsigned BGP prefix(es) without an RPKI ROA recorded",
+                        "RPKI ROA",
+                        "Create RPKI ROA records for every unsigned BGP prefix")
+        if flags["stale_cpni_annual_filing"]:
+            detail = "has no recorded date" if filing_age is None else f"was {filing_age} days ago"
+            add_finding("stale_cpni_annual_filing", "medium", "TEL-01",
+                        f"{label}: last FCC 47 CFR 64.2009 CPNI annual filing {detail} (limit 365 days)",
+                        "FCC 47 CFR 64.2009",
+                        "File and record the FCC 47 CFR 64.2009 CPNI annual filing at least every 365 days")
+        if flags["stale_ss7_diameter_audit"]:
+            detail = "has no recorded date" if ss7_age is None else f"was {ss7_age} days ago"
+            add_finding("stale_ss7_diameter_audit", "medium", "TEL-05",
+                        f"{label}: last SS7 / Diameter interconnect signaling audit {detail} (limit 180 days)",
+                        "STIR/SHAKEN",
+                        "Run and record an SS7 / Diameter interconnect signaling audit at least every 180 days")
+        if flags["invalid_telecom_scope"]:
+            add_finding("invalid_telecom_scope", "medium", "TEL-01",
+                        f"{label}: telecom scope is missing or not a recognized FCC telecom carrier scope",
+                        "FCC 47 CFR 64.2009",
+                        "Set the telecom scope to fcc_mobile_wireless_carrier, fcc_wireline_voip_provider, "
+                        "fcc_federal_eis_backbone, fcc_mvno_wholesale_core or fcc_submarine_cable_landing")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "telecom_scope": scope,
+            "telecom_compliance_lead": str(r.get("telecom_compliance_lead") or "").strip(),
+            "contract_value_usd": value,
+            "cpni_annual_officer_filing_current": filing,
+            "cpni_customer_consent_enforced": consent,
+            "sim_swap_port_out_authentication_current": sim_swap,
+            "account_pin_lock_change_alerting_current": pin_lock,
+            "calea_mediation_isolation_current": mediation,
+            "calea_dual_custody_audit_logging_current": dual_custody,
+            "cpni_breach_notification_ready": breach_notice,
+            "cpni_customer_notice_runbook_ready": customer_notice,
+            "signaling_firewall_filtering_current": signaling,
+            "stir_shaken_signing_attestation_current": stir,
+            "bgp_rpki_roa_prefix_signing_current": rpki,
+            "core_network_zero_trust_bastion_current": bastion,
+            "unreported_cpni_breaches": breaches,
+            "unsigned_bgp_prefixes": unsigned,
+            "last_cpni_annual_filing_date": r.get("last_cpni_annual_filing_date"),
+            "cpni_annual_filing_age_days": filing_age,
+            "last_ss7_diameter_audit_date": r.get("last_ss7_diameter_audit_date"),
+            "ss7_diameter_audit_age_days": ss7_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["telecom_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_FCC_CPNI_CALEA_TELECOM_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_FCC_CPNI_CALEA_TELECOM_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"telecom_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FCC_CPNI_CALEA_TELECOM_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-fcc-cpni-calea-telecom-audit")
+def api_contracts_govcon_fcc_cpni_calea_telecom_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_fcc_cpni_calea_telecom_audit(
+        org_id=org_id, telecom_scope=p.get("telecom_scope") or "", status=p.get("status") or ""))

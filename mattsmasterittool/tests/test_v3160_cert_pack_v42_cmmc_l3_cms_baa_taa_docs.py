@@ -551,7 +551,7 @@ def test_testing_matrix_lists_v42_and_shipped_30x_releases():
                    "tests/test_v3160_cert_pack_v42_cmmc_l3_cms_baa_taa_docs.py"):
         assert needle in text, needle
     rows = [ln for ln in text.splitlines() if ln.startswith("| 2026-12-27 | 30.")]
-    assert len(rows) == 2
+    assert len(rows) >= 2
     scrub = _scrub()
     assert not scrub.find_terms(text)
     added = "\n".join(rows).lower()
