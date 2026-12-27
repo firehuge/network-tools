@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 30.2.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon certification rollup & compliance auditors:**
+  - Added Certification Pack v41 rolling up HITRUST CSF v11 / 42 CFR Part 2 healthcare, DoD Cloud Computing SRG IL4/IL5/IL6 / CNSSI 1253 national-security cloud, and FFIEC CAT / OCC 12 CFR Part 30 / SWIFT CSCF v2025 banking compliance plus refreshed executive and GTM docs.
+  - Added the NIST SP 800-172 enhanced CUI protection (CMMC Level 3 / DIBCAC) APT-defense auditor and the CMS MARS-E v2.2 / ARS v5.1 federal health exchange and Medicaid contractor security auditor, and registered both tables in the combined landmark GovCon rollup.
+- **Server vulnerability enrichment:**
+  - Added live, keyless MITRE CVE Services 5.0 CNA and CISA ADP SSVC enrichment for server CVEs, extracting CVSS v3/v4 scores, CWEs, and exploitation status while flagging rejected false positives.
+- **Firewall auditors:**
+  - Added FWV182A-FWV182D: live ARIN RDAP IP-block allocation and org-handle ownership, Kamailio / OpenSIPS / FreeSWITCH / Asterisk SIP-trunk and VoIP-SBC, Velociraptor 8000 / Osquery-Fleet / LimaCharlie / GRR DFIR-triage, and LibreNMS / Observium / Cacti / PRTG-Probe SNMP-poller firewall auditors.
+
 ## 30.1.0-beta.1 (2026-12-27)
 
 ### Highlights

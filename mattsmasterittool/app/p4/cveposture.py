@@ -241,3 +241,128 @@ def correlate_server_cves_with_cisa_kev(
         "ransomware_kev_count": ransomware_count,
         "findings": matched,
     }
+MITRE_CVE5_API_BASE = "https://cveawg.mitre.org/api/cve"
+import re as _cve5_re
+_MITRE_CVE_RE = _cve5_re.compile(r"^CVE-\d{4}-\d{4,7}$")
+_MITRE_CVE_MAX_BYTES = 1024 * 1024
+
+
+def fetch_mitre_cve_record(cve_id: str, *, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official MITRE CVE Services 5.0 JSON record (zero-key, SSRF-locked, 1 MiB max)."""
+    import json as _json
+
+    cid = (cve_id or "").strip().upper()
+    if not _MITRE_CVE_RE.match(cid):
+        raise ValueError(f"Invalid CVE identifier: {cve_id!r}")
+    url = f"{MITRE_CVE5_API_BASE}/{cid}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-CVE5/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _MITRE_CVE_MAX_BYTES + 1]
+        if len(body) > _MITRE_CVE_MAX_BYTES:
+            raise ValueError("MITRE CVE 5.0 response exceeded 1 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    meta = data.get("cveMetadata") if isinstance(data.get("cveMetadata"), dict) else {}
+    containers = data.get("containers") if isinstance(data.get("containers"), dict) else {}
+    cna = containers.get("cna") if isinstance(containers.get("cna"), dict) else {}
+
+    cvss_score = 0.0
+    for m in cna.get("metrics") or []:
+        if not isinstance(m, dict):
+            continue
+        for k in ("cvssV4_0", "cvssV3_1", "cvssV3_0"):
+            obj = m.get(k)
+            if isinstance(obj, dict) and obj.get("baseScore") is not None:
+                cvss_score = max(cvss_score, float(obj["baseScore"]))
+
+    cwe_ids = []
+    for pt in cna.get("problemTypes") or []:
+        for desc in (pt.get("descriptions") or []) if isinstance(pt, dict) else []:
+            cwe = str((desc or {}).get("cweId") or "").strip()
+            if cwe and cwe not in cwe_ids:
+                cwe_ids.append(cwe)
+
+    cisa_ssvc = ""
+    for adp in containers.get("adp") or []:
+        if not isinstance(adp, dict):
+            continue
+        for m in adp.get("metrics") or []:
+            other = (m.get("other") or {}) if isinstance(m, dict) else {}
+            if str(other.get("type") or "").lower() == "ssvc":
+                for opt in (other.get("content") or {}).get("options") or []:
+                    if isinstance(opt, dict) and "Exploitation" in opt:
+                        cisa_ssvc = str(opt["Exploitation"]).lower()
+
+    return {
+        "source_url": url,
+        "cve": str(meta.get("cveId") or cid),
+        "state": str(meta.get("state") or "UNKNOWN").upper(),
+        "assigner": str(meta.get("assignerShortName") or ""),
+        "date_published": str(meta.get("datePublished") or ""),
+        "cvss_base_score": round(cvss_score, 1),
+        "cwe_ids": cwe_ids[:10],
+        "cisa_ssvc_exploitation": cisa_ssvc,
+    }
+
+
+def enrich_server_cves_with_mitre_cna(cve_ids: list[str], *, http_get=None) -> dict:
+    """Enrich server CVE backlog with official MITRE CVE 5.0 CNA metadata, CVSS, CWEs, and CISA ADP SSVC exploitation."""
+    records = []
+    findings = []
+    seen: set[str] = set()
+
+    for raw_cid in cve_ids or []:
+        cid = str(raw_cid or "").strip().upper()
+        if not cid or cid in seen:
+            continue
+        seen.add(cid)
+        rec = fetch_mitre_cve_record(cid, http_get=http_get)
+        records.append(rec)
+        if rec["state"] == "REJECTED":
+            findings.append({
+                "severity": "low",
+                "type": "rejected_cve_false_positive",
+                "cve": rec["cve"],
+                "detail": "MITRE CVE 5.0 state is REJECTED; prune from active server backlog.",
+            })
+        elif rec["cisa_ssvc_exploitation"] == "active" or rec["cvss_base_score"] >= 9.0:
+            findings.append({
+                "severity": "critical",
+                "type": "critical_or_actively_exploited_cve",
+                "cve": rec["cve"],
+                "cvss_base_score": rec["cvss_base_score"],
+                "cisa_ssvc_exploitation": rec["cisa_ssvc_exploitation"],
+            })
+        elif rec["cvss_base_score"] >= 7.0:
+            findings.append({
+                "severity": "high",
+                "type": "high_severity_cve",
+                "cve": rec["cve"],
+                "cvss_base_score": rec["cvss_base_score"],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    score = max(0, 100 - crit * 25 - high * 12)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.mitre_cve5_enrichment.v1",
+        "cves_enriched": len(records),
+        "critical_count": crit,
+        "high_count": high,
+        "score": score,
+        "grade": grade,
+        "records": records,
+        "findings": findings,
+    }

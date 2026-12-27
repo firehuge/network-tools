@@ -6730,6 +6730,144 @@ def v40_privacy_isms_sled_rollups(org_id=None):
     return out
 
 
+V41_MILESTONE = "30.0.0-beta.1"
+V41_FRAMEWORKS_ADDED = [
+    "HITRUST CSF v11 and 42 CFR Part 2 healthcare, payer and GovCon health assurance and substance-use disorder confidentiality programs: current HITRUST CSF v11 e1/i1/r2 certifications, accredited external assessor checks, Part 2 patient consent tracking, prohibition-of-redisclosure notice tagging, ePHI and Part 2 record segmentation, role-based access, FIPS 140-3 encryption, closed CAPA major gaps, current BAA and QSOA flowdowns, disclosure accounting logs and 60-day breach notice readiness",
+    "DoD Cloud Computing SRG v1r4 impact levels IL4/IL5/IL6 and CNSSI 1253 national-security system (NSS) cloud baseline programs: active DISA provisional authorizations, current mission-owner RMF authorizations, CAP / BCAP boundary protection, dedicated enclaves, CNSSI 1253 NSS overlay controls, FIPS 140-3 / NSA CSfC cryptographic modules, US-person cleared staff, US-sovereign regions, CSSP / DCO telemetry, DoD cyber-incident reporting, DISA STIG baselines and current RMF POA&M remediation",
+    "FFIEC CAT, OCC 12 CFR Part 30 and SWIFT CSCF v2025 banking and critical-payments cyber posture programs: current SWIFT CSCF v2025 independent assessments, KYC-SA annual attestations, SWIFT secure zone segmentation, Alliance/HSM isolation, board cyber oversight, current FFIEC inherent-risk profiles, 36-hour banking-agency incident notification, third-party fintech and core-banking processor risk reviews, annual BCP resilience tests, privileged hardware MFA, dual-control wire release and real-time payment-fraud monitoring",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V41_TABLES = {
+    "hitrust_csf_part2_health": "k_govcon_hitrust_csf_part2_health_audits",
+    "dod_srg_il4_il6_cnssi1253": "k_govcon_dod_srg_il4_il6_cnssi1253_audits",
+    "ffiec_occ_swift_cscf_bank": "k_govcon_ffiec_occ_swift_cscf_bank_audits",
+}
+V41_BUILDERS = {
+    "hitrust_csf_part2_health": "build_govcon_hitrust_csf_part2_health_audit",
+    "dod_srg_il4_il6_cnssi1253": "build_govcon_dod_srg_il4_il6_cnssi1253_audit",
+    "ffiec_occ_swift_cscf_bank": "build_govcon_ffiec_occ_swift_cscf_bank_audit",
+}
+V41_AUDIT_ENDPOINTS = {
+    "hitrust_csf_part2_health": "/api/v1/contracts/govcon-hitrust-csf-part2-health-audit",
+    "dod_srg_il4_il6_cnssi1253": "/api/v1/contracts/govcon-dod-srg-il4-il6-cnssi1253-audit",
+    "ffiec_occ_swift_cscf_bank": "/api/v1/contracts/govcon-ffiec-occ-swift-cscf-bank-audit",
+}
+# (output key, summary key, kind) per register. The v3090-v3110 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V41_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V41_CONTROL_PREFIXES = {
+    "hitrust_csf_part2_health": "HTR-",
+    "dod_srg_il4_il6_cnssi1253": "SRG-",
+    "ffiec_occ_swift_cscf_bank": "BNK-",
+}
+
+
+def _v41_summary(group, org):
+    """Return the auditor summary for one v41 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V41_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V41_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v41_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v41_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v41_hitrust_srg_ffiec_rollups(org_id=None):
+    """Live 30.0.0-beta.1 rollups for the caller's organization: HITRUST CSF v11 and 42 CFR Part 2 healthcare, payer and GovCon health assurance programs with status counts, portfolio value, at-risk value, health assurance readiness and per-control failing and at-risk counts; DoD Cloud Computing SRG v1r4 IL4/IL5/IL6 and CNSSI 1253 national-security cloud programs with status counts, portfolio value, at-risk value, impact-level readiness and per-control failing and at-risk counts; and FFIEC CAT, OCC 12 CFR Part 30 and SWIFT CSCF v2025 banking and critical-payments programs with status counts, portfolio value, at-risk value, banking readiness and per-control failing and at-risk counts; plus a combined v41_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V41_MILESTONE,
+        "cert_pack_tier": "v41",
+    }
+    blocks = {}
+    for group in V41_TABLES:
+        summ = _v41_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V41_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3090-v3110 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v41_control_counts(summ, V41_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V41_TABLES[group]))
+        block["audit_endpoint"] = V41_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V41_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V41_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v41_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V41_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V41_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V41_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V41_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v41_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V41_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V41_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -6783,6 +6921,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v38 = v38_justice_fti_nydfs_rollups(org_id)
     v39 = v39_sec_nis2_sbom_rollups(org_id)
     v40 = v40_privacy_isms_sled_rollups(org_id)
+    v41 = v41_hitrust_srg_ffiec_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -6859,6 +6998,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v38_milestone": V38_MILESTONE,
         "v39_milestone": V39_MILESTONE,
         "v40_milestone": V40_MILESTONE,
+        "v41_milestone": V41_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -6927,6 +7067,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v38_justice_fti_nydfs_rollups": v38,
         "v39_sec_nis2_sbom_rollups": v39,
         "v40_privacy_isms_sled_rollups": v40,
+        "v41_hitrust_srg_ffiec_rollups": v41,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

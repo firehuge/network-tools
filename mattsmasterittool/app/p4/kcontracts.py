@@ -692,6 +692,8 @@ def migrate():
         ensure_govcon_hitrust_csf_part2_health_audits_table()
         ensure_govcon_dod_srg_il4_il6_cnssi1253_audits_table()
         ensure_govcon_ffiec_occ_swift_cscf_bank_audits_table()
+        ensure_govcon_nist_800_172_cmmc_l3_audits_table()
+        ensure_govcon_cms_marse_ars_health_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -67043,3 +67045,856 @@ def api_contracts_govcon_ffiec_occ_swift_cscf_bank_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_ffiec_occ_swift_cscf_bank_audit(
         org_id=org_id, banking_regime=p.get("banking_regime") or "", status=p.get("status") or ""))
+
+
+# ---------------- v31.30 GovCon NIST SP 800-172 enhanced CUI protection (CMMC Level 3 / DIBCAC) APT-defense auditor ----------------
+GOVCON_NIST_800_172_CMMC_L3_TABLE = "k_govcon_nist_800_172_cmmc_l3_audits"
+
+
+GOVCON_NIST_800_172_CMMC_L3_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist_800_172_cmmc_l3_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    cmmc_scope TEXT NOT NULL,
+    dibcac_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    cmmc_l2_c3pao_final_cert_current INTEGER DEFAULT 1,
+    dibcac_l3_assessment_current INTEGER DEFAULT 1,
+    dual_authorization_critical_ops_enforced INTEGER DEFAULT 1,
+    hardware_root_of_trust_auth_enforced INTEGER DEFAULT 1,
+    penetration_resistant_enclave_architecture INTEGER DEFAULT 1,
+    non_persistent_isolated_browsing_enforced INTEGER DEFAULT 1,
+    soc_24x7_threat_hunting_active INTEGER DEFAULT 1,
+    cti_integration_active INTEGER DEFAULT 1,
+    component_provenance_verified INTEGER DEFAULT 1,
+    firmware_integrity_verified INTEGER DEFAULT 1,
+    anti_tamper_supply_chain_enforced INTEGER DEFAULT 1,
+    insider_threat_screening_active INTEGER DEFAULT 1,
+    apt_tabletop_readiness_current INTEGER DEFAULT 1,
+    open_l3_poam_items INTEGER NOT NULL DEFAULT 0,
+    conditional_poam_days_remaining INTEGER NOT NULL DEFAULT 180,
+    last_threat_hunt_date TEXT,
+    last_apt_tabletop_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist_800_172_cmmc_l3_audits_org_key
+    ON k_govcon_nist_800_172_cmmc_l3_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST_800_172_CMMC_L3_SCOPES = (
+    "cmmc_l3_dibcac", "cmmc_l3_conditional", "sp800_172_critical_program", "sp800_172_weapons_enclave",
+    "sp800_172_rdte_enclave",
+)
+
+
+GOVCON_NIST_800_172_CMMC_L3_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST_800_172_CMMC_L3_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST_800_172_CMMC_L3_THREAT_HUNT_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST_800_172_CMMC_L3_TABLETOP_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST_800_172_CMMC_L3_CONTROLS = (
+    ("CL3-01", "Active CMMC Level 2 C3PAO Final Certification Prerequisite & DIBCAC Level 3 Assessment Status", "32 CFR Part 170 CMMC Level 3"),
+    ("CL3-02", "Dual-Authorization for Critical Operations & Cryptographic Hardware Root-of-Trust Authentication", "NIST SP 800-172 3.1.1e / 3.5.1e"),
+    ("CL3-03", "Penetration-Resistant CUI Enclave Architecture & Non-Persistent Execution / Isolated Browsing", "NIST SP 800-172 3.13.1e / 3.13.3e"),
+    ("CL3-04", "24x7 SOC Automated Threat Hunting & Cyber-Threat Intelligence (CTI) Integration", "NIST SP 800-172 3.11.1e / 3.14.6e"),
+    ("CL3-05", "Authorized Component Provenance, Firmware Integrity Verification & Anti-Tamper Supply-Chain Controls", "NIST SP 800-172 3.14.1e"),
+    ("CL3-06", "Continuous Adverse-Information Insider-Threat Screening & Annual APT Cyber-Incident Tabletop Readiness", "NIST SP 800-172 3.9.2e / 3.6.2e"),
+)
+
+
+GOVCON_NIST_800_172_CMMC_L3_CLAUSE_REFS = [
+    "NIST SP 800-172", "NIST SP 800-172 3.1.1e", "NIST SP 800-172 3.5.1e", "NIST SP 800-172 3.1.1e / 3.5.1e",
+    "NIST SP 800-172 3.13.1e", "NIST SP 800-172 3.13.3e", "NIST SP 800-172 3.13.1e / 3.13.3e",
+    "NIST SP 800-172 3.11.1e", "NIST SP 800-172 3.14.6e", "NIST SP 800-172 3.11.1e / 3.14.6e",
+    "NIST SP 800-172 3.14.1e", "NIST SP 800-172 3.9.2e", "NIST SP 800-172 3.6.2e",
+    "NIST SP 800-172 3.9.2e / 3.6.2e",
+    "32 CFR Part 170", "32 CFR Part 170 CMMC Level 3", "DFARS 252.204-7021", "DIBCAC",
+]
+
+
+def ensure_govcon_nist_800_172_cmmc_l3_audits_table() -> None:
+    """Create k_govcon_nist_800_172_cmmc_l3_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST_800_172_CMMC_L3_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cl3_norm(v) -> str:
+    """Normalize spellings (CMMC L3 DIBCAC, sp800-172-rdte-enclave, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _cl3_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_nist_800_172_cmmc_l3_audit(org_id=None, cmmc_scope: str = "", status: str = "") -> dict:
+    """Audit defense CUI programs against NIST SP 800-172 enhanced security requirements for CMMC
+    Level 3 (32 CFR Part 170), DFARS 252.204-7021 and the DIBCAC triennial assessment (public IDs only):
+    CL3-01 active CMMC Level 2 C3PAO final certification prerequisite and DIBCAC Level 3 assessment
+    status (zero open Level 3 POA&M items, conditional POA&M days remaining at least 0); CL3-02
+    dual-authorization for critical operations and cryptographic hardware root-of-trust authentication
+    (3.1.1e / 3.5.1e); CL3-03 penetration-resistant CUI enclave architecture and non-persistent
+    execution / isolated browsing (3.13.1e / 3.13.3e); CL3-04 24x7 SOC automated threat hunting and
+    cyber-threat intelligence (CTI) integration (3.11.1e / 3.14.6e); CL3-05 authorized component
+    provenance, firmware integrity verification and anti-tamper supply-chain controls (3.14.1e);
+    CL3-06 continuous adverse-information insider-threat screening and annual APT cyber-incident
+    tabletop readiness (3.9.2e / 3.6.2e).
+
+    Non-compliant: any CL3-01..CL3-06 control flag failing, open Level 3 POA&M items, or conditional
+    POA&M days remaining below 0.
+    At risk: last threat hunt missing or more than 30 days old, last APT tabletop missing or more than
+    365 days old, or a CMMC scope outside cmmc_l3_dibcac/cmmc_l3_conditional/sp800_172_critical_program/
+    sp800_172_weapons_enclave/sp800_172_rdte_enclave.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _cl3_norm(cmmc_scope)
+    if scope_filter not in GOVCON_NIST_800_172_CMMC_L3_SCOPES:
+        scope_filter = ""
+    status_filter = _cl3_norm(status)
+    if status_filter not in GOVCON_NIST_800_172_CMMC_L3_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, cmmc_scope, "
+            "dibcac_lead, contract_value_usd, cmmc_l2_c3pao_final_cert_current, dibcac_l3_assessment_current, "
+            "dual_authorization_critical_ops_enforced, hardware_root_of_trust_auth_enforced, "
+            "penetration_resistant_enclave_architecture, non_persistent_isolated_browsing_enforced, "
+            "soc_24x7_threat_hunting_active, cti_integration_active, component_provenance_verified, "
+            "firmware_integrity_verified, anti_tamper_supply_chain_enforced, insider_threat_screening_active, "
+            "apt_tabletop_readiness_current, open_l3_poam_items, conditional_poam_days_remaining, "
+            "last_threat_hunt_date, last_apt_tabletop_date, notes, updated_at "
+            "FROM k_govcon_nist_800_172_cmmc_l3_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _cl3_norm(r.get("cmmc_scope"))
+        l2_cert = _cl3_flag(r.get("cmmc_l2_c3pao_final_cert_current"), 1)
+        dibcac_l3 = _cl3_flag(r.get("dibcac_l3_assessment_current"), 1)
+        dual_auth = _cl3_flag(r.get("dual_authorization_critical_ops_enforced"), 1)
+        hrot = _cl3_flag(r.get("hardware_root_of_trust_auth_enforced"), 1)
+        enclave = _cl3_flag(r.get("penetration_resistant_enclave_architecture"), 1)
+        browsing = _cl3_flag(r.get("non_persistent_isolated_browsing_enforced"), 1)
+        soc_hunt = _cl3_flag(r.get("soc_24x7_threat_hunting_active"), 1)
+        cti = _cl3_flag(r.get("cti_integration_active"), 1)
+        provenance = _cl3_flag(r.get("component_provenance_verified"), 1)
+        firmware = _cl3_flag(r.get("firmware_integrity_verified"), 1)
+        anti_tamper = _cl3_flag(r.get("anti_tamper_supply_chain_enforced"), 1)
+        insider = _cl3_flag(r.get("insider_threat_screening_active"), 1)
+        tabletop_ready = _cl3_flag(r.get("apt_tabletop_readiness_current"), 1)
+        open_poam = max(0, _ci_int(r.get("open_l3_poam_items"), 0))
+        poam_days = _ci_int(r.get("conditional_poam_days_remaining"), 180)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        hunt = _lof_date(r.get("last_threat_hunt_date"))
+        hunt_age = (today - hunt).days if hunt is not None else None
+        hunt_stale = bool(hunt is None or hunt_age > GOVCON_NIST_800_172_CMMC_L3_THREAT_HUNT_MAX_AGE_DAYS)
+        tabletop = _lof_date(r.get("last_apt_tabletop_date"))
+        tabletop_age = (today - tabletop).days if tabletop is not None else None
+        tabletop_stale = bool(tabletop is None or tabletop_age > GOVCON_NIST_800_172_CMMC_L3_TABLETOP_MAX_AGE_DAYS)
+
+        flags = {
+            "cmmc_l2_c3pao_final_cert_not_current": bool(l2_cert == 0),
+            "dibcac_l3_assessment_not_current": bool(dibcac_l3 == 0),
+            "open_l3_poam_items_present": bool(open_poam > 0),
+            "conditional_poam_overdue": bool(poam_days < 0),
+            "dual_authorization_critical_ops_missing": bool(dual_auth == 0),
+            "hardware_root_of_trust_auth_missing": bool(hrot == 0),
+            "penetration_resistant_enclave_missing": bool(enclave == 0),
+            "non_persistent_isolated_browsing_missing": bool(browsing == 0),
+            "soc_24x7_threat_hunting_inactive": bool(soc_hunt == 0),
+            "cti_integration_inactive": bool(cti == 0),
+            "component_provenance_not_verified": bool(provenance == 0),
+            "firmware_integrity_not_verified": bool(firmware == 0),
+            "anti_tamper_supply_chain_missing": bool(anti_tamper == 0),
+            "insider_threat_screening_inactive": bool(insider == 0),
+            "apt_tabletop_readiness_not_current": bool(tabletop_ready == 0),
+            "stale_threat_hunt": hunt_stale,
+            "stale_apt_tabletop": tabletop_stale,
+            "invalid_cmmc_scope": bool(scope not in GOVCON_NIST_800_172_CMMC_L3_SCOPES),
+        }
+        nc_keys = (
+            "cmmc_l2_c3pao_final_cert_not_current", "dibcac_l3_assessment_not_current",
+            "open_l3_poam_items_present", "conditional_poam_overdue",
+            "dual_authorization_critical_ops_missing", "hardware_root_of_trust_auth_missing",
+            "penetration_resistant_enclave_missing", "non_persistent_isolated_browsing_missing",
+            "soc_24x7_threat_hunting_inactive", "cti_integration_inactive",
+            "component_provenance_not_verified", "firmware_integrity_not_verified",
+            "anti_tamper_supply_chain_missing",
+            "insider_threat_screening_inactive", "apt_tabletop_readiness_not_current",
+        )
+        ar_keys = ("stale_threat_hunt", "stale_apt_tabletop", "invalid_cmmc_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CL3-01": ("fail" if any(flags[k] for k in nc_keys[0:4])
+                       else "at_risk" if flags["invalid_cmmc_scope"] else "pass"),
+            "CL3-02": "fail" if any(flags[k] for k in nc_keys[4:6]) else "pass",
+            "CL3-03": "fail" if any(flags[k] for k in nc_keys[6:8]) else "pass",
+            "CL3-04": ("fail" if any(flags[k] for k in nc_keys[8:10])
+                       else "at_risk" if flags["stale_threat_hunt"] else "pass"),
+            "CL3-05": "fail" if any(flags[k] for k in nc_keys[10:13]) else "pass",
+            "CL3-06": ("fail" if any(flags[k] for k in nc_keys[13:15])
+                       else "at_risk" if flags["stale_apt_tabletop"] else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["cmmc_l2_c3pao_final_cert_not_current"]:
+            add_finding("cmmc_l2_c3pao_final_cert_not_current", "high", "CL3-01",
+                        f"{label}: active CMMC Level 2 C3PAO final certification prerequisite is not current",
+                        "32 CFR Part 170 CMMC Level 3",
+                        "Obtain and record the active CMMC Level 2 C3PAO final certification before the DIBCAC Level 3 assessment")
+        if flags["dibcac_l3_assessment_not_current"]:
+            add_finding("dibcac_l3_assessment_not_current", "high", "CL3-01",
+                        f"{label}: DIBCAC Level 3 assessment status is not current",
+                        "DIBCAC",
+                        "Schedule and complete the DIBCAC triennial CMMC Level 3 assessment")
+        if flags["open_l3_poam_items_present"]:
+            add_finding("open_l3_poam_items_present", "high", "CL3-01",
+                        f"{label}: {open_poam} open CMMC Level 3 POA&M item(s)",
+                        "32 CFR Part 170 CMMC Level 3",
+                        "Close all open CMMC Level 3 POA&M items with documented evidence")
+        if flags["conditional_poam_overdue"]:
+            add_finding("conditional_poam_overdue", "high", "CL3-01",
+                        f"{label}: conditional CMMC Level 3 POA&M closeout is overdue by {abs(poam_days)} day(s)",
+                        "DFARS 252.204-7021",
+                        "Close the overdue conditional CMMC Level 3 POA&M items and request the final DIBCAC review")
+        if flags["dual_authorization_critical_ops_missing"]:
+            add_finding("dual_authorization_critical_ops_missing", "high", "CL3-02",
+                        f"{label}: dual-authorization for critical operations is not enforced",
+                        "NIST SP 800-172 3.1.1e",
+                        "Enforce dual-authorization for critical operations on CUI systems")
+        if flags["hardware_root_of_trust_auth_missing"]:
+            add_finding("hardware_root_of_trust_auth_missing", "high", "CL3-02",
+                        f"{label}: cryptographic hardware root-of-trust authentication is not enforced",
+                        "NIST SP 800-172 3.5.1e",
+                        "Enforce cryptographic hardware root-of-trust authentication for privileged and remote access")
+        if flags["penetration_resistant_enclave_missing"]:
+            add_finding("penetration_resistant_enclave_missing", "high", "CL3-03",
+                        f"{label}: penetration-resistant CUI enclave architecture is not in place",
+                        "NIST SP 800-172 3.13.1e",
+                        "Implement a penetration-resistant CUI enclave architecture")
+        if flags["non_persistent_isolated_browsing_missing"]:
+            add_finding("non_persistent_isolated_browsing_missing", "high", "CL3-03",
+                        f"{label}: non-persistent execution and isolated browsing are not enforced",
+                        "NIST SP 800-172 3.13.3e",
+                        "Enforce non-persistent execution and isolated browsing for untrusted content")
+        if flags["soc_24x7_threat_hunting_inactive"]:
+            add_finding("soc_24x7_threat_hunting_inactive", "high", "CL3-04",
+                        f"{label}: 24x7 SOC automated threat hunting is not active",
+                        "NIST SP 800-172 3.14.6e",
+                        "Activate 24x7 SOC automated threat hunting across the CUI enclave")
+        if flags["cti_integration_inactive"]:
+            add_finding("cti_integration_inactive", "high", "CL3-04",
+                        f"{label}: cyber-threat intelligence (CTI) integration is not active",
+                        "NIST SP 800-172 3.11.1e",
+                        "Integrate cyber-threat intelligence (CTI) feeds into SOC detection and hunting")
+        if flags["component_provenance_not_verified"]:
+            add_finding("component_provenance_not_verified", "high", "CL3-05",
+                        f"{label}: authorized component provenance is not verified",
+                        "NIST SP 800-172 3.14.1e",
+                        "Verify and record authorized provenance for critical components")
+        if flags["firmware_integrity_not_verified"]:
+            add_finding("firmware_integrity_not_verified", "high", "CL3-05",
+                        f"{label}: firmware integrity verification is not in place",
+                        "NIST SP 800-172 3.14.1e",
+                        "Verify firmware integrity on critical components before deployment and at boot")
+        if flags["anti_tamper_supply_chain_missing"]:
+            add_finding("anti_tamper_supply_chain_missing", "high", "CL3-05",
+                        f"{label}: anti-tamper supply-chain controls are not enforced",
+                        "NIST SP 800-172 3.14.1e",
+                        "Enforce anti-tamper supply-chain controls for critical components")
+        if flags["insider_threat_screening_inactive"]:
+            add_finding("insider_threat_screening_inactive", "high", "CL3-06",
+                        f"{label}: continuous adverse-information insider-threat screening is not active",
+                        "NIST SP 800-172 3.9.2e",
+                        "Activate continuous adverse-information insider-threat screening for CUI personnel")
+        if flags["apt_tabletop_readiness_not_current"]:
+            add_finding("apt_tabletop_readiness_not_current", "high", "CL3-06",
+                        f"{label}: annual APT cyber-incident tabletop readiness is not current",
+                        "NIST SP 800-172 3.6.2e",
+                        "Refresh the APT cyber-incident response plan and tabletop readiness")
+        if flags["stale_threat_hunt"]:
+            detail = "has no recorded date" if hunt_age is None else f"was {hunt_age} days ago"
+            add_finding("stale_threat_hunt", "medium", "CL3-04",
+                        f"{label}: last threat hunt {detail} (limit 30 days)",
+                        "NIST SP 800-172 3.14.6e",
+                        "Run and record a threat hunt at least every 30 days")
+        if flags["stale_apt_tabletop"]:
+            detail = "has no recorded date" if tabletop_age is None else f"was {tabletop_age} days ago"
+            add_finding("stale_apt_tabletop", "medium", "CL3-06",
+                        f"{label}: last APT cyber-incident tabletop {detail} (limit 365 days)",
+                        "NIST SP 800-172 3.6.2e",
+                        "Run and record the annual APT cyber-incident tabletop exercise")
+        if flags["invalid_cmmc_scope"]:
+            add_finding("invalid_cmmc_scope", "medium", "CL3-01",
+                        f"{label}: CMMC scope is missing or not a recognized CMMC Level 3 / NIST SP 800-172 scope",
+                        "NIST SP 800-172",
+                        "Set the CMMC scope to cmmc_l3_dibcac, cmmc_l3_conditional, sp800_172_critical_program, "
+                        "sp800_172_weapons_enclave or sp800_172_rdte_enclave")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "cmmc_scope": scope,
+            "dibcac_lead": str(r.get("dibcac_lead") or "").strip(),
+            "contract_value_usd": value,
+            "cmmc_l2_c3pao_final_cert_current": l2_cert,
+            "dibcac_l3_assessment_current": dibcac_l3,
+            "dual_authorization_critical_ops_enforced": dual_auth,
+            "hardware_root_of_trust_auth_enforced": hrot,
+            "penetration_resistant_enclave_architecture": enclave,
+            "non_persistent_isolated_browsing_enforced": browsing,
+            "soc_24x7_threat_hunting_active": soc_hunt,
+            "cti_integration_active": cti,
+            "component_provenance_verified": provenance,
+            "firmware_integrity_verified": firmware,
+            "anti_tamper_supply_chain_enforced": anti_tamper,
+            "insider_threat_screening_active": insider,
+            "apt_tabletop_readiness_current": tabletop_ready,
+            "open_l3_poam_items": open_poam,
+            "conditional_poam_days_remaining": poam_days,
+            "last_threat_hunt_date": r.get("last_threat_hunt_date"),
+            "threat_hunt_age_days": hunt_age,
+            "last_apt_tabletop_date": r.get("last_apt_tabletop_date"),
+            "apt_tabletop_age_days": tabletop_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["cmmc_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST_800_172_CMMC_L3_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST_800_172_CMMC_L3_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"cmmc_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST_800_172_CMMC_L3_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-nist-800-172-cmmc-l3-audit")
+def api_contracts_govcon_nist_800_172_cmmc_l3_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_nist_800_172_cmmc_l3_audit(
+        org_id=org_id, cmmc_scope=p.get("cmmc_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v31.40 GovCon CMS MARS-E v2.2 / ARS v5.1 federal health exchange and Medicaid contractor security auditor ----------------
+GOVCON_CMS_MARSE_ARS_HEALTH_TABLE = "k_govcon_cms_marse_ars_health_audits"
+
+
+GOVCON_CMS_MARSE_ARS_HEALTH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_cms_marse_ars_health_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    cms_scope TEXT NOT NULL,
+    isso_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    cfacts_authority_package_current INTEGER DEFAULT 1,
+    annual_sca_current INTEGER DEFAULT 1,
+    fds_hub_interconnection_current INTEGER DEFAULT 1,
+    fips_140_3_encryption_enforced INTEGER DEFAULT 1,
+    pia_current INTEGER DEFAULT 1,
+    sorn_current INTEGER DEFAULT 1,
+    enrollee_consent_audit_current INTEGER DEFAULT 1,
+    iscm_continuous_monitoring_active INTEGER DEFAULT 1,
+    baseline_configuration_drift_enforced INTEGER DEFAULT 1,
+    ial2_aal2_mfa_enforced INTEGER DEFAULT 1,
+    session_timeout_enforced INTEGER DEFAULT 1,
+    pam_enforced INTEGER DEFAULT 1,
+    csirc_incident_runbook_current INTEGER DEFAULT 1,
+    continuity_failover_exercise_current INTEGER DEFAULT 1,
+    open_high_poam_items INTEGER NOT NULL DEFAULT 0,
+    critical_vuln_sla_breaches INTEGER NOT NULL DEFAULT 0,
+    last_sca_date TEXT,
+    last_failover_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_cms_marse_ars_health_audits_org_key
+    ON k_govcon_cms_marse_ars_health_audits (org_id, program_code);
+"""
+
+
+GOVCON_CMS_MARSE_ARS_HEALTH_SCOPES = (
+    "cms_marse_aca_exchange", "cms_ars_medicare_mac", "cms_medicaid_mmis_mes", "cms_fds_hub_connector",
+    "cms_qio_analytics_enclave",
+)
+
+
+GOVCON_CMS_MARSE_ARS_HEALTH_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_CMS_MARSE_ARS_HEALTH_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_CMS_MARSE_ARS_HEALTH_SCA_MAX_AGE_DAYS = 365
+
+
+GOVCON_CMS_MARSE_ARS_HEALTH_FAILOVER_DRILL_MAX_AGE_DAYS = 365
+
+
+GOVCON_CMS_MARSE_ARS_HEALTH_CONTROLS = (
+    ("CMS-01", "Active CFACTS System Authority Package & Annual MARS-E v2.2 / ARS v5.1 Security Control Assessment (SCA) Currency", "CFACTS"),
+    ("CMS-02", "Federal Data Services (FDS) Hub Interconnection (ISA/MOU) & FIPS 140-3 Encryption for PII/PHI/FTI in Transit and at Rest", "FIPS 140-3"),
+    ("CMS-03", "ACA 45 CFR 155.260 Privacy Impact Assessment (PIA), System of Records Notice (SORN) & Enrollee Consent Audit Controls", "ACA 45 CFR 155.260"),
+    ("CMS-04", "CMS Continuous Monitoring (ISCM), Vulnerability Remediation SLA & Baseline Configuration Drift Enforcement", "NIST SP 800-53 Rev. 5"),
+    ("CMS-05", "NIST SP 800-63-3 IAL2/AAL2 Multi-Factor Authentication, Session Timeout & Privileged Access Management (PAM)", "NIST SP 800-63-3 IAL2/AAL2"),
+    ("CMS-06", "CMS CSIRC 1-Hour Cyber-Incident Reporting Runbook & Annual Continuity / Failover Restoration Exercise", "CMS CSIRC"),
+)
+
+
+GOVCON_CMS_MARSE_ARS_HEALTH_CLAUSE_REFS = [
+    "CMS MARS-E v2.2", "CMS ARS v5.1", "CFACTS", "ACA 45 CFR 155.260",
+    "NIST SP 800-53 Rev. 5", "NIST SP 800-63-3 IAL2/AAL2", "FIPS 140-3", "CMS CSIRC",
+    "Federal Data Services (FDS) Hub",
+]
+
+
+def ensure_govcon_cms_marse_ars_health_audits_table() -> None:
+    """Create k_govcon_cms_marse_ars_health_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CMS_MARSE_ARS_HEALTH_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cms_health_norm(v) -> str:
+    """Normalize spellings (CMS MARS-E ACA Exchange, cms-ars-medicare-mac, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _cms_health_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_cms_marse_ars_health_audit(org_id=None, cms_scope: str = "", status: str = "") -> dict:
+    """Audit federal and state health exchange and Medicaid contractor programs against CMS MARS-E v2.2,
+    CMS ARS v5.1, CFACTS, ACA 45 CFR 155.260, NIST SP 800-53 Rev. 5 and NIST SP 800-63-3 IAL2/AAL2
+    (public IDs only):
+    CMS-01 active CFACTS system authority package and annual MARS-E v2.2 / ARS v5.1 security control
+    assessment (SCA) currency (zero open high POA&M items); CMS-02 Federal Data Services (FDS) Hub
+    interconnection (ISA/MOU) and FIPS 140-3 encryption for PII/PHI/FTI in transit and at rest; CMS-03
+    ACA 45 CFR 155.260 privacy impact assessment (PIA), system of records notice (SORN) and enrollee
+    consent audit controls; CMS-04 CMS continuous monitoring (ISCM), vulnerability remediation SLA (zero
+    critical vulnerability SLA breaches) and baseline configuration drift enforcement; CMS-05 NIST SP
+    800-63-3 IAL2/AAL2 multi-factor authentication, session timeout and privileged access management
+    (PAM); CMS-06 CMS CSIRC 1-hour cyber-incident reporting runbook and annual continuity / failover
+    restoration exercise.
+
+    Non-compliant: any CMS-01..CMS-06 control flag failing, open high POA&M items, or critical
+    vulnerability SLA breaches.
+    At risk: last SCA missing or more than 365 days old, last failover drill missing or more than
+    365 days old, or a CMS scope outside cms_marse_aca_exchange/cms_ars_medicare_mac/
+    cms_medicaid_mmis_mes/cms_fds_hub_connector/cms_qio_analytics_enclave.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _cms_health_norm(cms_scope)
+    if scope_filter not in GOVCON_CMS_MARSE_ARS_HEALTH_SCOPES:
+        scope_filter = ""
+    status_filter = _cms_health_norm(status)
+    if status_filter not in GOVCON_CMS_MARSE_ARS_HEALTH_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, cms_scope, "
+            "isso_lead, contract_value_usd, cfacts_authority_package_current, annual_sca_current, "
+            "fds_hub_interconnection_current, fips_140_3_encryption_enforced, pia_current, sorn_current, "
+            "enrollee_consent_audit_current, iscm_continuous_monitoring_active, "
+            "baseline_configuration_drift_enforced, ial2_aal2_mfa_enforced, session_timeout_enforced, "
+            "pam_enforced, csirc_incident_runbook_current, continuity_failover_exercise_current, "
+            "open_high_poam_items, critical_vuln_sla_breaches, last_sca_date, last_failover_drill_date, "
+            "notes, updated_at "
+            "FROM k_govcon_cms_marse_ars_health_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _cms_health_norm(r.get("cms_scope"))
+        cfacts = _cms_health_flag(r.get("cfacts_authority_package_current"), 1)
+        annual_sca = _cms_health_flag(r.get("annual_sca_current"), 1)
+        fds_hub = _cms_health_flag(r.get("fds_hub_interconnection_current"), 1)
+        fips_enc = _cms_health_flag(r.get("fips_140_3_encryption_enforced"), 1)
+        pia = _cms_health_flag(r.get("pia_current"), 1)
+        sorn = _cms_health_flag(r.get("sorn_current"), 1)
+        consent = _cms_health_flag(r.get("enrollee_consent_audit_current"), 1)
+        iscm = _cms_health_flag(r.get("iscm_continuous_monitoring_active"), 1)
+        drift = _cms_health_flag(r.get("baseline_configuration_drift_enforced"), 1)
+        mfa = _cms_health_flag(r.get("ial2_aal2_mfa_enforced"), 1)
+        session = _cms_health_flag(r.get("session_timeout_enforced"), 1)
+        pam = _cms_health_flag(r.get("pam_enforced"), 1)
+        csirc = _cms_health_flag(r.get("csirc_incident_runbook_current"), 1)
+        continuity = _cms_health_flag(r.get("continuity_failover_exercise_current"), 1)
+        open_poam = max(0, _ci_int(r.get("open_high_poam_items"), 0))
+        vuln_breaches = max(0, _ci_int(r.get("critical_vuln_sla_breaches"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sca = _lof_date(r.get("last_sca_date"))
+        sca_age = (today - sca).days if sca is not None else None
+        sca_stale = bool(sca is None or sca_age > GOVCON_CMS_MARSE_ARS_HEALTH_SCA_MAX_AGE_DAYS)
+        drill = _lof_date(r.get("last_failover_drill_date"))
+        drill_age = (today - drill).days if drill is not None else None
+        drill_stale = bool(drill is None or drill_age > GOVCON_CMS_MARSE_ARS_HEALTH_FAILOVER_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "cfacts_authority_package_not_current": bool(cfacts == 0),
+            "annual_sca_not_current": bool(annual_sca == 0),
+            "open_high_poam_items_present": bool(open_poam > 0),
+            "fds_hub_interconnection_not_current": bool(fds_hub == 0),
+            "fips_140_3_encryption_missing": bool(fips_enc == 0),
+            "pia_not_current": bool(pia == 0),
+            "sorn_not_current": bool(sorn == 0),
+            "enrollee_consent_audit_not_current": bool(consent == 0),
+            "iscm_continuous_monitoring_inactive": bool(iscm == 0),
+            "baseline_configuration_drift_not_enforced": bool(drift == 0),
+            "critical_vuln_sla_breaches_present": bool(vuln_breaches > 0),
+            "ial2_aal2_mfa_missing": bool(mfa == 0),
+            "session_timeout_missing": bool(session == 0),
+            "pam_missing": bool(pam == 0),
+            "csirc_incident_runbook_not_current": bool(csirc == 0),
+            "continuity_failover_exercise_not_current": bool(continuity == 0),
+            "stale_sca": sca_stale,
+            "stale_failover_drill": drill_stale,
+            "invalid_cms_scope": bool(scope not in GOVCON_CMS_MARSE_ARS_HEALTH_SCOPES),
+        }
+        nc_keys = (
+            "cfacts_authority_package_not_current", "annual_sca_not_current", "open_high_poam_items_present",
+            "fds_hub_interconnection_not_current", "fips_140_3_encryption_missing",
+            "pia_not_current", "sorn_not_current", "enrollee_consent_audit_not_current",
+            "iscm_continuous_monitoring_inactive", "baseline_configuration_drift_not_enforced",
+            "critical_vuln_sla_breaches_present",
+            "ial2_aal2_mfa_missing", "session_timeout_missing", "pam_missing",
+            "csirc_incident_runbook_not_current", "continuity_failover_exercise_not_current",
+        )
+        ar_keys = ("stale_sca", "stale_failover_drill", "invalid_cms_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CMS-01": ("fail" if any(flags[k] for k in nc_keys[0:3])
+                       else "at_risk" if (flags["stale_sca"] or flags["invalid_cms_scope"]) else "pass"),
+            "CMS-02": "fail" if any(flags[k] for k in nc_keys[3:5]) else "pass",
+            "CMS-03": "fail" if any(flags[k] for k in nc_keys[5:8]) else "pass",
+            "CMS-04": "fail" if any(flags[k] for k in nc_keys[8:11]) else "pass",
+            "CMS-05": "fail" if any(flags[k] for k in nc_keys[11:14]) else "pass",
+            "CMS-06": ("fail" if any(flags[k] for k in nc_keys[14:16])
+                       else "at_risk" if flags["stale_failover_drill"] else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["cfacts_authority_package_not_current"]:
+            add_finding("cfacts_authority_package_not_current", "high", "CMS-01",
+                        f"{label}: active CFACTS system authority package is not current",
+                        "CFACTS",
+                        "Renew and record the active CFACTS system authority package")
+        if flags["annual_sca_not_current"]:
+            add_finding("annual_sca_not_current", "high", "CMS-01",
+                        f"{label}: annual MARS-E v2.2 / ARS v5.1 security control assessment (SCA) is not current",
+                        "CMS MARS-E v2.2",
+                        "Complete the annual MARS-E v2.2 / ARS v5.1 security control assessment (SCA)")
+        if flags["open_high_poam_items_present"]:
+            add_finding("open_high_poam_items_present", "high", "CMS-01",
+                        f"{label}: {open_poam} open high POA&M item(s)",
+                        "CMS ARS v5.1",
+                        "Close all open high POA&M items with documented evidence")
+        if flags["fds_hub_interconnection_not_current"]:
+            add_finding("fds_hub_interconnection_not_current", "high", "CMS-02",
+                        f"{label}: Federal Data Services (FDS) Hub interconnection (ISA/MOU) is not current",
+                        "Federal Data Services (FDS) Hub",
+                        "Renew the Federal Data Services (FDS) Hub interconnection security agreement (ISA/MOU)")
+        if flags["fips_140_3_encryption_missing"]:
+            add_finding("fips_140_3_encryption_missing", "high", "CMS-02",
+                        f"{label}: FIPS 140-3 encryption for PII/PHI/FTI in transit and at rest is not enforced",
+                        "FIPS 140-3",
+                        "Enforce FIPS 140-3 encryption for PII/PHI/FTI in transit and at rest")
+        if flags["pia_not_current"]:
+            add_finding("pia_not_current", "high", "CMS-03",
+                        f"{label}: ACA 45 CFR 155.260 privacy impact assessment (PIA) is not current",
+                        "ACA 45 CFR 155.260",
+                        "Update the privacy impact assessment (PIA) for ACA 45 CFR 155.260")
+        if flags["sorn_not_current"]:
+            add_finding("sorn_not_current", "high", "CMS-03",
+                        f"{label}: system of records notice (SORN) is not current",
+                        "ACA 45 CFR 155.260",
+                        "Publish and record the current system of records notice (SORN)")
+        if flags["enrollee_consent_audit_not_current"]:
+            add_finding("enrollee_consent_audit_not_current", "high", "CMS-03",
+                        f"{label}: enrollee consent audit controls are not current",
+                        "ACA 45 CFR 155.260",
+                        "Refresh enrollee consent audit controls and retain consent evidence")
+        if flags["iscm_continuous_monitoring_inactive"]:
+            add_finding("iscm_continuous_monitoring_inactive", "high", "CMS-04",
+                        f"{label}: CMS continuous monitoring (ISCM) is not active",
+                        "NIST SP 800-53 Rev. 5",
+                        "Activate CMS continuous monitoring (ISCM) reporting")
+        if flags["baseline_configuration_drift_not_enforced"]:
+            add_finding("baseline_configuration_drift_not_enforced", "high", "CMS-04",
+                        f"{label}: baseline configuration drift enforcement is not in place",
+                        "NIST SP 800-53 Rev. 5",
+                        "Enforce baseline configuration drift detection and correction")
+        if flags["critical_vuln_sla_breaches_present"]:
+            add_finding("critical_vuln_sla_breaches_present", "high", "CMS-04",
+                        f"{label}: {vuln_breaches} critical vulnerability remediation SLA breach(es)",
+                        "NIST SP 800-53 Rev. 5",
+                        "Remediate critical vulnerabilities within the CMS remediation SLA and clear breaches")
+        if flags["ial2_aal2_mfa_missing"]:
+            add_finding("ial2_aal2_mfa_missing", "high", "CMS-05",
+                        f"{label}: NIST SP 800-63-3 IAL2/AAL2 multi-factor authentication is not enforced",
+                        "NIST SP 800-63-3 IAL2/AAL2",
+                        "Enforce NIST SP 800-63-3 IAL2 identity proofing and AAL2 multi-factor authentication")
+        if flags["session_timeout_missing"]:
+            add_finding("session_timeout_missing", "high", "CMS-05",
+                        f"{label}: session timeout is not enforced",
+                        "NIST SP 800-63-3 IAL2/AAL2",
+                        "Enforce session timeout and reauthentication limits")
+        if flags["pam_missing"]:
+            add_finding("pam_missing", "high", "CMS-05",
+                        f"{label}: privileged access management (PAM) is not enforced",
+                        "NIST SP 800-53 Rev. 5",
+                        "Enforce privileged access management (PAM) for supervisory accounts")
+        if flags["csirc_incident_runbook_not_current"]:
+            add_finding("csirc_incident_runbook_not_current", "high", "CMS-06",
+                        f"{label}: CMS CSIRC 1-hour cyber-incident reporting runbook is not current",
+                        "CMS CSIRC",
+                        "Update and rehearse the CMS CSIRC 1-hour cyber-incident reporting runbook")
+        if flags["continuity_failover_exercise_not_current"]:
+            add_finding("continuity_failover_exercise_not_current", "high", "CMS-06",
+                        f"{label}: annual continuity and failover restoration exercise is not current",
+                        "NIST SP 800-53 Rev. 5",
+                        "Run and record the annual continuity and failover restoration exercise")
+        if flags["stale_sca"]:
+            detail = "has no recorded date" if sca_age is None else f"was {sca_age} days ago"
+            add_finding("stale_sca", "medium", "CMS-01",
+                        f"{label}: last security control assessment (SCA) {detail} (limit 365 days)",
+                        "CMS MARS-E v2.2",
+                        "Complete and record the annual security control assessment (SCA) at least every 365 days")
+        if flags["stale_failover_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_failover_drill", "medium", "CMS-06",
+                        f"{label}: last failover drill {detail} (limit 365 days)",
+                        "NIST SP 800-53 Rev. 5",
+                        "Run and record the annual continuity and failover restoration drill")
+        if flags["invalid_cms_scope"]:
+            add_finding("invalid_cms_scope", "medium", "CMS-01",
+                        f"{label}: CMS scope is missing or not a recognized CMS MARS-E v2.2 / ARS v5.1 scope",
+                        "CMS ARS v5.1",
+                        "Set the CMS scope to cms_marse_aca_exchange, cms_ars_medicare_mac, "
+                        "cms_medicaid_mmis_mes, cms_fds_hub_connector or cms_qio_analytics_enclave")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "cms_scope": scope,
+            "isso_lead": str(r.get("isso_lead") or "").strip(),
+            "contract_value_usd": value,
+            "cfacts_authority_package_current": cfacts,
+            "annual_sca_current": annual_sca,
+            "fds_hub_interconnection_current": fds_hub,
+            "fips_140_3_encryption_enforced": fips_enc,
+            "pia_current": pia,
+            "sorn_current": sorn,
+            "enrollee_consent_audit_current": consent,
+            "iscm_continuous_monitoring_active": iscm,
+            "baseline_configuration_drift_enforced": drift,
+            "ial2_aal2_mfa_enforced": mfa,
+            "session_timeout_enforced": session,
+            "pam_enforced": pam,
+            "csirc_incident_runbook_current": csirc,
+            "continuity_failover_exercise_current": continuity,
+            "open_high_poam_items": open_poam,
+            "critical_vuln_sla_breaches": vuln_breaches,
+            "last_sca_date": r.get("last_sca_date"),
+            "sca_age_days": sca_age,
+            "last_failover_drill_date": r.get("last_failover_drill_date"),
+            "failover_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["cms_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_CMS_MARSE_ARS_HEALTH_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_CMS_MARSE_ARS_HEALTH_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"cms_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_CMS_MARSE_ARS_HEALTH_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-cms-marse-ars-health-audit")
+def api_contracts_govcon_cms_marse_ars_health_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_cms_marse_ars_health_audit(
+        org_id=org_id, cms_scope=p.get("cms_scope") or "", status=p.get("status") or ""))
