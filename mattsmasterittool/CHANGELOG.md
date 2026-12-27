@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 28.6.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon sanctions and foreign-ownership screening auditor:**
+  - Added the OFAC sanctions (31 CFR Part 501), FCPA anti-bribery (15 U.S.C. 78dd-1) and CFIUS/FOCI (32 CFR 117.11) screening auditor, with a live zero-key check against the US Treasury OFAC SDN list.
+- **Certification Pack v33:**
+  - Added rollups for the Section 508, WCAG 2.1 Level AA and VPAT 2.5 accessibility, SOX 404 IT general controls and ASC 606 revenue controls, and OFAC, FCPA and CFIUS/FOCI screening auditors, and refreshed the backlog and buyer overview documents.
+- **Firewall suites FWV169A-D:**
+  - Added the live zero-key Google Public DNS CAA and DANE-TLSA perimeter auditor, plus Redpanda, Apache Pulsar and BookKeeper streaming broker, LiveKit, Mediasoup and coturn WebRTC, and Pomerium, OAuth2-Proxy and Authelia identity-aware proxy firewall auditors.
+- **Static analysis hardening for server, compliance and platform modules:**
+  - Removed the remaining medium-severity findings in 27 server, compliance and platform tail modules by replacing dynamically built SQL with fixed queries and bound parameters.
+  - Registered 1,028 modules.
+
 ## 28.5.0-beta.1 (2026-12-27)
 
 ### Highlights

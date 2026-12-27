@@ -17,8 +17,11 @@ def _is_admin(u): return bool(u.get("is_platform_admin") or u.get("is_admin"))
 def _msg(url, m): return RedirectResponse(f"{url}{'&' if '?' in url else '?'}msg={quote(m)}", 303)
 
 def _rows(asset_id=0):
-    rows = q("SELECT f.id, f.asset_id, f.ref, f.title, f.severity, f.source, f.status, a.name AS asset FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.source IN ('oscap','linux-evidence') AND f.status IN ('Open','Pending Verification')"
-             + (" AND f.asset_id=?" if asset_id else "") + " ORDER BY a.name COLLATE NOCASE, f.ref", (asset_id,) if asset_id else ())
+    rows = (
+        q("SELECT f.id, f.asset_id, f.ref, f.title, f.severity, f.source, f.status, a.name AS asset FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.source IN ('oscap','linux-evidence') AND f.status IN ('Open','Pending Verification') AND f.asset_id=? ORDER BY a.name COLLATE NOCASE, f.ref", (asset_id,))
+        if asset_id else
+        q("SELECT f.id, f.asset_id, f.ref, f.title, f.severity, f.source, f.status, a.name AS asset FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.source IN ('oscap','linux-evidence') AND f.status IN ('Open','Pending Verification') ORDER BY a.name COLLATE NOCASE, f.ref")
+    )
     out = []
     for r in rows:
         fx = lr.fix_for(r["asset_id"], r["ref"])

@@ -5429,6 +5429,163 @@ def v32_capture_protest_evm_rollups(org_id=None):
     return out
 
 
+V33_MILESTONE = "28.6.0-beta.1"
+V33_FRAMEWORKS_ADDED = [
+    "Section 508 (FAR Subpart 39.2 / 36 CFR Part 1194) ICT accessibility, WCAG 2.1 Level AA conformance, VPAT 2.5 Rev 508 Accessibility Conformance Reports, assistive technology testing and FAR 39.204 exceptions",
+    "SOX Section 404 IT general controls, segregation of duties, change management and quarterly access reviews, material weakness and significant deficiency classification, and ASC 606 revenue recognition steps with contract backlog",
+    "OFAC sanctions screening (31 CFR Part 501) against the US Treasury SDN list, FCPA anti-bribery (15 U.S.C. 78dd-1) due diligence and red flags, and CFIUS / FOCI foreign ownership (32 CFR 117.11) mitigation",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V33_TABLES = {
+    "section508_vpat_wcag": "k_govcon_sec508_vpat_acrs",
+    "sox404_asc606_revenue": "k_govcon_sox404_asc606_controls",
+    "ofac_fcpa_cfius_screening": "k_govcon_ofac_fcpa_cfius_screenings",
+}
+V33_BUILDERS = {
+    "section508_vpat_wcag": "build_govcon_sec508_vpat_wcag_audit",
+    "sox404_asc606_revenue": "build_govcon_sox404_asc606_revenue_controls_audit",
+    "ofac_fcpa_cfius_screening": "build_govcon_ofac_fcpa_cfius_screening_audit",
+}
+V33_AUDIT_ENDPOINTS = {
+    "section508_vpat_wcag": "/api/v1/contracts/govcon-section508-vpat-wcag-audit",
+    "sox404_asc606_revenue": "/api/v1/contracts/govcon-sox404-asc606-revenue-controls-audit",
+    "ofac_fcpa_cfius_screening": "/api/v1/contracts/govcon-ofac-fcpa-cfius-screening-audit",
+}
+# (output key, summary key, kind) per register. The v2750-v2770 auditors report compliant / at_risk / non_compliant
+# without the _count suffix; they are reported as *_count so all three domains share one status vocabulary.
+V33_FIELDS = {
+    "section508_vpat_wcag": (
+        ("total_products", "total_products", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("open_sev1_defects", "open_sev1_defects", "int"),
+        ("open_sev2_defects", "open_sev2_defects", "int"),
+        ("expired_vpat_count", "expired_vpat_count", "int"),
+        ("valid_far39_exceptions", "valid_far39_exceptions", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+        ("accessibility_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "sox404_asc606_revenue": (
+        ("total_controls", "total_controls", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("material_weaknesses", "material_weaknesses", "int"),
+        ("significant_deficiencies", "significant_deficiencies", "int"),
+        ("total_sod_conflicts", "total_sod_conflicts", "int"),
+        ("total_unapproved_changes", "total_unapproved_changes", "int"),
+        ("overdue_access_reviews", "overdue_access_reviews", "int"),
+        ("total_backlog_revenue_usd", "total_backlog_revenue_usd", "usd"),
+        ("at_risk_revenue_usd", "at_risk_revenue_usd", "usd"),
+        ("sox404_asc606_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "ofac_fcpa_cfius_screening": (
+        ("total_entities", "total_entities", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("sdn_blocked_count", "sdn_blocked_count", "int"),
+        ("potential_match_count", "potential_match_count", "int"),
+        ("stale_ofac_screenings", "stale_ofac_screenings", "int"),
+        ("open_fcpa_red_flags", "open_fcpa_red_flags", "int"),
+        ("unmitigated_foci_count", "unmitigated_foci_count", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("blocked_or_at_risk_usd", "blocked_or_at_risk_usd", "usd"),
+        ("screening_readiness_pct", "readiness_pct", "pct"),
+    ),
+}
+V33_TOTAL_KEYS = {
+    "section508_vpat_wcag": "total_products",
+    "sox404_asc606_revenue": "total_controls",
+    "ofac_fcpa_cfius_screening": "total_entities",
+}
+V33_PORTFOLIO_USD_KEYS = {
+    "section508_vpat_wcag": "total_contract_value_usd",
+    "sox404_asc606_revenue": "total_backlog_revenue_usd",
+    "ofac_fcpa_cfius_screening": "total_contract_value_usd",
+}
+V33_AT_RISK_USD_KEYS = {
+    "section508_vpat_wcag": "at_risk_value_usd",
+    "sox404_asc606_revenue": "at_risk_revenue_usd",
+    "ofac_fcpa_cfius_screening": "blocked_or_at_risk_usd",
+}
+V33_READINESS_KEYS = {
+    "section508_vpat_wcag": "accessibility_readiness_pct",
+    "sox404_asc606_revenue": "sox404_asc606_readiness_pct",
+    "ofac_fcpa_cfius_screening": "screening_readiness_pct",
+}
+
+
+def _v33_summary(group, org):
+    """Return the auditor summary for one v33 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V33_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V33_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def v33_accessibility_sox_sanctions_rollups(org_id=None):
+    """Live 28.6.0-beta.1 rollups for the caller's organization: Section 508 / VPAT 2.5 / WCAG 2.1 AA ICT products with status counts, open severity 1 and 2 defects, expired VPATs, valid FAR 39.204 exceptions, contract value, at-risk value and accessibility readiness; SOX 404 ITGC and ASC 606 revenue controls with status counts, material weaknesses, significant deficiencies, segregation of duties conflicts, unapproved production changes, overdue access reviews, backlog revenue, at-risk revenue and SOX 404 / ASC 606 readiness; and OFAC / FCPA / CFIUS-FOCI foreign-ownership screenings with status counts, SDN blocked and potential match counts, stale OFAC screenings, open FCPA red flags, unmitigated FOCI, contract value, blocked or at-risk value and screening readiness; plus a combined v33_summary with a per-domain breakdown. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V33_MILESTONE,
+        "cert_pack_tier": "v33",
+    }
+    blocks = {}
+    for group, fields in V33_FIELDS.items():
+        summ = _v33_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in fields:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                block[out_key] = _v30_pct(summ, src_key)
+        if block[V33_TOTAL_KEYS[group]] == 0:
+            # The v2750-v2770 auditors report 0.0 readiness for an empty register; an empty register has no gaps.
+            block[V33_READINESS_KEYS[group]] = 100.0
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V33_TABLES[group]))
+        block["audit_endpoint"] = V33_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g][k] for g, k in V33_TOTAL_KEYS.items())
+    compliant = sum(blocks[g]["compliant_count"] for g in V33_TOTAL_KEYS)
+    out["v33_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V33_TOTAL_KEYS),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V33_TOTAL_KEYS),
+        "combined_portfolio_usd": round(sum(blocks[g][k] for g, k in V33_PORTFOLIO_USD_KEYS.items()), 2),
+        "combined_at_risk_usd": round(sum(blocks[g][k] for g, k in V33_AT_RISK_USD_KEYS.items()), 2),
+        "overall_readiness_pct": round(compliant * 100.0 / total, 1) if total else 100.0,
+        "domains": {
+            g: {
+                "total_records": blocks[g][V33_TOTAL_KEYS[g]],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g][V33_PORTFOLIO_USD_KEYS[g]],
+                "at_risk_usd": blocks[g][V33_AT_RISK_USD_KEYS[g]],
+                "readiness_pct": blocks[g][V33_READINESS_KEYS[g]],
+            }
+            for g in V33_TOTAL_KEYS
+        },
+    }
+    out["frameworks_added"] = list(V33_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -5474,6 +5631,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v30 = v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups(org_id)
     v31 = v31_samgov_sbom_sca_itar_rollups(org_id)
     v32 = v32_capture_protest_evm_rollups(org_id)
+    v33 = v33_accessibility_sox_sanctions_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -5542,6 +5700,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v30_milestone": V30_MILESTONE,
         "v31_milestone": V31_MILESTONE,
         "v32_milestone": V32_MILESTONE,
+        "v33_milestone": V33_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -5602,6 +5761,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups": v30,
         "v31_samgov_sbom_sca_itar_rollups": v31,
         "v32_capture_protest_evm_rollups": v32,
+        "v33_accessibility_sox_sanctions_rollups": v33,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

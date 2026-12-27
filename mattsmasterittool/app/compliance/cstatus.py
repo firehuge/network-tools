@@ -21,6 +21,7 @@ the control reads Needs review with the note "Exception needs a review date" (Ad
 have an expiry date; the forms default it to one year (365 days) from today.
 """
 from __future__ import annotations
+import json
 import datetime as dt, json, re
 from ..db import q, ex, conn, now
 
@@ -149,10 +150,14 @@ def map_finding(fid, standard, control_id, source="manual", who=None) -> bool:
 
 def sync_auto(fids=None) -> int:
     """Fill finding_controls for findings that have no automatic rows yet (safe to run again)."""
-    where = "" if fids is None else f" WHERE id IN ({','.join('?' * len(fids))})"
     if fids is not None and not fids: return 0
     n = 0
-    for f in q("SELECT id, source, ref, title, cve, kind FROM findings" + where, list(fids or [])):
+    rows_f = (
+        q("SELECT id, source, ref, title, cve, kind FROM findings")
+        if fids is None else
+        q("SELECT id, source, ref, title, cve, kind FROM findings WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps([int(x) for x in fids]),))
+    )
+    for f in rows_f:
         for s, c in auto_controls(f):
             n += map_finding(f["id"], s, c, source="auto")
     return n

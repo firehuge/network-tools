@@ -155,7 +155,7 @@ def rekey(hid: int, u=Depends(user)):
 @router.post("/fim/hosts/{hid}/delete")
 def del_host(hid: int, u=Depends(user)):
     require(u, *EDIT); _host_or_404(hid)
-    for t in ("fim_baseline", "fim_events"): ex(f"DELETE FROM {t} WHERE host_id=?", (hid,))
+    ex("DELETE FROM fim_baseline WHERE host_id=?", (hid,)); ex("DELETE FROM fim_events WHERE host_id=?", (hid,))
     ex("DELETE FROM fim_hosts WHERE id=?", (hid,)); audit(u, f"fim: removed host {hid}"); return go("/fim", "Host removed")
 
 @router.post("/fim/events/{eid}/accept")

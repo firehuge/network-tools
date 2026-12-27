@@ -495,10 +495,17 @@ def audit_password_policy_hygiene(
             ucols = {r[1] for r in c.execute("PRAGMA table_info(users)")}
     except Exception:
         ucols = set()
-    sel_pw_ts = "COALESCE(pw_changed_ts, '') AS pw_changed_ts" if "pw_changed_ts" in ucols else "'' AS pw_changed_ts"
-    sel_bg = "COALESCE(break_glass, 0) AS break_glass" if "break_glass" in ucols else "0 AS break_glass"
-    sel_must = "COALESCE(must_change_pw, 0) AS must_change_pw" if "must_change_pw" in ucols else "0 AS must_change_pw"
-    users = _safe_rows(f"SELECT id, username, {sel_pw_ts}, {sel_bg}, {sel_must} FROM users ORDER BY id")
+    raw_users = _safe_rows("SELECT * FROM users ORDER BY id")
+    users = [
+        {
+            "id": r.get("id"),
+            "username": r.get("username"),
+            "pw_changed_ts": (r.get("pw_changed_ts") or "") if "pw_changed_ts" in ucols else "",
+            "break_glass": (r.get("break_glass") or 0) if "break_glass" in ucols else 0,
+            "must_change_pw": (r.get("must_change_pw") or 0) if "must_change_pw" in ucols else 0,
+        }
+        for r in raw_users
+    ]
 
     findings: list[dict] = []
     penalty = 0

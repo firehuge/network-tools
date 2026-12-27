@@ -1143,16 +1143,18 @@ def api_fulfillments_list(request: Request, change_id: Optional[int] = None, tic
     allowed = sorted(ten.subtree([tok["org_id"]]))
     if not allowed:
         return JSONResponse({"items": [], "count": 0, "next_after_id": None}, headers={"X-Page-Limit": str(lim)})
-    ph = ",".join("?" for _ in allowed)
-    wh = [f"org_id IN ({ph})", "id > ?"]
-    args: list[Any] = [*allowed, aid]
-    if change_id is not None:
-        wh.append("change_id = ?"); args.append(int(change_id))
-    if ticket_id is not None:
-        wh.append("ticket_id = ?"); args.append(int(ticket_id))
-    if status:
-        wh.append("status = ?"); args.append(status)
-    rows = ten.q_raw(f"SELECT * FROM catalog_fulfillments WHERE {' AND '.join(wh)} ORDER BY id LIMIT ?", (*args, lim))
+    rows = ten.q_raw(
+        "SELECT * FROM catalog_fulfillments "
+        "WHERE org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) AND id > ? "
+        "AND (? IS NULL OR change_id = ?) AND (? IS NULL OR ticket_id = ?) AND (? = '' OR status = ?) "
+        "ORDER BY id LIMIT ?",
+        (
+            json.dumps([int(o) for o in allowed]), aid,
+            int(change_id) if change_id is not None else None, int(change_id) if change_id is not None else None,
+            int(ticket_id) if ticket_id is not None else None, int(ticket_id) if ticket_id is not None else None,
+            status or "", status or "", lim,
+        ),
+    )
     out = [_fulfillment_dict(r) for r in rows]
     apiq.log_read(tok, "catalog/fulfillments", len(out))
     return JSONResponse(

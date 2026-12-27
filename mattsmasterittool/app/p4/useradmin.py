@@ -208,8 +208,8 @@ def user_status(uid: int, u=Depends(user), active: str = Form("1")):
 def user_unlock(uid: int, u=Depends(user)):
     _need(u); t = _target(u, uid)
     with db.conn() as c:
-        for tb in ("login_lock", "login_fail"):
-            try: c.execute(f"DELETE FROM {tb} WHERE k LIKE ?", (f"%{t['username']}%",))
+        for del_sql in ("DELETE FROM login_lock WHERE k LIKE ?", "DELETE FROM login_fail WHERE k LIKE ?"):
+            try: c.execute(del_sql, (f"%{t['username']}%",))
             except Exception: pass
     audit(u, f"Users: sign-in lockout cleared for {t['username']}"); return go(f"/admin/users/{uid}", "Unlocked")
 

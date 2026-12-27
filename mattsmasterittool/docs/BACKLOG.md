@@ -18,6 +18,10 @@ Status key: **Done** · **In progress** · **Queued** · **On hold**
 | `27.7.0-beta.1`-`27.8.0-beta.1` GovCon Capture, Protest & EVM suite | Admin `v2680` Shipley Capture Gate 0-4, Black-Hat / Price-to-Win, teaming agreement and Pink / Red / Gold color-team proposal readiness auditor; Admin `v2690` GAO / COFC bid protest (FAR 33.1), FAR 15.506 debriefing, CICA stay, FAR 9.5 OCI mitigation and Key Personnel substitution auditor; Admin `v2700` EIA-748 / DFARS 252.234-7002 EVM, IBR, CPI / SPI, EAC / BAC, IPMDAR, management reserve and OTB auditor | **Done** |
 | `28.0.0-beta.1` Ed25519-Signed Landmark | 1,012 private / 1,011 public modules, `SINGLE_OBJECTS=1903`; Server `v2680` GA Gate G2 Bandit hardening of `app/main_p3.py`; Firewall `v2760` GA Gate G2 Bandit hardening of 7 core network / firewall modules; Ed25519-signed GitHub prerelease with signed `SHA256SUMS` and signed CycloneDX SBOM | **Done** (private + scrubbed public) |
 | `28.1.0-beta.1` Certification Pack v32 | Admin `v2730`: `v32_milestone = 28.1.0-beta.1` with live `v32_capture_protest_evm_rollups` for `v2680` Shipley capture gate and color-team pursuits, `v2690` bid protest, OCI and Key Personnel programs, and `v2700` EIA-748 / DFARS 252.234-7002 EVM programs, plus a combined `v32_summary`, this backlog refresh and the Buyer GTM and Testing Matrix docs refresh | **Done** |
+| `28.4.0-beta.1` | Firewall `v2800` removed the last 5 repo-wide Bandit `HIGH` findings (`cfgexport.py`, RFC 4217 explicit-TLS-only FTPS) plus 19 Medium; Server `v2720` and Admin `v2740` cleared 35 Medium findings across 12 Server / Admin / Compliance / DCIM files; **`0` repo-wide Bandit `HIGH` across all `393,263` LOC of `app/`** | **Done** (private + scrubbed public) |
+| `28.5.0-beta.1` Ed25519-Signed Landmark | Admin `v2750` Section 508 / VPAT 2.5 / WCAG 2.1 AA accessibility auditor and Admin `v2760` SOX 404 ITGC & ASC 606 revenue controls auditor; Server `v2730` GA Gate G2 Bandit Medium cleanup (33 to 0) across 13 files; Firewall `v2810` FWV168A-FWV168D live zero-key ARIN RDAP ASN ownership suite; Ed25519-signed GitHub prerelease | **Done** (private + scrubbed public) |
+| `28.5.0-beta.1`-`28.6.0-beta.1` GovCon Enterprise Compliance & Accessibility / SOX / Sanctions suite | Admin `v2750` Section 508 (FAR Subpart 39.2 / 36 CFR Part 1194), WCAG 2.1 Level AA and VPAT 2.5 ACR ICT accessibility auditor; Admin `v2760` SOX 404 ITGC and ASC 606 revenue recognition / contract backlog controls auditor; Admin `v2770` OFAC sanctions (31 CFR Part 501), FCPA anti-bribery (15 U.S.C. 78dd-1) and CFIUS / FOCI foreign-ownership (32 CFR 117.11) screening auditor with live zero-key US Treasury OFAC SDN proof | **Done** |
+| `28.6.0-beta.1` Certification Pack v33 | Admin `v2780`: `v33_milestone = 28.6.0-beta.1` with live `v33_accessibility_sox_sanctions_rollups` for `v2750` Section 508 / VPAT / WCAG products, `v2760` SOX 404 / ASC 606 controls and `v2770` OFAC / FCPA / CFIUS screenings, plus a combined `v33_summary` with a per-domain breakdown, this backlog refresh and the Buyer GTM and Testing Matrix docs refresh | **In progress** |
 
 Public demo: the public MMIT demo host still serves `26.5.0-beta.1`; refresh is planned with the `27.0.0-beta.1` landmark.
 
@@ -63,7 +67,13 @@ Admin `v2580` shipped the GovCon Live Zero-Key Federal Data Feed Sync & Currency
   - Admin `v2730` Certification Pack v32 (`v32_milestone = 28.1.0-beta.1`) rolling up `v2680`-`v2700`. **Done**
 - Remaining free-work swarm candidates:
   - Next GovCon auditor wave after Certification Pack v32 (for example SAM.gov responsibility follow-ups, subcontract flowdown checks and clause currency drift from the live federal feeds). **Queued**
-  - Certification Pack v33 rollup once the next GovCon wave lands. **Queued**
+  - Admin `v2750` Section 508 (FAR Subpart 39.2 / 36 CFR Part 1194), WCAG 2.1 Level AA and VPAT 2.5 Rev 508 ACR ICT accessibility, assistive technology testing and FAR 39.204 exception auditor. **Done**
+  - Admin `v2760` SOX Section 404 ITGC (segregation of duties, change management, quarterly access reviews, material weakness / significant deficiency) and ASC 606 revenue recognition / contract backlog controls auditor. **Done**
+  - Admin `v2770` OFAC sanctions (31 CFR Part 501) SDN screening, FCPA anti-bribery (15 U.S.C. 78dd-1) due diligence and CFIUS / FOCI foreign-ownership (32 CFR 117.11) screening auditor, with live zero-key US Treasury OFAC SDN proof. **Done**
+  - Admin `v2780` Certification Pack v33 (`v33_milestone = 28.6.0-beta.1`) rolling up `v2750`-`v2770`. **In progress**
+- Remaining free-work swarm candidates:
+  - Next GovCon auditor wave after Certification Pack v33 (for example SAM.gov responsibility follow-ups, subcontract flowdown checks and clause currency drift from the live federal feeds). **Queued**
+  - Certification Pack v34 rollup once the next GovCon wave lands. **Queued**
 - Server posture waves beyond the 1,700 Server / 1,800 Combined landmark. **Queued**
 - Firewall enterprise protocol suites after FWV157. **Queued**
 - Rich demo seed data for every new module. **In progress**
@@ -73,7 +83,9 @@ Admin `v2580` shipped the GovCon Live Zero-Key Federal Data Feed Sync & Currency
 - Admin: `cmppack.py`, `onboard.py`, `hr.py` (`v2710`) and `pm.py`, `milestones.py`, `compworkspace.py`, `opportunity_radar.py`, `evidencepkg.py` (`v2720`); 56 Bandit Medium findings reduced to 0. **Done**
 - Server: `sbom.py`, `servicenow.py`, `scanner.py`, `sshcli.py`, `f5.py` and `agentless.py` (3 Bandit High findings removed), `licenses.py`, `oncall.py`, `itsm.py`, `kb.py`, `main_p3.py`, plus `apiq.py` and `apiread.py` in `28.1.0-beta.1`. **Done**
 - Firewall: 7 core network / firewall modules (`net_intel.py`, `netbox.py`, `netpatch.py`, `cat_network.py`, `cisco_dnac.py`, `panos_upgrade.py`, `fortigate_upgrade.py`), 20 Bandit Medium findings reduced to 0 in `28.0.0-beta.1`, plus Meraki, certificate monitoring, Juniper Mist, network configuration and certificate file staging in `28.1.0-beta.1`. **Done**
-- Remaining Bandit Medium / High findings in core platform modules (`app/main_p2.py`, `app/main.py` and others). **In progress**
+- **Milestone: `0` repo-wide Bandit `HIGH` across all `393,263` LOC of `app/` achieved in `28.4.0-beta.1`** (Firewall `v2800` replaced `ftplib` in `cfgexport.py` with an explicit-TLS-only RFC 4217 FTPS client and static parameterized SQL). **Done**
+- Continued Medium-count burn-down across Admin, Server and Firewall: Admin `v2740` (`ocr`, `auditlog`, `cmdbsync`, `dcim`, `p2p`, `people`), Server `v2710` (6 core Server files, 27 to 0) and `v2720` (9 Server / Compliance / DCIM files, 29 to 0) and `v2730` (13 files, 33 to 0), Firewall `v2790` / `v2800`. **Done**
+- Remaining Bandit Medium findings in core platform modules, continuing toward `0` Medium / `0` High across `app/`. **In progress**
 
 ### 2.3 UI / UX demo polish
 - Proposal **Content library** vs **Resumes** tab clarity: resumes are Key Personnel proposal resumes required in federal and enterprise bids; decide whether Content library should list only boilerplate and narratives while the Resumes tab owns resumes. **Queued** (awaiting product preference)
@@ -105,7 +117,7 @@ Every gate must be **Go** before v1.0 GA is declared. New feature waves stop at 
 
 | Item | Reason | Status |
 |---|---|---|
-| Live cloud account posture tests (AWS / Azure / GCP) | Paused / held: no cloud test accounts available to test against | **On hold** |
+| Live cloud account posture tests (AWS / Azure / GCP) | Paused / held: live cloud account testing (AWS / Azure / GCP) remains on hold pending live cloud test accounts | **On hold** |
 | Short-lived cloud FIPS proof host | Paused / held: depends on cloud test accounts | **On hold** |
 | `B-77` | Parked | **On hold** |
 | `B-79` | Parked | **On hold** |

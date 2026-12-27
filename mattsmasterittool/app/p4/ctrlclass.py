@@ -218,7 +218,7 @@ def auto_classify(fid=None, who="system"):
     """Classify controls that have no row yet. Returns (n_classified, n_unclassified_flagged)."""
     n = flagged = 0
     with conn() as c:
-        fws = c.execute("SELECT id, key, name, version, kind, device_type FROM frameworks" + (" WHERE id=?" if fid else ""), (fid,) if fid else ()).fetchall()
+        fws = (c.execute("SELECT id, key, name, version, kind, device_type FROM frameworks WHERE id=?", (fid,)).fetchall() if fid else c.execute("SELECT id, key, name, version, kind, device_type FROM frameworks").fetchall())
         for f in fws:
             fw = dict(zip(("id", "key", "name", "version", "kind", "device_type"), f))
             for r in c.execute("SELECT c.* FROM fw_controls c WHERE c.framework_id=? AND NOT EXISTS (SELECT 1 FROM control_class x WHERE x.framework_key=? AND x.ctrl_id=c.ctrl_id)", (fw["id"], fw["key"])).fetchall():
@@ -232,7 +232,7 @@ def refresh_state(fid=None, who="system"):
     """Recompute state from the registries. The seed's own value is a floor; a state never rises above what a registry or seed supports."""
     n = 0
     with conn() as c:
-        fws = c.execute("SELECT id, key, name, version, kind, device_type FROM frameworks" + (" WHERE id=?" if fid else ""), (fid,) if fid else ()).fetchall()
+        fws = (c.execute("SELECT id, key, name, version, kind, device_type FROM frameworks WHERE id=?", (fid,)).fetchall() if fid else c.execute("SELECT id, key, name, version, kind, device_type FROM frameworks").fetchall())
         for f in fws:
             fw = dict(zip(("id", "key", "name", "version", "kind", "device_type"), f))
             for r in c.execute("SELECT cc.id, cc.ctrl_id, cc.class, cc.state, cc.base_state, cc.source, c.title FROM control_class cc JOIN fw_controls c ON c.framework_id=? AND c.ctrl_id=cc.ctrl_id WHERE cc.framework_key=?", (fw["id"], fw["key"])).fetchall():

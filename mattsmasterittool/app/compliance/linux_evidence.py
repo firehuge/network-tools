@@ -357,8 +357,11 @@ def ai_assess(plan, title, reason, outs, post=None, ctrl=None):
         if post: txt = post(s["linux_ai_endpoint"], body)
         else:
             import urllib.request
-            rq = urllib.request.Request(s["linux_ai_endpoint"], json.dumps(body).encode(), {"Content-Type": "application/json"})
-            txt = json.loads(urllib.request.urlopen(rq, timeout=60).read())["choices"][0]["message"]["content"]
+            ep = str(s["linux_ai_endpoint"] or "").strip()
+            if not ep.startswith(("http://", "https://")):
+                raise ValueError("linux_ai_endpoint must use http:// or https://")
+            import httpx
+            txt = httpx.post(ep, json=body, timeout=60).json()["choices"][0]["message"]["content"]
         m = re.search(r"\{.*\}", txt, re.S); j = json.loads(m.group(0)); v = str(j.get("verdict", "unsure")).lower()
         return (v if v in ("pass", "fail", "unsure") else "unsure"), redact_config(str(j.get("reasoning", "")))[:600], body["model"]
     except Exception as e:

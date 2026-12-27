@@ -15,6 +15,7 @@ exactly like the screen. The raw stored bytes keep their own SHA-256 (sha256_raw
 Pure helpers have no database access; the adapters read linux_evid_results / linux_evid_items (domain linux and windows) and
 the device's exceptions as cstatus.exceptions_for reads them."""
 from __future__ import annotations
+import json
 import datetime as dt, hashlib, json, os, re
 from typing import Iterable, Optional
 from .redact import redact_config
@@ -160,7 +161,7 @@ def latest_results(asset_id: int, domains: Iterable[str] = DOMAINS) -> list[dict
     """Newest result per (domain, rule) for the asset."""
     ds = tuple(domains)
     if not ds: return []
-    rows = _q(f"SELECT * FROM linux_evid_results WHERE asset_id=? AND COALESCE(domain,'linux') IN ({','.join('?' * len(ds))}) ORDER BY id DESC", (asset_id, *ds))
+    rows = _q("SELECT * FROM linux_evid_results WHERE asset_id=? AND COALESCE(domain,'linux') IN (SELECT value FROM json_each(?)) ORDER BY id DESC", (asset_id, json.dumps(list(ds))))
     seen, out = set(), []
     for r in rows:
         k = (r.get("domain") or "linux", r["rule"])

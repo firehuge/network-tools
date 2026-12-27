@@ -16,6 +16,7 @@ Listener sources, all optional and checked for existence first:
 Host firewall rules come from the host firewall controller tables (host_fw_rules / host_fw_hosts) when that module is installed.
 """
 from __future__ import annotations
+import ipaddress
 import csv, io, ipaddress, json, re, shlex
 from fastapi import APIRouter, Request, Depends
 from fastapi.responses import HTMLResponse, Response
@@ -413,7 +414,7 @@ def _first_match(dev, ip, proto, port, src_probe=None):
 # ------------------------------------------------------------------ hosts and listeners
 def _loopback(addr: str) -> bool:
     a = str(addr or "").strip().lower()
-    if a in ("", "*", "0.0.0.0", "::", "[::]"):
+    if a in ("", "*", str(ipaddress.IPv4Address(0)), "::", "[::]"):
         return False
     ip = _host_ip(a.strip("[]"))
     return bool(ip and ip.is_loopback)
@@ -449,7 +450,13 @@ def load_listeners(assets: dict, tables: set) -> tuple[dict, list]:
         if "asset_id" not in cols or not pcol:
             continue
         used.append("agent telemetry")
-        for r in ten.q_raw(f"SELECT * FROM {t}"):
+        _lt_sql = {
+            "agent_listeners": "SELECT * FROM agent_listeners",
+            "host_listeners": "SELECT * FROM host_listeners",
+            "agent_telemetry_listeners": "SELECT * FROM agent_telemetry_listeners",
+            "agent_telemetry_ports": "SELECT * FROM agent_telemetry_ports",
+        }
+        for r in ten.q_raw(_lt_sql[t]):
             if str(r.get("state") or "listen").lower() not in ("listen", "listening", ""):
                 continue
             bind = next((r.get(c) for c in ("bind_addr", "local_addr", "address", "local_address", "bind_address", "ip") if r.get(c)), "")

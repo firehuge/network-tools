@@ -12,6 +12,7 @@ Delivery: email through the SMTP settings already in MMIT (recipients must be th
 schedule is saved and again at send time) and/or the archive (files under <data>/report_archive, hashed, with a row count, kept for the retention period).
 Every run writes an audit line. Failures raise an alert; several in a row pause the schedule. Offline: no external service is used."""
 from __future__ import annotations
+import json
 import os, re, io, json, hashlib, asyncio, threading, datetime as dt, smtplib, logging
 from urllib.parse import parse_qsl, urlencode
 from email.message import EmailMessage
@@ -165,7 +166,7 @@ def can_edit(u, s): return bool(u.get("is_platform_admin") or s["owner"] == u["u
 def my_orgs(u):
     sc = ten.scope_for_user(u["username"])
     if not isinstance(sc, dict): return [dict(r) for r in ten.q_raw("SELECT id, name FROM orgs ORDER BY lower(name)")]
-    return [dict(r) for r in ten.q_raw("SELECT id, name FROM orgs WHERE id IN (%s) ORDER BY lower(name)" % ",".join(str(int(i)) for i in sorted(sc["allowed"]) or [0]))]
+    return [dict(r) for r in ten.q_raw("SELECT id, name FROM orgs WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY lower(name)", (json.dumps([int(i) for i in sorted(sc["allowed"]) or [0]]),))]
 
 # ---------------- the run ----------------
 def _body(resp):

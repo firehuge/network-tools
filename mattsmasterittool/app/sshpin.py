@@ -128,11 +128,14 @@ def _strict():
 
 def legacy_opt_in(host):
     """Per-device opt-in, looked up by host on device_creds / cfg_targets (column legacy_sha1_kex, default 0)."""
-    for tbl in ("device_creds", "cfg_targets"):
+    for pragma_sql, sel_sql in (
+        ("PRAGMA table_info(device_creds)", "SELECT 1 FROM device_creds WHERE host=? AND legacy_sha1_kex=1 LIMIT 1"),
+        ("PRAGMA table_info(cfg_targets)", "SELECT 1 FROM cfg_targets WHERE host=? AND legacy_sha1_kex=1 LIMIT 1"),
+    ):
         try:
             with conn() as c:
-                if "legacy_sha1_kex" not in [r[1] for r in c.execute(f"PRAGMA table_info({tbl})")]: continue
-                if c.execute(f"SELECT 1 FROM {tbl} WHERE host=? AND legacy_sha1_kex=1 LIMIT 1", (str(host),)).fetchone(): return True
+                if "legacy_sha1_kex" not in [r[1] for r in c.execute(pragma_sql)]: continue
+                if c.execute(sel_sql, (str(host),)).fetchone(): return True
         except Exception: pass
     return False
 

@@ -72,7 +72,7 @@ def migrate():
                       " scope=excluded.scope, platform_admin=excluded.platform_admin, auditor=excluded.auditor, description=excluded.description",
                       (k, n, side, g, role, scope, pa, aud, desc))
         ucols = {r[1] for r in c.execute("PRAGMA table_info(users)").fetchall()}
-        sel = "SELECT username, groups, COALESCE(platform_admin,0) pa" + (", COALESCE(auditor,0) aud" if "auditor" in ucols else ", 0 aud") + " FROM users"
+        sel = ("SELECT username, groups, COALESCE(platform_admin,0) pa, COALESCE(auditor,0) aud FROM users" if "auditor" in ucols else "SELECT username, groups, COALESCE(platform_admin,0) pa, 0 aud FROM users")
         have = {r[0] for r in c.execute("SELECT username FROM rbac_assign").fetchall()}
         for r in c.execute(sel).fetchall():
             if r[0] in have: continue

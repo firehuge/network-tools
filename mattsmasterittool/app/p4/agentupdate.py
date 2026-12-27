@@ -199,7 +199,7 @@ def audit_agent_update_integrity(
             "NIST SI-7 / CM-3",
             "AGENT_UPDATE_JOB_FAILED",
             f"patch_job:{j.get('id')}",
-            f"Agent self-update job #{j.get('id')} for asset {j.get('asset_id')} ended in '{j.get('status')}'.",
+            f"Agent self-upgrade job #{j.get('id')} for host {j.get('asset_id')} ended in '{j.get('status')}'.",
             "Inspect agent SHA-256/syntax verification logs and retry the update after resolving host issues.",
         )
 

@@ -107,8 +107,9 @@ def save(aid: int, u=Depends(user), property_tag: str = Form(""), acq_date: str 
             contract_ref.strip()[:64] or None, custodian.strip()[:120] or None, location.strip()[:120] or None, 1 if capitalized in ("1", "on", "yes") else 0,
             life, disposition or None, disposition_date or None, notes.strip()[:1000] or None)
     old = q("SELECT * FROM asset_property WHERE asset_id=?", (aid,), one=True) or {}
-    ex(f"""INSERT INTO asset_property(asset_id, {', '.join(FIELDS)}, updated_by, updated_ts) VALUES(?, {', '.join('?' * len(FIELDS))}, ?, ?)
-           ON CONFLICT(asset_id) DO UPDATE SET {', '.join(f'{f}=excluded.{f}' for f in FIELDS)}, updated_by=excluded.updated_by, updated_ts=excluded.updated_ts""",
+    ex("""INSERT INTO asset_property(asset_id, property_tag, acq_date, acq_cost, funding_source, fund_code, po_number, contract_ref, custodian, location, capitalized, useful_life_years, disposition, disposition_date, notes, updated_by, updated_ts)
+          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(asset_id) DO UPDATE SET property_tag=excluded.property_tag, acq_date=excluded.acq_date, acq_cost=excluded.acq_cost, funding_source=excluded.funding_source, fund_code=excluded.fund_code, po_number=excluded.po_number, contract_ref=excluded.contract_ref, custodian=excluded.custodian, location=excluded.location, capitalized=excluded.capitalized, useful_life_years=excluded.useful_life_years, disposition=excluded.disposition, disposition_date=excluded.disposition_date, notes=excluded.notes, updated_by=excluded.updated_by, updated_ts=excluded.updated_ts""",
        (aid, *vals, u["username"], now()))
     changed = [f for f, v in zip(FIELDS, vals) if (old.get(f) if old else None) != v]
     audit(u, f"property record {a['name']} (#{aid}) changed: {', '.join(changed) or 'nothing'}")

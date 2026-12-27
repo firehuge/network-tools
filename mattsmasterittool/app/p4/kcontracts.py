@@ -667,6 +667,7 @@ def migrate():
         ensure_govcon_eia748_evm_programs_table()
         ensure_govcon_sec508_vpat_acrs_table()
         ensure_govcon_sox404_asc606_controls_table()
+        ensure_govcon_ofac_fcpa_cfius_screenings_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -59711,3 +59712,310 @@ def api_contracts_govcon_sox404_asc606_revenue_controls_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_sox404_asc606_revenue_controls_audit(
         org_id=org_id, control_domain=p.get("control_domain") or "", status=p.get("status") or ""))
+
+
+# ---------------- v27.70 GovCon OFAC Sanctions, FCPA Anti-Bribery and CFIUS/FOCI Foreign-Ownership Screening auditor ----------------
+GOVCON_OFAC_FCPA_CFIUS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_ofac_fcpa_cfius_screenings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    screening_key TEXT NOT NULL,
+    contract_id INTEGER,
+    entity_name TEXT NOT NULL,
+    entity_role TEXT NOT NULL,
+    country_iso2 TEXT NOT NULL,
+    ofac_sdn_status TEXT NOT NULL,
+    ofac_last_screened_date TEXT,
+    fcpa_risk_tier TEXT NOT NULL,
+    fcpa_due_diligence_complete INTEGER DEFAULT 0,
+    fcpa_red_flags INTEGER DEFAULT 0,
+    cfius_foci_pct REAL DEFAULT 0.0,
+    foci_mitigation_instrument TEXT NOT NULL,
+    dcsa_mitigation_approved INTEGER DEFAULT 0,
+    contract_value_usd REAL DEFAULT 0,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_ofac_fcpa_cfius_screenings_org_key
+    ON k_govcon_ofac_fcpa_cfius_screenings (org_id, screening_key);
+"""
+
+
+GOVCON_OFAC_ENTITY_ROLES = (
+    "subcontractor", "foreign_agent", "jv_partner", "hardware_vendor", "cloud_supplier", "equity_investor",
+)
+
+
+GOVCON_OFAC_SDN_STATUSES = ("clear", "potential_match", "sdn_blocked", "unscreened")
+
+
+GOVCON_OFAC_FCPA_TIERS = ("low", "medium", "high")
+
+
+GOVCON_OFAC_FOCI_INSTRUMENTS = ("none", "board_resolution", "ssa", "sca", "proxy_agreement", "voting_trust")
+
+
+GOVCON_OFAC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_OFAC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_OFAC_SCREEN_MAX_AGE_DAYS = 90
+
+
+GOVCON_OFAC_FOCI_NONCOMPLIANT_PCT = 10.0
+
+
+GOVCON_OFAC_FOCI_AT_RISK_PCT = 5.0
+
+
+GOVCON_OFAC_CLAUSE_REFS = ["31 CFR 501", "15 U.S.C. 78dd-1", "32 CFR 117.11"]
+
+
+OFAC_SDN_FEED_URL = "https://www.treasury.gov/ofac/downloads/sdn.csv"
+
+
+OFAC_SDN_FEED_MAX_BYTES = 64 * 1024 * 1024
+
+
+def ensure_govcon_ofac_fcpa_cfius_screenings_table() -> None:
+    """Create k_govcon_ofac_fcpa_cfius_screenings if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_OFAC_FCPA_CFIUS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ofac_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_").replace(".", "_")
+
+
+def build_govcon_ofac_fcpa_cfius_screening_audit(org_id=None, entity_role: str = "", status: str = "") -> dict:
+    """Audit GovCon OFAC sanctions, FCPA anti-bribery and CFIUS/FOCI foreign-ownership screenings: SDN blocked or unscreened entities, open FCPA red flags without completed due diligence, foreign ownership of 10 percent or more without a FOCI mitigation instrument or without DCSA approval, potential SDN matches, OFAC screening missing or older than 90 days, high FCPA risk tier without completed due diligence, and foreign ownership of 5 to under 10 percent without a mitigation instrument (31 CFR Part 501, 15 U.S.C. 78dd-1, 32 CFR 117.11). Read-only: never creates the table."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    role_filter = _ofac_norm(entity_role)
+    if role_filter not in GOVCON_OFAC_ENTITY_ROLES:
+        role_filter = ""
+    status_filter = _ofac_norm(status)
+    if status_filter not in GOVCON_OFAC_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, screening_key, contract_id, entity_name, entity_role, country_iso2, ofac_sdn_status, "
+            "ofac_last_screened_date, fcpa_risk_tier, fcpa_due_diligence_complete, fcpa_red_flags, cfius_foci_pct, "
+            "foci_mitigation_instrument, dcsa_mitigation_approved, contract_value_usd, notes, updated_at "
+            "FROM k_govcon_ofac_fcpa_cfius_screenings WHERE org_id = ? ORDER BY screening_key, id",
+            (org_filter,),
+        )
+
+    entities: list[dict] = []
+    for r in rows:
+        key = str(r.get("screening_key") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        role = _ofac_norm(r.get("entity_role"))
+        sdn = _ofac_norm(r.get("ofac_sdn_status")) or "unscreened"
+        tier = _ofac_norm(r.get("fcpa_risk_tier"))
+        dd_done = 1 if _ci_int(r.get("fcpa_due_diligence_complete"), 0) else 0
+        red_flags = max(0, _ci_int(r.get("fcpa_red_flags"), 0))
+        foci_pct = _lof_float(r.get("cfius_foci_pct"))
+        instrument = _ofac_norm(r.get("foci_mitigation_instrument")) or "none"
+        dcsa_ok = 1 if _ci_int(r.get("dcsa_mitigation_approved"), 0) else 0
+        value = _lof_float(r.get("contract_value_usd"))
+
+        screened = _lof_date(r.get("ofac_last_screened_date"))
+        screen_age = (today - screened).days if screened is not None else None
+        stale = bool(screened is None or screen_age > GOVCON_OFAC_SCREEN_MAX_AGE_DAYS)
+
+        flags = {
+            "ofac_sdn_blocked": bool(sdn == "sdn_blocked"),
+            "ofac_unscreened": bool(sdn not in ("clear", "potential_match", "sdn_blocked")),
+            "fcpa_red_flags_without_due_diligence": bool(red_flags > 0 and dd_done == 0),
+            "foci_10_pct_unmitigated": bool(
+                foci_pct >= GOVCON_OFAC_FOCI_NONCOMPLIANT_PCT and (instrument == "none" or dcsa_ok == 0)),
+            "ofac_potential_match": bool(sdn == "potential_match"),
+            "ofac_screening_stale": stale,
+            "fcpa_high_risk_due_diligence_incomplete": bool(tier == "high" and dd_done == 0),
+            "foci_5_to_10_pct_no_instrument": bool(
+                GOVCON_OFAC_FOCI_AT_RISK_PCT <= foci_pct < GOVCON_OFAC_FOCI_NONCOMPLIANT_PCT and instrument == "none"),
+        }
+        nc_keys = ("ofac_sdn_blocked", "ofac_unscreened", "fcpa_red_flags_without_due_diligence",
+                   "foci_10_pct_unmitigated")
+        ar_keys = ("ofac_potential_match", "ofac_screening_stale", "fcpa_high_risk_due_diligence_incomplete",
+                   "foci_5_to_10_pct_no_instrument")
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "screening_key": key, "entity_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["ofac_sdn_blocked"]:
+            add("ofac_sdn_blocked", "high",
+                f"{label}: entity matches the OFAC Specially Designated Nationals and Blocked Persons list",
+                "31 CFR 501")
+        if flags["ofac_unscreened"]:
+            add("ofac_unscreened", "high",
+                f"{label}: entity has not been screened against the OFAC SDN list",
+                "31 CFR 501")
+        if flags["fcpa_red_flags_without_due_diligence"]:
+            add("fcpa_red_flags_without_due_diligence", "high",
+                f"{label}: {red_flags} open FCPA anti-bribery red flag(s) without completed due diligence",
+                "15 U.S.C. 78dd-1")
+        if flags["foci_10_pct_unmitigated"]:
+            detail = "no FOCI mitigation instrument" if instrument == "none" else "DCSA has not approved the mitigation"
+            add("foci_10_pct_unmitigated", "high",
+                f"{label}: foreign ownership of {foci_pct:.1f} percent is at or above 10 percent and {detail}",
+                "32 CFR 117.11")
+        if flags["ofac_potential_match"]:
+            add("ofac_potential_match", "medium",
+                f"{label}: potential OFAC SDN match pending false-positive clearance",
+                "31 CFR 501")
+        if flags["ofac_screening_stale"]:
+            detail = "has no recorded date" if screen_age is None else f"is {screen_age} days old"
+            add("ofac_screening_stale", "medium",
+                f"{label}: last OFAC SDN screening {detail} (refresh limit 90 days)",
+                "31 CFR 501")
+        if flags["fcpa_high_risk_due_diligence_incomplete"]:
+            add("fcpa_high_risk_due_diligence_incomplete", "medium",
+                f"{label}: high FCPA risk tier without completed anti-bribery due diligence",
+                "15 U.S.C. 78dd-1")
+        if flags["foci_5_to_10_pct_no_instrument"]:
+            add("foci_5_to_10_pct_no_instrument", "medium",
+                f"{label}: foreign ownership of {foci_pct:.1f} percent is between 5 and 10 percent with no FOCI "
+                "mitigation instrument",
+                "32 CFR 117.11")
+
+        if any(flags[k] for k in nc_keys):
+            state = "non_compliant"
+        elif any(flags[k] for k in ar_keys):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "screening_key": key,
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "entity_name": name,
+            "entity_role": role,
+            "country_iso2": str(r.get("country_iso2") or "").strip().upper(),
+            "ofac_sdn_status": sdn,
+            "ofac_last_screened_date": r.get("ofac_last_screened_date"),
+            "ofac_screening_age_days": screen_age,
+            "fcpa_risk_tier": tier,
+            "fcpa_due_diligence_complete": dd_done,
+            "fcpa_red_flags": red_flags,
+            "cfius_foci_pct": foci_pct,
+            "foci_mitigation_instrument": instrument,
+            "dcsa_mitigation_approved": dcsa_ok,
+            "contract_value_usd": value,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        entities.append(item)
+
+    if role_filter:
+        entities = [x for x in entities if x["entity_role"] == role_filter]
+    if status_filter:
+        entities = [x for x in entities if x["status"] == status_filter]
+    entities.sort(key=lambda x: (GOVCON_OFAC_SEVERITY_ORDER[x["status"]], x["screening_key"], x["id"]))
+
+    findings = [f for x in entities for f in x["findings"]]
+    n = len(entities)
+    compliant_n = sum(1 for x in entities if x["status"] == "compliant")
+    summary = {
+        "total_entities": n,
+        "compliant": compliant_n,
+        "at_risk": sum(1 for x in entities if x["status"] == "at_risk"),
+        "non_compliant": sum(1 for x in entities if x["status"] == "non_compliant"),
+        "sdn_blocked_count": sum(1 for x in entities if x["ofac_sdn_blocked"]),
+        "potential_match_count": sum(1 for x in entities if x["ofac_potential_match"]),
+        "stale_ofac_screenings": sum(1 for x in entities if x["ofac_screening_stale"]),
+        "open_fcpa_red_flags": sum(x["fcpa_red_flags"] for x in entities if x["fcpa_due_diligence_complete"] == 0),
+        "unmitigated_foci_count": sum(1 for x in entities if x["foci_10_pct_unmitigated"]),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in entities), 2),
+        "blocked_or_at_risk_usd": round(
+            sum(x["contract_value_usd"] for x in entities if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"entity_role": role_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "entities": entities,
+        "findings": findings,
+        "clause_refs": list(GOVCON_OFAC_CLAUSE_REFS),
+    }
+
+
+def verify_live_ofac_sdn_feed(timeout: float = 15.0) -> dict:
+    """Fetch the public zero-key US Treasury OFAC SDN list over HTTPS and return status, byte size, row count and SHA-256.
+
+    Uses the fixed OFAC_SDN_FEED_URL through _https_only_open (https scheme enforced; redirects stay on https).
+    Never raises: network or parse failures are reported in the returned dict."""
+    import csv
+    import io
+    result = {
+        "source_url": OFAC_SDN_FEED_URL,
+        "http_status": 0,
+        "ok": False,
+        "bytes": 0,
+        "sdn_rows": 0,
+        "sha256": "",
+        "sha256_prefix": "",
+        "error": "",
+    }
+    try:
+        req = urllib.request.Request(OFAC_SDN_FEED_URL, headers={
+            "Accept": "text/csv,*/*", "User-Agent": "MMIT govcon OFAC SDN screening check"})
+        with _https_only_open(req, float(timeout)) as resp:
+            status = int(getattr(resp, "status", 0) or resp.getcode() or 0)
+            final_url = str(getattr(resp, "geturl", lambda: OFAC_SDN_FEED_URL)() or OFAC_SDN_FEED_URL)
+            if urllib.parse.urlsplit(final_url).scheme.lower() != "https":
+                raise ValueError("redirect_not_https")
+            raw = resp.read(OFAC_SDN_FEED_MAX_BYTES + 1)
+        if len(raw) > OFAC_SDN_FEED_MAX_BYTES:
+            raise ValueError("feed_too_large")
+        text = raw.decode("utf-8", errors="replace")
+        rows = 0
+        for rec in csv.reader(io.StringIO(text)):
+            if rec and rec[0].strip() and rec[0].strip() != "\x1a":
+                rows += 1
+        digest = hashlib.sha256(raw).hexdigest()
+        result.update({
+            "http_status": status,
+            "ok": bool(status == 200 and rows > 0),
+            "bytes": len(raw),
+            "sdn_rows": rows,
+            "sha256": digest,
+            "sha256_prefix": digest[:16],
+        })
+    except urllib.error.HTTPError as e:
+        result["http_status"] = int(getattr(e, "code", 0) or 0)
+        result["error"] = f"http_error_{result['http_status']}"
+    except Exception as e:
+        result["error"] = type(e).__name__
+    return result
+
+
+@router.get("/api/v1/contracts/govcon-ofac-fcpa-cfius-screening-audit")
+def api_contracts_govcon_ofac_fcpa_cfius_screening_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_ofac_fcpa_cfius_screening_audit(
+        org_id=org_id, entity_role=p.get("entity_role") or "", status=p.get("status") or ""))

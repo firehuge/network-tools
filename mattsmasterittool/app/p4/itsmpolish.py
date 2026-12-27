@@ -4,6 +4,7 @@ template categories, change calendar conflict badges and the "My group's unassig
 Builds on the existing ITSM pieces instead of duplicating them: ticket notes already carry internal / customer visibility,
 standard change models (/change/models) already pre-authorize Standard changes, the change schedule (/calendar) already
 shows freezes, and the change record already warns about overlapping changes on the same items."""
+import json
 import datetime as dt
 from fastapi import APIRouter, Request, Depends, HTTPException, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -121,8 +122,11 @@ def change_links(c):
 
 # ---------------- change notes (work notes vs customer comments) ----------------
 def change_notes_for(cid, staff=True):
-    sql = "SELECT * FROM change_notes WHERE change_id=?" + ("" if staff else " AND visibility='customer'") + " ORDER BY id DESC"
-    return q(sql, (cid,))
+    return (
+        q("SELECT * FROM change_notes WHERE change_id=? ORDER BY id DESC", (cid,))
+        if staff else
+        q("SELECT * FROM change_notes WHERE change_id=? AND visibility='customer' ORDER BY id DESC", (cid,))
+    )
 
 # ---------------- CI conflict detection ----------------
 LIVE = ("Cancelled", "Rejected", "Completed", "Failed - Backed Out")
@@ -169,8 +173,9 @@ def group_unassigned_sql(u):
 
 def group_unassigned_count(u):
     if not is_staff(u): return 0
-    w, a = group_unassigned_sql(u)
-    return (q("SELECT COUNT(*) n FROM tickets WHERE 1=1" + w, a, one=True) or {"n": 0})["n"]
+    gs = my_groups(u)
+    if not gs: return 0
+    return (q("SELECT COUNT(*) n FROM tickets WHERE status NOT IN ('Resolved','Closed') AND COALESCE(assignee,'')='' AND group_name IN (SELECT value FROM json_each(?))", (json.dumps(gs),), one=True) or {"n": 0})["n"]
 
 @router.post("/tickets/{tid}/claim")
 def ticket_claim(tid: int, u=Depends(user), back: str = Form("")):

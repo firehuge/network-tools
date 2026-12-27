@@ -321,7 +321,18 @@ async def scim_patch(sid: str, request: Request):
             elif k2.startswith("emails"): upd["email"] = v[0]["value"] if isinstance(v, list) else v
             elif k2 == "externalid": upd["ext_id"] = v
     if upd.get("active") == 0 and last_admin(r): return scim_err(400, "Refusing to deactivate the last active Admin", "mutability")
-    if upd: ex(f"UPDATE users SET {', '.join(k + '=?' for k in upd)} WHERE id=?", (*upd.values(), r["id"]))
+    if upd:
+        ex(
+            "UPDATE users SET active=?, username=?, name=?, email=?, ext_id=? WHERE id=?",
+            (
+                upd.get("active", r.get("active")),
+                upd.get("username", r.get("username")),
+                upd.get("name", r.get("name")),
+                upd.get("email", r.get("email")),
+                upd.get("ext_id", r.get("ext_id")),
+                r["id"],
+            ),
+        )
     audit(None, f"SCIM patched user {r['username']}: {sorted(upd)}"); return J(scim_user(_find(sid), request))
 
 @router.delete("/scim/v2/Users/{sid}")

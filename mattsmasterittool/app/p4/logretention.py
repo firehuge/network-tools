@@ -4,6 +4,7 @@
 Archives are deleted after the archive period. A storage estimate warns before the disk fills.
 Settings: syslog_retention_days (searchable, default 183) and log_archive_days (retrievable, default 365; 0 = no archive)."""
 from __future__ import annotations
+import json
 import os, re, gzip, json, time, shutil, hashlib, datetime as dt
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
@@ -57,7 +58,7 @@ def archive_day(day):
     h = hashlib.sha256(open(path, "rb").read()).hexdigest()
     ids = [r["id"] for r in rows]
     with conn() as c:
-        for i in range(0, len(ids), 500): c.execute(f"DELETE FROM logs WHERE id IN ({','.join('?' * len(ids[i:i + 500]))})", ids[i:i + 500])
+        for i in range(0, len(ids), 500): c.execute("DELETE FROM logs WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps([int(x) for x in ids[i:i + 500]]),))
     _manifest({"ts": now(), "action": "archived", "file": os.path.relpath(path, adir()), "day": day, "rows": len(rows), "sha256": h, "bytes": os.path.getsize(path)})
     return len(rows)
 

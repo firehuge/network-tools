@@ -1,6 +1,7 @@
 """E-08: CMMC / NIST SP 800-171 Rev 2 program (BETA). Assessments per CUI enclave (a grc system) with a requirement -> objective grid, evidence links, SPRS score
 (conmon weights), Level 2 conditional-status / POA&M eligibility, 3-year SPRS expiry and an annual affirmation e-signed by someone who is not the assessor.
 Pure rules: app/compliance/cmmc.py + data/cmmc_rules.json. Tenancy follows the CUI system's organization. MMIT tracks; it does not submit to SPRS."""
+import json
 import datetime as dt, json
 from fastapi import APIRouter, Request, Form, Depends, HTTPException, UploadFile, File
 from fastapi.responses import StreamingResponse
@@ -118,7 +119,7 @@ def cmmc_objective(aid: int, u=Depends(user), objective: str = Form(...), result
     if result not in ("",) + C.RESULTS or method not in ("",) + C.METHODS: raise HTTPException(400)
     ids = sorted({int(x) for x in evidence.replace(",", " ").split() if x.strip().isdigit()})
     if ids:
-        ok = {r["id"] for r in q(f"SELECT e.id FROM linux_evid_results e JOIN grc_sys_assets g ON g.asset_id=e.asset_id WHERE g.system_id=? AND e.id IN ({','.join('?' * len(ids))})", (a["system_id"], *ids))}
+        ok = {r["id"] for r in q("SELECT e.id FROM linux_evid_results e JOIN grc_sys_assets g ON g.asset_id=e.asset_id WHERE g.system_id=? AND e.id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (a["system_id"], json.dumps([int(x) for x in ids])))}
         if set(ids) - ok: raise HTTPException(400, f"Evidence {sorted(set(ids) - ok)} is not evidence of an asset in this system")
     ex("UPDATE cmmc_objectives SET result=?, method=?, note=?, evidence_ids=?, assessed_by=?, ts=? WHERE assessment_id=? AND objective=?", (result, method, note[:1000], json.dumps(ids), u["username"], now(), aid, objective))
     p = set(json.loads(a["partial"] or "[]"))

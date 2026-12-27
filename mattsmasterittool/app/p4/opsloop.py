@@ -6,6 +6,7 @@
 * Credentialed vulnerability scan (vs_findings): a finding can open a remediation ticket (plain-language fix included);
   when a change linked to that ticket is Completed, the affected hosts are re-scanned and the result is written on the ticket
   (Fixed, or still open with the installed vs fixed version)."""
+import json
 import threading, logging
 from fastapi import APIRouter, Depends, HTTPException, Form
 from ..db import q, ex, now, conn
@@ -77,7 +78,7 @@ def package_ticket(target_id, pkg, who):
     fs = q("""SELECT id FROM vs_findings WHERE target_id=? AND pkg=? AND status='Open' AND COALESCE(fixed,'')!='' ORDER BY risk DESC, id""", (target_id, pkg))
     if not fs: raise HTTPException(404, "No open findings with a fix for that package")
     tid, new = finding_ticket(fs[0]["id"], who)
-    ex(f"UPDATE vs_findings SET ticket_id=? WHERE id IN ({','.join('?' * len(fs))}) AND ticket_id IS NULL", (tid, *[f["id"] for f in fs]))
+    ex("UPDATE vs_findings SET ticket_id=? WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) AND ticket_id IS NULL", (tid, json.dumps([int(f["id"]) for f in fs])))
     if new and len(fs) > 1:
         from . import vulnscan
         allf = q("SELECT cve, fixed FROM vs_findings WHERE ticket_id=?", (tid,))

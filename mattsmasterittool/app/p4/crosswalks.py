@@ -291,9 +291,10 @@ def _library_nist(ids: list[str], fw_map: Optional[dict[str, list[str]]] = None)
         return []
     ph = ",".join("?" * len(ids))
     found = []
+    ids_j = json.dumps(list(ids))
     for r in ten.q_raw(
-        f"SELECT nist FROM fw_controls WHERE nist IS NOT NULL AND nist<>'' AND (ctrl_id IN ({ph}) OR vuln_id IN ({ph}) OR rule_id IN ({ph}))",
-        tuple(ids) * 3,
+        "SELECT nist FROM fw_controls WHERE nist IS NOT NULL AND nist<>'' AND (ctrl_id IN (SELECT value FROM json_each(?)) OR vuln_id IN (SELECT value FROM json_each(?)) OR rule_id IN (SELECT value FROM json_each(?)))",
+        (ids_j, ids_j, ids_j),
     ):
         for cid in _norm_nist(r["nist"]):
             if cid not in found:
@@ -320,8 +321,7 @@ def nist_posture(org_id: Optional[int] = None) -> dict[str, dict[str, int]]:
     if allowed is not None:
         if not allowed:
             return {}
-        ph = ",".join("?" * len(allowed))
-        aids = {int(r["id"]) for r in ten.q_raw(f"SELECT id FROM assets WHERE org_id IN ({ph})", tuple(allowed))}
+        aids = {int(r["id"]) for r in ten.q_raw("SELECT id FROM assets WHERE org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps([int(o) for o in allowed]),))}
     else:
         aids = {int(r["id"]) for r in ten.q_raw("SELECT id FROM assets")}
 

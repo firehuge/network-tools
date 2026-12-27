@@ -365,9 +365,10 @@ def series(aid, rng, t=None):
     if not bucket:
         rows = q("SELECT ts, cpu, mem, disk FROM metrics WHERE asset_id=? AND ts>=? ORDER BY ts", (aid, start))
     else:
-        rows = q(f"""SELECT datetime((CAST(strftime('%s', ts) AS INTEGER) / {bucket}) * {bucket}, 'unixepoch') ts,
+        b = int(bucket)
+        rows = q("""SELECT datetime((CAST(strftime('%s', ts) AS INTEGER) / ?) * ?, 'unixepoch') ts,
                     ROUND(AVG(cpu),1) cpu, ROUND(AVG(mem),1) mem, ROUND(AVG(disk),1) disk FROM metrics WHERE asset_id=? AND ts>=?
-                    GROUP BY 1 ORDER BY 1""", (aid, start))
+                    GROUP BY 1 ORDER BY 1""", (b, b, aid, start))
     pts = [dict(t=str(r["ts"])[:19], cpu=r["cpu"], mem=r["mem"], disk=r["disk"]) for r in rows]
     return dict(asset_id=aid, range=rng, bucket_s=bucket, start=start, end=end.isoformat(sep=" "), points=pts)
 

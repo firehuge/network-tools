@@ -60,7 +60,11 @@ def _unb64u(s: str) -> bytes: return base64.urlsafe_b64decode(s + "=" * (-len(s)
 
 # ---------------------------------------------------------------- data
 def keys_of(uid, active_only=False):
-    return q("SELECT * FROM webauthn_creds WHERE user_id=?" + (" AND COALESCE(blocked,0)=0" if active_only else "") + " ORDER BY id", (uid,))
+    return (
+        q("SELECT * FROM webauthn_creds WHERE user_id=? AND COALESCE(blocked,0)=0 ORDER BY id", (uid,))
+        if active_only else
+        q("SELECT * FROM webauthn_creds WHERE user_id=? ORDER BY id", (uid,))
+    )
 
 def has_active(uid) -> bool:
     try: return bool(q("SELECT 1 FROM webauthn_creds WHERE user_id=? AND COALESCE(blocked,0)=0 LIMIT 1", (uid,), one=True))

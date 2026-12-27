@@ -366,7 +366,11 @@ def audit_cis_controls_rollup(org_id=None) -> dict:
 
     catalog = _safe("SELECT safeguard, control_no, ig1, ig2, ig3 FROM cis_controls_catalog", ())
     mapped = _safe("SELECT DISTINCT safeguard FROM cis_ctrl_map", ())
-    runs = _safe(f"SELECT id, ig, scope, ts FROM cis_rollup_runs{where} ORDER BY id DESC LIMIT 20", params)
+    runs = (
+        _safe("SELECT id, ig, scope, ts FROM cis_rollup_runs WHERE org_id=? ORDER BY id DESC LIMIT 20", (org_id,))
+        if org_id is not None else
+        _safe("SELECT id, ig, scope, ts FROM cis_rollup_runs ORDER BY id DESC LIMIT 20", ())
+    )
 
     findings = []
     score = 100

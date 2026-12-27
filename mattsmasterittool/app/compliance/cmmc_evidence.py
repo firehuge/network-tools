@@ -27,7 +27,7 @@ def suggest(system_id, q, effective):
     """-> {req_id: {'state', 'ids', 'note'}} for requirements that have linked evidence in this system. q and effective are passed in (no web import here)."""
     rm = rule_map(); assets = [r["asset_id"] for r in q("SELECT asset_id FROM grc_sys_assets WHERE system_id=?", (system_id,))]
     if not assets: return {}
-    rows = q(f"SELECT * FROM linux_evid_results WHERE domain='network' AND asset_id IN ({','.join('?' * len(assets))}) ORDER BY id", tuple(assets))
+    rows = q("SELECT * FROM linux_evid_results WHERE domain='network' AND asset_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY id", (json.dumps([int(a) for a in assets]),))
     latest = {(r["asset_id"], r["rule"]): r for r in rows}; out = {}
     for rid, rules in rm.items():
         sel = [r for (a, rule), r in latest.items() if rule in rules]

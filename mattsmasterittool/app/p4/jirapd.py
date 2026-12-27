@@ -577,14 +577,9 @@ def jira_pd_delete(request: Request, kind: str = Form(...), org_id: str = Form("
 @router.get("/api/v1/integrations/jira-pagerduty")
 def api_list_connections(request: Request, kind: str = ""):
     tok = apiq.authenticate(request, "alerts:read")
-    where, args = ["1=1"], []
-    if tok.get("org_id") is not None:
-        where.append("org_id = ?")
-        args.append(int(tok["org_id"]))
-    if kind in KINDS:
-        where.append("kind = ?")
-        args.append(kind)
-    rows = q(f"SELECT * FROM jp_connections WHERE {' AND '.join(where)} ORDER BY id", tuple(args))
+    oid = int(tok["org_id"]) if tok.get("org_id") is not None else None
+    kf = kind if kind in KINDS else ""
+    rows = q("SELECT * FROM jp_connections WHERE (? IS NULL OR org_id = ?) AND (? = '' OR kind = ?) ORDER BY id", (oid, oid, kf, kf))
     items = [_public_conn(r) for r in rows]
     return apiq.listing_py(request, tok, "integrations/jira-pagerduty", items, COLS_CONN, tuple(c[0] for c in COLS_CONN))
 
@@ -592,19 +587,13 @@ def api_list_connections(request: Request, kind: str = ""):
 @router.get("/api/v1/integrations/jira-pagerduty/items")
 def api_list_items(request: Request, kind: str = "", status: str = ""):
     tok = apiq.authenticate(request, "alerts:read")
-    where, args = ["1=1"], []
-    if tok.get("org_id") is not None:
-        where.append("org_id = ?")
-        args.append(int(tok["org_id"]))
-    if kind in KINDS:
-        where.append("kind = ?")
-        args.append(kind)
-    if status.strip():
-        where.append("LOWER(status) = LOWER(?)")
-        args.append(status.strip())
+    oid = int(tok["org_id"]) if tok.get("org_id") is not None else None
+    kf = kind if kind in KINDS else ""
+    sf = status.strip()
     rows = q(
-        f"SELECT id,conn_id,org_id,kind,external_key,title,status,priority,service_or_project,assignee,url,updated_remote,synced_at FROM jp_items WHERE {' AND '.join(where)} ORDER BY id",
-        tuple(args),
+        "SELECT id,conn_id,org_id,kind,external_key,title,status,priority,service_or_project,assignee,url,updated_remote,synced_at "
+        "FROM jp_items WHERE (? IS NULL OR org_id = ?) AND (? = '' OR kind = ?) AND (? = '' OR LOWER(status) = LOWER(?)) ORDER BY id",
+        (oid, oid, kf, kf, sf, sf),
     )
     return apiq.listing_py(request, tok, "integrations/jira-pagerduty/items", rows, COLS_ITEM, tuple(c[0] for c in COLS_ITEM))
 

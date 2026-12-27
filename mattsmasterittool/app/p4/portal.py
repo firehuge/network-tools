@@ -3,6 +3,7 @@
 One uncluttered front door for employees and customer requesters: search Self-Service KB articles (Internal runbooks are never
 shown), raise an Issue (INC) or a Service Request (REQ) in plain English, follow your own tickets (customer-visible updates only,
 never internal work notes) and pending approvals, and see active status-page outages. Renders without the staff navigation."""
+import json
 from fastapi import APIRouter, Request, Depends, HTTPException, Form
 from fastapi.responses import HTMLResponse
 from ..db import q, ex, now
@@ -25,7 +26,7 @@ def _approvals(u, tids):
     if not tids: return []
     ph = ",".join("?" * len(tids))
     try:
-        return q(f"SELECT c.id, c.change_key, c.title, c.status, x.ticket_id FROM ticket_changes x JOIN changes c ON c.id=x.change_id WHERE x.ticket_id IN ({ph}) AND c.status='Pending Approval' ORDER BY c.id", tuple(tids))
+        return q("SELECT c.id, c.change_key, c.title, c.status, x.ticket_id FROM ticket_changes x JOIN changes c ON c.id=x.change_id WHERE x.ticket_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) AND c.status='Pending Approval' ORDER BY c.id", (json.dumps([int(t) for t in tids]),))
     except Exception: return []
 
 @router.get("/portal", response_class=HTMLResponse)
