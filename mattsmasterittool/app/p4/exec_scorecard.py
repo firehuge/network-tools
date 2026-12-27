@@ -4654,6 +4654,169 @@ def v27_ip_ethics_ctip_rollups(org_id=None):
     return out
 
 
+V28_MILESTONE = "27.0.0-beta.1"
+V28_FRAMEWORKS_ADDED = [
+    "FAR Subpart 9.4 Suspension & Debarment, FAR 52.209-5 Responsibility & SAM.gov Exclusions",
+    "FAR Part 31 Cost Principles, FAR 31.201-6 Unallowable Costs & FAR 42.709 Penalties",
+    "FAR 32.905 Prompt Payment, FAR 52.232-25 & DFARS 252.232-7003 WAWF Electronic Invoicing",
+    "FAR Subpart 33.1 Protests, FAR 15.505 / FAR 15.506 Debriefings & CICA Stay",
+    "FAR 52.232-20 Limitation of Cost & FAR 52.232-22 Limitation of Funds",
+]
+# Fixed statements per register (table names are never built at runtime). Each entry is
+# (scoped to the caller organization, whole register, value kind). A register that is not provisioned yet counts as zero.
+V28_SQL = {
+    "far94_debarment_sam": {
+        "total_checks": (
+            "SELECT COUNT(*) AS n FROM k_govcon_debarment_sam_checks WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_debarment_sam_checks", "int"),
+        "active_exclusion_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_debarment_sam_checks WHERE COALESCE(active_exclusion_hit, 0) = 1 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_debarment_sam_checks WHERE COALESCE(active_exclusion_hit, 0) = 1", "int"),
+        "sam_inactive_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_debarment_sam_checks WHERE COALESCE(sam_registration_active, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_debarment_sam_checks WHERE COALESCE(sam_registration_active, 1) = 0", "int"),
+        "responsibility_cert_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_debarment_sam_checks WHERE COALESCE(far52209_5_cert_current, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_debarment_sam_checks WHERE COALESCE(far52209_5_cert_current, 1) = 0", "int"),
+        "subtier_screening_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_debarment_sam_checks WHERE COALESCE(subtier_screening_verified, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_debarment_sam_checks WHERE COALESCE(subtier_screening_verified, 1) = 0", "int"),
+        "total_contract_value_usd": (
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_debarment_sam_checks WHERE org_id = ?",
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_debarment_sam_checks", "usd"),
+    },
+    "far31_cost_allowability": {
+        "total_pools": (
+            "SELECT COUNT(*) AS n FROM k_govcon_far31_cost_allowability WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_far31_cost_allowability", "int"),
+        "segregation_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_far31_cost_allowability WHERE COALESCE(segregated_gl_verified, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_far31_cost_allowability WHERE COALESCE(segregated_gl_verified, 1) = 0", "int"),
+        "exec_comp_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_far31_cost_allowability WHERE COALESCE(exec_comp_cap_compliant, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_far31_cost_allowability WHERE COALESCE(exec_comp_cap_compliant, 1) = 0", "int"),
+        "lobbying_alcohol_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_far31_cost_allowability WHERE COALESCE(lobbying_alcohol_scrubbed, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_far31_cost_allowability WHERE COALESCE(lobbying_alcohol_scrubbed, 1) = 0", "int"),
+        "total_unallowable_usd": (
+            "SELECT COALESCE(SUM(unallowable_amount_usd), 0.0) AS n FROM k_govcon_far31_cost_allowability WHERE org_id = ?",
+            "SELECT COALESCE(SUM(unallowable_amount_usd), 0.0) AS n FROM k_govcon_far31_cost_allowability", "usd"),
+        "total_expressly_unallowable_usd": (
+            "SELECT COALESCE(SUM(expressly_unallowable_usd), 0.0) AS n FROM k_govcon_far31_cost_allowability WHERE org_id = ?",
+            "SELECT COALESCE(SUM(expressly_unallowable_usd), 0.0) AS n FROM k_govcon_far31_cost_allowability", "usd"),
+    },
+    "far329_wawf_prompt_pay": {
+        "total_invoices": (
+            "SELECT COUNT(*) AS n FROM k_govcon_wawf_prompt_pay_invoices WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_wawf_prompt_pay_invoices", "int"),
+        "wawf_submission_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_wawf_prompt_pay_invoices WHERE COALESCE(wawf_electronic_submitted, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_wawf_prompt_pay_invoices WHERE COALESCE(wawf_electronic_submitted, 1) = 0", "int"),
+        "proper_invoice_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_wawf_prompt_pay_invoices WHERE COALESCE(proper_invoice_fields_ok, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_wawf_prompt_pay_invoices WHERE COALESCE(proper_invoice_fields_ok, 1) = 0", "int"),
+        "unpaid_invoice_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_wawf_prompt_pay_invoices WHERE COALESCE(paid_flag, 0) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_wawf_prompt_pay_invoices WHERE COALESCE(paid_flag, 0) = 0", "int"),
+        "total_invoice_amount_usd": (
+            "SELECT COALESCE(SUM(invoice_amount_usd), 0.0) AS n FROM k_govcon_wawf_prompt_pay_invoices WHERE org_id = ?",
+            "SELECT COALESCE(SUM(invoice_amount_usd), 0.0) AS n FROM k_govcon_wawf_prompt_pay_invoices", "usd"),
+    },
+    "far331_bid_protest": {
+        "total_cases": (
+            "SELECT COUNT(*) AS n FROM k_govcon_bid_protest_cases WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_bid_protest_cases", "int"),
+        "debrief_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_bid_protest_cases WHERE COALESCE(debrief_requested_timely, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_bid_protest_cases WHERE COALESCE(debrief_requested_timely, 1) = 0", "int"),
+        "cica_stay_active_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_bid_protest_cases WHERE COALESCE(cica_stay_active, 0) = 1 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_bid_protest_cases WHERE COALESCE(cica_stay_active, 0) = 1", "int"),
+        "admin_record_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_bid_protest_cases WHERE COALESCE(admin_record_preserved, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_bid_protest_cases WHERE COALESCE(admin_record_preserved, 1) = 0", "int"),
+        "corrective_action_open_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_bid_protest_cases WHERE COALESCE(corrective_action_open, 0) = 1 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_bid_protest_cases WHERE COALESCE(corrective_action_open, 0) = 1", "int"),
+        "total_contract_value_usd": (
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_bid_protest_cases WHERE org_id = ?",
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_bid_protest_cases", "usd"),
+    },
+    "far3222_lof_burn": {
+        "total_watches": (
+            "SELECT COUNT(*) AS n FROM k_govcon_lof_burn_rate_watches WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_lof_burn_rate_watches", "int"),
+        "ceiling_breach_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_lof_burn_rate_watches WHERE COALESCE(cumulative_cost_usd, 0) > COALESCE(funded_ceiling_usd, 0) AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_lof_burn_rate_watches WHERE COALESCE(cumulative_cost_usd, 0) > COALESCE(funded_ceiling_usd, 0)", "int"),
+        "at_risk_work_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_lof_burn_rate_watches WHERE COALESCE(at_risk_work_authorized, 0) = 1 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_lof_burn_rate_watches WHERE COALESCE(at_risk_work_authorized, 0) = 1", "int"),
+        "co_notice_sent_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_lof_burn_rate_watches WHERE COALESCE(co_notice_sent, 0) = 1 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_lof_burn_rate_watches WHERE COALESCE(co_notice_sent, 0) = 1", "int"),
+        "total_funded_ceiling_usd": (
+            "SELECT COALESCE(SUM(funded_ceiling_usd), 0.0) AS n FROM k_govcon_lof_burn_rate_watches WHERE org_id = ?",
+            "SELECT COALESCE(SUM(funded_ceiling_usd), 0.0) AS n FROM k_govcon_lof_burn_rate_watches", "usd"),
+        "total_cumulative_cost_usd": (
+            "SELECT COALESCE(SUM(cumulative_cost_usd), 0.0) AS n FROM k_govcon_lof_burn_rate_watches WHERE org_id = ?",
+            "SELECT COALESCE(SUM(cumulative_cost_usd), 0.0) AS n FROM k_govcon_lof_burn_rate_watches", "usd"),
+    },
+}
+V28_TOTAL_KEYS = {
+    "far94_debarment_sam": "total_checks",
+    "far31_cost_allowability": "total_pools",
+    "far329_wawf_prompt_pay": "total_invoices",
+    "far331_bid_protest": "total_cases",
+    "far3222_lof_burn": "total_watches",
+}
+V28_AUDIT_ENDPOINTS = {
+    "far94_debarment_sam": "/api/v1/contracts/govcon-far94-debarment-sam-audit",
+    "far31_cost_allowability": "/api/v1/contracts/govcon-far31-cost-allowability-audit",
+    "far329_wawf_prompt_pay": "/api/v1/contracts/govcon-far329-wawf-prompt-pay-audit",
+    "far331_bid_protest": "/api/v1/contracts/govcon-far331-bid-protest-audit",
+    "far3222_lof_burn": "/api/v1/contracts/govcon-far3222-lof-burn-audit",
+}
+
+
+def _v28_value(group, key, org):
+    """Run one fixed v28 rollup query; a missing register or any query error counts as zero."""
+    scoped, whole, kind = V28_SQL[group][key]
+    zero = 0 if kind == "int" else 0.0
+    if org is False:
+        return zero
+    try:
+        rows = q(scoped, (org,)) if isinstance(org, int) else q(whole)
+        rows = [dict(r) for r in rows]
+        val = rows[0]["n"] if rows else 0
+        if kind == "int":
+            return int(val or 0)
+        return round(float(val or 0.0), 2)
+    except Exception:
+        return zero
+
+
+def v28_sam_far31_wawf_protest_lof_rollups(org_id=None):
+    """Live 27.0.0-beta.1 rollups for the caller's organization: FAR Subpart 9.4 suspension, debarment and SAM.gov exclusion checks, active exclusion hits, inactive SAM.gov registrations, responsibility certification gaps and sub-tier screening gaps; FAR Part 31 cost allowability pools, GL segregation gaps, executive compensation cap gaps, lobbying and alcohol scrub gaps, unallowable and expressly unallowable amounts; FAR 32.905 and WAWF prompt payment invoices, electronic submission gaps, proper invoice gaps, unpaid invoices and invoice amounts; FAR Subpart 33.1 bid protest cases, debrief request gaps, active CICA stays, administrative record gaps and open corrective actions; and FAR 52.232-20 / FAR 52.232-22 limitation of cost and funds burn-rate watches, funded ceiling breaches, at-risk work, Contracting Officer notices, funded ceilings and cumulative cost. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    srv = _server_posture_pillars()
+    net = _network_posture_domains()
+    out = {
+        "signed_landmark_version": V28_MILESTONE,
+        "cert_pack_tier": "v28",
+        "server_posture_pillars": srv,
+        "network_posture_pillars": net,
+        "combined_posture_pillars": srv + net,
+    }
+    for group, keys in V28_SQL.items():
+        out[group] = {key: _v28_value(group, key, org) for key in keys}
+        out[group]["audit_endpoint"] = V28_AUDIT_ENDPOINTS[group]
+    out["total_v28_audited_records"] = sum(out[g][k] for g, k in V28_TOTAL_KEYS.items())
+    out["frameworks_added"] = list(V28_FRAMEWORKS_ADDED)
+    out["org_id"] = org if isinstance(org, int) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -4694,6 +4857,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v25 = v25_export_wage_gfp_sourcing_rollups(org_id)
     v26 = v26_oci_cas_tina_closeout_rollups(org_id)
     v27 = v27_ip_ethics_ctip_rollups(org_id)
+    v28 = v28_sam_far31_wawf_protest_lof_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -4757,6 +4921,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v25_milestone": V25_MILESTONE,
         "v26_milestone": V26_MILESTONE,
         "v27_milestone": V27_MILESTONE,
+        "v28_milestone": V28_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -4812,6 +4977,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v25_export_wage_gfp_sourcing_rollups": v25,
         "v26_oci_cas_tina_closeout_rollups": v26,
         "v27_ip_ethics_ctip_rollups": v27,
+        "v28_sam_far31_wawf_protest_lof_rollups": v28,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

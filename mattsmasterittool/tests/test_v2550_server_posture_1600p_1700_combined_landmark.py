@@ -82,9 +82,9 @@ def test_v2550_server_posture_1600p_1700_combined_landmark():
                 conn.close()
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1625
-            assert len(rollup["pillars"]) == 1625
-            assert rollup["summary"]["pillars_total"] + 100 == 1725
+            assert rollup["summary"]["pillars_total"] == 1650
+            assert len(rollup["pillars"]) == 1650
+            assert rollup["summary"]["pillars_total"] + 100 == 1750
             present = {p["key"] for p in rollup["pillars"]}
             for k in NEW_KEYS:
                 assert k in present, f"Missing pillar {k} in rollup"

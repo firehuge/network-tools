@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 26.7.0-beta.1 (2026-12-26)
+
+### Highlights
+- **1,650 Server / 1,750 Combined Posture (`v2570-server-posture-1650p-deep-govcon-ethics-ctip-secops`):**
+  - Added `+25` live operational Server Posture pillars (`1626`-`1650`) covering HIPAA ePHI safeguards, AI governance and OMB AI use, FinOps cloud budgets and FOCUS chargeback, GovCon past performance and CPARS, contract modification integrity, FAR/DFARS flowdowns, eCFR and Federal Register currency, DCAA rate variance, CISA KEV ransomware actions, SCA/DBA wage determinations, subcontracting reports, TINA, full CAS coverage, quick closeout, M&A escrow risk, SSDF/SLSA artifacts and high-value GFP inventory, plus a Pillar `1650` meta-rollup.
+- **GovCon Auditor Bundle (`v2510-govcon-bundle-v2460-to-v2500-cert-pack-v28`):**
+  - Added FAR Subpart 9.4 suspension, debarment and SAM.gov exclusions (`v2460`), FAR Part 31 cost allowability and DCAA penalty exposure (`v2470`), FAR 32.905 Prompt Payment Act and WAWF / iRAPT invoicing (`v2480`), FAR Subpart 33.1 bid protests, debriefings and CICA stays (`v2490`), and FAR 52.232-20 / 52.232-22 limitation of cost and funds burn-rate (`v2500`) auditors.
+- **Enterprise Certification Pack v28 (`v2510`):**
+  - Added `v28_milestone` and live `v28_sam_far31_wawf_protest_lof_rollups` to the certification pack, keeping every earlier milestone key, and refreshed the buyer overview, battlecard, GovCon capture and testing matrix docs.
+
 ## 26.6.0-beta.1 (2026-12-26)
 
 ### Highlights

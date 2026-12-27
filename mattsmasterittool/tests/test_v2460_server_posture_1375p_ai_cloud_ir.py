@@ -59,8 +59,8 @@ def test_v2460_1375p_ai_cloud_ir_endpoints_and_detection():
             from app.p4 import grc
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1625
-            assert len(rollup["pillars"]) == 1625
+            assert rollup["summary"]["pillars_total"] == 1650
+            assert len(rollup["pillars"]) == 1650
 
             con = sqlite3.connect(db_path)
             con.execute(

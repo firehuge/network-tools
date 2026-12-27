@@ -4045,6 +4045,31 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_ops_cscrm_uei_or_stale_vendor_screen", "Live Server C-SCRM Vendor SAM UEI Completeness & Screening Date Currency Audit", "C-SCRM & DFARS 7012", "/api/v1/compliance/server-ops-cscrm-uei-or-stale-vendor-screen-audit", lambda: audit_server_ops_cscrm_uei_or_stale_vendor_screen()),
         ("server_ops_evms_mgmt_reserve_or_ibr_due", "Live Server EVMS Management Reserve Depletion (<5% BAC) & Overdue IBR Schedule Audit", "GovCon EVMS EIA-748", "/api/v1/compliance/server-ops-evms-mgmt-reserve-or-ibr-due-audit", lambda: audit_server_ops_evms_mgmt_reserve_or_ibr_due()),
         ("server_ops_1625p_1725_combined_nispom_oci_baa_csf2_finops_rollup", "1,625-Server / 1,725-Combined NISPOM, OCI, BAA/TAA, CSF 2.0, FinOps FOCUS, CPARS, KEV & SBIR IP Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1625p-1725-combined-nispom-oci-baa-csf2-finops-rollup-audit", lambda: audit_server_ops_1625p_1725_combined_nispom_oci_baa_csf2_finops_rollup()),
+        ("server_ops_hipaa_ephi_baa_rbac_breach_sra", "Live Server HIPAA ePHI BAA Currency, Minimum-Necessary RBAC (<95%), 60-Day Breach Playbook & SRA Audit", "HIPAA ePHI Security", "/api/v1/compliance/server-ops-hipaa-ephi-baa-rbac-breach-sra-audit", lambda: audit_server_ops_hipaa_ephi_baa_rbac_breach_sra()),
+        ("server_ops_hipaa_ephi_fips_tls_6yr_ocr", "Live Server HIPAA ePHI FIPS Encryption, TLS-in-Transit, 6-Year Immutable Audit Logs & OCR Findings Audit", "HIPAA ePHI Security", "/api/v1/compliance/server-ops-hipaa-ephi-fips-tls-6yr-ocr-audit", lambda: audit_server_ops_hipaa_ephi_fips_tls_6yr_ocr()),
+        ("server_ops_ai_gov_impact_bias_redteam_omb", "Live Server AI Governance Impact Assessment, Bias/Drift Eval, Red-Team Currency & OMB Registry Audit", "AI Governance & OMB", "/api/v1/compliance/server-ops-ai-gov-impact-bias-redteam-omb-audit", lambda: audit_server_ops_ai_gov_impact_bias_redteam_omb()),
+        ("server_ops_ai_gov_cui_zdr_oversight_card", "Live Server AI CUI/PII Zero-Data-Retention Enforcement, Human Oversight & Model-Card Publication Audit", "AI Governance & OMB", "/api/v1/compliance/server-ops-ai-gov-cui-zdr-oversight-card-audit", lambda: audit_server_ops_ai_gov_cui_zdr_oversight_card()),
+        ("server_ops_finops_budget_eom_forecast_spike", "Live Server FinOps Cloud Budget EOM Forecast Overrun & Cost Anomaly Spike (>15%) Audit", "FinOps Cloud Budgets", "/api/v1/compliance/server-ops-finops-budget-eom-forecast-spike-audit", lambda: audit_server_ops_finops_budget_eom_forecast_spike()),
+        ("server_ops_finops_budget_clin_focus_untagged", "Live Server FinOps CLIN Chargeback Reconciliation, FOCUS Schema Compliance & Untagged Spend Audit", "FinOps Cloud Budgets", "/api/v1/compliance/server-ops-finops-budget-clin-focus-untagged-audit", lambda: audit_server_ops_finops_budget_clin_focus_untagged()),
+        ("server_ops_past_perf_cpars_cost_mgmt_unsat", "Live Server Past-Performance CPARS Cost/Management/Quality/Schedule Marginal or Unsatisfactory Audit", "GovCon Past Performance", "/api/v1/compliance/server-ops-past-perf-cpars-cost-mgmt-unsat-audit", lambda: audit_server_ops_past_perf_cpars_cost_mgmt_unsat()),
+        ("server_ops_past_perf_cor_naics_or_pop_gap", "Live Server Past-Performance Record Missing COR Contact, NAICS Code, PoP Start or Capabilities Audit", "GovCon Past Performance", "/api/v1/compliance/server-ops-past-perf-cor-naics-or-pop-gap-audit", lambda: audit_server_ops_past_perf_cor_naics_or_pop_gap()),
+        ("server_ops_dcaa_ytd_vs_provisional_rate_var", "Live Server DCAA Actual YTD vs Provisional Indirect Rate Variance (>2%) & Missing ICS Due Date Audit", "GovCon DCAA Indirect Rates", "/api/v1/compliance/server-ops-dcaa-ytd-vs-provisional-rate-var-audit", lambda: audit_server_ops_dcaa_ytd_vs_provisional_rate_var()),
+        ("server_ops_kev_catalog_ransomware_no_action", "Live Server CISA KEV Catalog Ransomware-Linked Entry Missing Required Action or Due Date Audit", "CISA KEV Catalog", "/api/v1/compliance/server-ops-kev-catalog-ransomware-no-action-audit", lambda: audit_server_ops_kev_catalog_ransomware_no_action()),
+        ("server_ops_cpars_rebuttal_narrative_or_notice", "Live Server CPARS Record Missing Rebuttal Deadline, Narrative Reference or Notice Date Audit", "GovCon CPARS & FAPIIS", "/api/v1/compliance/server-ops-cpars-rebuttal-narrative-or-notice-audit", lambda: audit_server_ops_cpars_rebuttal_narrative_or_notice()),
+        ("server_ops_contract_mod_unhashed_or_no_doc", "Live Server Contract Modification Missing Document Reference, SHA-256 Digest or Effective Date Audit", "GovCon Contract Mods", "/api/v1/compliance/server-ops-contract-mod-unhashed-or-no-doc-audit", lambda: audit_server_ops_contract_mod_unhashed_or_no_doc()),
+        ("server_ops_clause_flowdown_ecfr_or_oblig", "Live Server Flowdown-Required FAR/DFARS Clause Missing eCFR Reference, Text Ref or Obligations Audit", "GovCon FAR/DFARS Clauses", "/api/v1/compliance/server-ops-clause-flowdown-ecfr-or-oblig-audit", lambda: audit_server_ops_clause_flowdown_ecfr_or_oblig()),
+        ("server_ops_ecfr_key_govcon_parts_coverage", "Live Server Key GovCon eCFR Part Missing Section Count, Part Label or Fetch Timestamp Audit", "GovCon Regulatory eCFR", "/api/v1/compliance/server-ops-ecfr-key-govcon-parts-coverage-audit", lambda: audit_server_ops_ecfr_key_govcon_parts_coverage()),
+        ("server_ops_ecfr_titles_currency_or_counts", "Live Server eCFR Title Registry Missing Up-to-Date Date, Latest Amended Date or Part Count Audit", "GovCon Regulatory eCFR", "/api/v1/compliance/server-ops-ecfr-titles-currency-or-counts-audit", lambda: audit_server_ops_ecfr_titles_currency_or_counts()),
+        ("server_ops_fedreg_rules_pubdate_or_cfr_refs", "Live Server Federal Register Rule Missing Publication Date, CFR References or Agency Mapping Audit", "Federal Register Rules", "/api/v1/compliance/server-ops-fedreg-rules-pubdate-or-cfr-refs-audit", lambda: audit_server_ops_fedreg_rules_pubdate_or_cfr_refs()),
+        ("server_ops_prevailing_wage_wd_effective_gap", "Live Server SCA/DBA Prevailing Wage Contract Missing Wage Determination Effective Date or Owner Audit", "GovCon Prevailing Wage", "/api/v1/compliance/server-ops-prevailing-wage-wd-effective-gap-audit", lambda: audit_server_ops_prevailing_wage_wd_effective_gap()),
+        ("server_ops_subk_esrs_due_or_mentor_protege", "Live Server GovCon Subcontracting Plan Missing eSRS ISR Due Date or Large-Dollar Mentor-Protege Audit", "GovCon Subcontracting", "/api/v1/compliance/server-ops-subk-esrs-due-or-mentor-protege-audit", lambda: audit_server_ops_subk_esrs_due_or_mentor_protege()),
+        ("server_ops_tina_handshake_date_or_director", "Live Server TINA Pricing Submission Missing Price-Handshake Date or Pricing Director Sign-Off Audit", "GovCon TINA Pricing", "/api/v1/compliance/server-ops-tina-handshake-date-or-director-audit", lambda: audit_server_ops_tina_handshake_date_or_director()),
+        ("server_ops_cas_full_coverage_50m_adequacy", "Live Server Full-CAS ($50M+) Business Segment Inadequate DS-1 or Missing CAS Controller Audit", "GovCon CAS Disclosure", "/api/v1/compliance/server-ops-cas-full-coverage-50m-adequacy-audit", lambda: audit_server_ops_cas_full_coverage_50m_adequacy()),
+        ("server_ops_closeout_quick_eligible_stalled", "Live Server Quick-Closeout Eligible Contract Stalled Without Final Invoice or Specialist Audit", "GovCon Contract Closeout", "/api/v1/compliance/server-ops-closeout-quick-eligible-stalled-audit", lambda: audit_server_ops_closeout_quick_eligible_stalled()),
+        ("server_ops_ma_high_value_zero_escrow_risk", "Live Server High-Value M&A Deal ($10M+) With Zero Cyber Escrow Holdback & Open Critical Vulns Audit", "M&A Cyber Diligence", "/api/v1/compliance/server-ops-ma-high-value-zero-escrow-risk-audit", lambda: audit_server_ops_ma_high_value_zero_escrow_risk()),
+        ("server_ops_ssdf_slsa_owner_or_zero_artifacts", "Live Server SSDF/SLSA Software Release Missing Release Owner or Zero Tracked Build Artifacts Audit", "SSDF & SLSA Releases", "/api/v1/compliance/server-ops-ssdf-slsa-owner-or-zero-artifacts-audit", lambda: audit_server_ops_ssdf_slsa_owner_or_zero_artifacts()),
+        ("server_ops_gfp_high_value_inventory_custodian", "Live Server High-Value GFP Asset ($50k+) Missing Physical Inventory Date or Property Custodian Audit", "GovCon GFP Property", "/api/v1/compliance/server-ops-gfp-high-value-inventory-custodian-audit", lambda: audit_server_ops_gfp_high_value_inventory_custodian()),
+        ("server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup", "1,650-Server / 1,750-Combined HIPAA ePHI, AI Governance, FinOps Cloud Budgets, Past-Perf, eCFR & DCAA Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1650p-1750-combined-hipaa-ai-finops-govcon-rollup-audit", lambda: audit_server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -47905,5 +47930,529 @@ async def api_server_ops_1625p_1725_combined_nispom_oci_baa_csf2_finops_rollup_a
     data = audit_server_ops_1625p_1725_combined_nispom_oci_baa_csf2_finops_rollup()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("1,625-Server / 1,725-Combined NISPOM, OCI, BAA/TAA, CSF 2.0, FinOps FOCUS, CPARS, KEV & SBIR IP Meta-Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_hipaa_ephi_baa_rbac_breach_sra() -> dict:
+    """Pillar 1626: Live Server HIPAA ePHI BAA Currency, Minimum-Necessary RBAC (<95%), 60-Day Breach Playbook & SRA Audit."""
+    rows = _q580("SELECT id, COALESCE(system_code, system_name) AS rid FROM k_hipaa_ephi_systems WHERE COALESCE(baa_executed_current,0) = 0 OR COALESCE(min_necessary_rbac_pct,0) < 95 OR COALESCE(breach_60d_notify_playbook_tested,0) = 0 OR COALESCE(last_sra_assessment_date,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_HIP_BAA", "resource": f"server_ops_hipaa_ephi_baa_rbac_breach_sra:{rid}",
+                         "detail": f"Live Server HIPAA ePHI BAA Currency, Minimum-Necessary RBAC (<95%), 60-Day Breach Playbook & SRA Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_hipaa_ephi_baa_rbac_breach_sra", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-hipaa-ephi-baa-rbac-breach-sra-audit")
+async def api_server_ops_hipaa_ephi_baa_rbac_breach_sra_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_hipaa_ephi_baa_rbac_breach_sra()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server HIPAA ePHI BAA Currency, Minimum-Necessary RBAC (<95%), 60-Day Breach Playbook & SRA Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_hipaa_ephi_fips_tls_6yr_ocr() -> dict:
+    """Pillar 1627: Live Server HIPAA ePHI FIPS Encryption, TLS-in-Transit, 6-Year Immutable Audit Logs & OCR Findings Audit."""
+    rows = _q580("SELECT id, COALESCE(system_code, system_name) AS rid FROM k_hipaa_ephi_systems WHERE COALESCE(ephi_encryption_at_rest_fips,0) = 0 OR COALESCE(ephi_tls_in_transit_enforced,0) = 0 OR COALESCE(audit_logs_immutable_6yr,0) = 0 OR COALESCE(open_ocr_risk_findings,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_HIP_FIP", "resource": f"server_ops_hipaa_ephi_fips_tls_6yr_ocr:{rid}",
+                         "detail": f"Live Server HIPAA ePHI FIPS Encryption, TLS-in-Transit, 6-Year Immutable Audit Logs & OCR Findings Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_hipaa_ephi_fips_tls_6yr_ocr", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-hipaa-ephi-fips-tls-6yr-ocr-audit")
+async def api_server_ops_hipaa_ephi_fips_tls_6yr_ocr_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_hipaa_ephi_fips_tls_6yr_ocr()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server HIPAA ePHI FIPS Encryption, TLS-in-Transit, 6-Year Immutable Audit Logs & OCR Findings Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ai_gov_impact_bias_redteam_omb() -> dict:
+    """Pillar 1628: Live Server AI Governance Impact Assessment, Bias/Drift Eval, Red-Team Currency & OMB Registry Audit."""
+    rows = _q580("SELECT id, COALESCE(system_code, system_name) AS rid FROM k_ai_governance_systems WHERE COALESCE(ai_impact_assessment_done,0) = 0 OR COALESCE(bias_drift_eval_passed,0) = 0 OR COALESCE(last_red_team_date,'') = '' OR COALESCE(omb_inventory_registered,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AIG_IMP", "resource": f"server_ops_ai_gov_impact_bias_redteam_omb:{rid}",
+                         "detail": f"Live Server AI Governance Impact Assessment, Bias/Drift Eval, Red-Team Currency & OMB Registry Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ai_gov_impact_bias_redteam_omb", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ai-gov-impact-bias-redteam-omb-audit")
+async def api_server_ops_ai_gov_impact_bias_redteam_omb_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ai_gov_impact_bias_redteam_omb()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server AI Governance Impact Assessment, Bias/Drift Eval, Red-Team Currency & OMB Registry Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ai_gov_cui_zdr_oversight_card() -> dict:
+    """Pillar 1629: Live Server AI CUI/PII Zero-Data-Retention Enforcement, Human Oversight & Model-Card Publication Audit."""
+    rows = _q580("SELECT id, COALESCE(system_code, system_name) AS rid FROM k_ai_governance_systems WHERE (COALESCE(processes_cui_or_pii,0) = 1 AND COALESCE(zero_data_retention_enforced,0) = 0) OR COALESCE(human_oversight_enabled,0) = 0 OR COALESCE(model_card_published,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AIG_ZDR", "resource": f"server_ops_ai_gov_cui_zdr_oversight_card:{rid}",
+                         "detail": f"Live Server AI CUI/PII Zero-Data-Retention Enforcement, Human Oversight & Model-Card Publication Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ai_gov_cui_zdr_oversight_card", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ai-gov-cui-zdr-oversight-card-audit")
+async def api_server_ops_ai_gov_cui_zdr_oversight_card_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ai_gov_cui_zdr_oversight_card()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server AI CUI/PII Zero-Data-Retention Enforcement, Human Oversight & Model-Card Publication Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_finops_budget_eom_forecast_spike() -> dict:
+    """Pillar 1630: Live Server FinOps Cloud Budget EOM Forecast Overrun & Cost Anomaly Spike (>15%) Audit."""
+    rows = _q580("SELECT id, COALESCE(account_code, account_name) AS rid FROM k_finops_cloud_budgets WHERE (COALESCE(monthly_budget_usd,0) > 0 AND COALESCE(forecast_eom_usd,0) > monthly_budget_usd) OR COALESCE(anomaly_spike_pct,0) > 15")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FNB_EOM", "resource": f"server_ops_finops_budget_eom_forecast_spike:{rid}",
+                         "detail": f"Live Server FinOps Cloud Budget EOM Forecast Overrun & Cost Anomaly Spike (>15%) Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_finops_budget_eom_forecast_spike", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-finops-budget-eom-forecast-spike-audit")
+async def api_server_ops_finops_budget_eom_forecast_spike_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_finops_budget_eom_forecast_spike()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server FinOps Cloud Budget EOM Forecast Overrun & Cost Anomaly Spike (>15%) Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_finops_budget_clin_focus_untagged() -> dict:
+    """Pillar 1631: Live Server FinOps CLIN Chargeback Reconciliation, FOCUS Schema Compliance & Untagged Spend Audit."""
+    rows = _q580("SELECT id, COALESCE(account_code, account_name) AS rid FROM k_finops_cloud_budgets WHERE COALESCE(clin_chargeback_reconciled,0) = 0 OR COALESCE(focus_schema_compliant,0) = 0 OR COALESCE(untagged_spend_pct,0) > 10")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FNB_CLN", "resource": f"server_ops_finops_budget_clin_focus_untagged:{rid}",
+                         "detail": f"Live Server FinOps CLIN Chargeback Reconciliation, FOCUS Schema Compliance & Untagged Spend Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_finops_budget_clin_focus_untagged", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-finops-budget-clin-focus-untagged-audit")
+async def api_server_ops_finops_budget_clin_focus_untagged_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_finops_budget_clin_focus_untagged()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server FinOps CLIN Chargeback Reconciliation, FOCUS Schema Compliance & Untagged Spend Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_past_perf_cpars_cost_mgmt_unsat() -> dict:
+    """Pillar 1632: Live Server Past-Performance CPARS Cost/Management/Quality/Schedule Marginal or Unsatisfactory Audit."""
+    rows = _q580("SELECT id, COALESCE(contract_number, title) AS rid FROM k_past_perf WHERE LOWER(COALESCE(cpars_cost,'')) IN ('marginal','unsatisfactory') OR LOWER(COALESCE(cpars_management,'')) IN ('marginal','unsatisfactory') OR LOWER(COALESCE(cpars_quality,'')) IN ('marginal','unsatisfactory') OR LOWER(COALESCE(cpars_schedule,'')) IN ('marginal','unsatisfactory')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PPF_CPR", "resource": f"server_ops_past_perf_cpars_cost_mgmt_unsat:{rid}",
+                         "detail": f"Live Server Past-Performance CPARS Cost/Management/Quality/Schedule Marginal or Unsatisfactory Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_past_perf_cpars_cost_mgmt_unsat", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-past-perf-cpars-cost-mgmt-unsat-audit")
+async def api_server_ops_past_perf_cpars_cost_mgmt_unsat_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_past_perf_cpars_cost_mgmt_unsat()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Past-Performance CPARS Cost/Management/Quality/Schedule Marginal or Unsatisfactory Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_past_perf_cor_naics_or_pop_gap() -> dict:
+    """Pillar 1633: Live Server Past-Performance Record Missing COR Contact, NAICS Code, PoP Start or Capabilities Audit."""
+    rows = _q580("SELECT id, COALESCE(contract_number, title) AS rid FROM k_past_perf WHERE COALESCE(cor_name,'') = '' OR COALESCE(naics,'') = '' OR COALESCE(pop_start,'') = '' OR COALESCE(capabilities,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PPF_COR", "resource": f"server_ops_past_perf_cor_naics_or_pop_gap:{rid}",
+                         "detail": f"Live Server Past-Performance Record Missing COR Contact, NAICS Code, PoP Start or Capabilities Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_past_perf_cor_naics_or_pop_gap", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-past-perf-cor-naics-or-pop-gap-audit")
+async def api_server_ops_past_perf_cor_naics_or_pop_gap_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_past_perf_cor_naics_or_pop_gap()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Past-Performance Record Missing COR Contact, NAICS Code, PoP Start or Capabilities Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_dcaa_ytd_vs_provisional_rate_var() -> dict:
+    """Pillar 1634: Live Server DCAA Actual YTD vs Provisional Indirect Rate Variance (>2%) & Missing ICS Due Date Audit."""
+    rows = _q580("SELECT id, COALESCE(pool_code, pool_name) AS rid FROM k_govcon_dcaa_indirect_rate_pools WHERE ABS(COALESCE(actual_ytd_rate_pct,0) - COALESCE(provisional_rate_pct,0)) > 2.0 OR COALESCE(ics_due_date,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_DCA_YTD", "resource": f"server_ops_dcaa_ytd_vs_provisional_rate_var:{rid}",
+                         "detail": f"Live Server DCAA Actual YTD vs Provisional Indirect Rate Variance (>2%) & Missing ICS Due Date Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_dcaa_ytd_vs_provisional_rate_var", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-dcaa-ytd-vs-provisional-rate-var-audit")
+async def api_server_ops_dcaa_ytd_vs_provisional_rate_var_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_dcaa_ytd_vs_provisional_rate_var()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server DCAA Actual YTD vs Provisional Indirect Rate Variance (>2%) & Missing ICS Due Date Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_kev_catalog_ransomware_no_action() -> dict:
+    """Pillar 1635: Live Server CISA KEV Catalog Ransomware-Linked Entry Missing Required Action or Due Date Audit."""
+    rows = _q580("SELECT rowid AS id, COALESCE(cve_id, product) AS rid FROM kev_catalog_entries WHERE LOWER(COALESCE(known_ransomware_use,'')) = 'known' AND (COALESCE(required_action,'') = '' OR COALESCE(due_date,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_KEV_CAT", "resource": f"server_ops_kev_catalog_ransomware_no_action:{rid}",
+                         "detail": f"Live Server CISA KEV Catalog Ransomware-Linked Entry Missing Required Action or Due Date Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_kev_catalog_ransomware_no_action", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-kev-catalog-ransomware-no-action-audit")
+async def api_server_ops_kev_catalog_ransomware_no_action_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_kev_catalog_ransomware_no_action()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server CISA KEV Catalog Ransomware-Linked Entry Missing Required Action or Due Date Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_cpars_rebuttal_narrative_or_notice() -> dict:
+    """Pillar 1636: Live Server CPARS Record Missing Rebuttal Deadline, Narrative Reference or Notice Date Audit."""
+    rows = _q580("SELECT id, CAST(contract_id AS TEXT) AS rid FROM k_cpars WHERE COALESCE(rebuttal_deadline,'') = '' OR COALESCE(narrative_ref,'') = '' OR COALESCE(notice_date,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CPR_REB", "resource": f"server_ops_cpars_rebuttal_narrative_or_notice:{rid}",
+                         "detail": f"Live Server CPARS Record Missing Rebuttal Deadline, Narrative Reference or Notice Date Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cpars_rebuttal_narrative_or_notice", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cpars-rebuttal-narrative-or-notice-audit")
+async def api_server_ops_cpars_rebuttal_narrative_or_notice_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cpars_rebuttal_narrative_or_notice()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server CPARS Record Missing Rebuttal Deadline, Narrative Reference or Notice Date Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_contract_mod_unhashed_or_no_doc() -> dict:
+    """Pillar 1637: Live Server Contract Modification Missing Document Reference, SHA-256 Digest or Effective Date Audit."""
+    rows = _q580("SELECT id, COALESCE(mod_no, CAST(contract_id AS TEXT)) AS rid FROM k_mods WHERE COALESCE(doc_ref,'') = '' OR COALESCE(doc_sha256,'') = '' OR COALESCE(effective,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_MOD_DOC", "resource": f"server_ops_contract_mod_unhashed_or_no_doc:{rid}",
+                         "detail": f"Live Server Contract Modification Missing Document Reference, SHA-256 Digest or Effective Date Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_contract_mod_unhashed_or_no_doc", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-contract-mod-unhashed-or-no-doc-audit")
+async def api_server_ops_contract_mod_unhashed_or_no_doc_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_contract_mod_unhashed_or_no_doc()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Contract Modification Missing Document Reference, SHA-256 Digest or Effective Date Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_clause_flowdown_ecfr_or_oblig() -> dict:
+    """Pillar 1638: Live Server Flowdown-Required FAR/DFARS Clause Missing eCFR Reference, Text Ref or Obligations Audit."""
+    rows = _q580("SELECT id, COALESCE(number, title) AS rid FROM k_clauses WHERE COALESCE(flowdown_required,0) = 1 AND (COALESCE(ecfr_ref,'') = '' OR COALESCE(text_ref,'') = '' OR COALESCE(obligations,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLS_FLW", "resource": f"server_ops_clause_flowdown_ecfr_or_oblig:{rid}",
+                         "detail": f"Live Server Flowdown-Required FAR/DFARS Clause Missing eCFR Reference, Text Ref or Obligations Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_clause_flowdown_ecfr_or_oblig", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-clause-flowdown-ecfr-or-oblig-audit")
+async def api_server_ops_clause_flowdown_ecfr_or_oblig_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_clause_flowdown_ecfr_or_oblig()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Flowdown-Required FAR/DFARS Clause Missing eCFR Reference, Text Ref or Obligations Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ecfr_key_govcon_parts_coverage() -> dict:
+    """Pillar 1639: Live Server Key GovCon eCFR Part Missing Section Count, Part Label or Fetch Timestamp Audit."""
+    rows = _q580("SELECT id, COALESCE(part_id, part_label) AS rid FROM k_ecfr_parts WHERE COALESCE(is_key_govcon,0) = 1 AND (COALESCE(section_count,0) = 0 OR COALESCE(part_label,'') = '' OR COALESCE(fetched_ts,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_ECF_PRT", "resource": f"server_ops_ecfr_key_govcon_parts_coverage:{rid}",
+                         "detail": f"Live Server Key GovCon eCFR Part Missing Section Count, Part Label or Fetch Timestamp Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ecfr_key_govcon_parts_coverage", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ecfr-key-govcon-parts-coverage-audit")
+async def api_server_ops_ecfr_key_govcon_parts_coverage_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ecfr_key_govcon_parts_coverage()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Key GovCon eCFR Part Missing Section Count, Part Label or Fetch Timestamp Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ecfr_titles_currency_or_counts() -> dict:
+    """Pillar 1640: Live Server eCFR Title Registry Missing Up-to-Date Date, Latest Amended Date or Part Count Audit."""
+    rows = _q580("SELECT rowid AS id, CAST(title_num AS TEXT) AS rid FROM k_ecfr_titles WHERE COALESCE(up_to_date_as_of,'') = '' OR COALESCE(latest_amended_on,'') = '' OR COALESCE(part_count,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_ECF_TTL", "resource": f"server_ops_ecfr_titles_currency_or_counts:{rid}",
+                         "detail": f"Live Server eCFR Title Registry Missing Up-to-Date Date, Latest Amended Date or Part Count Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ecfr_titles_currency_or_counts", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ecfr-titles-currency-or-counts-audit")
+async def api_server_ops_ecfr_titles_currency_or_counts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ecfr_titles_currency_or_counts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server eCFR Title Registry Missing Up-to-Date Date, Latest Amended Date or Part Count Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_fedreg_rules_pubdate_or_cfr_refs() -> dict:
+    """Pillar 1641: Live Server Federal Register Rule Missing Publication Date, CFR References or Agency Mapping Audit."""
+    rows = _q580("SELECT rowid AS id, COALESCE(document_number, title) AS rid FROM k_fedreg_rules WHERE COALESCE(publication_date,'') = '' OR COALESCE(cfr_references_json,'') = '' OR COALESCE(agencies_json,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FDR_RUL", "resource": f"server_ops_fedreg_rules_pubdate_or_cfr_refs:{rid}",
+                         "detail": f"Live Server Federal Register Rule Missing Publication Date, CFR References or Agency Mapping Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_fedreg_rules_pubdate_or_cfr_refs", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-fedreg-rules-pubdate-or-cfr-refs-audit")
+async def api_server_ops_fedreg_rules_pubdate_or_cfr_refs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_fedreg_rules_pubdate_or_cfr_refs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Federal Register Rule Missing Publication Date, CFR References or Agency Mapping Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_prevailing_wage_wd_effective_gap() -> dict:
+    """Pillar 1642: Live Server SCA/DBA Prevailing Wage Contract Missing Wage Determination Effective Date or Owner Audit."""
+    rows = _q580("SELECT id, COALESCE(contract_code, contract_title) AS rid FROM k_govcon_prevailing_wage_contracts WHERE COALESCE(wd_effective_date,'') = '' OR COALESCE(wage_determination_no,'') = '' OR COALESCE(compliance_owner,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PWD_EFF", "resource": f"server_ops_prevailing_wage_wd_effective_gap:{rid}",
+                         "detail": f"Live Server SCA/DBA Prevailing Wage Contract Missing Wage Determination Effective Date or Owner Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_prevailing_wage_wd_effective_gap", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-prevailing-wage-wd-effective-gap-audit")
+async def api_server_ops_prevailing_wage_wd_effective_gap_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_prevailing_wage_wd_effective_gap()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server SCA/DBA Prevailing Wage Contract Missing Wage Determination Effective Date or Owner Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_subk_esrs_due_or_mentor_protege() -> dict:
+    """Pillar 1643: Live Server GovCon Subcontracting Plan Missing eSRS ISR Due Date or Large-Dollar Mentor-Protege Audit."""
+    rows = _q580("SELECT id, COALESCE(plan_code, contract_number) AS rid FROM k_govcon_subcontracting_plans WHERE COALESCE(esrs_isr_due_date,'') = '' OR (COALESCE(total_subcontract_dollars_usd,0) >= 5000000 AND COALESCE(mentor_protege_active,0) = 0)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SUB_DUE", "resource": f"server_ops_subk_esrs_due_or_mentor_protege:{rid}",
+                         "detail": f"Live Server GovCon Subcontracting Plan Missing eSRS ISR Due Date or Large-Dollar Mentor-Protege Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_subk_esrs_due_or_mentor_protege", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-subk-esrs-due-or-mentor-protege-audit")
+async def api_server_ops_subk_esrs_due_or_mentor_protege_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_subk_esrs_due_or_mentor_protege()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server GovCon Subcontracting Plan Missing eSRS ISR Due Date or Large-Dollar Mentor-Protege Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_tina_handshake_date_or_director() -> dict:
+    """Pillar 1644: Live Server TINA Pricing Submission Missing Price-Handshake Date or Pricing Director Sign-Off Audit."""
+    rows = _q580("SELECT id, COALESCE(submission_code, contract_or_mod) AS rid FROM k_govcon_tina_pricing_submissions WHERE (COALESCE(ccpd_package_submitted,0) = 1 AND COALESCE(handshake_date,'') = '') OR COALESCE(pricing_director,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_TIN_HSK", "resource": f"server_ops_tina_handshake_date_or_director:{rid}",
+                         "detail": f"Live Server TINA Pricing Submission Missing Price-Handshake Date or Pricing Director Sign-Off Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_tina_handshake_date_or_director", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-tina-handshake-date-or-director-audit")
+async def api_server_ops_tina_handshake_date_or_director_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_tina_handshake_date_or_director()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server TINA Pricing Submission Missing Price-Handshake Date or Pricing Director Sign-Off Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_cas_full_coverage_50m_adequacy() -> dict:
+    """Pillar 1645: Live Server Full-CAS ($50M+) Business Segment Inadequate DS-1 or Missing CAS Controller Audit."""
+    rows = _q580("SELECT id, COALESCE(segment_code, business_segment) AS rid FROM k_govcon_cas_disclosure_units WHERE (COALESCE(cas_award_volume_usd,0) >= 50000000 AND LOWER(COALESCE(ds1_adequacy_status,'')) != 'adequate') OR COALESCE(cas_controller,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CAS_50M", "resource": f"server_ops_cas_full_coverage_50m_adequacy:{rid}",
+                         "detail": f"Live Server Full-CAS ($50M+) Business Segment Inadequate DS-1 or Missing CAS Controller Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cas_full_coverage_50m_adequacy", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cas-full-coverage-50m-adequacy-audit")
+async def api_server_ops_cas_full_coverage_50m_adequacy_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cas_full_coverage_50m_adequacy()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Full-CAS ($50M+) Business Segment Inadequate DS-1 or Missing CAS Controller Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_closeout_quick_eligible_stalled() -> dict:
+    """Pillar 1646: Live Server Quick-Closeout Eligible Contract Stalled Without Final Invoice or Specialist Audit."""
+    rows = _q580("SELECT id, COALESCE(closeout_code, contract_number) AS rid FROM k_govcon_contract_closeout_cases WHERE (COALESCE(quick_closeout_eligible,0) = 1 AND COALESCE(final_invoice_submitted,0) = 0) OR COALESCE(closeout_specialist,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLS_QCK", "resource": f"server_ops_closeout_quick_eligible_stalled:{rid}",
+                         "detail": f"Live Server Quick-Closeout Eligible Contract Stalled Without Final Invoice or Specialist Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_closeout_quick_eligible_stalled", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-closeout-quick-eligible-stalled-audit")
+async def api_server_ops_closeout_quick_eligible_stalled_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_closeout_quick_eligible_stalled()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Quick-Closeout Eligible Contract Stalled Without Final Invoice or Specialist Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ma_high_value_zero_escrow_risk() -> dict:
+    """Pillar 1647: Live Server High-Value M&A Deal ($10M+) With Zero Cyber Escrow Holdback & Open Critical Vulns Audit."""
+    rows = _q580("SELECT id, COALESCE(deal_code, target_name) AS rid FROM k_ma_cyber_due_diligence_deals WHERE COALESCE(deal_value_usd,0) >= 10000000 AND COALESCE(escrow_holdback_usd,0) <= 0 AND COALESCE(critical_vulns_open,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_MAD_ESC", "resource": f"server_ops_ma_high_value_zero_escrow_risk:{rid}",
+                         "detail": f"Live Server High-Value M&A Deal ($10M+) With Zero Cyber Escrow Holdback & Open Critical Vulns Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ma_high_value_zero_escrow_risk", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ma-high-value-zero-escrow-risk-audit")
+async def api_server_ops_ma_high_value_zero_escrow_risk_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ma_high_value_zero_escrow_risk()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server High-Value M&A Deal ($10M+) With Zero Cyber Escrow Holdback & Open Critical Vulns Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_ssdf_slsa_owner_or_zero_artifacts() -> dict:
+    """Pillar 1648: Live Server SSDF/SLSA Software Release Missing Release Owner or Zero Tracked Build Artifacts Audit."""
+    rows = _q580("SELECT id, COALESCE(release_code, product_name) AS rid FROM k_ssdf_slsa_software_releases WHERE COALESCE(release_owner,'') = '' OR COALESCE(artifact_count,0) <= 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SLS_OWN", "resource": f"server_ops_ssdf_slsa_owner_or_zero_artifacts:{rid}",
+                         "detail": f"Live Server SSDF/SLSA Software Release Missing Release Owner or Zero Tracked Build Artifacts Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ssdf_slsa_owner_or_zero_artifacts", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ssdf-slsa-owner-or-zero-artifacts-audit")
+async def api_server_ops_ssdf_slsa_owner_or_zero_artifacts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ssdf_slsa_owner_or_zero_artifacts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server SSDF/SLSA Software Release Missing Release Owner or Zero Tracked Build Artifacts Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_gfp_high_value_inventory_custodian() -> dict:
+    """Pillar 1649: Live Server High-Value GFP Asset ($50k+) Missing Physical Inventory Date or Property Custodian Audit."""
+    rows = _q580("SELECT id, COALESCE(property_code, contract_number) AS rid FROM k_govcon_gfp_property_records WHERE (COALESCE(acquisition_value_usd,0) >= 50000 AND COALESCE(last_physical_inventory_date,'') = '') OR COALESCE(property_custodian,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_GFP_VAL", "resource": f"server_ops_gfp_high_value_inventory_custodian:{rid}",
+                         "detail": f"Live Server High-Value GFP Asset ($50k+) Missing Physical Inventory Date or Property Custodian Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_gfp_high_value_inventory_custodian", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-gfp-high-value-inventory-custodian-audit")
+async def api_server_ops_gfp_high_value_inventory_custodian_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_gfp_high_value_inventory_custodian()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server High-Value GFP Asset ($50k+) Missing Physical Inventory Date or Property Custodian Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup() -> dict:
+    """Pillar 1650: 1,650-Server / 1,750-Combined HIPAA ePHI, AI Governance, FinOps Cloud Budgets, Past-Perf, eCFR & DCAA Meta-Audit."""
+    rows = _q580("SELECT id, COALESCE(system_code, system_name) AS rid FROM k_hipaa_ephi_systems WHERE COALESCE(baa_executed_current,0) = 0 OR COALESCE(ephi_encryption_at_rest_fips,0) = 0 UNION ALL SELECT id, COALESCE(system_code, system_name) AS rid FROM k_ai_governance_systems WHERE COALESCE(ai_impact_assessment_done,0) = 0 UNION ALL SELECT id, COALESCE(account_code, account_name) AS rid FROM k_finops_cloud_budgets WHERE COALESCE(clin_chargeback_reconciled,0) = 0 UNION ALL SELECT id, COALESCE(contract_number, title) AS rid FROM k_past_perf WHERE COALESCE(cor_name,'') = '' UNION ALL SELECT id, COALESCE(mod_no, CAST(contract_id AS TEXT)) AS rid FROM k_mods WHERE COALESCE(doc_sha256,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_1650P_1750C", "resource": f"server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup:{rid}",
+                         "detail": f"1,650-Server / 1,750-Combined HIPAA ePHI, AI Governance, FinOps Cloud Budgets, Past-Perf, eCFR & DCAA Meta-Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup", "deep_1650p_1750c_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-1650p-1750-combined-hipaa-ai-finops-govcon-rollup-audit")
+async def api_server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_1650p_1750_combined_hipaa_ai_finops_govcon_rollup()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("1,650-Server / 1,750-Combined HIPAA ePHI, AI Governance, FinOps Cloud Budgets, Past-Perf, eCFR & DCAA Meta-Audit", data), media_type="text/markdown")
     return JSONResponse(data)
 

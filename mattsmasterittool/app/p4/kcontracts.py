@@ -648,6 +648,9 @@ def migrate():
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
         ensure_govcon_ctip_compliance_plans_table()
+        ensure_govcon_lof_burn_rate_watches_table()
+        ensure_govcon_bid_protest_cases_table()
+        ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
         ensure_govcon_ip_data_rights_assets_table()
         ensure_govcon_contract_closeout_cases_table()
@@ -52854,3 +52857,1463 @@ def api_contracts_govcon_far52222_ctip_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_far52222_ctip_audit(
         org_id=org_id, performance_scope=p.get("performance_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v24.60 enterprise GovCon suspension, debarment and SAM.gov exclusions (FAR Subpart 9.4, FAR 52.209-5, FAR 52.209-6) responsibility and subcontractor screening auditor ----------------
+GOVCON_DEBARMENT_SAM_CHECKS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_debarment_sam_checks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    check_code TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    uei_code TEXT NOT NULL,
+    cage_code TEXT NOT NULL,
+    entity_role TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL,
+    sam_registration_active INTEGER NOT NULL DEFAULT 1,
+    sam_renewal_due_date TEXT,
+    active_exclusion_hit INTEGER NOT NULL DEFAULT 0,
+    far52209_5_cert_current INTEGER NOT NULL DEFAULT 1,
+    tax_felony_cert_current INTEGER NOT NULL DEFAULT 1,
+    subtier_screening_verified INTEGER NOT NULL DEFAULT 1,
+    co_waiver_on_file INTEGER NOT NULL DEFAULT 0,
+    compliance_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_debarment_sam_checks_org_code
+    ON k_govcon_debarment_sam_checks (org_id, check_code);
+"""
+
+
+GOVCON_DEBARMENT_ROLES = ("PRIME_ENTITY", "SUBCONTRACTOR_OVER_35K", "TEAMING_PARTNER", "KEY_VENDOR")
+
+
+GOVCON_DEBARMENT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_DEBARMENT_SUBTIER_ROLES = ("PRIME_ENTITY", "SUBCONTRACTOR_OVER_35K")
+
+
+GOVCON_DEBARMENT_RENEWAL_SOON_DAYS = 45
+
+
+GOVCON_DEBARMENT_PENALTIES = {
+    "active_sam_exclusion_hit": 50,
+    "sam_registration_inactive": 35,
+    "sam_renewal_overdue": 30,
+    "sam_renewal_due_soon": 10,
+    "far52209_5_responsibility_cert_missing": 30,
+    "tax_felony_attestation_missing": 30,
+    "subtier_exclusion_screening_missing": 25,
+}
+
+
+GOVCON_DEBARMENT_NONCOMPLIANT_FLAGS = (
+    "active_sam_exclusion_hit", "sam_registration_inactive", "sam_renewal_overdue",
+    "far52209_5_responsibility_cert_missing", "tax_felony_attestation_missing",
+    "subtier_exclusion_screening_missing",
+)
+
+
+GOVCON_DEBARMENT_FAR_CLAUSES = [
+    "FAR Subpart 9.4 Debarment, Suspension, and Ineligibility",
+    "FAR 9.405 Effect of listing (no awards, subcontracts, or other agreements with listed parties)",
+    "FAR 9.405-2 Restrictions on subcontracting",
+    "FAR 9.404 Exclusions in the System for Award Management",
+    "FAR 52.209-5 Certification Regarding Responsibility Matters",
+    "FAR 52.209-6 Protecting the Government's Interest When Subcontracting with Contractors Debarred, Suspended, or Proposed for Debarment",
+    "FAR 52.209-11 Representation by Corporations Regarding Delinquent Tax Liability or a Felony Conviction under any Federal Law",
+]
+
+
+def ensure_govcon_debarment_sam_checks_table() -> None:
+    """Create k_govcon_debarment_sam_checks if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_DEBARMENT_SAM_CHECKS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _debar_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _debar_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _debar_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _debar_role(v) -> str:
+    return str(v or "").strip().upper().replace("-", "_").replace(" ", "_")
+
+
+def _debar_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_far94_debarment_sam_audit(org_id=None, entity_role: str = "", status: str = "") -> dict:
+    """Audit GovCon entities for active SAM.gov exclusion hits without a contracting officer waiver, inactive SAM.gov registrations, SAM.gov renewals overdue or due within 45 days, missing FAR 52.209-5 responsibility certifications, missing delinquent tax or felony attestations, and missing sub-tier exclusion screening (FAR Subpart 9.4, FAR 52.209-5, FAR 52.209-6, FAR 52.209-11)."""
+    ensure_govcon_debarment_sam_checks_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _debar_org_int(org_id)
+    role_filter = _debar_role(entity_role)
+    if role_filter not in GOVCON_DEBARMENT_ROLES:
+        role_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_DEBARMENT_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, check_code, entity_name, uei_code, cage_code, entity_role, contract_value_usd, "
+            "sam_registration_active, sam_renewal_due_date, active_exclusion_hit, far52209_5_cert_current, "
+            "tax_felony_cert_current, subtier_screening_verified, co_waiver_on_file, "
+            "compliance_owner, notes, updated_at "
+            "FROM k_govcon_debarment_sam_checks WHERE org_id = ? ORDER BY check_code, id",
+            (org_filter,),
+        )
+
+    checks: list[dict] = []
+    for r in rows:
+        code = str(r.get("check_code") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        label = f"{code} {name}".strip()
+        role = _debar_role(r.get("entity_role"))
+        value = max(0.0, _debar_float(r.get("contract_value_usd")))
+        sam_active = _debar_flag(r.get("sam_registration_active"), 1)
+        renewal_raw = str(r.get("sam_renewal_due_date") or "").strip()
+        renewal_d = _debar_date(renewal_raw)
+        days_until_renewal = (renewal_d - today).days if renewal_d is not None else None
+        exclusion = _debar_flag(r.get("active_exclusion_hit"), 0)
+        resp_cert = _debar_flag(r.get("far52209_5_cert_current"), 1)
+        tax_cert = _debar_flag(r.get("tax_felony_cert_current"), 1)
+        subtier_ok = _debar_flag(r.get("subtier_screening_verified"), 1)
+        waiver = _debar_flag(r.get("co_waiver_on_file"), 0)
+
+        flags = {
+            "active_sam_exclusion_hit": bool(exclusion == 1 and waiver == 0),
+            "sam_registration_inactive": bool(sam_active == 0),
+            "sam_renewal_overdue": bool(days_until_renewal is not None and days_until_renewal < 0),
+            "sam_renewal_due_soon": bool(
+                days_until_renewal is not None and 0 <= days_until_renewal <= GOVCON_DEBARMENT_RENEWAL_SOON_DAYS),
+            "far52209_5_responsibility_cert_missing": bool(resp_cert == 0),
+            "tax_felony_attestation_missing": bool(tax_cert == 0),
+            "subtier_exclusion_screening_missing": bool(
+                role in GOVCON_DEBARMENT_SUBTIER_ROLES and subtier_ok == 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "check_code": code, "entity_name": name,
+                          "entity_role": role, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_DEBARMENT_PENALTIES[flag]})
+
+        if flags["active_sam_exclusion_hit"]:
+            add("active_sam_exclusion_hit", "critical",
+                f"{label}: active SAM.gov exclusion hit with no contracting officer written determination on file",
+                "FAR Subpart 9.4 Debarment, Suspension, and Ineligibility")
+        if flags["sam_registration_inactive"]:
+            add("sam_registration_inactive", "high",
+                f"{label}: SAM.gov registration is not active",
+                "FAR 52.209-5 Certification Regarding Responsibility Matters")
+        if flags["sam_renewal_overdue"]:
+            add("sam_renewal_overdue", "high",
+                f"{label}: SAM.gov registration renewal was due on {renewal_raw}, {-days_until_renewal} days ago",
+                "FAR Subpart 9.4 Debarment, Suspension, and Ineligibility")
+        if flags["sam_renewal_due_soon"]:
+            add("sam_renewal_due_soon", "medium",
+                f"{label}: SAM.gov registration renewal due on {renewal_raw}, in {days_until_renewal} days",
+                "FAR Subpart 9.4 Debarment, Suspension, and Ineligibility")
+        if flags["far52209_5_responsibility_cert_missing"]:
+            add("far52209_5_responsibility_cert_missing", "high",
+                f"{label}: FAR 52.209-5 certification regarding responsibility matters is not current",
+                "FAR 52.209-5 Certification Regarding Responsibility Matters")
+        if flags["tax_felony_attestation_missing"]:
+            add("tax_felony_attestation_missing", "high",
+                f"{label}: delinquent tax liability or felony conviction attestation is not current",
+                "FAR 52.209-11 Representation by Corporations Regarding Delinquent Tax Liability or a Felony Conviction under any Federal Law")
+        if flags["subtier_exclusion_screening_missing"]:
+            add("subtier_exclusion_screening_missing", "high",
+                f"{label}: sub-tier exclusion screening for subcontracts over $35,000 is not verified",
+                "FAR 52.209-6 Protecting the Government's Interest When Subcontracting with Contractors Debarred, Suspended, or Proposed for Debarment")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_DEBARMENT_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        check = {
+            "id": int(r["id"]),
+            "org_id": _debar_org_int(r.get("org_id")),
+            "check_code": code,
+            "entity_name": name,
+            "uei_code": str(r.get("uei_code") or "").strip(),
+            "cage_code": str(r.get("cage_code") or "").strip(),
+            "entity_role": role,
+            "contract_value_usd": value,
+            "sam_registration_active": sam_active,
+            "sam_renewal_due_date": renewal_raw or None,
+            "days_until_sam_renewal_due": days_until_renewal,
+            "active_exclusion_hit": exclusion,
+            "far52209_5_cert_current": resp_cert,
+            "tax_felony_cert_current": tax_cert,
+            "subtier_screening_verified": subtier_ok,
+            "co_waiver_on_file": waiver,
+            "compliance_owner": str(r.get("compliance_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        check.update(flags)
+        check["findings"] = found
+        check["finding_count"] = len(found)
+        check["risk_score"] = risk
+        check["compliance_status"] = comp
+        checks.append(check)
+
+    if role_filter:
+        checks = [p for p in checks if p["entity_role"] == role_filter]
+    if status_filter:
+        checks = [p for p in checks if p["compliance_status"] == status_filter]
+
+    findings = [f for p in checks for f in p["findings"]]
+    n = len(checks)
+    compliant_n = sum(1 for p in checks if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in checks if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in checks if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_entities": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "prime_entity_count": sum(1 for p in checks if p["entity_role"] == "PRIME_ENTITY"),
+        "subcontractor_over_35k_count": sum(1 for p in checks if p["entity_role"] == "SUBCONTRACTOR_OVER_35K"),
+        "teaming_partner_count": sum(1 for p in checks if p["entity_role"] == "TEAMING_PARTNER"),
+        "key_vendor_count": sum(1 for p in checks if p["entity_role"] == "KEY_VENDOR"),
+        "exclusion_hit_count": sum(1 for p in checks if p["active_sam_exclusion_hit"]),
+        "inactive_sam_count": sum(1 for p in checks if p["sam_registration_inactive"]),
+        "renewal_overdue_count": sum(1 for p in checks if p["sam_renewal_overdue"]),
+        "cert_gap_count": sum(
+            1 for p in checks if p["far52209_5_responsibility_cert_missing"] or p["tax_felony_attestation_missing"]),
+        "total_contract_value_usd": round(sum(p["contract_value_usd"] for p in checks), 2),
+        "at_risk_contract_value_usd": round(
+            sum(p["contract_value_usd"] for p in checks if p["compliance_status"] != "compliant"), 2),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in checks) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_DEBARMENT_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"entity_role": role_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "checks": checks,
+        "findings": findings,
+        "far_clauses": list(GOVCON_DEBARMENT_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far94-debarment-sam-audit")
+def api_contracts_govcon_far94_debarment_sam_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_far94_debarment_sam_audit(
+        org_id=org_id, entity_role=p.get("entity_role") or "", status=p.get("status") or ""))
+
+# ---------------- v24.70 enterprise GovCon cost allowability (FAR Part 31, FAR 31.201-6, FAR 31.205, CAS 405) unallowable cost segregation and DCAA penalty exposure (FAR 42.709) auditor ----------------
+GOVCON_FAR31_COST_ALLOWABILITY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_far31_cost_allowability (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    pool_code TEXT NOT NULL,
+    cost_pool_name TEXT NOT NULL,
+    gl_account_code TEXT NOT NULL,
+    cost_category TEXT NOT NULL,
+    pool_total_usd REAL NOT NULL,
+    unallowable_amount_usd REAL NOT NULL DEFAULT 0,
+    expressly_unallowable_usd REAL NOT NULL DEFAULT 0,
+    segregated_gl_verified INTEGER NOT NULL DEFAULT 1,
+    exec_comp_cap_compliant INTEGER NOT NULL DEFAULT 1,
+    lobbying_alcohol_scrubbed INTEGER NOT NULL DEFAULT 1,
+    dcaa_penalty_waiver_on_file INTEGER NOT NULL DEFAULT 0,
+    monthly_scrub_due_date TEXT,
+    controller_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_far31_cost_allowability_org_code
+    ON k_govcon_far31_cost_allowability (org_id, pool_code);
+"""
+
+
+GOVCON_FAR31_CATEGORIES = ("FRINGE", "OVERHEAD", "GA_POOL", "DIRECT_OTHER")
+
+
+GOVCON_FAR31_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FAR31_SCRUB_SOON_DAYS = 30
+
+
+GOVCON_FAR31_PENALTIES = {
+    "expressly_unallowable_in_billable_pool": 40,
+    "unallowable_gl_segregation_missing": 30,
+    "exec_comp_cap_exceeded": 35,
+    "lobbying_alcohol_scrub_missing": 30,
+    "monthly_cost_scrub_overdue": 25,
+    "monthly_cost_scrub_due_soon": 10,
+    "dcaa_far42709_penalty_exposure": 25,
+}
+
+
+GOVCON_FAR31_NONCOMPLIANT_FLAGS = (
+    "expressly_unallowable_in_billable_pool", "unallowable_gl_segregation_missing",
+    "exec_comp_cap_exceeded", "lobbying_alcohol_scrub_missing", "monthly_cost_scrub_overdue",
+    "dcaa_far42709_penalty_exposure",
+)
+
+
+GOVCON_FAR31_FAR_CLAUSES = [
+    "FAR Part 31 Contract Cost Principles and Procedures",
+    "FAR 31.201-2 Determining allowability",
+    "FAR 31.201-6 Accounting for unallowable costs",
+    "FAR 31.205 Selected costs",
+    "FAR 31.205-6 Compensation for personal services (executive compensation benchmark cap)",
+    "FAR 31.205-14 Entertainment costs",
+    "FAR 31.205-22 Lobbying and political activity costs",
+    "FAR 31.205-51 Costs of alcoholic beverages",
+    "CAS 405 Accounting for Unallowable Costs",
+    "FAR 42.709 Penalties for Unallowable Costs",
+]
+
+
+def ensure_govcon_far31_cost_allowability_table() -> None:
+    """Create k_govcon_far31_cost_allowability if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FAR31_COST_ALLOWABILITY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fca_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _fca_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _fca_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _fca_category(v) -> str:
+    return str(v or "").strip().upper().replace("-", "_").replace(" ", "_").replace("&", "")
+
+
+def _fca_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_far31_cost_allowability_audit(org_id=None, cost_category: str = "", status: str = "") -> dict:
+    """Audit GovCon cost pools for expressly unallowable costs left in billable pools, missing unallowable cost GL segregation, executive compensation above the federal benchmark cap, missing lobbying and alcohol scrubs, monthly cost scrubs overdue or due within 30 days, and FAR 42.709 DCAA penalty exposure (FAR Part 31, FAR 31.201-6, FAR 31.205, CAS 405, FAR 42.709)."""
+    ensure_govcon_far31_cost_allowability_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _fca_org_int(org_id)
+    cat_filter = _fca_category(cost_category)
+    if cat_filter in ("GA", "G_A", "GA_POOL", "GENERAL_AND_ADMINISTRATIVE"):
+        cat_filter = "GA_POOL"
+    if cat_filter not in GOVCON_FAR31_CATEGORIES:
+        cat_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_FAR31_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, pool_code, cost_pool_name, gl_account_code, cost_category, pool_total_usd, "
+            "unallowable_amount_usd, expressly_unallowable_usd, segregated_gl_verified, exec_comp_cap_compliant, "
+            "lobbying_alcohol_scrubbed, dcaa_penalty_waiver_on_file, monthly_scrub_due_date, "
+            "controller_owner, notes, updated_at "
+            "FROM k_govcon_far31_cost_allowability WHERE org_id = ? ORDER BY pool_code, id",
+            (org_filter,),
+        )
+
+    pools: list[dict] = []
+    for r in rows:
+        code = str(r.get("pool_code") or "").strip()
+        name = str(r.get("cost_pool_name") or "").strip()
+        label = f"{code} {name}".strip()
+        cat = _fca_category(r.get("cost_category"))
+        pool_total = max(0.0, _fca_float(r.get("pool_total_usd")))
+        unallow = max(0.0, _fca_float(r.get("unallowable_amount_usd")))
+        expressly = max(0.0, _fca_float(r.get("expressly_unallowable_usd")))
+        segregated = _fca_flag(r.get("segregated_gl_verified"), 1)
+        exec_ok = _fca_flag(r.get("exec_comp_cap_compliant"), 1)
+        scrub_ok = _fca_flag(r.get("lobbying_alcohol_scrubbed"), 1)
+        waiver = _fca_flag(r.get("dcaa_penalty_waiver_on_file"), 0)
+        due_raw = str(r.get("monthly_scrub_due_date") or "").strip()
+        due_d = _fca_date(due_raw)
+        days_until_scrub = (due_d - today).days if due_d is not None else None
+
+        flags = {
+            "expressly_unallowable_in_billable_pool": bool(expressly > 0 and segregated == 0),
+            "unallowable_gl_segregation_missing": bool(unallow > 0 and segregated == 0),
+            "exec_comp_cap_exceeded": bool(exec_ok == 0),
+            "lobbying_alcohol_scrub_missing": bool(scrub_ok == 0),
+            "monthly_cost_scrub_overdue": bool(days_until_scrub is not None and days_until_scrub < 0),
+            "monthly_cost_scrub_due_soon": bool(
+                days_until_scrub is not None and 0 <= days_until_scrub <= GOVCON_FAR31_SCRUB_SOON_DAYS),
+            "dcaa_far42709_penalty_exposure": bool(expressly > 0 and segregated == 0 and waiver == 0),
+        }
+        est_penalty = round(expressly, 2) if flags["dcaa_far42709_penalty_exposure"] else 0.0
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "pool_code": code, "cost_pool_name": name,
+                          "cost_category": cat, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_FAR31_PENALTIES[flag]})
+
+        if flags["expressly_unallowable_in_billable_pool"]:
+            add("expressly_unallowable_in_billable_pool", "critical",
+                f"{label}: {expressly:.2f} USD of expressly unallowable cost remains in the billable pool without verified GL segregation",
+                "FAR 31.201-6 Accounting for unallowable costs")
+        if flags["unallowable_gl_segregation_missing"]:
+            add("unallowable_gl_segregation_missing", "high",
+                f"{label}: {unallow:.2f} USD of unallowable cost is not segregated in a separate GL account",
+                "CAS 405 Accounting for Unallowable Costs")
+        if flags["exec_comp_cap_exceeded"]:
+            add("exec_comp_cap_exceeded", "high",
+                f"{label}: executive compensation above the federal benchmark cap has not been removed from the pool",
+                "FAR 31.205-6 Compensation for personal services (executive compensation benchmark cap)")
+        if flags["lobbying_alcohol_scrub_missing"]:
+            add("lobbying_alcohol_scrub_missing", "high",
+                f"{label}: lobbying, political activity, entertainment or alcohol costs have not been verified as scrubbed",
+                "FAR 31.205 Selected costs")
+        if flags["monthly_cost_scrub_overdue"]:
+            add("monthly_cost_scrub_overdue", "high",
+                f"{label}: monthly unallowable cost scrub was due on {due_raw}, {-days_until_scrub} days ago",
+                "FAR 31.201-6 Accounting for unallowable costs")
+        if flags["monthly_cost_scrub_due_soon"]:
+            add("monthly_cost_scrub_due_soon", "medium",
+                f"{label}: monthly unallowable cost scrub due on {due_raw}, in {days_until_scrub} days",
+                "FAR 31.201-6 Accounting for unallowable costs")
+        if flags["dcaa_far42709_penalty_exposure"]:
+            add("dcaa_far42709_penalty_exposure", "critical",
+                f"{label}: expressly unallowable cost included in an indirect cost proposal with no DCAA penalty waiver on file; estimated 1x base penalty {est_penalty:.2f} USD",
+                "FAR 42.709 Penalties for Unallowable Costs")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_FAR31_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        pool = {
+            "id": int(r["id"]),
+            "org_id": _fca_org_int(r.get("org_id")),
+            "pool_code": code,
+            "cost_pool_name": name,
+            "gl_account_code": str(r.get("gl_account_code") or "").strip(),
+            "cost_category": cat,
+            "pool_total_usd": pool_total,
+            "unallowable_amount_usd": unallow,
+            "expressly_unallowable_usd": expressly,
+            "segregated_gl_verified": segregated,
+            "exec_comp_cap_compliant": exec_ok,
+            "lobbying_alcohol_scrubbed": scrub_ok,
+            "dcaa_penalty_waiver_on_file": waiver,
+            "monthly_scrub_due_date": due_raw or None,
+            "days_until_monthly_scrub_due": days_until_scrub,
+            "controller_owner": str(r.get("controller_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        pool.update(flags)
+        pool["findings"] = found
+        pool["finding_count"] = len(found)
+        pool["risk_score"] = risk
+        pool["estimated_penalty_usd"] = est_penalty
+        pool["compliance_status"] = comp
+        pools.append(pool)
+
+    if cat_filter:
+        pools = [p for p in pools if p["cost_category"] == cat_filter]
+    if status_filter:
+        pools = [p for p in pools if p["compliance_status"] == status_filter]
+
+    findings = [f for p in pools for f in p["findings"]]
+    n = len(pools)
+    compliant_n = sum(1 for p in pools if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in pools if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in pools if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_pools": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "fringe_count": sum(1 for p in pools if p["cost_category"] == "FRINGE"),
+        "overhead_count": sum(1 for p in pools if p["cost_category"] == "OVERHEAD"),
+        "ga_pool_count": sum(1 for p in pools if p["cost_category"] == "GA_POOL"),
+        "direct_other_count": sum(1 for p in pools if p["cost_category"] == "DIRECT_OTHER"),
+        "segregation_gap_count": sum(
+            1 for p in pools if p["unallowable_gl_segregation_missing"] or p["expressly_unallowable_in_billable_pool"]),
+        "exec_comp_gap_count": sum(1 for p in pools if p["exec_comp_cap_exceeded"]),
+        "scrub_overdue_count": sum(1 for p in pools if p["monthly_cost_scrub_overdue"]),
+        "total_pool_usd": round(sum(p["pool_total_usd"] for p in pools), 2),
+        "total_unallowable_usd": round(sum(p["unallowable_amount_usd"] for p in pools), 2),
+        "total_expressly_unallowable_usd": round(sum(p["expressly_unallowable_usd"] for p in pools), 2),
+        "estimated_dcaa_penalty_usd": round(sum(p["estimated_penalty_usd"] for p in pools), 2),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in pools) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_FAR31_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"cost_category": cat_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "pools": pools,
+        "findings": findings,
+        "far_clauses": list(GOVCON_FAR31_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far31-cost-allowability-audit")
+def api_contracts_govcon_far31_cost_allowability_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_far31_cost_allowability_audit(
+        org_id=org_id, cost_category=p.get("cost_category") or "", status=p.get("status") or ""))
+
+# ---------------- v24.80 enterprise GovCon Prompt Payment Act (FAR 32.905, FAR 52.232-25), WAWF / iRAPT electronic invoicing (DFARS 252.232-7003, DFARS 252.232-7006) and late-payment interest auditor ----------------
+GOVCON_WAWF_PROMPT_PAY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_wawf_prompt_pay_invoices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    invoice_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    clin_acrn_ref TEXT NOT NULL,
+    invoice_type TEXT NOT NULL,
+    invoice_amount_usd REAL NOT NULL,
+    wawf_electronic_submitted INTEGER NOT NULL DEFAULT 1,
+    proper_invoice_fields_ok INTEGER NOT NULL DEFAULT 1,
+    clin_acrn_funding_matched INTEGER NOT NULL DEFAULT 1,
+    dd250_acceptance_signed INTEGER NOT NULL DEFAULT 1,
+    payment_due_date TEXT,
+    paid_flag INTEGER NOT NULL DEFAULT 0,
+    interest_rate_annual_pct REAL NOT NULL DEFAULT 4.875,
+    billing_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_wawf_prompt_pay_invoices_org_code
+    ON k_govcon_wawf_prompt_pay_invoices (org_id, invoice_code);
+"""
+
+
+GOVCON_WAWF_INVOICE_TYPES = ("COMBO_2N1", "COST_VOUCHER", "PROGRESS_PAY", "COMMERCIAL_FFP")
+
+
+GOVCON_WAWF_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_WAWF_DUE_SOON_DAYS = 10
+
+
+GOVCON_WAWF_PENALTIES = {
+    "wawf_electronic_submission_missing": 30,
+    "proper_invoice_defective": 30,
+    "clin_acrn_funding_mismatch": 30,
+    "dd250_acceptance_pending": 20,
+    "prompt_payment_overdue": 35,
+    "prompt_payment_due_soon": 10,
+}
+
+
+GOVCON_WAWF_NONCOMPLIANT_FLAGS = (
+    "wawf_electronic_submission_missing", "proper_invoice_defective", "clin_acrn_funding_mismatch",
+    "dd250_acceptance_pending", "prompt_payment_overdue",
+)
+
+
+GOVCON_WAWF_FAR_CLAUSES = [
+    "FAR 32.905 Payment documentation and process (proper invoice)",
+    "FAR 32.907 Interest penalties",
+    "FAR 52.232-25 Prompt Payment",
+    "DFARS 252.232-7003 Electronic Submission of Payment Requests and Receiving Reports",
+    "DFARS 252.232-7006 Wide Area WorkFlow Payment Instructions",
+]
+
+
+def ensure_govcon_wawf_prompt_pay_invoices_table() -> None:
+    """Create k_govcon_wawf_prompt_pay_invoices if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_WAWF_PROMPT_PAY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _wawf_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _wawf_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _wawf_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _wawf_type(v) -> str:
+    return str(v or "").strip().upper().replace("-", "_").replace(" ", "_")
+
+
+def _wawf_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_far329_wawf_prompt_pay_audit(org_id=None, invoice_type: str = "", status: str = "") -> dict:
+    """Audit GovCon invoices for missing WAWF / iRAPT electronic submission, defective FAR 32.905 proper invoice fields, CLIN/ACRN funding mismatches, pending DD Form 250 acceptance, and Prompt Payment Act invoices overdue (with accrued late-payment interest) or due within 10 days (FAR 32.905, FAR 52.232-25, DFARS 252.232-7003, DFARS 252.232-7006)."""
+    ensure_govcon_wawf_prompt_pay_invoices_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _wawf_org_int(org_id)
+    type_filter = _wawf_type(invoice_type)
+    if type_filter in ("COMBO", "COMBO_2_IN_1", "2N1", "COMBO2N1"):
+        type_filter = "COMBO_2N1"
+    if type_filter not in GOVCON_WAWF_INVOICE_TYPES:
+        type_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_WAWF_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, invoice_code, contract_number, clin_acrn_ref, invoice_type, invoice_amount_usd, "
+            "wawf_electronic_submitted, proper_invoice_fields_ok, clin_acrn_funding_matched, dd250_acceptance_signed, "
+            "payment_due_date, paid_flag, interest_rate_annual_pct, billing_owner, notes, updated_at "
+            "FROM k_govcon_wawf_prompt_pay_invoices WHERE org_id = ? ORDER BY invoice_code, id",
+            (org_filter,),
+        )
+
+    invoices: list[dict] = []
+    for r in rows:
+        code = str(r.get("invoice_code") or "").strip()
+        contract = str(r.get("contract_number") or "").strip()
+        label = f"{code} ({contract})".strip()
+        itype = _wawf_type(r.get("invoice_type"))
+        amount = max(0.0, _wawf_float(r.get("invoice_amount_usd")))
+        wawf_ok = _wawf_flag(r.get("wawf_electronic_submitted"), 1)
+        fields_ok = _wawf_flag(r.get("proper_invoice_fields_ok"), 1)
+        clin_ok = _wawf_flag(r.get("clin_acrn_funding_matched"), 1)
+        dd250_ok = _wawf_flag(r.get("dd250_acceptance_signed"), 1)
+        paid = _wawf_flag(r.get("paid_flag"), 0)
+        rate = _wawf_float(r.get("interest_rate_annual_pct"), 4.875)
+        due_raw = str(r.get("payment_due_date") or "").strip()
+        due_d = _wawf_date(due_raw)
+        days_until_due = (due_d - today).days if due_d is not None else None
+        unpaid = paid == 0
+
+        overdue = bool(unpaid and days_until_due is not None and days_until_due < 0)
+        days_overdue = -days_until_due if overdue else 0
+        accrued = round(amount * (rate / 100.0) * (days_overdue / 365.0), 2) if overdue else 0.0
+
+        flags = {
+            "wawf_electronic_submission_missing": bool(wawf_ok == 0),
+            "proper_invoice_defective": bool(fields_ok == 0),
+            "clin_acrn_funding_mismatch": bool(clin_ok == 0),
+            "dd250_acceptance_pending": bool(unpaid and dd250_ok == 0),
+            "prompt_payment_overdue": overdue,
+            "prompt_payment_due_soon": bool(
+                unpaid and days_until_due is not None and 0 <= days_until_due <= GOVCON_WAWF_DUE_SOON_DAYS),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "invoice_code": code, "contract_number": contract,
+                          "invoice_type": itype, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_WAWF_PENALTIES[flag]})
+
+        if flags["wawf_electronic_submission_missing"]:
+            add("wawf_electronic_submission_missing", "high",
+                f"{label}: payment request was not submitted electronically through WAWF / iRAPT",
+                "DFARS 252.232-7003 Electronic Submission of Payment Requests and Receiving Reports")
+        if flags["proper_invoice_defective"]:
+            add("proper_invoice_defective", "high",
+                f"{label}: invoice is missing one or more proper invoice elements and is subject to rejection",
+                "FAR 32.905 Payment documentation and process (proper invoice)")
+        if flags["clin_acrn_funding_mismatch"]:
+            add("clin_acrn_funding_mismatch", "high",
+                f"{label}: invoiced CLIN/ACRN does not match the contract funding citation",
+                "DFARS 252.232-7006 Wide Area WorkFlow Payment Instructions")
+        if flags["dd250_acceptance_pending"]:
+            add("dd250_acceptance_pending", "medium",
+                f"{label}: unpaid invoice has no signed DD Form 250 receiving report acceptance",
+                "DFARS 252.232-7003 Electronic Submission of Payment Requests and Receiving Reports")
+        if flags["prompt_payment_overdue"]:
+            add("prompt_payment_overdue", "critical",
+                f"{label}: payment was due on {due_raw}, {days_overdue} days ago; accrued Prompt Payment interest {accrued:.2f} USD",
+                "FAR 52.232-25 Prompt Payment")
+        if flags["prompt_payment_due_soon"]:
+            add("prompt_payment_due_soon", "medium",
+                f"{label}: unpaid invoice payment due on {due_raw}, in {days_until_due} days",
+                "FAR 52.232-25 Prompt Payment")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_WAWF_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        inv = {
+            "id": int(r["id"]),
+            "org_id": _wawf_org_int(r.get("org_id")),
+            "invoice_code": code,
+            "contract_number": contract,
+            "clin_acrn_ref": str(r.get("clin_acrn_ref") or "").strip(),
+            "invoice_type": itype,
+            "invoice_amount_usd": amount,
+            "wawf_electronic_submitted": wawf_ok,
+            "proper_invoice_fields_ok": fields_ok,
+            "clin_acrn_funding_matched": clin_ok,
+            "dd250_acceptance_signed": dd250_ok,
+            "payment_due_date": due_raw or None,
+            "days_until_payment_due": days_until_due,
+            "paid_flag": paid,
+            "interest_rate_annual_pct": rate,
+            "billing_owner": str(r.get("billing_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        inv.update(flags)
+        inv["findings"] = found
+        inv["finding_count"] = len(found)
+        inv["days_overdue"] = days_overdue
+        inv["accrued_interest_usd"] = accrued
+        inv["risk_score"] = risk
+        inv["compliance_status"] = comp
+        invoices.append(inv)
+
+    if type_filter:
+        invoices = [p for p in invoices if p["invoice_type"] == type_filter]
+    if status_filter:
+        invoices = [p for p in invoices if p["compliance_status"] == status_filter]
+
+    findings = [f for p in invoices for f in p["findings"]]
+    n = len(invoices)
+    compliant_n = sum(1 for p in invoices if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in invoices if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in invoices if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_invoices": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "combo_2n1_count": sum(1 for p in invoices if p["invoice_type"] == "COMBO_2N1"),
+        "cost_voucher_count": sum(1 for p in invoices if p["invoice_type"] == "COST_VOUCHER"),
+        "progress_pay_count": sum(1 for p in invoices if p["invoice_type"] == "PROGRESS_PAY"),
+        "commercial_ffp_count": sum(1 for p in invoices if p["invoice_type"] == "COMMERCIAL_FFP"),
+        "overdue_invoice_count": sum(1 for p in invoices if p["prompt_payment_overdue"]),
+        "defective_invoice_count": sum(1 for p in invoices if p["proper_invoice_defective"]),
+        "clin_mismatch_count": sum(1 for p in invoices if p["clin_acrn_funding_mismatch"]),
+        "dd250_pending_count": sum(1 for p in invoices if p["dd250_acceptance_pending"]),
+        "total_invoiced_usd": round(sum(p["invoice_amount_usd"] for p in invoices), 2),
+        "overdue_receivable_usd": round(sum(p["invoice_amount_usd"] for p in invoices if p["prompt_payment_overdue"]), 2),
+        "total_accrued_interest_usd": round(sum(p["accrued_interest_usd"] for p in invoices), 2),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in invoices) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_WAWF_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"invoice_type": type_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "invoices": invoices,
+        "findings": findings,
+        "far_clauses": list(GOVCON_WAWF_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far329-wawf-prompt-pay-audit")
+def api_contracts_govcon_far329_wawf_prompt_pay_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_far329_wawf_prompt_pay_audit(
+        org_id=org_id, invoice_type=p.get("invoice_type") or "", status=p.get("status") or ""))
+
+# ---------------- v24.90 enterprise GovCon bid protest, debriefing and GAO/COFC CICA stay (FAR Subpart 33.1, FAR 15.505, FAR 15.506) readiness and defense auditor ----------------
+GOVCON_BID_PROTEST_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_bid_protest_cases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    case_code TEXT NOT NULL,
+    solicitation_number TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    protest_forum TEXT NOT NULL,
+    role_side TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL,
+    debrief_requested_timely INTEGER NOT NULL DEFAULT 1,
+    cica_stay_deadline_date TEXT,
+    cica_stay_active INTEGER NOT NULL DEFAULT 0,
+    protective_order_counsel_ready INTEGER NOT NULL DEFAULT 1,
+    admin_record_preserved INTEGER NOT NULL DEFAULT 1,
+    corrective_action_open INTEGER NOT NULL DEFAULT 0,
+    case_closed INTEGER NOT NULL DEFAULT 0,
+    capture_legal_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_bid_protest_cases_org_code
+    ON k_govcon_bid_protest_cases (org_id, case_code);
+"""
+
+
+GOVCON_PROTEST_FORUMS = ("GAO", "COFC", "AGENCY", "DEBRIEF_ONLY")
+
+
+GOVCON_PROTEST_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_PROTEST_STAY_IMMINENT_DAYS = 5
+
+
+GOVCON_PROTEST_PENALTIES = {
+    "debrief_request_window_missed": 30,
+    "cica_stay_window_expired": 35,
+    "cica_stay_deadline_imminent": 10,
+    "protective_order_counsel_unready": 30,
+    "admin_record_preservation_gap": 30,
+    "corrective_action_unresolved": 15,
+}
+
+
+GOVCON_PROTEST_NONCOMPLIANT_FLAGS = (
+    "debrief_request_window_missed", "cica_stay_window_expired", "protective_order_counsel_unready",
+    "admin_record_preservation_gap",
+)
+
+
+GOVCON_PROTEST_FAR_CLAUSES = [
+    "FAR Subpart 33.1 Protests",
+    "FAR 15.505 Preaward debriefing of offerors",
+    "FAR 15.506 Postaward debriefing of offerors",
+    "31 U.S.C. 3553 Review of protests; effect on contracts pending decision (CICA stay)",
+]
+
+
+def ensure_govcon_bid_protest_cases_table() -> None:
+    """Create k_govcon_bid_protest_cases if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_BID_PROTEST_SCHEMA)
+    except Exception:
+        pass
+
+
+def _protest_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _protest_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _protest_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _protest_forum(v) -> str:
+    return str(v or "").strip().upper().replace("-", "_").replace(" ", "_")
+
+
+def _protest_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_far331_bid_protest_audit(org_id=None, protest_forum: str = "", status: str = "") -> dict:
+    """Audit GovCon bid protest cases for missed FAR 15.505/15.506 debrief request windows, expired or imminent GAO CICA stay deadlines, unready protective-order counsel, administrative record preservation gaps, and unresolved corrective action (FAR Subpart 33.1, FAR 15.505, FAR 15.506, 31 U.S.C. 3553)."""
+    ensure_govcon_bid_protest_cases_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _protest_org_int(org_id)
+    forum_filter = _protest_forum(protest_forum)
+    if forum_filter in ("COURT_OF_FEDERAL_CLAIMS", "FEDERAL_CLAIMS", "COFC_COURT"):
+        forum_filter = "COFC"
+    if forum_filter in ("DEBRIEF", "DEBRIEFING_ONLY"):
+        forum_filter = "DEBRIEF_ONLY"
+    if forum_filter not in GOVCON_PROTEST_FORUMS:
+        forum_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_PROTEST_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, case_code, solicitation_number, program_name, protest_forum, role_side, "
+            "contract_value_usd, debrief_requested_timely, cica_stay_deadline_date, cica_stay_active, "
+            "protective_order_counsel_ready, admin_record_preserved, corrective_action_open, case_closed, "
+            "capture_legal_owner, notes, updated_at "
+            "FROM k_govcon_bid_protest_cases WHERE org_id = ? ORDER BY case_code, id",
+            (org_filter,),
+        )
+
+    cases: list[dict] = []
+    for r in rows:
+        code = str(r.get("case_code") or "").strip()
+        sol = str(r.get("solicitation_number") or "").strip()
+        label = f"{code} ({sol})".strip()
+        forum = _protest_forum(r.get("protest_forum"))
+        value = max(0.0, _protest_float(r.get("contract_value_usd")))
+        debrief_ok = _protest_flag(r.get("debrief_requested_timely"), 1)
+        stay_active = _protest_flag(r.get("cica_stay_active"), 0)
+        counsel_ok = _protest_flag(r.get("protective_order_counsel_ready"), 1)
+        record_ok = _protest_flag(r.get("admin_record_preserved"), 1)
+        corrective_open = _protest_flag(r.get("corrective_action_open"), 0)
+        closed = _protest_flag(r.get("case_closed"), 0)
+        stay_raw = str(r.get("cica_stay_deadline_date") or "").strip()
+        stay_d = _protest_date(stay_raw)
+        days_until_stay = (stay_d - today).days if stay_d is not None else None
+        is_open = closed == 0
+        gao_stay_pending = bool(is_open and forum == "GAO" and stay_active == 0 and days_until_stay is not None)
+
+        flags = {
+            "debrief_request_window_missed": bool(debrief_ok == 0),
+            "cica_stay_window_expired": bool(gao_stay_pending and days_until_stay < 0),
+            "cica_stay_deadline_imminent": bool(
+                gao_stay_pending and 0 <= days_until_stay <= GOVCON_PROTEST_STAY_IMMINENT_DAYS),
+            "protective_order_counsel_unready": bool(is_open and forum in ("GAO", "COFC") and counsel_ok == 0),
+            "admin_record_preservation_gap": bool(record_ok == 0),
+            "corrective_action_unresolved": bool(is_open and corrective_open == 1),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "case_code": code, "solicitation_number": sol,
+                          "protest_forum": forum, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_PROTEST_PENALTIES[flag]})
+
+        if flags["debrief_request_window_missed"]:
+            add("debrief_request_window_missed", "high",
+                f"{label}: debriefing was not requested within the required window, which can forfeit the enhanced debriefing and CICA stay timing rights",
+                "FAR 15.506 Postaward debriefing of offerors")
+        if flags["cica_stay_window_expired"]:
+            add("cica_stay_window_expired", "critical",
+                f"{label}: GAO CICA stay deadline {stay_raw} passed {-days_until_stay} days ago without an active stay",
+                "31 U.S.C. 3553 Review of protests; effect on contracts pending decision (CICA stay)")
+        if flags["cica_stay_deadline_imminent"]:
+            add("cica_stay_deadline_imminent", "medium",
+                f"{label}: GAO CICA stay deadline {stay_raw} falls in {days_until_stay} days and no stay is active yet",
+                "31 U.S.C. 3553 Review of protests; effect on contracts pending decision (CICA stay)")
+        if flags["protective_order_counsel_unready"]:
+            add("protective_order_counsel_unready", "high",
+                f"{label}: no counsel admitted under the {forum} protective order is ready to review protected source selection material",
+                "FAR Subpart 33.1 Protests")
+        if flags["admin_record_preservation_gap"]:
+            add("admin_record_preservation_gap", "high",
+                f"{label}: source selection and evaluation record is not preserved for the protest administrative record",
+                "FAR Subpart 33.1 Protests")
+        if flags["corrective_action_unresolved"]:
+            add("corrective_action_unresolved", "medium",
+                f"{label}: agency corrective action is still open and the case has not been resolved",
+                "FAR Subpart 33.1 Protests")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_PROTEST_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        case = {
+            "id": int(r["id"]),
+            "org_id": _protest_org_int(r.get("org_id")),
+            "case_code": code,
+            "solicitation_number": sol,
+            "program_name": str(r.get("program_name") or "").strip(),
+            "protest_forum": forum,
+            "role_side": str(r.get("role_side") or "").strip().upper(),
+            "contract_value_usd": value,
+            "debrief_requested_timely": debrief_ok,
+            "cica_stay_deadline_date": stay_raw or None,
+            "days_until_cica_stay_deadline": days_until_stay,
+            "cica_stay_active": stay_active,
+            "protective_order_counsel_ready": counsel_ok,
+            "admin_record_preserved": record_ok,
+            "corrective_action_open": corrective_open,
+            "case_closed": closed,
+            "capture_legal_owner": str(r.get("capture_legal_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        case.update(flags)
+        case["findings"] = found
+        case["finding_count"] = len(found)
+        case["risk_score"] = risk
+        case["compliance_status"] = comp
+        cases.append(case)
+
+    if forum_filter:
+        cases = [p for p in cases if p["protest_forum"] == forum_filter]
+    if status_filter:
+        cases = [p for p in cases if p["compliance_status"] == status_filter]
+
+    findings = [f for p in cases for f in p["findings"]]
+    n = len(cases)
+    compliant_n = sum(1 for p in cases if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in cases if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in cases if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_cases": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "gao_count": sum(1 for p in cases if p["protest_forum"] == "GAO"),
+        "cofc_count": sum(1 for p in cases if p["protest_forum"] == "COFC"),
+        "agency_count": sum(1 for p in cases if p["protest_forum"] == "AGENCY"),
+        "debrief_only_count": sum(1 for p in cases if p["protest_forum"] == "DEBRIEF_ONLY"),
+        "active_cica_stay_count": sum(1 for p in cases if p["cica_stay_active"] == 1),
+        "missed_debrief_count": sum(1 for p in cases if p["debrief_request_window_missed"]),
+        "counsel_gap_count": sum(1 for p in cases if p["protective_order_counsel_unready"]),
+        "record_gap_count": sum(1 for p in cases if p["admin_record_preservation_gap"]),
+        "total_contract_value_usd": round(sum(p["contract_value_usd"] for p in cases), 2),
+        "at_risk_contract_value_usd": round(
+            sum(p["contract_value_usd"] for p in cases if p["compliance_status"] != "compliant"), 2),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in cases) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_PROTEST_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"protest_forum": forum_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "cases": cases,
+        "findings": findings,
+        "far_clauses": list(GOVCON_PROTEST_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far331-bid-protest-audit")
+def api_contracts_govcon_far331_bid_protest_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_far331_bid_protest_audit(
+        org_id=org_id, protest_forum=p.get("protest_forum") or "", status=p.get("status") or ""))
+
+# ---------------- v25.00 enterprise GovCon limitation of cost / limitation of funds (FAR 52.232-20, FAR 52.232-22) and burn-rate ceiling early-warning auditor ----------------
+GOVCON_LOF_BURN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_lof_burn_rate_watches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    watch_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    funding_type TEXT NOT NULL,
+    funded_ceiling_usd REAL NOT NULL,
+    cumulative_cost_usd REAL NOT NULL,
+    monthly_burn_usd REAL NOT NULL,
+    notification_threshold_pct REAL NOT NULL DEFAULT 75.0,
+    co_notice_sent INTEGER NOT NULL DEFAULT 0,
+    incremental_mod_pending INTEGER NOT NULL DEFAULT 0,
+    at_risk_work_authorized INTEGER NOT NULL DEFAULT 0,
+    pop_end_date TEXT,
+    program_finance_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_lof_burn_rate_watches_org_code
+    ON k_govcon_lof_burn_rate_watches (org_id, watch_code);
+"""
+
+
+GOVCON_LOF_FUNDING_TYPES = ("INCREMENTAL_LOF", "FULLY_FUNDED_LOC", "TM_CEILING", "FFP_LOE")
+
+
+GOVCON_LOF_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_LOF_PENALTIES = {
+    "funded_ceiling_breached": 35,
+    "unauthorized_at_risk_spend": 40,
+    "lof_co_notice_missing": 25,
+    "critical_runway_under_30d": 20,
+    "runway_warning_under_60d": 10,
+    "pop_expired_with_active_burn": 30,
+}
+
+
+GOVCON_LOF_NONCOMPLIANT_FLAGS = (
+    "funded_ceiling_breached", "unauthorized_at_risk_spend", "pop_expired_with_active_burn",
+)
+
+
+GOVCON_LOF_FAR_CLAUSES = [
+    "FAR 52.232-20 Limitation of Cost",
+    "FAR 52.232-22 Limitation of Funds",
+    "FAR 52.232-7 Payments under Time-and-Materials and Labor-Hour Contracts",
+]
+
+
+def ensure_govcon_lof_burn_rate_watches_table() -> None:
+    """Create k_govcon_lof_burn_rate_watches if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_LOF_BURN_SCHEMA)
+    except Exception:
+        pass
+
+
+def _lof_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _lof_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _lof_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _lof_funding_type(v) -> str:
+    return str(v or "").strip().upper().replace("-", "_").replace(" ", "_").replace("&", "")
+
+
+def _lof_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_far3222_lof_burn_audit(org_id=None, funding_type: str = "", status: str = "") -> dict:
+    """Audit GovCon limitation of cost / limitation of funds watches for funded ceiling breaches, unauthorized at-risk spend, missing written notice to the Contracting Officer at the notification threshold, critical or warning funded runway, and expired periods of performance with active burn (FAR 52.232-20, FAR 52.232-22, FAR 52.232-7)."""
+    ensure_govcon_lof_burn_rate_watches_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _lof_funding_type(funding_type)
+    if type_filter in ("TM", "T_M", "TIME_AND_MATERIALS", "TM_CEILING_CONTRACT"):
+        type_filter = "TM_CEILING"
+    if type_filter in ("FFP", "FFP_LEVEL_OF_EFFORT", "FFPLOE"):
+        type_filter = "FFP_LOE"
+    if type_filter not in GOVCON_LOF_FUNDING_TYPES:
+        type_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_LOF_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, watch_code, contract_number, program_name, funding_type, funded_ceiling_usd, "
+            "cumulative_cost_usd, monthly_burn_usd, notification_threshold_pct, co_notice_sent, "
+            "incremental_mod_pending, at_risk_work_authorized, pop_end_date, program_finance_owner, notes, updated_at "
+            "FROM k_govcon_lof_burn_rate_watches WHERE org_id = ? ORDER BY watch_code, id",
+            (org_filter,),
+        )
+
+    watches: list[dict] = []
+    for r in rows:
+        code = str(r.get("watch_code") or "").strip()
+        cnum = str(r.get("contract_number") or "").strip()
+        label = f"{code} ({cnum})".strip()
+        ftype = _lof_funding_type(r.get("funding_type"))
+        ceiling = _lof_float(r.get("funded_ceiling_usd"))
+        cumulative = _lof_float(r.get("cumulative_cost_usd"))
+        monthly = _lof_float(r.get("monthly_burn_usd"))
+        threshold = _lof_float(r.get("notification_threshold_pct"), 75.0)
+        notice_sent = _lof_flag(r.get("co_notice_sent"), 0)
+        mod_pending = _lof_flag(r.get("incremental_mod_pending"), 0)
+        at_risk_ok = _lof_flag(r.get("at_risk_work_authorized"), 0)
+        pop_raw = str(r.get("pop_end_date") or "").strip()
+        pop_d = _lof_date(pop_raw)
+        days_until_pop_end = (pop_d - today).days if pop_d is not None else None
+
+        burn_pct = round((cumulative / ceiling) * 100.0, 1) if ceiling > 0 else 0.0
+        remaining = round(ceiling - cumulative, 2)
+        if monthly > 0 and remaining > 0:
+            runway = round(remaining / (monthly / 30.0), 1)
+        else:
+            runway = 0.0 if remaining <= 0 else 999.0
+        overrun = round(max(0.0, cumulative - ceiling), 2)
+
+        flags = {
+            "funded_ceiling_breached": bool(cumulative > ceiling),
+            "unauthorized_at_risk_spend": bool(cumulative > ceiling and at_risk_ok == 0),
+            "lof_co_notice_missing": bool(burn_pct >= threshold and notice_sent == 0),
+            "critical_runway_under_30d": bool(remaining > 0 and runway < 30.0),
+            "runway_warning_under_60d": bool(remaining > 0 and 30.0 <= runway < 60.0),
+            "pop_expired_with_active_burn": bool(pop_d is not None and pop_d < today and monthly > 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "watch_code": code, "contract_number": cnum,
+                          "funding_type": ftype, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_LOF_PENALTIES[flag]})
+
+        clause_main = ("FAR 52.232-22 Limitation of Funds" if ftype == "INCREMENTAL_LOF"
+                       else "FAR 52.232-7 Payments under Time-and-Materials and Labor-Hour Contracts" if ftype == "TM_CEILING"
+                       else "FAR 52.232-20 Limitation of Cost")
+        if flags["funded_ceiling_breached"]:
+            add("funded_ceiling_breached", "critical",
+                f"{label}: cumulative cost {cumulative:,.2f} USD exceeds the funded ceiling {ceiling:,.2f} USD by {overrun:,.2f} USD",
+                clause_main)
+        if flags["unauthorized_at_risk_spend"]:
+            add("unauthorized_at_risk_spend", "critical",
+                f"{label}: costs above the funded ceiling were incurred without written authorization from the Contracting Officer to continue at-risk work",
+                clause_main)
+        if flags["lof_co_notice_missing"]:
+            add("lof_co_notice_missing", "high",
+                f"{label}: burn is {burn_pct}% of the funded ceiling (notification threshold {threshold}%) and no written notice to the Contracting Officer is recorded",
+                clause_main)
+        if flags["critical_runway_under_30d"]:
+            add("critical_runway_under_30d", "high",
+                f"{label}: only {runway} days of funded runway remain at the current monthly burn of {monthly:,.2f} USD",
+                clause_main)
+        if flags["runway_warning_under_60d"]:
+            add("runway_warning_under_60d", "medium",
+                f"{label}: {runway} days of funded runway remain at the current monthly burn of {monthly:,.2f} USD",
+                clause_main)
+        if flags["pop_expired_with_active_burn"]:
+            add("pop_expired_with_active_burn", "high",
+                f"{label}: period of performance ended {pop_raw} but monthly burn of {monthly:,.2f} USD is still active",
+                clause_main)
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_LOF_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        watch = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "watch_code": code,
+            "contract_number": cnum,
+            "program_name": str(r.get("program_name") or "").strip(),
+            "funding_type": ftype,
+            "funded_ceiling_usd": ceiling,
+            "cumulative_cost_usd": cumulative,
+            "monthly_burn_usd": monthly,
+            "notification_threshold_pct": threshold,
+            "co_notice_sent": notice_sent,
+            "incremental_mod_pending": mod_pending,
+            "at_risk_work_authorized": at_risk_ok,
+            "pop_end_date": pop_raw or None,
+            "days_until_pop_end": days_until_pop_end,
+            "program_finance_owner": str(r.get("program_finance_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+            "burn_pct": burn_pct,
+            "remaining_funded_usd": remaining,
+            "runway_days": runway,
+            "unfunded_overrun_usd": overrun,
+        }
+        watch.update(flags)
+        watch["findings"] = found
+        watch["finding_count"] = len(found)
+        watch["risk_score"] = risk
+        watch["compliance_status"] = comp
+        watches.append(watch)
+
+    if type_filter:
+        watches = [w for w in watches if w["funding_type"] == type_filter]
+    if status_filter:
+        watches = [w for w in watches if w["compliance_status"] == status_filter]
+
+    findings = [f for w in watches for f in w["findings"]]
+    n = len(watches)
+    compliant_n = sum(1 for w in watches if w["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for w in watches if w["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for w in watches if w["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_watches": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "incremental_lof_count": sum(1 for w in watches if w["funding_type"] == "INCREMENTAL_LOF"),
+        "fully_funded_loc_count": sum(1 for w in watches if w["funding_type"] == "FULLY_FUNDED_LOC"),
+        "tm_ceiling_count": sum(1 for w in watches if w["funding_type"] == "TM_CEILING"),
+        "ffp_loe_count": sum(1 for w in watches if w["funding_type"] == "FFP_LOE"),
+        "ceiling_breach_count": sum(1 for w in watches if w["funded_ceiling_breached"]),
+        "missing_co_notice_count": sum(1 for w in watches if w["lof_co_notice_missing"]),
+        "critical_runway_count": sum(1 for w in watches if w["critical_runway_under_30d"]),
+        "total_funded_ceiling_usd": round(sum(w["funded_ceiling_usd"] for w in watches), 2),
+        "total_cumulative_cost_usd": round(sum(w["cumulative_cost_usd"] for w in watches), 2),
+        "total_remaining_funded_usd": round(sum(w["remaining_funded_usd"] for w in watches), 2),
+        "total_unfunded_overrun_usd": round(sum(w["unfunded_overrun_usd"] for w in watches), 2),
+        "overall_readiness_pct": round(sum(100 - w["risk_score"] for w in watches) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_LOF_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"funding_type": type_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "watches": watches,
+        "findings": findings,
+        "far_clauses": list(GOVCON_LOF_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far3222-lof-burn-audit")
+def api_contracts_govcon_far3222_lof_burn_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_far3222_lof_burn_audit(
+        org_id=org_id, funding_type=p.get("funding_type") or "", status=p.get("status") or ""))
