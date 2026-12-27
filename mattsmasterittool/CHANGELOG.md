@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 31.9.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon secure application SDLC auditor:**
+  - Added the ISO/IEC 27034 and OWASP SAMM v2.1 secure application SDLC and threat-modeling maturity auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v50 Landmark:**
+  - Added the Certification Pack v50 Landmark rollups for PCI SSF / PCI P2PE / PCI 3DS payment assurance, ISO/SAE 21434 / UNECE WP.29 R155 CSMS automotive and connected-fleet cyber, and ISO/IEC 27034 / OWASP SAMM v2.1 secure application SDLC, and refreshed the buyer and go-to-market docs.
+- **Server PyPI dependency auditing:**
+  - Added live, keyless official PyPI JSON auditing of deployed server Python dependencies, flagging yanked releases and major or minor version drift.
+- **Firewall auditors:**
+  - Added FWV199A-FWV199D: live APNIC RDAP IP delegation and abuse-entity, Slurm / Open OnDemand / JupyterHub HPC, Koha / FOLIO / VuFind / Evergreen ILS, and Kill Bill / Akaunting / osTicket / FreeScout billing and inbox firewall auditors.
+
 ## 31.8.0-beta.1 (2026-12-27)
 
 ### Highlights

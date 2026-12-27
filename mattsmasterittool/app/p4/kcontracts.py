@@ -718,6 +718,7 @@ def migrate():
         ensure_govcon_pipeda_lgpd_apec_privacy_audits_table()
         ensure_govcon_pci_ssf_p2pe_3ds_payment_audits_table()
         ensure_govcon_iso21434_unece_r155_csms_audits_table()
+        ensure_govcon_iso27034_owasp_samm_sdlc_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -77841,5 +77842,407 @@ def api_contracts_govcon_iso21434_unece_r155_csms_audit(request: Request):
             render_govcon_iso21434_unece_r155_csms_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso21434-unece-r155-csms-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v34.70 GovCon / Enterprise ISO/IEC 27034 and OWASP SAMM v2.1 secure application SDLC and threat-modeling maturity auditor ----------------
+GOVCON_ISO27034_OWASP_SAMM_SDLC_TABLE = "k_govcon_iso27034_owasp_samm_sdlc_audits"
+
+
+GOVCON_ISO27034_OWASP_SAMM_SDLC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27034_owasp_samm_sdlc_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    sdlc_program_name TEXT,
+    maturity_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    iso27034_anf_and_asc_library_active INTEGER DEFAULT 1,
+    samm_threat_modeling_and_arch_review_enforced INTEGER DEFAULT 1,
+    ci_cd_sast_dast_sca_gates_enforced INTEGER DEFAULT 1,
+    secure_build_signing_and_release_attestation_active INTEGER DEFAULT 1,
+    overdue_critical_appsec_findings_count INTEGER NOT NULL DEFAULT 0,
+    last_samm_maturity_assessment_date TEXT,
+    last_secure_coding_training_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso27034_owasp_samm_sdlc_audits_org_key
+    ON k_govcon_iso27034_owasp_samm_sdlc_audits (org_id, record_code);
+"""
+
+
+GOVCON_ISO27034_OWASP_SAMM_SDLC_TIERS = (
+    "mission_critical_federal_app", "saas_multitenant_platform", "fintech_core_banking_api",
+    "healthcare_clinical_portal", "embedded_firmware_ci_cd",
+)
+
+
+GOVCON_ISO27034_OWASP_SAMM_SDLC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO27034_OWASP_SAMM_SDLC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO27034_OWASP_SAMM_SDLC_ASSESSMENT_MAX_AGE_DAYS = 365
+
+
+GOVCON_ISO27034_OWASP_SAMM_SDLC_TRAINING_MAX_AGE_DAYS = 180
+
+
+GOVCON_ISO27034_OWASP_SAMM_SDLC_CONTROLS = (
+    ("SD-01", "ISO/IEC 27034 Organization Normative Framework (ONF) & Application Security Control (ASC) Library Active",
+     "ISO/IEC 27034-1 Sec 7 ONF & ASC Library"),
+    ("SD-02", "STRIDE/PASTA Threat Modeling & Security Architecture Sign-Off Before Release Enforced",
+     "OWASP SAMM v2.1 Design Threat Modeling"),
+    ("SD-03", "Automated CI/CD SAST, DAST, SCA & Secret-Scanning Merge Gates Enforced",
+     "OWASP SAMM v2.1 Verification & ISO/IEC 27034-3"),
+    ("SD-04", "Signed Build Provenance, Dependency Pinning & Release-Gate Approval Active",
+     "OWASP SAMM v2.1 Implementation Build Signing"),
+    ("SD-05", "No Overdue Critical SAST/DAST/SCA or Threat-Model Findings Past the Remediation SLA",
+     "OWASP SAMM v2.1 Critical AppSec Remediation SLA"),
+    ("SD-06", "Annual OWASP SAMM Maturity Assessment & Semi-Annual Secure-Coding Training",
+     "OWASP SAMM v2.1 Annual Maturity & ISO 27034 ONF Review"),
+)
+
+
+GOVCON_ISO27034_OWASP_SAMM_SDLC_CLAUSE_REFS = [
+    "ISO/IEC 27034-1 Sec 7 ONF & ASC Library",
+    "OWASP SAMM v2.1 Design Threat Modeling",
+    "OWASP SAMM v2.1 Verification & ISO/IEC 27034-3",
+    "OWASP SAMM v2.1 Implementation Build Signing",
+    "OWASP SAMM v2.1 Critical AppSec Remediation SLA",
+    "OWASP SAMM v2.1 Annual Maturity & ISO 27034 ONF Review",
+]
+
+
+def ensure_govcon_iso27034_owasp_samm_sdlc_audits_table() -> None:
+    """Create k_govcon_iso27034_owasp_samm_sdlc_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO27034_OWASP_SAMM_SDLC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _samm3470_norm(v) -> str:
+    """Normalize spellings (Mission-Critical-Federal-App, SaaS Multitenant Platform, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _samm3470_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _samm3470_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _samm3470_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, sdlc_program_name, maturity_tier, "
+        "contract_value_usd, iso27034_anf_and_asc_library_active, "
+        "samm_threat_modeling_and_arch_review_enforced, ci_cd_sast_dast_sca_gates_enforced, "
+        "secure_build_signing_and_release_attestation_active, overdue_critical_appsec_findings_count, "
+        "last_samm_maturity_assessment_date, last_secure_coding_training_date, notes, updated_at "
+        "FROM k_govcon_iso27034_owasp_samm_sdlc_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_iso27034_owasp_samm_sdlc_audit(s, org_id, *, maturity_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise secure application SDLC programs
+    across mission critical federal app, saas multitenant platform, fintech core banking api,
+    healthcare clinical portal and embedded firmware ci cd maturity tiers for ISO/IEC 27034-1/3
+    and OWASP SAMM v2.1 secure application SDLC and threat-modeling maturity readiness
+    (public framework IDs and clause references only):
+    SD-01 ISO/IEC 27034 organization normative framework (ONF) and application security control (ASC) library active;
+    SD-02 STRIDE/PASTA threat modeling and security architecture sign-off before release enforced;
+    SD-03 automated CI/CD SAST, DAST, SCA and secret-scanning merge gates enforced;
+    SD-04 signed build provenance, dependency pinning and release-gate approval active;
+    SD-05 no overdue critical SAST/DAST/SCA or threat-model findings past the remediation SLA;
+    SD-06 annual OWASP SAMM maturity assessment and semi-annual secure-coding training.
+
+    Non-compliant: ISO/IEC 27034 ONF and ASC library missing, STRIDE/PASTA threat modeling and
+    security architecture sign-off before release missing, automated CI/CD SAST, DAST, SCA and
+    secret-scanning merge gates missing, signed build provenance, dependency pinning and
+    release-gate approval missing, or one or more overdue critical appsec findings past the remediation SLA.
+    At risk: last annual OWASP SAMM v2.1 5-function maturity scoring and ISO 27034 ONF review missing or
+    more than 365 days old, last semi-annual developer secure-coding and OWASP threat-modeling training
+    missing or more than 180 days old, or a maturity tier outside mission_critical_federal_app/
+    saas_multitenant_platform/fintech_core_banking_api/healthcare_clinical_portal/embedded_firmware_ci_cd.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _samm3470_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _samm3470_norm(maturity_tier)
+    if tier_filter not in GOVCON_ISO27034_OWASP_SAMM_SDLC_TIERS:
+        tier_filter = ""
+    status_filter = _samm3470_norm(status)
+    if status_filter not in GOVCON_ISO27034_OWASP_SAMM_SDLC_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _samm3470_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("sdlc_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _samm3470_norm(r.get("maturity_tier"))
+        anf = _samm3470_flag(r.get("iso27034_anf_and_asc_library_active"), 1)
+        tm = _samm3470_flag(r.get("samm_threat_modeling_and_arch_review_enforced"), 1)
+        gates = _samm3470_flag(r.get("ci_cd_sast_dast_sca_gates_enforced"), 1)
+        signing = _samm3470_flag(r.get("secure_build_signing_and_release_attestation_active"), 1)
+        overdue = max(0, _ci_int(r.get("overdue_critical_appsec_findings_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        samm_date = _lof_date(r.get("last_samm_maturity_assessment_date"))
+        samm_age = (today - samm_date).days if samm_date is not None else None
+        samm_stale = bool(samm_date is None
+                          or samm_age > GOVCON_ISO27034_OWASP_SAMM_SDLC_ASSESSMENT_MAX_AGE_DAYS)
+        train_date = _lof_date(r.get("last_secure_coding_training_date"))
+        train_age = (today - train_date).days if train_date is not None else None
+        train_stale = bool(train_date is None
+                           or train_age > GOVCON_ISO27034_OWASP_SAMM_SDLC_TRAINING_MAX_AGE_DAYS)
+
+        flags = {
+            "iso27034_anf_and_asc_library_missing": bool(anf == 0),
+            "samm_threat_modeling_and_arch_review_missing": bool(tm == 0),
+            "ci_cd_sast_dast_sca_gates_missing": bool(gates == 0),
+            "secure_build_signing_and_release_attestation_missing": bool(signing == 0),
+            "overdue_critical_appsec_findings_present": bool(overdue > 0),
+            "stale_samm_maturity_assessment": samm_stale,
+            "stale_secure_coding_training": train_stale,
+            "invalid_maturity_tier": bool(tier not in GOVCON_ISO27034_OWASP_SAMM_SDLC_TIERS),
+        }
+        nc_keys = (
+            "iso27034_anf_and_asc_library_missing", "samm_threat_modeling_and_arch_review_missing",
+            "ci_cd_sast_dast_sca_gates_missing", "secure_build_signing_and_release_attestation_missing",
+            "overdue_critical_appsec_findings_present",
+        )
+        ar_keys = ("stale_samm_maturity_assessment", "stale_secure_coding_training", "invalid_maturity_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SD-01": "fail" if flags["iso27034_anf_and_asc_library_missing"] else "pass",
+            "SD-02": "fail" if flags["samm_threat_modeling_and_arch_review_missing"] else "pass",
+            "SD-03": "fail" if flags["ci_cd_sast_dast_sca_gates_missing"] else "pass",
+            "SD-04": "fail" if flags["secure_build_signing_and_release_attestation_missing"] else "pass",
+            "SD-05": "fail" if flags["overdue_critical_appsec_findings_present"] else "pass",
+            "SD-06": ("at_risk" if (flags["stale_samm_maturity_assessment"]
+                                     or flags["stale_secure_coding_training"]
+                                     or flags["invalid_maturity_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "sdlc_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["iso27034_anf_and_asc_library_missing"]:
+            add_finding("iso27034_anf_and_asc_library_missing", "high", "SD-01",
+                        f"{label}: ISO/IEC 27034 organization normative framework (ONF) and application security control (ASC) library are not active",
+                        "ISO/IEC 27034-1 Sec 7 ONF & ASC Library",
+                        "Establish the ISO/IEC 27034 organization normative framework (ONF) and maintain an application security control (ASC) library")
+        if flags["samm_threat_modeling_and_arch_review_missing"]:
+            add_finding("samm_threat_modeling_and_arch_review_missing", "high", "SD-02",
+                        f"{label}: STRIDE/PASTA threat modeling and security architecture sign-off before release are not enforced",
+                        "OWASP SAMM v2.1 Design Threat Modeling",
+                        "Enforce STRIDE/PASTA threat modeling and security architecture sign-off before every release")
+        if flags["ci_cd_sast_dast_sca_gates_missing"]:
+            add_finding("ci_cd_sast_dast_sca_gates_missing", "high", "SD-03",
+                        f"{label}: automated CI/CD SAST, DAST, SCA and secret-scanning merge gates are not enforced",
+                        "OWASP SAMM v2.1 Verification & ISO/IEC 27034-3",
+                        "Enforce automated SAST, DAST, SCA and secret-scanning merge gates in every CI/CD pipeline")
+        if flags["secure_build_signing_and_release_attestation_missing"]:
+            add_finding("secure_build_signing_and_release_attestation_missing", "high", "SD-04",
+                        f"{label}: signed build provenance, dependency pinning and release-gate approval are not active",
+                        "OWASP SAMM v2.1 Implementation Build Signing",
+                        "Sign build provenance, pin dependencies and require release-gate approval before production deployment")
+        if flags["overdue_critical_appsec_findings_present"]:
+            add_finding("overdue_critical_appsec_findings_present", "high", "SD-05",
+                        f"{label}: {overdue} overdue critical appsec finding(s) past the remediation SLA",
+                        "OWASP SAMM v2.1 Critical AppSec Remediation SLA",
+                        "Remediate every critical SAST/DAST/SCA or threat-model finding past the remediation SLA on production releases")
+        if flags["stale_samm_maturity_assessment"]:
+            detail = "has no recorded date" if samm_age is None else f"was {samm_age} days ago"
+            add_finding("stale_samm_maturity_assessment", "medium", "SD-06",
+                        f"{label}: last annual OWASP SAMM v2.1 5-function maturity scoring and ISO 27034 ONF review {detail} (limit 365 days)",
+                        "OWASP SAMM v2.1 Annual Maturity & ISO 27034 ONF Review",
+                        "Complete and record the OWASP SAMM v2.1 maturity assessment and ISO 27034 ONF review at least every 365 days")
+        if flags["stale_secure_coding_training"]:
+            detail = "has no recorded date" if train_age is None else f"was {train_age} days ago"
+            add_finding("stale_secure_coding_training", "medium", "SD-06",
+                        f"{label}: last semi-annual developer secure-coding and OWASP threat-modeling training {detail} (limit 180 days)",
+                        "OWASP SAMM v2.1 Annual Maturity & ISO 27034 ONF Review",
+                        "Run and record developer secure-coding and OWASP threat-modeling training at least every 180 days")
+        if flags["invalid_maturity_tier"]:
+            add_finding("invalid_maturity_tier", "medium", "SD-06",
+                        f"{label}: maturity tier is missing or not a recognized secure application SDLC maturity tier",
+                        "OWASP SAMM v2.1 Annual Maturity & ISO 27034 ONF Review",
+                        "Set the maturity tier to mission_critical_federal_app, saas_multitenant_platform, "
+                        "fintech_core_banking_api, healthcare_clinical_portal or embedded_firmware_ci_cd")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "sdlc_program_name": name,
+            "maturity_tier": tier,
+            "contract_value_usd": value,
+            "iso27034_anf_and_asc_library_active": anf,
+            "samm_threat_modeling_and_arch_review_enforced": tm,
+            "ci_cd_sast_dast_sca_gates_enforced": gates,
+            "secure_build_signing_and_release_attestation_active": signing,
+            "overdue_critical_appsec_findings_count": overdue,
+            "last_samm_maturity_assessment_date": r.get("last_samm_maturity_assessment_date"),
+            "samm_maturity_assessment_age_days": samm_age,
+            "last_secure_coding_training_date": r.get("last_secure_coding_training_date"),
+            "secure_coding_training_age_days": train_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["maturity_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_ISO27034_OWASP_SAMM_SDLC_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO27034_OWASP_SAMM_SDLC_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"maturity_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO27034_OWASP_SAMM_SDLC_CLAUSE_REFS),
+    }
+
+
+def render_govcon_iso27034_owasp_samm_sdlc_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27034 and OWASP SAMM v2.1 secure application SDLC and threat-modeling maturity audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27034 & OWASP SAMM v2.1 Secure Application SDLC & Threat-Modeling Maturity Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | SDLC program | Maturity tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('sdlc_program_name')} | {x.get('maturity_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-iso27034-owasp-samm-sdlc-audit")
+def api_contracts_govcon_iso27034_owasp_samm_sdlc_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_iso27034_owasp_samm_sdlc_audit(
+        None, org_id, maturity_tier=p.get("maturity_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_iso27034_owasp_samm_sdlc_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27034-owasp-samm-sdlc-audit.md"'},
         )
     return JSONResponse(report)

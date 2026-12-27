@@ -7975,6 +7975,145 @@ def v49_itad_circia_globalprivacy_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+
+V50_MILESTONE = "31.6.0-beta.1"
+V50_FRAMEWORKS_ADDED = [
+    "PCI SSF, PCI P2PE and PCI 3DS payment software and hardware cryptographic assurance programs: secure payment software lifecycle and delta-change attestation active, hardware POI encryption and tamper-evident key-injection controls verified, ANSI X9.143 / TR-31 key blocks and dual-custody split-knowledge ceremonies active, mTLS between 3DS Server / DS / ACS and real-time transaction anomaly telemetry enforced, no deployed payment terminals, HSMs or software versions with expired PCI SSC listings, and annual QSA / SSF / P2PE Assessor listing renewal and semi-annual key-custodian audit cadence",
+    "ISO/SAE 21434 and UNECE WP.29 R155 / R156 CSMS and SUMS automotive and connected-fleet cyber programs: certified CSMS type approval and threat analysis and risk assessment (TARA) per ECU active, cryptographically signed OTA software updates and safe rollback protection verified, CAN/Ethernet central gateway firewalling and hardware-backed ECU secure boot enforced, vehicle SOC fleet telemetry monitoring and PSIRT/CVE vulnerability disclosure active, and no unpatched critical ECU CVEs past the remediation SLA",
+    "ISO/IEC 27034 and OWASP SAMM v2.1 secure application SDLC and threat-modeling maturity programs: ISO/IEC 27034 organization normative framework (ONF) and application security control (ASC) library active, STRIDE/PASTA threat modeling and security architecture sign-off before release enforced, automated CI/CD SAST, DAST, SCA and secret-scanning merge gates enforced, signed build provenance, dependency pinning and release-gate approval active, and no overdue critical SAST/DAST/SCA or threat-model findings past the remediation SLA",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V50_TABLES = {
+    "pci_ssf_p2pe_3ds_payment": "k_govcon_pci_ssf_p2pe_3ds_payment_audits",
+    "iso21434_unece_r155_csms": "k_govcon_iso21434_unece_r155_csms_audits",
+    "iso27034_owasp_samm_sdlc": "k_govcon_iso27034_owasp_samm_sdlc_audits",
+}
+V50_BUILDERS = {
+    "pci_ssf_p2pe_3ds_payment": "build_govcon_pci_ssf_p2pe_3ds_payment_audit",
+    "iso21434_unece_r155_csms": "build_govcon_iso21434_unece_r155_csms_audit",
+    "iso27034_owasp_samm_sdlc": "build_govcon_iso27034_owasp_samm_sdlc_audit",
+}
+V50_AUDIT_ENDPOINTS = {
+    "pci_ssf_p2pe_3ds_payment": "/api/v1/contracts/govcon-pci-ssf-p2pe-3ds-payment-audit",
+    "iso21434_unece_r155_csms": "/api/v1/contracts/govcon-iso21434-unece-r155-csms-audit",
+    "iso27034_owasp_samm_sdlc": "/api/v1/contracts/govcon-iso27034-owasp-samm-sdlc-audit",
+}
+# (output key, summary key, kind) per register. The v3450-v3470 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V50_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V50_CONTROL_PREFIXES = {
+    "pci_ssf_p2pe_3ds_payment": "PS-",
+    "iso21434_unece_r155_csms": "CS-",
+    "iso27034_owasp_samm_sdlc": "SD-",
+}
+
+
+def _v50_summary(group, org):
+    """Return the auditor summary for one v50 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V50_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3450-v3470 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V50_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v50_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v50_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v50_pcissf_csms_samm_rollups(org_id=None):
+    """Live 31.6.0-beta.1 rollups for the caller's organization: PCI SSF, PCI P2PE and PCI 3DS payment software and hardware cryptographic assurance programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; ISO/SAE 21434 and UNECE WP.29 R155 CSMS automotive and connected-fleet cyber programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and ISO/IEC 27034 and OWASP SAMM v2.1 secure application SDLC and threat-modeling maturity programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v50_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V50_MILESTONE,
+        "cert_pack_tier": "v50",
+    }
+    blocks = {}
+    for group in V50_TABLES:
+        summ = _v50_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V50_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3450-v3470 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v50_control_counts(summ, V50_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V50_TABLES[group]))
+        block["audit_endpoint"] = V50_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V50_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V50_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v50_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V50_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V50_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V50_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V50_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v50_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V50_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V50_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -8037,6 +8176,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v47 = v47_ai_globalbank_itsm_rollups(org_id)
     v48 = v48_asvs_ics_opsres_rollups(org_id)
     v49 = v49_itad_circia_globalprivacy_rollups(org_id)
+    v50 = v50_pcissf_csms_samm_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -8122,6 +8262,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v47_milestone": V47_MILESTONE,
         "v48_milestone": V48_MILESTONE,
         "v49_milestone": V49_MILESTONE,
+        "v50_milestone": V50_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -8199,6 +8340,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v47_ai_globalbank_itsm_rollups": v47,
         "v48_asvs_ics_opsres_rollups": v48,
         "v49_itad_circia_globalprivacy_rollups": v49,
+        "v50_pcissf_csms_samm_rollups": v50,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -8874,7 +9016,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48 and v49 rollups in the Markdown export (v49 follows v48).
+    # Certification Pack v48, v49 and v50 rollups in the Markdown export (v50 follows v49).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -8886,6 +9028,11 @@ def render_certification_pack_markdown(rep):
          (("nist80088_itad_media_sanitization", "NIST SP 800-88 Rev 1 / DoD 5220.22-M media sanitization and ITAD asset disposal"),
           ("iso27035_circia_csirt_incident", "ISO/IEC 27035 / CISA CIRCIA 72-hour critical-infra incident reporting and CSIRT readiness"),
           ("pipeda_lgpd_apec_privacy", "PIPEDA / LGPD / APEC CBPR global cross-border privacy and data transfer"))),
+        ("v50", "v50_pcissf_csms_samm_rollups",
+         "PCI SSF / PCI P2PE / PCI 3DS Payment Assurance, ISO/SAE 21434 / UNECE WP.29 R155 CSMS & ISO/IEC 27034 / OWASP SAMM v2.1 Secure SDLC Rollup",
+         (("pci_ssf_p2pe_3ds_payment", "PCI SSF / PCI P2PE / PCI 3DS payment software and hardware cryptographic assurance"),
+          ("iso21434_unece_r155_csms", "ISO/SAE 21434 / UNECE WP.29 R155 automotive and connected-fleet CSMS cyber"),
+          ("iso27034_owasp_samm_sdlc", "ISO/IEC 27034 / OWASP SAMM v2.1 secure application SDLC and threat-modeling maturity"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

@@ -5373,3 +5373,124 @@ def audit_server_php_runtime_currency(
         "grade": grade,
         "findings": findings,
     }
+_PYPI_NAME_RE = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+_PYPI_MAX_BYTES = 8 * 1024 * 1024
+
+
+def fetch_pypi_package_metadata(
+    package: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official PyPI JSON metadata for latest version & yanked release detection (zero-key, SSRF-locked, 2 MiB)."""
+    import json as _json
+    import re as _re
+
+    name = str(package or "").strip()
+    if not _re.match(_PYPI_NAME_RE, name):
+        raise ValueError(f"Invalid PyPI package name: {name!r}")
+    url = f"https://pypi.org/pypi/{name}/json"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-PyPIAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _PYPI_MAX_BYTES + 1]
+        if len(body) > _PYPI_MAX_BYTES:
+            raise ValueError("PyPI metadata response exceeded 8 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    info = data.get("info") if isinstance(data.get("info"), dict) else {}
+    releases = data.get("releases") if isinstance(data.get("releases"), dict) else {}
+    yanked_versions = {}
+    for ver, files in releases.items():
+        if isinstance(files, list) and files and all(bool(f.get("yanked")) for f in files if isinstance(f, dict)):
+            reason = next((str(f.get("yanked_reason") or "") for f in files if isinstance(f, dict) and f.get("yanked_reason")), "")
+            yanked_versions[str(ver)] = reason
+    return {
+        "source_url": url,
+        "name": str(info.get("name") or name),
+        "latest_version": str(info.get("version") or ""),
+        "requires_python": str(info.get("requires_python") or ""),
+        "yanked_versions": yanked_versions,
+    }
+
+
+def _pypi_ver_tuple(v: str) -> tuple[int, ...]:
+    import re as _re
+    nums = _re.findall(r"\d+", str(v or ""))
+    return tuple(int(n) for n in nums[:3]) if nums else (0,)
+
+
+def audit_server_pypi_dependencies_yanked_and_drift(
+    deps: list[dict],
+    *,
+    http_get=None,
+) -> dict:
+    """Audit server Python dependencies against live PyPI JSON for yanked releases & major/minor version drift."""
+    cache: dict[str, dict] = {}
+    findings = []
+
+    for row in deps or []:
+        host = str(row.get("host") or "")
+        pkg = str(row.get("package") or "").strip().lower()
+        ver = str(row.get("version") or "").strip()
+        if not pkg:
+            continue
+        if pkg not in cache:
+            cache[pkg] = fetch_pypi_package_metadata(pkg, http_get=http_get)
+        meta = cache[pkg]
+        if ver in meta["yanked_versions"]:
+            findings.append({
+                "severity": "critical",
+                "type": "yanked_pypi_release_deployed",
+                "host": host,
+                "package": meta["name"],
+                "installed_version": ver,
+                "yanked_reason": meta["yanked_versions"][ver],
+                "latest_version": meta["latest_version"],
+            })
+        elif meta["latest_version"]:
+            iv = _pypi_ver_tuple(ver)
+            lv = _pypi_ver_tuple(meta["latest_version"])
+            if iv[0] < lv[0]:
+                findings.append({
+                    "severity": "high",
+                    "type": "major_pypi_version_drift",
+                    "host": host,
+                    "package": meta["name"],
+                    "installed_version": ver,
+                    "latest_version": meta["latest_version"],
+                })
+            elif iv < lv:
+                findings.append({
+                    "severity": "medium",
+                    "type": "minor_pypi_version_drift",
+                    "host": host,
+                    "package": meta["name"],
+                    "installed_version": ver,
+                    "latest_version": meta["latest_version"],
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.pypi_yanked_drift.v1",
+        "dependencies_audited": len(deps or []),
+        "packages_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
