@@ -8531,6 +8531,144 @@ def v53_llm_workforce_pentest_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V54_MILESTONE = "32.5.0-beta.1"
+V54_FRAMEWORKS_ADDED = [
+    "NIST SP 800-137 and DISA SRG / STIG information security continuous monitoring (ISCM) and configuration drift programs: continuous monitoring telemetry cadence defined in the ISCM strategy and met, configuration baseline drift remediated within the defined SLA, POA&M milestones current, no open CAT I or CAT II STIG findings, and SCAP/OVAL benchmark scans and continuous monitoring evidence current",
+    "NIST SP 800-34 and ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity programs: business impact analysis current and reviewed, RTO and RPO restoration SLA met, alternate processing site ready, out-of-band crisis communications and call-tree verified, immutable off-site backup restoration drill current, and full failover exercise cadence current",
+    "NIST SP 800-40 Rev 4 and CISA BOD 19-02 enterprise patch management and vulnerability remediation SLA programs: critical vulnerability 15-day and high vulnerability 30-day remediation SLAs met, emergency zero-day out-of-band patch workflow ready, cryptographic patch-signature verification enforced, asset-inventory and patch-status telemetry current, and patch rollback and canary staging drills current",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V54_TABLES = {
+    "nist800137_disa_srg_iscm_drift": "k_govcon_nist800137_disa_srg_iscm_drift_audits",
+    "nist80034_iso27031_ict_continuity": "k_govcon_nist80034_iso27031_ict_continuity_audits",
+    "nist80040_cisa_bod1902_patch_sla": "k_govcon_nist80040_cisa_bod1902_patch_sla_audits",
+}
+V54_BUILDERS = {
+    "nist800137_disa_srg_iscm_drift": "build_govcon_nist800137_disa_srg_iscm_drift_audit",
+    "nist80034_iso27031_ict_continuity": "build_govcon_nist80034_iso27031_ict_continuity_audit",
+    "nist80040_cisa_bod1902_patch_sla": "build_govcon_nist80040_cisa_bod1902_patch_sla_audit",
+}
+V54_AUDIT_ENDPOINTS = {
+    "nist800137_disa_srg_iscm_drift": "/api/v1/contracts/govcon-nist800137-disa-srg-iscm-drift-audit",
+    "nist80034_iso27031_ict_continuity": "/api/v1/contracts/govcon-nist80034-iso27031-ict-continuity-audit",
+    "nist80040_cisa_bod1902_patch_sla": "/api/v1/contracts/govcon-nist80040-cisa-bod1902-patch-sla-audit",
+}
+# (output key, summary key, kind) per register. The v3610-v3630 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V54_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V54_CONTROL_PREFIXES = {
+    "nist800137_disa_srg_iscm_drift": "ICM-",
+    "nist80034_iso27031_ict_continuity": "ICT-",
+    "nist80040_cisa_bod1902_patch_sla": "PAT-",
+}
+
+
+def _v54_summary(group, org):
+    """Return the auditor summary for one v54 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V54_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3610-v3630 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V54_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v54_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v54_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v54_iscm_continuity_patch_rollups(org_id=None):
+    """Live 32.5.0-beta.1 rollups for the caller's organization: NIST SP 800-137 and DISA SRG / STIG information security continuous monitoring (ISCM) and configuration drift programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-34 and ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-40 Rev 4 and CISA BOD 19-02 enterprise patch management and vulnerability remediation SLA programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v54_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V54_MILESTONE,
+        "cert_pack_tier": "v54",
+    }
+    blocks = {}
+    for group in V54_TABLES:
+        summ = _v54_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V54_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3610-v3630 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v54_control_counts(summ, V54_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V54_TABLES[group]))
+        block["audit_endpoint"] = V54_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V54_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V54_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v54_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V54_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V54_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V54_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V54_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v54_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V54_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V54_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -8597,6 +8735,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v51 = v51_storage_scuba_k8s_rollups(org_id)
     v52 = v52_logging_ics_zt_rollups(org_id)
     v53 = v53_llm_workforce_pentest_rollups(org_id)
+    v54 = v54_iscm_continuity_patch_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -8686,6 +8825,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v51_milestone": V51_MILESTONE,
         "v52_milestone": V52_MILESTONE,
         "v53_milestone": V53_MILESTONE,
+        "v54_milestone": V54_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -8767,6 +8907,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v51_storage_scuba_k8s_rollups": v51,
         "v52_logging_ics_zt_rollups": v52,
         "v53_llm_workforce_pentest_rollups": v53,
+        "v54_iscm_continuity_patch_rollups": v54,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -9442,7 +9583,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52 and v53 rollups in the Markdown export (v53 follows v52).
+    # Certification Pack v48, v49, v50, v51, v52, v53 and v54 rollups in the Markdown export (v54 follows v53).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -9474,6 +9615,11 @@ def render_certification_pack_markdown(rep):
          (("nist800218a_owasp_llm_ai", "NIST SP 800-218A / OWASP LLM Top 10 enterprise AI and model security"),
           ("dod8140_nist800181_cyber_workforce", "DoD 8140 / NIST SP 800-181 cyber workforce qualification and privileged-access readiness"),
           ("nist800115_crest_pentest_redteam", "NIST SP 800-115 / CREST/PTES penetration testing, red-team and attack-surface validation"))),
+        ("v54", "v54_iscm_continuity_patch_rollups",
+         "NIST SP 800-137 / DISA SRG/STIG ISCM Configuration Drift, NIST SP 800-34 / ISO/IEC 27031 ICT Contingency & Failover Continuity & NIST SP 800-40 Rev 4 / CISA BOD 19-02 Patch Management & Remediation SLA Rollup",
+         (("nist800137_disa_srg_iscm_drift", "NIST SP 800-137 / DISA SRG/STIG information security continuous monitoring and configuration drift"),
+          ("nist80034_iso27031_ict_continuity", "NIST SP 800-34 / ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity"),
+          ("nist80040_cisa_bod1902_patch_sla", "NIST SP 800-40 Rev 4 / CISA BOD 19-02 enterprise patch management and vulnerability remediation SLA"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

@@ -730,6 +730,7 @@ def migrate():
         ensure_govcon_nist800115_crest_pentest_redteam_audits_table()
         ensure_govcon_nist800137_disa_srg_iscm_drift_audits_table()
         ensure_govcon_nist80034_iso27031_ict_continuity_audits_table()
+        ensure_govcon_nist80040_cisa_bod1902_patch_sla_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -82677,5 +82678,410 @@ def api_contracts_govcon_nist80034_iso27031_ict_continuity_audit(request: Reques
             render_govcon_nist80034_iso27031_ict_continuity_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80034-iso27031-ict-continuity-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v36.30 GovCon / Enterprise NIST SP 800-40 Rev 4 and CISA BOD 19-02 enterprise patch management and vulnerability remediation SLA auditor ----------------
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_TABLE = "k_govcon_nist80040_cisa_bod1902_patch_sla_audits"
+
+
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80040_cisa_bod1902_patch_sla_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    patch_program_name TEXT,
+    patch_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    critical_vuln_sla_met INTEGER DEFAULT 1,
+    high_vuln_sla_met INTEGER DEFAULT 1,
+    zero_day_oob_workflow_ready INTEGER DEFAULT 1,
+    patch_signature_verification_enforced INTEGER DEFAULT 1,
+    oldest_open_critical_vuln_days REAL NOT NULL DEFAULT 0,
+    oldest_open_high_vuln_days REAL NOT NULL DEFAULT 0,
+    last_asset_inventory_patch_telemetry_date TEXT,
+    last_patch_rollback_canary_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80040_cisa_bod1902_patch_sla_audits_org_key
+    ON k_govcon_nist80040_cisa_bod1902_patch_sla_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_TIERS = (
+    "federal_civilian_bod1902_patch_program", "dod_enterprise_patch_management",
+    "enterprise_cloud_workload_patching", "endpoint_fleet_patch_management",
+    "network_appliance_firmware_patching",
+)
+
+
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_CRITICAL_SLA_DAYS = 15
+
+
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_HIGH_SLA_DAYS = 30
+
+
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_TELEMETRY_MAX_AGE_DAYS = 7
+
+
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_ROLLBACK_DRILL_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_CONTROLS = (
+    ("PAT-C01", "Critical Vulnerability 15-Day Remediation SLA Met",
+     "CISA BOD 19-02 & NIST SP 800-40 Rev 4"),
+    ("PAT-C02", "High Vulnerability 30-Day Remediation SLA Met",
+     "CISA BOD 19-02 & NIST SP 800-40 Rev 4"),
+    ("PAT-C03", "Emergency Zero-Day Out-of-Band Patch Workflow Ready",
+     "NIST SP 800-40 Rev 4 Sec 3"),
+    ("PAT-C04", "Cryptographic Patch-Signature Verification Before Rollout Enforced",
+     "NIST SP 800-40 Rev 4 Sec 3"),
+    ("PAT-C05", "Automated Asset-Inventory and Patch-Status Telemetry Current",
+     "NIST SP 800-40 Rev 4 Sec 2"),
+    ("PAT-C06", "Patch Rollback and Canary Staging Drill Current",
+     "NIST SP 800-40 Rev 4 Sec 3"),
+)
+
+GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_CLAUSE_REFS = [
+    "CISA BOD 19-02 & NIST SP 800-40 Rev 4",
+    "NIST SP 800-40 Rev 4 Sec 2",
+    "NIST SP 800-40 Rev 4 Sec 3",
+]
+
+
+def ensure_govcon_nist80040_cisa_bod1902_patch_sla_audits_table() -> None:
+    """Create k_govcon_nist80040_cisa_bod1902_patch_sla_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pat3630_norm(v) -> str:
+    """Normalize spellings (Endpoint-Fleet-Patch-Management, DoD Enterprise Patch Management, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pat3630_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pat3630_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _pat3630_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, patch_program_name, patch_tier, "
+        "contract_value_usd, critical_vuln_sla_met, high_vuln_sla_met, zero_day_oob_workflow_ready, "
+        "patch_signature_verification_enforced, oldest_open_critical_vuln_days, oldest_open_high_vuln_days, "
+        "last_asset_inventory_patch_telemetry_date, last_patch_rollback_canary_drill_date, notes, updated_at "
+        "FROM k_govcon_nist80040_cisa_bod1902_patch_sla_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80040_cisa_bod1902_patch_sla_audit(s, org_id, *, patch_tier=None, status=None,
+                                                        as_of=None) -> dict:
+    """Audit GovCon and enterprise patch management programs
+    across federal civilian bod1902 patch program, dod enterprise patch management,
+    enterprise cloud workload patching, endpoint fleet patch management and network appliance
+    firmware patching tiers for NIST SP 800-40 Rev 4 and CISA BOD 19-02 enterprise patch management
+    and vulnerability remediation SLA readiness (public framework IDs and clause references only):
+    PAT-C01 critical vulnerability 15-day remediation SLA met;
+    PAT-C02 high vulnerability 30-day remediation SLA met;
+    PAT-C03 emergency zero-day out-of-band patch workflow ready;
+    PAT-C04 cryptographic patch-signature verification before rollout enforced;
+    PAT-C05 automated asset-inventory and patch-status telemetry current;
+    PAT-C06 patch rollback and canary staging drill current.
+
+    Non-compliant: critical vulnerability 15-day remediation SLA not met, high vulnerability 30-day
+    remediation SLA not met, emergency zero-day out-of-band patch workflow not ready, or cryptographic
+    patch-signature verification before rollout not enforced.
+    At risk: last automated asset-inventory and patch-status telemetry missing or more than 7 days old,
+    last patch rollback and canary staging drill missing or more than 180 days old, or a patch tier
+    outside federal_civilian_bod1902_patch_program/dod_enterprise_patch_management/
+    enterprise_cloud_workload_patching/endpoint_fleet_patch_management/network_appliance_firmware_patching.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _pat3630_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _pat3630_norm(patch_tier)
+    if tier_filter not in GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_TIERS:
+        tier_filter = ""
+    status_filter = _pat3630_norm(status)
+    if status_filter not in GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _pat3630_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("patch_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _pat3630_norm(r.get("patch_tier"))
+        crit = _pat3630_flag(r.get("critical_vuln_sla_met"), 1)
+        high = _pat3630_flag(r.get("high_vuln_sla_met"), 1)
+        zd = _pat3630_flag(r.get("zero_day_oob_workflow_ready"), 1)
+        sig = _pat3630_flag(r.get("patch_signature_verification_enforced"), 1)
+        crit_days = round(max(0.0, _lof_float(r.get("oldest_open_critical_vuln_days"))), 2)
+        high_days = round(max(0.0, _lof_float(r.get("oldest_open_high_vuln_days"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        tel_date = _lof_date(r.get("last_asset_inventory_patch_telemetry_date"))
+        tel_age = (today - tel_date).days if tel_date is not None else None
+        tel_stale = bool(tel_date is None
+                         or tel_age > GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_TELEMETRY_MAX_AGE_DAYS)
+        rb_date = _lof_date(r.get("last_patch_rollback_canary_drill_date"))
+        rb_age = (today - rb_date).days if rb_date is not None else None
+        rb_stale = bool(rb_date is None
+                        or rb_age > GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_ROLLBACK_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "critical_vuln_15day_sla_not_met": bool(crit == 0),
+            "high_vuln_30day_sla_not_met": bool(high == 0),
+            "zero_day_oob_patch_workflow_not_ready": bool(zd == 0),
+            "patch_signature_verification_not_enforced": bool(sig == 0),
+            "stale_asset_inventory_patch_telemetry": tel_stale,
+            "stale_patch_rollback_canary_drill": rb_stale,
+            "invalid_patch_tier": bool(tier not in GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_TIERS),
+        }
+        nc_keys = (
+            "critical_vuln_15day_sla_not_met",
+            "high_vuln_30day_sla_not_met",
+            "zero_day_oob_patch_workflow_not_ready",
+            "patch_signature_verification_not_enforced",
+        )
+        ar_keys = ("stale_asset_inventory_patch_telemetry", "stale_patch_rollback_canary_drill",
+                   "invalid_patch_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PAT-C01": "fail" if flags["critical_vuln_15day_sla_not_met"] else "pass",
+            "PAT-C02": "fail" if flags["high_vuln_30day_sla_not_met"] else "pass",
+            "PAT-C03": "fail" if flags["zero_day_oob_patch_workflow_not_ready"] else "pass",
+            "PAT-C04": "fail" if flags["patch_signature_verification_not_enforced"] else "pass",
+            "PAT-C05": "at_risk" if flags["stale_asset_inventory_patch_telemetry"] else "pass",
+            "PAT-C06": ("at_risk" if (flags["stale_patch_rollback_canary_drill"]
+                                      or flags["invalid_patch_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "patch_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["critical_vuln_15day_sla_not_met"]:
+            add_finding("critical_vuln_15day_sla_not_met", "high", "PAT-C01",
+                        f"{label}: critical vulnerability 15-day remediation SLA not met "
+                        f"(oldest open critical vulnerability {crit_days} days)",
+                        "CISA BOD 19-02 & NIST SP 800-40 Rev 4",
+                        "Remediate every open critical vulnerability within 15 calendar days of detection and record closure evidence")
+        if flags["high_vuln_30day_sla_not_met"]:
+            add_finding("high_vuln_30day_sla_not_met", "high", "PAT-C02",
+                        f"{label}: high vulnerability 30-day remediation SLA not met "
+                        f"(oldest open high vulnerability {high_days} days)",
+                        "CISA BOD 19-02 & NIST SP 800-40 Rev 4",
+                        "Remediate every open high vulnerability within 30 calendar days of detection and record closure evidence")
+        if flags["zero_day_oob_patch_workflow_not_ready"]:
+            add_finding("zero_day_oob_patch_workflow_not_ready", "high", "PAT-C03",
+                        f"{label}: emergency zero-day out-of-band patch workflow is not ready",
+                        "NIST SP 800-40 Rev 4 Sec 3",
+                        "Define, approve and exercise an emergency zero-day out-of-band patch workflow with named owners and timing targets")
+        if flags["patch_signature_verification_not_enforced"]:
+            add_finding("patch_signature_verification_not_enforced", "high", "PAT-C04",
+                        f"{label}: cryptographic patch-signature verification before rollout is not enforced",
+                        "NIST SP 800-40 Rev 4 Sec 3",
+                        "Enforce cryptographic signature and integrity verification of every patch package before rollout")
+        if flags["stale_asset_inventory_patch_telemetry"]:
+            detail = "has no recorded date" if tel_age is None else f"was {tel_age} days ago"
+            add_finding("stale_asset_inventory_patch_telemetry", "medium", "PAT-C05",
+                        f"{label}: last automated asset-inventory and patch-status telemetry {detail} (limit 7 days)",
+                        "NIST SP 800-40 Rev 4 Sec 2",
+                        "Refresh automated asset-inventory and patch-status telemetry at least every 7 days")
+        if flags["stale_patch_rollback_canary_drill"]:
+            detail = "has no recorded date" if rb_age is None else f"was {rb_age} days ago"
+            add_finding("stale_patch_rollback_canary_drill", "medium", "PAT-C06",
+                        f"{label}: last patch rollback and canary staging drill {detail} (limit 180 days)",
+                        "NIST SP 800-40 Rev 4 Sec 3",
+                        "Run and record a patch rollback and canary staging drill at least every 180 days")
+        if flags["invalid_patch_tier"]:
+            add_finding("invalid_patch_tier", "medium", "PAT-C06",
+                        f"{label}: patch tier is missing or not a recognized patch management tier",
+                        "NIST SP 800-40 Rev 4 Sec 2",
+                        "Set the patch tier to federal_civilian_bod1902_patch_program, dod_enterprise_patch_management, "
+                        "enterprise_cloud_workload_patching, endpoint_fleet_patch_management or "
+                        "network_appliance_firmware_patching")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "patch_program_name": name,
+            "patch_tier": tier,
+            "contract_value_usd": value,
+            "critical_vuln_sla_met": crit,
+            "high_vuln_sla_met": high,
+            "zero_day_oob_workflow_ready": zd,
+            "patch_signature_verification_enforced": sig,
+            "oldest_open_critical_vuln_days": crit_days,
+            "oldest_open_high_vuln_days": high_days,
+            "last_asset_inventory_patch_telemetry_date": r.get("last_asset_inventory_patch_telemetry_date"),
+            "asset_inventory_patch_telemetry_age_days": tel_age,
+            "last_patch_rollback_canary_drill_date": r.get("last_patch_rollback_canary_drill_date"),
+            "patch_rollback_canary_drill_age_days": rb_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["patch_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"patch_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80040_CISA_BOD1902_PATCH_SLA_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80040_cisa_bod1902_patch_sla_markdown(report: dict) -> str:
+    """Render the NIST SP 800-40 Rev 4 and CISA BOD 19-02 enterprise patch management and vulnerability remediation SLA audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-40 Rev 4 & CISA BOD 19-02 Enterprise Patch Management & Vulnerability Remediation SLA Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Patch program | Patch tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('patch_program_name')} | {x.get('patch_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80040-cisa-bod1902-patch-sla-audit")
+def api_contracts_govcon_nist80040_cisa_bod1902_patch_sla_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80040_cisa_bod1902_patch_sla_audit(
+        None, org_id, patch_tier=p.get("patch_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80040_cisa_bod1902_patch_sla_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80040-cisa-bod1902-patch-sla-audit.md"'},
         )
     return JSONResponse(report)

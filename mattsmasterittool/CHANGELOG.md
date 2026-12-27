@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 32.7.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon patch management and remediation SLA auditor:**
+  - Added the NIST SP 800-40 Rev 4 and CISA BOD 19-02 enterprise patch management and vulnerability remediation SLA auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v54 and buyer documentation:**
+  - Refreshed the executive Certification Pack to v54 with continuous monitoring and configuration drift, ICT contingency and continuity, and patch management and remediation SLA rollups, and updated the buyer overview, competitive battlecard, capture-to-delivery and backlog documents.
+- **Server Hex.pm package retirement and drift auditing:**
+  - Added live, keyless official Hex.pm auditing of Elixir, Erlang and OTP server packages, flagging retired releases, prerelease deployments and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV207A-FWV207D: live PeeringDB network ASN policy, Sympa / Mailman 3 / OpenEMM / Sendy mailing list, FUXA open SCADA web HMI and Modbus OT, and Kanidm / LLDAP / GLAuth lightweight LDAP firewall auditors.
+
 ## 32.6.0-beta.1 (2026-12-27)
 
 ### Highlights
