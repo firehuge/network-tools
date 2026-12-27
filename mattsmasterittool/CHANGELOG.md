@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 32.3.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon Zero Trust pillar maturity auditor:**
+  - Added the NIST SP 800-207 and DoD Zero Trust Reference Architecture v2.0 enterprise pillar maturity auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v52:**
+  - Added the Certification Pack v52 rollups for OMB M-21-31 / NIST SP 800-92 federal enterprise logging and EL3 SIEM, NIST SP 800-82 Rev 3 / CISA ICS/OT Purdue-model control-system segmentation, and NIST SP 800-207 / DoD Zero Trust v2.0 pillar maturity, and refreshed the buyer and go-to-market docs.
+- **Server NuGet dependency auditing:**
+  - Added live, keyless official Microsoft NuGet v3 auditing of deployed Windows and Linux .NET server dependencies, flagging prerelease packages and version drift.
+- **Firewall auditors:**
+  - Added FWV203A-FWV203D: live RIPE geolocation prefix jurisdiction and geo-fence, OJS / Dataverse / InvenioRDM academic publishing and research-data repository, OpenKM / SeedDMS / LogicalDOC document archive and OCR, and MantisBT / Bugzilla / Redmine / Phorge issue tracker and code review firewall auditors.
+
 ## 32.2.0-beta.1 (2026-12-27)
 
 ### Highlights

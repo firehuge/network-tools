@@ -724,6 +724,7 @@ def migrate():
         ensure_govcon_nist800190_cis_k8s_container_audits_table()
         ensure_govcon_omb_m2131_nist80092_logging_siem_audits_table()
         ensure_govcon_nist80082_cisa_ics_ot_purdue_audits_table()
+        ensure_govcon_nist800207_dod_zt_pillar_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -80266,5 +80267,408 @@ def api_contracts_govcon_nist80082_cisa_ics_ot_purdue_audit(request: Request):
             render_govcon_nist80082_cisa_ics_ot_purdue_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80082-cisa-ics-ot-purdue-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v35.50 GovCon / Enterprise NIST SP 800-207 and DoD Zero Trust Reference Architecture v2.0 enterprise pillar maturity auditor ----------------
+GOVCON_NIST800207_DOD_ZT_PILLAR_TABLE = "k_govcon_nist800207_dod_zt_pillar_audits"
+
+
+GOVCON_NIST800207_DOD_ZT_PILLAR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800207_dod_zt_pillar_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    zt_program_name TEXT,
+    zt_maturity_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    pdp_pep_per_session_least_priv_enforced INTEGER DEFAULT 1,
+    device_posture_attestation_and_mtls_workload_id_active INTEGER DEFAULT 1,
+    microsegmentation_and_east_west_inspection_enforced INTEGER DEFAULT 1,
+    data_tagging_dlp_and_automated_soar_containment_active INTEGER DEFAULT 1,
+    implicit_trust_vpn_or_unverified_lateral_paths_count INTEGER NOT NULL DEFAULT 0,
+    last_zt_7pillar_capability_assessment_date TEXT,
+    last_zt_redteam_lateral_movement_exercise_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800207_dod_zt_pillar_audits_org_key
+    ON k_govcon_nist800207_dod_zt_pillar_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800207_DOD_ZT_PILLAR_TIERS = (
+    "dod_target_zt_2027_enclave", "dod_advanced_zt_mission_net", "fedciv_omb_m2209_zt_core",
+    "enterprise_hybrid_sase_ztna", "defense_industrial_cui_zt_mesh",
+)
+
+
+GOVCON_NIST800207_DOD_ZT_PILLAR_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800207_DOD_ZT_PILLAR_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800207_DOD_ZT_PILLAR_CAPABILITY_ASSESSMENT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800207_DOD_ZT_PILLAR_REDTEAM_EXERCISE_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST800207_DOD_ZT_PILLAR_CONTROLS = (
+    ("ZT-01", "Policy Decision Point / Policy Enforcement Point Per-Session Continuous Verification & Least Privilege with Zero Implicit Network Trust Enforced",
+     "NIST SP 800-207 Sec 2.1"),
+    ("ZT-02", "Continuous Endpoint EDR/MDM Device Posture Attestation & SPIFFE/mTLS Workload-to-Workload Identity Active",
+     "DoD ZT RA v2.0 Pillar 2 & 3"),
+    ("ZT-03", "Software-Defined Microsegmentation & East-West Encrypted Traffic Inspection Between Mission Tiers Enforced",
+     "DoD ZT RA v2.0 Pillar 4"),
+    ("ZT-04", "CUI/Sensitive Data Labeling, DLP Enforcement & Automated SOAR Session Revocation Active",
+     "DoD ZT RA v2.0 Pillar 5 & 7"),
+    ("ZT-05", "No Flat Legacy VPNs or Unverified Lateral Network Paths Bypassing ZTNA/PEP",
+     "NIST SP 800-207 Sec 2.1"),
+    ("ZT-06", "Quarterly DoD ZT 7-Pillar Capability & NIST SP 800-207 Maturity Assessment & Semi-Annual Assume-Breach Lateral-Movement & PEP Bypass Exercise",
+     "DoD ZT RA v2.0 Periodic Review"),
+)
+
+GOVCON_NIST800207_DOD_ZT_PILLAR_CLAUSE_REFS = [
+    "NIST SP 800-207 Sec 2.1",
+    "DoD ZT RA v2.0 Pillar 2 & 3",
+    "DoD ZT RA v2.0 Pillar 4",
+    "DoD ZT RA v2.0 Pillar 5 & 7",
+    "DoD ZT RA v2.0 Periodic Review",
+    "NIST SP 800-207 Periodic Review",
+]
+
+
+def ensure_govcon_nist800207_dod_zt_pillar_audits_table() -> None:
+    """Create k_govcon_nist800207_dod_zt_pillar_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800207_DOD_ZT_PILLAR_SCHEMA)
+    except Exception:
+        pass
+
+
+def _zt3550_norm(v) -> str:
+    """Normalize spellings (DoD-Target-ZT-2027-Enclave, Enterprise Hybrid SASE ZTNA, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _zt3550_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _zt3550_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _zt3550_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, zt_program_name, zt_maturity_tier, "
+        "contract_value_usd, pdp_pep_per_session_least_priv_enforced, "
+        "device_posture_attestation_and_mtls_workload_id_active, microsegmentation_and_east_west_inspection_enforced, "
+        "data_tagging_dlp_and_automated_soar_containment_active, implicit_trust_vpn_or_unverified_lateral_paths_count, "
+        "last_zt_7pillar_capability_assessment_date, last_zt_redteam_lateral_movement_exercise_date, notes, updated_at "
+        "FROM k_govcon_nist800207_dod_zt_pillar_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800207_dod_zt_pillar_audit(s, org_id, *, zt_maturity_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise Zero Trust programs
+    across dod target zt 2027 enclave, dod advanced zt mission net, fedciv omb m2209 zt core,
+    enterprise hybrid sase ztna and defense industrial cui zt mesh tiers for NIST SP 800-207
+    and DoD Zero Trust Reference Architecture v2.0 enterprise pillar maturity readiness
+    (public framework IDs and clause references only):
+    ZT-01 Policy Decision Point / Policy Enforcement Point per-session continuous verification and least privilege
+    with zero implicit network trust enforced;
+    ZT-02 continuous endpoint EDR/MDM device posture attestation and SPIFFE/mTLS workload-to-workload identity active;
+    ZT-03 software-defined microsegmentation and east-west encrypted traffic inspection between mission tiers enforced;
+    ZT-04 CUI/sensitive data labeling, DLP enforcement and automated SOAR session revocation active;
+    ZT-05 no flat legacy VPNs or unverified lateral network paths bypassing ZTNA/PEP;
+    ZT-06 quarterly DoD ZT 7-pillar capability and NIST SP 800-207 maturity assessment and semi-annual Zero Trust
+    assume-breach lateral-movement and PEP bypass exercise.
+
+    Non-compliant: PDP/PEP per-session least privilege missing, device posture attestation and mTLS workload
+    identity missing, microsegmentation and east-west inspection missing, data tagging, DLP and automated SOAR
+    containment missing, or one or more implicit-trust VPNs or unverified lateral paths.
+    At risk: last quarterly DoD ZT 7-pillar capability assessment missing or more than 90 days old, last
+    semi-annual Zero Trust red-team lateral-movement exercise missing or more than 180 days old, or a Zero Trust
+    maturity tier outside dod_target_zt_2027_enclave/dod_advanced_zt_mission_net/fedciv_omb_m2209_zt_core/
+    enterprise_hybrid_sase_ztna/defense_industrial_cui_zt_mesh.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _zt3550_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _zt3550_norm(zt_maturity_tier)
+    if tier_filter not in GOVCON_NIST800207_DOD_ZT_PILLAR_TIERS:
+        tier_filter = ""
+    status_filter = _zt3550_norm(status)
+    if status_filter not in GOVCON_NIST800207_DOD_ZT_PILLAR_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _zt3550_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("zt_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _zt3550_norm(r.get("zt_maturity_tier"))
+        pdp = _zt3550_flag(r.get("pdp_pep_per_session_least_priv_enforced"), 1)
+        posture = _zt3550_flag(r.get("device_posture_attestation_and_mtls_workload_id_active"), 1)
+        microseg = _zt3550_flag(r.get("microsegmentation_and_east_west_inspection_enforced"), 1)
+        tagging = _zt3550_flag(r.get("data_tagging_dlp_and_automated_soar_containment_active"), 1)
+        lateral = max(0, _ci_int(r.get("implicit_trust_vpn_or_unverified_lateral_paths_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        assess_date = _lof_date(r.get("last_zt_7pillar_capability_assessment_date"))
+        assess_age = (today - assess_date).days if assess_date is not None else None
+        assess_stale = bool(assess_date is None
+                            or assess_age > GOVCON_NIST800207_DOD_ZT_PILLAR_CAPABILITY_ASSESSMENT_MAX_AGE_DAYS)
+        exercise_date = _lof_date(r.get("last_zt_redteam_lateral_movement_exercise_date"))
+        exercise_age = (today - exercise_date).days if exercise_date is not None else None
+        exercise_stale = bool(exercise_date is None
+                              or exercise_age > GOVCON_NIST800207_DOD_ZT_PILLAR_REDTEAM_EXERCISE_MAX_AGE_DAYS)
+
+        flags = {
+            "pdp_pep_per_session_least_priv_missing": bool(pdp == 0),
+            "device_posture_attestation_and_mtls_workload_id_missing": bool(posture == 0),
+            "microsegmentation_and_east_west_inspection_missing": bool(microseg == 0),
+            "data_tagging_dlp_and_automated_soar_containment_missing": bool(tagging == 0),
+            "implicit_trust_vpn_or_unverified_lateral_paths_present": bool(lateral > 0),
+            "stale_zt_7pillar_capability_assessment": assess_stale,
+            "stale_zt_redteam_lateral_movement_exercise": exercise_stale,
+            "invalid_zt_maturity_tier": bool(tier not in GOVCON_NIST800207_DOD_ZT_PILLAR_TIERS),
+        }
+        nc_keys = (
+            "pdp_pep_per_session_least_priv_missing", "device_posture_attestation_and_mtls_workload_id_missing",
+            "microsegmentation_and_east_west_inspection_missing", "data_tagging_dlp_and_automated_soar_containment_missing",
+            "implicit_trust_vpn_or_unverified_lateral_paths_present",
+        )
+        ar_keys = ("stale_zt_7pillar_capability_assessment", "stale_zt_redteam_lateral_movement_exercise",
+                   "invalid_zt_maturity_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ZT-01": "fail" if flags["pdp_pep_per_session_least_priv_missing"] else "pass",
+            "ZT-02": "fail" if flags["device_posture_attestation_and_mtls_workload_id_missing"] else "pass",
+            "ZT-03": "fail" if flags["microsegmentation_and_east_west_inspection_missing"] else "pass",
+            "ZT-04": "fail" if flags["data_tagging_dlp_and_automated_soar_containment_missing"] else "pass",
+            "ZT-05": "fail" if flags["implicit_trust_vpn_or_unverified_lateral_paths_present"] else "pass",
+            "ZT-06": ("at_risk" if (flags["stale_zt_7pillar_capability_assessment"]
+                                     or flags["stale_zt_redteam_lateral_movement_exercise"]
+                                     or flags["invalid_zt_maturity_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "zt_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["pdp_pep_per_session_least_priv_missing"]:
+            add_finding("pdp_pep_per_session_least_priv_missing", "high", "ZT-01",
+                        f"{label}: Policy Decision Point / Policy Enforcement Point per-session continuous verification and least privilege with zero implicit network trust are not enforced",
+                        "NIST SP 800-207 Sec 2.1",
+                        "Enforce Policy Decision Point / Policy Enforcement Point per-session continuous verification and least privilege with zero implicit network trust")
+        if flags["device_posture_attestation_and_mtls_workload_id_missing"]:
+            add_finding("device_posture_attestation_and_mtls_workload_id_missing", "high", "ZT-02",
+                        f"{label}: continuous endpoint EDR/MDM device posture attestation and SPIFFE/mTLS workload-to-workload identity are not active",
+                        "DoD ZT RA v2.0 Pillar 2 & 3",
+                        "Enable continuous endpoint EDR/MDM device posture attestation and SPIFFE/mTLS workload-to-workload identity")
+        if flags["microsegmentation_and_east_west_inspection_missing"]:
+            add_finding("microsegmentation_and_east_west_inspection_missing", "high", "ZT-03",
+                        f"{label}: software-defined microsegmentation and east-west encrypted traffic inspection between mission tiers are not enforced",
+                        "DoD ZT RA v2.0 Pillar 4",
+                        "Enforce software-defined microsegmentation and east-west encrypted traffic inspection between mission tiers")
+        if flags["data_tagging_dlp_and_automated_soar_containment_missing"]:
+            add_finding("data_tagging_dlp_and_automated_soar_containment_missing", "high", "ZT-04",
+                        f"{label}: CUI/sensitive data labeling, DLP enforcement and automated SOAR session revocation are not active",
+                        "DoD ZT RA v2.0 Pillar 5 & 7",
+                        "Apply CUI/sensitive data labeling, enforce DLP and enable automated SOAR session revocation")
+        if flags["implicit_trust_vpn_or_unverified_lateral_paths_present"]:
+            add_finding("implicit_trust_vpn_or_unverified_lateral_paths_present", "high", "ZT-05",
+                        f"{label}: {lateral} flat legacy VPN(s) or unverified lateral network path(s) bypassing ZTNA/PEP",
+                        "NIST SP 800-207 Sec 2.1",
+                        "Retire every flat legacy VPN and close every unverified lateral network path that bypasses ZTNA/PEP")
+        if flags["stale_zt_7pillar_capability_assessment"]:
+            detail = "has no recorded date" if assess_age is None else f"was {assess_age} days ago"
+            add_finding("stale_zt_7pillar_capability_assessment", "medium", "ZT-06",
+                        f"{label}: last quarterly DoD ZT 7-pillar capability and NIST SP 800-207 maturity assessment {detail} (limit 90 days)",
+                        "DoD ZT RA v2.0 Periodic Review",
+                        "Run and record a DoD ZT 7-pillar capability and NIST SP 800-207 maturity assessment at least every 90 days")
+        if flags["stale_zt_redteam_lateral_movement_exercise"]:
+            detail = "has no recorded date" if exercise_age is None else f"was {exercise_age} days ago"
+            add_finding("stale_zt_redteam_lateral_movement_exercise", "medium", "ZT-06",
+                        f"{label}: last semi-annual Zero Trust assume-breach lateral-movement and PEP bypass exercise {detail} (limit 180 days)",
+                        "NIST SP 800-207 Periodic Review",
+                        "Complete and record the Zero Trust assume-breach lateral-movement and PEP bypass exercise at least every 180 days")
+        if flags["invalid_zt_maturity_tier"]:
+            add_finding("invalid_zt_maturity_tier", "medium", "ZT-06",
+                        f"{label}: Zero Trust maturity tier is missing or not a recognized Zero Trust maturity tier",
+                        "DoD ZT RA v2.0 Periodic Review",
+                        "Set the Zero Trust maturity tier to dod_target_zt_2027_enclave, dod_advanced_zt_mission_net, "
+                        "fedciv_omb_m2209_zt_core, enterprise_hybrid_sase_ztna or defense_industrial_cui_zt_mesh")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "zt_program_name": name,
+            "zt_maturity_tier": tier,
+            "contract_value_usd": value,
+            "pdp_pep_per_session_least_priv_enforced": pdp,
+            "device_posture_attestation_and_mtls_workload_id_active": posture,
+            "microsegmentation_and_east_west_inspection_enforced": microseg,
+            "data_tagging_dlp_and_automated_soar_containment_active": tagging,
+            "implicit_trust_vpn_or_unverified_lateral_paths_count": lateral,
+            "last_zt_7pillar_capability_assessment_date": r.get("last_zt_7pillar_capability_assessment_date"),
+            "zt_7pillar_capability_assessment_age_days": assess_age,
+            "last_zt_redteam_lateral_movement_exercise_date": r.get("last_zt_redteam_lateral_movement_exercise_date"),
+            "zt_redteam_lateral_movement_exercise_age_days": exercise_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["zt_maturity_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800207_DOD_ZT_PILLAR_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800207_DOD_ZT_PILLAR_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"zt_maturity_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800207_DOD_ZT_PILLAR_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800207_dod_zt_pillar_markdown(report: dict) -> str:
+    """Render the NIST SP 800-207 and DoD Zero Trust Reference Architecture v2.0 enterprise pillar maturity audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-207 & DoD Zero Trust Reference Architecture v2.0 Enterprise Pillar Maturity Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Zero Trust program | Zero Trust maturity tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('zt_program_name')} | {x.get('zt_maturity_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800207-dod-zt-pillar-audit")
+def api_contracts_govcon_nist800207_dod_zt_pillar_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800207_dod_zt_pillar_audit(
+        None, org_id, zt_maturity_tier=p.get("zt_maturity_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800207_dod_zt_pillar_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800207-dod-zt-pillar-audit.md"'},
         )
     return JSONResponse(report)

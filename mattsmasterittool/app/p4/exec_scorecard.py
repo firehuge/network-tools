@@ -8253,6 +8253,145 @@ def v51_storage_scuba_k8s_rollups(org_id=None):
     return out
 
 
+V52_MILESTONE = "32.0.0-beta.1"
+V52_FRAMEWORKS_ADDED = [
+    "OMB M-21-31 and NIST SP 800-92 federal enterprise logging, SIEM retention and EL3 event telemetry maturity programs: 12-month active hot storage and 18-month cold archival retention for required security telemetry enforced, authenticated NTP/NTS clock sync and immutable WORM or hash-chained log integrity active, encrypted RFC 5425 Syslog-TLS/mTLS ingestion and normalized ECS/OCSF event schemas active, automated telemetry-drop and silent-source alerting and CISA threat-hunting log-sharing readiness in place, and no critical Tier-0 identity, firewall, DNS or production server assets missing SIEM ingestion",
+    "NIST SP 800-82 Rev 3 and CISA ICS/OT Purdue-model critical-infrastructure control-system segmentation programs: Purdue-model zone and conduit segmentation between enterprise IT and ICS/OT networks enforced, industrial DMZ with unidirectional gateways or data diodes for cross-zone flows active, ICS/OT asset inventory with passive protocol monitoring active, remote access to control systems brokered through MFA-protected jump hosts, and no end-of-support PLC, RTU, HMI or SCADA firmware past the remediation SLA",
+    "NIST SP 800-207 and DoD Zero Trust Reference Architecture v2.0 enterprise pillar maturity programs: identity, device, network, application and workload, and data pillars assessed against the target and advanced maturity levels, phishing-resistant MFA and continuous device posture checks enforced, micro-segmentation and encrypted east-west traffic active, policy decision and enforcement points applied per session, and data tagging, classification and least-privilege access policies verified",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V52_TABLES = {
+    "omb_m2131_nist80092_logging_siem": "k_govcon_omb_m2131_nist80092_logging_siem_audits",
+    "nist80082_cisa_ics_ot_purdue": "k_govcon_nist80082_cisa_ics_ot_purdue_audits",
+    "nist800207_dod_zt_pillar": "k_govcon_nist800207_dod_zt_pillar_audits",
+}
+V52_BUILDERS = {
+    "omb_m2131_nist80092_logging_siem": "build_govcon_omb_m2131_nist80092_logging_siem_audit",
+    "nist80082_cisa_ics_ot_purdue": "build_govcon_nist80082_cisa_ics_ot_purdue_audit",
+    "nist800207_dod_zt_pillar": "build_govcon_nist800207_dod_zt_pillar_audit",
+}
+V52_AUDIT_ENDPOINTS = {
+    "omb_m2131_nist80092_logging_siem": "/api/v1/contracts/govcon-omb-m2131-nist80092-logging-siem-audit",
+    "nist80082_cisa_ics_ot_purdue": "/api/v1/contracts/govcon-nist80082-cisa-ics-ot-purdue-audit",
+    "nist800207_dod_zt_pillar": "/api/v1/contracts/govcon-nist800207-dod-zt-pillar-audit",
+}
+# (output key, summary key, kind) per register. The v3530-v3550 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V52_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V52_CONTROL_PREFIXES = {
+    "omb_m2131_nist80092_logging_siem": "LG-",
+    "nist80082_cisa_ics_ot_purdue": "OT-",
+    "nist800207_dod_zt_pillar": "ZT-",
+}
+
+
+def _v52_summary(group, org):
+    """Return the auditor summary for one v52 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V52_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3530-v3550 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V52_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v52_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v52_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v52_logging_ics_zt_rollups(org_id=None):
+    """Live 32.0.0-beta.1 rollups for the caller's organization: OMB M-21-31 and NIST SP 800-92 federal enterprise logging, SIEM retention and EL3 event telemetry maturity programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-82 Rev 3 and CISA ICS/OT Purdue-model critical-infrastructure control-system segmentation programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-207 and DoD Zero Trust Reference Architecture v2.0 enterprise pillar maturity programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v52_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V52_MILESTONE,
+        "cert_pack_tier": "v52",
+    }
+    blocks = {}
+    for group in V52_TABLES:
+        summ = _v52_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V52_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3530-v3550 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v52_control_counts(summ, V52_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V52_TABLES[group]))
+        block["audit_endpoint"] = V52_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V52_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V52_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v52_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V52_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V52_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V52_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V52_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v52_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V52_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V52_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -8317,6 +8456,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v49 = v49_itad_circia_globalprivacy_rollups(org_id)
     v50 = v50_pcissf_csms_samm_rollups(org_id)
     v51 = v51_storage_scuba_k8s_rollups(org_id)
+    v52 = v52_logging_ics_zt_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -8404,6 +8544,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v49_milestone": V49_MILESTONE,
         "v50_milestone": V50_MILESTONE,
         "v51_milestone": V51_MILESTONE,
+        "v52_milestone": V52_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -8483,6 +8624,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v49_itad_circia_globalprivacy_rollups": v49,
         "v50_pcissf_csms_samm_rollups": v50,
         "v51_storage_scuba_k8s_rollups": v51,
+        "v52_logging_ics_zt_rollups": v52,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -9158,7 +9300,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50 and v51 rollups in the Markdown export (v51 follows v50).
+    # Certification Pack v48, v49, v50, v51 and v52 rollups in the Markdown export (v52 follows v51).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -9180,6 +9322,11 @@ def render_certification_pack_markdown(rep):
          (("iso27040_nist800209_storage_backup", "ISO/IEC 27040 / NIST SP 800-209 enterprise storage, immutable backup and ransomware-vault security"),
           ("cisa_scuba_nist80063b_iam_saas", "CISA SCuBA / NIST SP 800-63B enterprise identity, phishing-resistant MFA and SaaS tenant baseline"),
           ("nist800190_cis_k8s_container", "NIST SP 800-190 / CIS Kubernetes container supply-chain runtime assurance"))),
+        ("v52", "v52_logging_ics_zt_rollups",
+         "OMB M-21-31 / NIST SP 800-92 Enterprise Logging & EL3 SIEM, NIST SP 800-82 Rev 3 / CISA ICS/OT Purdue-Model Control-System Segmentation & NIST SP 800-207 / DoD Zero Trust v2.0 Pillar Maturity Rollup",
+         (("omb_m2131_nist80092_logging_siem", "OMB M-21-31 / NIST SP 800-92 federal enterprise logging, SIEM retention and EL3 event telemetry maturity"),
+          ("nist80082_cisa_ics_ot_purdue", "NIST SP 800-82 Rev 3 / CISA ICS/OT Purdue-model critical-infrastructure control-system segmentation"),
+          ("nist800207_dod_zt_pillar", "NIST SP 800-207 / DoD Zero Trust Reference Architecture v2.0 enterprise pillar maturity"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

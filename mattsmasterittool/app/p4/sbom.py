@@ -5608,3 +5608,113 @@ def audit_server_rust_crates_yanked_and_drift(
         "grade": grade,
         "findings": findings,
     }
+_NUGET_ID_RE = r"^[a-z0-9][a-z0-9._-]{0,127}$"
+_NUGET_MAX_BYTES = 512 * 1024
+
+
+def fetch_nuget_v3_versions(
+    package_id: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Microsoft NuGet v3 flat-container version index (zero-key, SSRF-locked, 512 KiB)."""
+    import json as _json
+    import re as _re
+
+    pid = str(package_id or "").strip().lower()
+    if not _re.match(_NUGET_ID_RE, pid):
+        raise ValueError(f"Invalid NuGet package id: {pid!r}")
+    url = f"https://api.nuget.org/v3-flatcontainer/{pid}/index.json"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-NuGetAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _NUGET_MAX_BYTES + 1]
+        if len(body) > _NUGET_MAX_BYTES:
+            raise ValueError("NuGet v3 index response exceeded 512 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    versions = [str(v) for v in (data.get("versions") or []) if v]
+    stable = [v for v in versions if "-" not in v]
+    latest_stable = stable[-1] if stable else (versions[-1] if versions else "")
+    return {
+        "source_url": url,
+        "package_id": pid,
+        "total_versions": len(versions),
+        "latest_stable": latest_stable,
+        "versions": versions,
+    }
+
+
+def audit_server_nuget_dependencies_drift(
+    deps: list[dict],
+    *,
+    http_get=None,
+) -> dict:
+    """Audit Windows & Linux .NET server NuGet dependencies against live api.nuget.org v3 index."""
+    cache: dict[str, dict] = {}
+    findings = []
+
+    for row in deps or []:
+        host = str(row.get("host") or "")
+        pid = str(row.get("package_id") or "").strip().lower()
+        ver = str(row.get("version") or "").strip()
+        if not pid:
+            continue
+        if pid not in cache:
+            cache[pid] = fetch_nuget_v3_versions(pid, http_get=http_get)
+        meta = cache[pid]
+        if "-" in ver:
+            findings.append({
+                "severity": "high",
+                "type": "prerelease_nuget_package_deployed",
+                "host": host,
+                "package_id": pid,
+                "installed_version": ver,
+                "latest_stable": meta["latest_stable"],
+            })
+        elif meta["latest_stable"]:
+            iv = _pypi_ver_tuple(ver)
+            lv = _pypi_ver_tuple(meta["latest_stable"])
+            if iv[0] < lv[0]:
+                findings.append({
+                    "severity": "critical" if (lv[0] - iv[0]) >= 2 else "high",
+                    "type": "major_nuget_version_drift",
+                    "host": host,
+                    "package_id": pid,
+                    "installed_version": ver,
+                    "latest_stable": meta["latest_stable"],
+                })
+            elif iv < lv:
+                findings.append({
+                    "severity": "medium",
+                    "type": "minor_or_patch_nuget_drift",
+                    "host": host,
+                    "package_id": pid,
+                    "installed_version": ver,
+                    "latest_stable": meta["latest_stable"],
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.nuget_v3_drift.v1",
+        "dependencies_audited": len(deps or []),
+        "packages_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
