@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 29.8.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v39:**
+  - Rolled the SEC cyber disclosure, EU NIS2 Directive / DORA ICT resilience and NIST SP 800-161 Rev. 1 / EO 14028 SBOM attestation auditors into Certification Pack v39, and refreshed the backlog and buyer overview docs.
+- **GovCon privacy and assurance compliance:**
+  - Added the EU GDPR (Regulation 2016/679) and US CCPA/CPRA enterprise privacy auditor for data-subject rights, cross-border transfers and breach notification.
+  - Added the SOC 2 Type II (AICPA Trust Services Criteria) and ISO/IEC 27001:2022 ISMS enterprise assurance auditor.
+  - Registered both new compliance audit tables in the combined landmark GovCon rollup.
+- **Server package advisories:**
+  - Added a live, keyless GitHub Global Security Advisory (GHSA) audit that matches installed server runtime packages to published advisories and first-patched versions.
+- **Firewall auditors:**
+  - Added FWV178A-FWV178D: live RIPE Stat BGP routing-status and global RIS peer visibility, Coolify / CapRover / Dokploy / Dokku self-hosted platform-as-a-service, Apache Iceberg REST / Nessie / LakeFS / Gravitino data-lakehouse catalog, and OpenBao / Infisical / Akeyless gateway / Doppler secrets-engine firewall auditors.
+
 ## 29.7.0-beta.1 (2026-12-27)
 
 ### Highlights

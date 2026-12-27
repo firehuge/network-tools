@@ -616,3 +616,134 @@ def prioritize_patch_queue_by_epss(
         "tier_counts": tier_counts,
         "ranked_queue": ranked,
     }
+GITHUB_ADVISORIES_API_URL = "https://api.github.com/advisories"
+_GHSA_ECOSYSTEMS = frozenset({"pip", "npm", "go", "rust", "maven", "nuget", "rubygems", "composer", "actions"})
+_GHSA_SEVERITIES = frozenset({"critical", "high", "medium", "low"})
+_GHSA_MAX_BYTES = 2 * 1024 * 1024
+
+
+def fetch_github_security_advisories(
+    *,
+    ecosystem: str = "pip",
+    severity: str = "critical",
+    per_page: int = 20,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official GitHub Global Security Advisories (GHSA) JSON (zero-key, SSRF-locked, 2 MiB max)."""
+    import json as _json
+    import urllib.parse as _up
+
+    eco = (ecosystem or "pip").strip().lower()
+    sev = (severity or "critical").strip().lower()
+    if eco not in _GHSA_ECOSYSTEMS:
+        raise ValueError(f"Unsupported GHSA ecosystem: {ecosystem!r}")
+    if sev not in _GHSA_SEVERITIES:
+        raise ValueError(f"Unsupported GHSA severity: {severity!r}")
+    lim = max(1, min(int(per_page), 50))
+    url = f"{GITHUB_ADVISORIES_API_URL}?{_up.urlencode({'ecosystem': eco, 'severity': sev, 'per_page': str(lim)})}"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, list) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "MMIT-GHSA/1.0",
+            },
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _GHSA_MAX_BYTES + 1]
+        if len(body) > _GHSA_MAX_BYTES:
+            raise ValueError("GitHub Advisories response exceeded 2 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    advisories = []
+    for a in data or []:
+        pkgs = []
+        for v in a.get("vulnerabilities") or []:
+            pkg = v.get("package") if isinstance(v.get("package"), dict) else {}
+            name = str(pkg.get("name") or "").strip().lower()
+            if name:
+                pkgs.append({
+                    "name": name,
+                    "ecosystem": str(pkg.get("ecosystem") or eco).lower(),
+                    "patched": str(v.get("first_patched_version") or ""),
+                })
+        advisories.append({
+            "ghsa_id": str(a.get("ghsa_id") or ""),
+            "cve_id": str(a.get("cve_id") or ""),
+            "severity": str(a.get("severity") or sev).lower(),
+            "summary": str(a.get("summary") or "")[:200],
+            "packages": pkgs,
+        })
+    return {
+        "source_url": url,
+        "ecosystem": eco,
+        "severity": sev,
+        "count": len(advisories),
+        "advisories": advisories,
+    }
+
+
+def correlate_server_packages_with_ghsa(
+    server_packages: list[dict],
+    *,
+    severity: str = "critical",
+    http_get=None,
+) -> dict:
+    """Correlate installed server runtime packages against live GitHub Global Security Advisories."""
+    by_eco: dict[str, list[dict]] = {}
+    for row in server_packages or []:
+        eco = str(row.get("ecosystem") or "pip").strip().lower()
+        if eco in _GHSA_ECOSYSTEMS:
+            by_eco.setdefault(eco, []).append(row)
+
+    matched = []
+    advisories_fetched = 0
+    for eco, items in sorted(by_eco.items()):
+        feed = fetch_github_security_advisories(ecosystem=eco, severity=severity, per_page=30, http_get=http_get)
+        advisories_fetched += feed["count"]
+        pkg_index: dict[str, list[dict]] = {}
+        for adv in feed["advisories"]:
+            for pk in adv["packages"]:
+                pkg_index.setdefault(pk["name"], []).append({
+                    "ghsa_id": adv["ghsa_id"],
+                    "cve_id": adv["cve_id"],
+                    "severity": adv["severity"],
+                    "patched": pk["patched"],
+                })
+        for item in items:
+            pname = str(item.get("package") or "").strip().lower()
+            for hit in pkg_index.get(pname, []):
+                matched.append({
+                    "severity": hit["severity"],
+                    "host": str(item.get("host") or ""),
+                    "ecosystem": eco,
+                    "package": pname,
+                    "installed_version": str(item.get("version") or ""),
+                    "ghsa_id": hit["ghsa_id"],
+                    "cve_id": hit["cve_id"],
+                    "first_patched_version": hit["patched"],
+                })
+
+    crit = sum(1 for m in matched if m["severity"] == "critical")
+    high = sum(1 for m in matched if m["severity"] == "high")
+    score = max(0, 100 - crit * 25 - high * 15)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.ghsa_package_exposure.v1",
+        "ecosystems_checked": sorted(by_eco.keys()),
+        "advisories_fetched": advisories_fetched,
+        "matched_count": len(matched),
+        "critical_count": crit,
+        "high_count": high,
+        "score": score,
+        "grade": grade,
+        "findings": matched,
+    }

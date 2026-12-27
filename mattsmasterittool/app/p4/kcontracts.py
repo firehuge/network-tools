@@ -686,6 +686,8 @@ def migrate():
         ensure_govcon_sec_cyber_8k_10k_disclosure_audits_table()
         ensure_govcon_eu_nis2_dora_ict_resilience_audits_table()
         ensure_govcon_nist_800_161_eo14028_sbom_audits_table()
+        ensure_govcon_gdpr_ccpa_cpra_privacy_audits_table()
+        ensure_govcon_soc2_iso27001_isms_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -64564,3 +64566,819 @@ def api_contracts_govcon_nist_800_161_eo14028_sbom_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_nist_800_161_eo14028_sbom_audit(
         org_id=org_id, software_tier=p.get("software_tier") or "", status=p.get("status") or ""))
+
+
+# ---------------- v30.50 GovCon EU GDPR (Regulation 2016/679) and US state privacy (CCPA/CPRA) enterprise data-subject rights and cross-border transfer auditor ----------------
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_TABLE = "k_govcon_gdpr_ccpa_cpra_privacy_audits"
+
+
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_gdpr_ccpa_cpra_privacy_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    jurisdiction_scope TEXT NOT NULL,
+    dpo_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    dsar_sla_met INTEGER DEFAULT 1,
+    identity_verified_intake INTEGER DEFAULT 1,
+    overdue_dsar_count INTEGER DEFAULT 0,
+    max_dsar_response_days INTEGER DEFAULT 0,
+    dpa_current INTEGER DEFAULT 1,
+    subprocessor_register_current INTEGER DEFAULT 1,
+    cross_border_transfer_safeguards_active INTEGER DEFAULT 1,
+    breach_playbook_72h_active INTEGER DEFAULT 1,
+    last_breach_drill_date TEXT,
+    ropa_art30_current INTEGER DEFAULT 1,
+    dpia_risk_assessment_signed INTEGER DEFAULT 1,
+    retention_schedule_enforced INTEGER DEFAULT 1,
+    erasure_propagated_verified INTEGER DEFAULT 1,
+    gpc_opt_out_honored INTEGER DEFAULT 1,
+    cookie_consent_verified INTEGER DEFAULT 1,
+    sensitive_pi_limit_enforced INTEGER DEFAULT 1,
+    last_privacy_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_gdpr_ccpa_cpra_privacy_audits_org_key
+    ON k_govcon_gdpr_ccpa_cpra_privacy_audits (org_id, program_code);
+"""
+
+
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_SCOPES = (
+    "eu_gdpr", "us_ccpa_cpra", "dual_eu_us", "uk_gdpr", "global_multinational",
+)
+
+
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_DRILL_MAX_AGE_DAYS = 365
+
+
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_REVIEW_MAX_AGE_DAYS = 365
+
+
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_GDPR_DSAR_DAYS = 30
+
+
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_CPRA_DSAR_DAYS = 45
+
+
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_CONTROLS = (
+    ("PRV-01", "DSAR / Consumer Rights Fulfillment SLA", "GDPR Art. 12"),
+    ("PRV-02", "DPA, Sub-Processor Register & Cross-Border Transfer Guardrails", "GDPR Art. 28"),
+    ("PRV-03", "72-Hour Supervisory Breach Notification & Incident Playbook", "GDPR Art. 33"),
+    ("PRV-04", "Art. 30 RoPA & Art. 35 DPIA / CPRA Risk Assessment", "GDPR Art. 30"),
+    ("PRV-05", "Data Minimization, Retention Schedule & Verified Right-to-Erasure", "GDPR Art. 17"),
+    ("PRV-06", "Global Privacy Control (GPC) Opt-Out, Cookie Consent & Sensitive-PI Limits", "CPRA section 1798.121"),
+)
+
+
+GOVCON_GDPR_CCPA_CPRA_PRIVACY_CLAUSE_REFS = [
+    "GDPR Art. 12", "GDPR Art. 15", "CPRA section 1798.130", "GDPR Art. 28", "GDPR Art. 46",
+    "GDPR Art. 44-49", "GDPR Art. 33", "GDPR Art. 34", "GDPR Art. 30", "GDPR Art. 35",
+    "GDPR Art. 5(1)(c)/(e)", "GDPR Art. 17", "CPRA section 1798.105", "CPRA section 1798.121",
+    "GDPR Art. 6", "GDPR Art. 32", "NIST Privacy Framework GV/CT",
+]
+
+
+def ensure_govcon_gdpr_ccpa_cpra_privacy_audits_table() -> None:
+    """Create k_govcon_gdpr_ccpa_cpra_privacy_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_GDPR_CCPA_CPRA_PRIVACY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _prv_norm(v) -> str:
+    """Normalize spellings (EU GDPR, eu-gdpr, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _prv_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_gdpr_ccpa_cpra_privacy_audit(org_id=None, jurisdiction_scope: str = "", status: str = "") -> dict:
+    """Audit enterprise and GovCon privacy programs against the EU GDPR (Regulation 2016/679) and
+    US state privacy law (CCPA as amended by the CPRA, Cal. Civ. Code section 1798.100-1798.199.100):
+    PRV-01 DSAR / consumer rights fulfillment SLA (30 days GDPR Art. 12, 45 days CPRA section
+    1798.130), identity-verified intake and zero overdue backlog; PRV-02 DPA, sub-processor register
+    and cross-border transfer guardrails (GDPR Art. 28/46 SCCs, EU-US DPF, TIA); PRV-03 72-hour
+    supervisory breach notification and incident playbook (GDPR Art. 33/34); PRV-04 Art. 30 RoPA and
+    Art. 35 DPIA / CPRA risk assessment; PRV-05 data minimization, retention schedule and verified
+    right to erasure (GDPR Art. 17, CPRA section 1798.105); PRV-06 Global Privacy Control opt-out,
+    cookie consent and sensitive-PI limit enforcement (CPRA section 1798.121, ePrivacy).
+
+    Non-compliant: any PRV-01..PRV-06 control flag failing, overdue DSAR backlog, or a longest DSAR
+    response above the SLA for the jurisdiction scope.
+    At risk: last 72-hour breach-notice drill missing or more than 365 days old, last annual privacy
+    program review missing or more than 365 days old, or a jurisdiction scope outside
+    eu_gdpr/us_ccpa_cpra/dual_eu_us/uk_gdpr/global_multinational.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _prv_norm(jurisdiction_scope)
+    if scope_filter not in GOVCON_GDPR_CCPA_CPRA_PRIVACY_SCOPES:
+        scope_filter = ""
+    status_filter = _prv_norm(status)
+    if status_filter not in GOVCON_GDPR_CCPA_CPRA_PRIVACY_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, jurisdiction_scope, "
+            "dpo_lead, contract_value_usd, dsar_sla_met, identity_verified_intake, overdue_dsar_count, "
+            "max_dsar_response_days, dpa_current, subprocessor_register_current, "
+            "cross_border_transfer_safeguards_active, breach_playbook_72h_active, last_breach_drill_date, "
+            "ropa_art30_current, dpia_risk_assessment_signed, retention_schedule_enforced, "
+            "erasure_propagated_verified, gpc_opt_out_honored, cookie_consent_verified, "
+            "sensitive_pi_limit_enforced, last_privacy_review_date, notes, updated_at "
+            "FROM k_govcon_gdpr_ccpa_cpra_privacy_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _prv_norm(r.get("jurisdiction_scope"))
+        sla_days = (GOVCON_GDPR_CCPA_CPRA_PRIVACY_CPRA_DSAR_DAYS if scope == "us_ccpa_cpra"
+                    else GOVCON_GDPR_CCPA_CPRA_PRIVACY_GDPR_DSAR_DAYS)
+        sla = _prv_flag(r.get("dsar_sla_met"), 1)
+        ident = _prv_flag(r.get("identity_verified_intake"), 1)
+        overdue = max(0, _ci_int(r.get("overdue_dsar_count"), 0))
+        max_days = max(0, _ci_int(r.get("max_dsar_response_days"), 0))
+        dpa = _prv_flag(r.get("dpa_current"), 1)
+        subp = _prv_flag(r.get("subprocessor_register_current"), 1)
+        xfer = _prv_flag(r.get("cross_border_transfer_safeguards_active"), 1)
+        play = _prv_flag(r.get("breach_playbook_72h_active"), 1)
+        ropa = _prv_flag(r.get("ropa_art30_current"), 1)
+        dpia = _prv_flag(r.get("dpia_risk_assessment_signed"), 1)
+        reten = _prv_flag(r.get("retention_schedule_enforced"), 1)
+        erase = _prv_flag(r.get("erasure_propagated_verified"), 1)
+        gpc = _prv_flag(r.get("gpc_opt_out_honored"), 1)
+        cookie = _prv_flag(r.get("cookie_consent_verified"), 1)
+        spi = _prv_flag(r.get("sensitive_pi_limit_enforced"), 1)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        drill = _lof_date(r.get("last_breach_drill_date"))
+        drill_age = (today - drill).days if drill is not None else None
+        drill_stale = bool(drill is None or drill_age > GOVCON_GDPR_CCPA_CPRA_PRIVACY_DRILL_MAX_AGE_DAYS)
+        rev = _lof_date(r.get("last_privacy_review_date"))
+        rev_age = (today - rev).days if rev is not None else None
+        rev_stale = bool(rev is None or rev_age > GOVCON_GDPR_CCPA_CPRA_PRIVACY_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "dsar_sla_breached": bool(sla == 0),
+            "identity_intake_unverified": bool(ident == 0),
+            "overdue_dsar_backlog": bool(overdue > 0),
+            "dsar_response_over_sla": bool(max_days > sla_days),
+            "dpa_not_current": bool(dpa == 0),
+            "subprocessor_register_not_current": bool(subp == 0),
+            "cross_border_transfer_unguarded": bool(xfer == 0),
+            "breach_playbook_missing": bool(play == 0),
+            "ropa_not_current": bool(ropa == 0),
+            "dpia_not_signed": bool(dpia == 0),
+            "retention_schedule_not_enforced": bool(reten == 0),
+            "erasure_not_propagated": bool(erase == 0),
+            "gpc_opt_out_not_honored": bool(gpc == 0),
+            "cookie_consent_unverified": bool(cookie == 0),
+            "sensitive_pi_limit_not_enforced": bool(spi == 0),
+            "stale_breach_drill": drill_stale,
+            "stale_privacy_review": rev_stale,
+            "invalid_jurisdiction_scope": bool(scope not in GOVCON_GDPR_CCPA_CPRA_PRIVACY_SCOPES),
+        }
+        nc_keys = (
+            "dsar_sla_breached", "identity_intake_unverified", "overdue_dsar_backlog", "dsar_response_over_sla",
+            "dpa_not_current", "subprocessor_register_not_current", "cross_border_transfer_unguarded",
+            "breach_playbook_missing", "ropa_not_current", "dpia_not_signed", "retention_schedule_not_enforced",
+            "erasure_not_propagated", "gpc_opt_out_not_honored", "cookie_consent_unverified",
+            "sensitive_pi_limit_not_enforced",
+        )
+        ar_keys = ("stale_breach_drill", "stale_privacy_review", "invalid_jurisdiction_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PRV-01": "fail" if any(flags[k] for k in nc_keys[:4]) else "pass",
+            "PRV-02": "fail" if any(flags[k] for k in nc_keys[4:7]) else "pass",
+            "PRV-03": ("fail" if flags["breach_playbook_missing"]
+                       else "at_risk" if flags["stale_breach_drill"] else "pass"),
+            "PRV-04": "fail" if any(flags[k] for k in nc_keys[8:10]) else "pass",
+            "PRV-05": "fail" if any(flags[k] for k in nc_keys[10:12]) else "pass",
+            "PRV-06": "fail" if any(flags[k] for k in nc_keys[12:15]) else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["dsar_sla_breached"]:
+            add_finding("dsar_sla_breached", "high", "PRV-01",
+                        f"{label}: DSAR / consumer rights fulfillment SLA is not met",
+                        "GDPR Art. 12",
+                        "Restore the DSAR fulfillment SLA (30 days GDPR Art. 12 / 45 days CPRA section 1798.130)")
+        if flags["identity_intake_unverified"]:
+            add_finding("identity_intake_unverified", "high", "PRV-01",
+                        f"{label}: DSAR intake does not verify the identity of the requester",
+                        "GDPR Art. 12",
+                        "Enable identity-verified DSAR intake before disclosing personal data")
+        if flags["overdue_dsar_backlog"]:
+            add_finding("overdue_dsar_backlog", "high", "PRV-01",
+                        f"{label}: {overdue} overdue DSAR / consumer rights request(s) in the backlog",
+                        "GDPR Art. 15",
+                        "Clear the overdue DSAR backlog and track each request to closure")
+        if flags["dsar_response_over_sla"]:
+            add_finding("dsar_response_over_sla", "high", "PRV-01",
+                        f"{label}: longest DSAR response was {max_days} days (SLA {sla_days} days)",
+                        "CPRA section 1798.130" if scope == "us_ccpa_cpra" else "GDPR Art. 12",
+                        "Reduce the longest DSAR response time to within the jurisdiction SLA")
+        if flags["dpa_not_current"]:
+            add_finding("dpa_not_current", "high", "PRV-02",
+                        f"{label}: data processing agreement (DPA) with processors is missing or not current",
+                        "GDPR Art. 28",
+                        "Execute or refresh Art. 28 DPAs with every processor")
+        if flags["subprocessor_register_not_current"]:
+            add_finding("subprocessor_register_not_current", "high", "PRV-02",
+                        f"{label}: sub-processor register is missing or not current",
+                        "GDPR Art. 28",
+                        "Update the sub-processor register and notify controllers of changes")
+        if flags["cross_border_transfer_unguarded"]:
+            add_finding("cross_border_transfer_unguarded", "high", "PRV-02",
+                        f"{label}: cross-border transfer guardrails (SCCs, EU-US DPF or TIA) are not active",
+                        "GDPR Art. 46",
+                        "Put SCCs, EU-US DPF certification or a transfer impact assessment in place (GDPR Art. 44-49)")
+        if flags["breach_playbook_missing"]:
+            add_finding("breach_playbook_missing", "high", "PRV-03",
+                        f"{label}: 72-hour supervisory breach notification playbook is not active",
+                        "GDPR Art. 33",
+                        "Activate the 72-hour supervisory authority and data-subject breach notification playbook")
+        if flags["ropa_not_current"]:
+            add_finding("ropa_not_current", "high", "PRV-04",
+                        f"{label}: Art. 30 record of processing activities (RoPA) is missing or not current",
+                        "GDPR Art. 30",
+                        "Refresh the Art. 30 record of processing activities")
+        if flags["dpia_not_signed"]:
+            add_finding("dpia_not_signed", "high", "PRV-04",
+                        f"{label}: Art. 35 DPIA / CPRA risk assessment for high-risk processing is not signed off",
+                        "GDPR Art. 35",
+                        "Complete and sign off the DPIA / CPRA risk assessment for high-risk processing")
+        if flags["retention_schedule_not_enforced"]:
+            add_finding("retention_schedule_not_enforced", "high", "PRV-05",
+                        f"{label}: data minimization and retention schedule is not enforced",
+                        "GDPR Art. 5(1)(c)/(e)",
+                        "Enforce the retention schedule and purge personal data past its retention period")
+        if flags["erasure_not_propagated"]:
+            add_finding("erasure_not_propagated", "high", "PRV-05",
+                        f"{label}: right-to-erasure deletions are not verified as propagated to backups and processors",
+                        "GDPR Art. 17",
+                        "Propagate erasure requests to backups and processors and verify completion (CPRA section 1798.105)")
+        if flags["gpc_opt_out_not_honored"]:
+            add_finding("gpc_opt_out_not_honored", "high", "PRV-06",
+                        f"{label}: Global Privacy Control (GPC) opt-out signals are not honored",
+                        "CPRA section 1798.121",
+                        "Honor Global Privacy Control signals as a valid opt-out of sale or sharing")
+        if flags["cookie_consent_unverified"]:
+            add_finding("cookie_consent_unverified", "high", "PRV-06",
+                        f"{label}: cookie consent is not verified before non-essential tracking",
+                        "GDPR Art. 6",
+                        "Verify cookie consent before setting non-essential cookies (ePrivacy)")
+        if flags["sensitive_pi_limit_not_enforced"]:
+            add_finding("sensitive_pi_limit_not_enforced", "high", "PRV-06",
+                        f"{label}: limit on use of sensitive personal information is not enforced",
+                        "CPRA section 1798.121",
+                        "Enforce the right to limit use of sensitive personal information")
+        if flags["stale_breach_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_breach_drill", "medium", "PRV-03",
+                        f"{label}: last 72-hour supervisory / state AG breach-notice drill {detail} (limit 365 days)",
+                        "GDPR Art. 34",
+                        "Run and record the annual 72-hour breach-notice drill")
+        if flags["stale_privacy_review"]:
+            detail = "has no recorded date" if rev_age is None else f"was {rev_age} days ago"
+            add_finding("stale_privacy_review", "medium", "PRV-04",
+                        f"{label}: last annual privacy program review {detail} (limit 365 days)",
+                        "NIST Privacy Framework GV/CT",
+                        "Complete and record the annual privacy program review")
+        if flags["invalid_jurisdiction_scope"]:
+            add_finding("invalid_jurisdiction_scope", "medium", "PRV-02",
+                        f"{label}: jurisdiction scope is missing or not a recognized privacy jurisdiction scope",
+                        "GDPR Art. 44-49",
+                        "Set the jurisdiction scope to eu_gdpr, us_ccpa_cpra, dual_eu_us, uk_gdpr or global_multinational")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "jurisdiction_scope": scope,
+            "dpo_lead": str(r.get("dpo_lead") or "").strip(),
+            "contract_value_usd": value,
+            "dsar_sla_met": sla,
+            "identity_verified_intake": ident,
+            "overdue_dsar_count": overdue,
+            "max_dsar_response_days": max_days,
+            "dsar_sla_days": sla_days,
+            "dpa_current": dpa,
+            "subprocessor_register_current": subp,
+            "cross_border_transfer_safeguards_active": xfer,
+            "breach_playbook_72h_active": play,
+            "last_breach_drill_date": r.get("last_breach_drill_date"),
+            "breach_drill_age_days": drill_age,
+            "ropa_art30_current": ropa,
+            "dpia_risk_assessment_signed": dpia,
+            "retention_schedule_enforced": reten,
+            "erasure_propagated_verified": erase,
+            "gpc_opt_out_honored": gpc,
+            "cookie_consent_verified": cookie,
+            "sensitive_pi_limit_enforced": spi,
+            "last_privacy_review_date": r.get("last_privacy_review_date"),
+            "privacy_review_age_days": rev_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["jurisdiction_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_GDPR_CCPA_CPRA_PRIVACY_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    elif n:
+        overall = "green"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_GDPR_CCPA_CPRA_PRIVACY_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"jurisdiction_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_GDPR_CCPA_CPRA_PRIVACY_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-gdpr-ccpa-cpra-privacy-audit")
+def api_contracts_govcon_gdpr_ccpa_cpra_privacy_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_gdpr_ccpa_cpra_privacy_audit(
+        org_id=org_id, jurisdiction_scope=p.get("jurisdiction_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v30.60 GovCon SOC 2 Type II (AICPA TSC) and ISO/IEC 27001:2022 ISMS enterprise assurance and continuous control auditor ----------------
+GOVCON_SOC2_ISO27001_ISMS_TABLE = "k_govcon_soc2_iso27001_isms_audits"
+
+
+GOVCON_SOC2_ISO27001_ISMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_soc2_iso27001_isms_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    assurance_scope TEXT NOT NULL,
+    isms_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    soc2_unqualified_opinion INTEGER DEFAULT 1,
+    observation_window_continuous INTEGER DEFAULT 1,
+    soa_annex_a_current INTEGER DEFAULT 1,
+    logical_access_reviews_current INTEGER DEFAULT 1,
+    segregation_of_duties_enforced INTEGER DEFAULT 1,
+    change_management_evidence_sampled INTEGER DEFAULT 1,
+    subservice_carveout_documented INTEGER DEFAULT 1,
+    cuec_mapped INTEGER DEFAULT 1,
+    internal_isms_audit_independent INTEGER DEFAULT 1,
+    capa_root_cause_closed INTEGER DEFAULT 1,
+    open_audit_exceptions INTEGER NOT NULL DEFAULT 0,
+    bridge_letter_days INTEGER NOT NULL DEFAULT 0,
+    last_surveillance_audit_date TEXT,
+    last_mgmt_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_soc2_iso27001_isms_audits_org_key
+    ON k_govcon_soc2_iso27001_isms_audits (org_id, program_code);
+"""
+
+
+GOVCON_SOC2_ISO27001_ISMS_SCOPES = (
+    "soc2_type2", "iso27001_2022", "dual_soc2_iso27001", "soc2_plus_hipaa", "iso27001_plus_27701",
+)
+
+
+GOVCON_SOC2_ISO27001_ISMS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_SOC2_ISO27001_ISMS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_SOC2_ISO27001_ISMS_SURVEILLANCE_MAX_AGE_DAYS = 365
+
+
+GOVCON_SOC2_ISO27001_ISMS_MGMT_REVIEW_MAX_AGE_DAYS = 365
+
+
+GOVCON_SOC2_ISO27001_ISMS_BRIDGE_LETTER_MAX_DAYS = 90
+
+
+GOVCON_SOC2_ISO27001_ISMS_CONTROLS = (
+    ("ISM-01", "SOC 2 Type II Unqualified CPA Opinion & Continuous 12-Month Observation Window", "AICPA TSC CC1-CC9"),
+    ("ISM-02", "ISO/IEC 27001:2022 Statement of Applicability & Accredited Surveillance/Recertification Currency", "ISO/IEC 27001:2022 Annex A.5-A.8"),
+    ("ISM-03", "Logical Access Reviews, Segregation of Duties & Production Change-Management Evidence Sampling", "AICPA TSC CC6/CC8"),
+    ("ISM-04", "Subservice Organization Carve-Out, Complementary User Entity Controls & Bridge-Letter Currency", "AICPA TSC CC9"),
+    ("ISM-05", "Independent Internal ISMS Audit & Executive Management Review Cadence", "ISO/IEC 27001:2022 Clause 9.2/9.3"),
+    ("ISM-06", "Audit Exception Tracking, Root-Cause CAPA Closure & Zero Overdue Major Nonconformities", "ISO/IEC 27001:2022 Clause 10.2"),
+)
+
+
+GOVCON_SOC2_ISO27001_ISMS_CLAUSE_REFS = [
+    "AICPA TSC CC1-CC9", "AICPA TSC CC6/CC8", "AICPA TSC CC6", "AICPA TSC CC8", "AICPA TSC CC9",
+    "AICPA TSC A1", "AICPA TSC C1", "AICPA TSC PI1", "AICPA TSC P1",
+    "ISO/IEC 27001:2022 Clauses 4-10", "ISO/IEC 27001:2022 Clause 6.1.3",
+    "ISO/IEC 27001:2022 Clause 9.2/9.3", "ISO/IEC 27001:2022 Clause 9.2", "ISO/IEC 27001:2022 Clause 9.3",
+    "ISO/IEC 27001:2022 Clause 10.2", "ISO/IEC 27001:2022 Annex A.5-A.8",
+    "ISO/IEC 27001:2022 A.5.15", "ISO/IEC 27001:2022 A.8.32", "ISO/IEC 27001:2022 A.5.19-A.5.22",
+    "NIST SP 800-53 Rev. 5 AC-2/AC-6", "NIST SP 800-53 Rev. 5 CM-3", "NIST SP 800-53 Rev. 5 CA-2/CA-5",
+]
+
+
+def ensure_govcon_soc2_iso27001_isms_audits_table() -> None:
+    """Create k_govcon_soc2_iso27001_isms_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SOC2_ISO27001_ISMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ism_norm(v) -> str:
+    """Normalize spellings (SOC2 Type2, soc2-type2, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _ism_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_soc2_iso27001_isms_audit(org_id=None, assurance_scope: str = "", status: str = "") -> dict:
+    """Audit enterprise and GovCon assurance programs against SOC 2 Type II (AICPA Trust Services
+    Criteria) and ISO/IEC 27001:2022 ISMS requirements (clause and criterion IDs only):
+    ISM-01 SOC 2 Type II unqualified CPA opinion and continuous 12-month observation window
+    (AICPA TSC CC1-CC9); ISM-02 ISO/IEC 27001:2022 Statement of Applicability (Annex A.5-A.8,
+    Clause 6.1.3) and accredited surveillance/recertification currency (<=365 days); ISM-03 logical
+    access reviews, segregation of duties and production change-management evidence sampling
+    (AICPA TSC CC6/CC8, ISO/IEC 27001:2022 A.5.15/A.8.32); ISM-04 subservice organization carve-out,
+    complementary user entity controls (CUEC) and bridge-letter currency (<=90 days gap); ISM-05
+    independent internal ISMS audit and executive management review cadence (ISO/IEC 27001:2022
+    Clause 9.2/9.3, <=365 days); ISM-06 audit exception tracking, root-cause CAPA closure and zero
+    overdue major nonconformities (ISO/IEC 27001:2022 Clause 10.2).
+
+    Non-compliant: any ISM-01..ISM-06 control flag failing, open audit exceptions, or a bridge-letter
+    gap above 90 days.
+    At risk: last accredited surveillance audit missing or more than 365 days old, last executive
+    management review missing or more than 365 days old, or an assurance scope outside
+    soc2_type2/iso27001_2022/dual_soc2_iso27001/soc2_plus_hipaa/iso27001_plus_27701.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _ism_norm(assurance_scope)
+    if scope_filter not in GOVCON_SOC2_ISO27001_ISMS_SCOPES:
+        scope_filter = ""
+    status_filter = _ism_norm(status)
+    if status_filter not in GOVCON_SOC2_ISO27001_ISMS_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, assurance_scope, "
+            "isms_lead, contract_value_usd, soc2_unqualified_opinion, observation_window_continuous, "
+            "soa_annex_a_current, logical_access_reviews_current, segregation_of_duties_enforced, "
+            "change_management_evidence_sampled, subservice_carveout_documented, cuec_mapped, "
+            "internal_isms_audit_independent, capa_root_cause_closed, open_audit_exceptions, "
+            "bridge_letter_days, last_surveillance_audit_date, last_mgmt_review_date, notes, updated_at "
+            "FROM k_govcon_soc2_iso27001_isms_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _ism_norm(r.get("assurance_scope"))
+        opinion = _ism_flag(r.get("soc2_unqualified_opinion"), 1)
+        window = _ism_flag(r.get("observation_window_continuous"), 1)
+        soa = _ism_flag(r.get("soa_annex_a_current"), 1)
+        access = _ism_flag(r.get("logical_access_reviews_current"), 1)
+        sod = _ism_flag(r.get("segregation_of_duties_enforced"), 1)
+        change = _ism_flag(r.get("change_management_evidence_sampled"), 1)
+        carve = _ism_flag(r.get("subservice_carveout_documented"), 1)
+        cuec = _ism_flag(r.get("cuec_mapped"), 1)
+        internal = _ism_flag(r.get("internal_isms_audit_independent"), 1)
+        capa = _ism_flag(r.get("capa_root_cause_closed"), 1)
+        exceptions = max(0, _ci_int(r.get("open_audit_exceptions"), 0))
+        bridge_days = max(0, _ci_int(r.get("bridge_letter_days"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        surv = _lof_date(r.get("last_surveillance_audit_date"))
+        surv_age = (today - surv).days if surv is not None else None
+        surv_stale = bool(surv is None or surv_age > GOVCON_SOC2_ISO27001_ISMS_SURVEILLANCE_MAX_AGE_DAYS)
+        mgmt = _lof_date(r.get("last_mgmt_review_date"))
+        mgmt_age = (today - mgmt).days if mgmt is not None else None
+        mgmt_stale = bool(mgmt is None or mgmt_age > GOVCON_SOC2_ISO27001_ISMS_MGMT_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "soc2_opinion_not_unqualified": bool(opinion == 0),
+            "observation_window_lapsed": bool(window == 0),
+            "soa_not_current": bool(soa == 0),
+            "logical_access_reviews_stale": bool(access == 0),
+            "segregation_of_duties_not_enforced": bool(sod == 0),
+            "change_management_evidence_not_sampled": bool(change == 0),
+            "subservice_carveout_undocumented": bool(carve == 0),
+            "cuec_not_mapped": bool(cuec == 0),
+            "internal_isms_audit_not_independent": bool(internal == 0),
+            "capa_root_cause_open": bool(capa == 0),
+            "open_audit_exceptions_present": bool(exceptions > 0),
+            "bridge_letter_gap_over_90": bool(bridge_days > GOVCON_SOC2_ISO27001_ISMS_BRIDGE_LETTER_MAX_DAYS),
+            "stale_surveillance_audit": surv_stale,
+            "stale_mgmt_review": mgmt_stale,
+            "invalid_assurance_scope": bool(scope not in GOVCON_SOC2_ISO27001_ISMS_SCOPES),
+        }
+        nc_keys = (
+            "soc2_opinion_not_unqualified", "observation_window_lapsed", "soa_not_current",
+            "logical_access_reviews_stale", "segregation_of_duties_not_enforced",
+            "change_management_evidence_not_sampled", "subservice_carveout_undocumented", "cuec_not_mapped",
+            "internal_isms_audit_not_independent", "capa_root_cause_open", "open_audit_exceptions_present",
+            "bridge_letter_gap_over_90",
+        )
+        ar_keys = ("stale_surveillance_audit", "stale_mgmt_review", "invalid_assurance_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ISM-01": "fail" if any(flags[k] for k in nc_keys[0:2]) else "pass",
+            "ISM-02": ("fail" if flags["soa_not_current"]
+                       else "at_risk" if flags["stale_surveillance_audit"] else "pass"),
+            "ISM-03": "fail" if any(flags[k] for k in nc_keys[3:6]) else "pass",
+            "ISM-04": "fail" if any(flags[k] for k in nc_keys[6:8]) or flags["bridge_letter_gap_over_90"] else "pass",
+            "ISM-05": ("fail" if flags["internal_isms_audit_not_independent"]
+                       else "at_risk" if flags["stale_mgmt_review"] else "pass"),
+            "ISM-06": "fail" if flags["capa_root_cause_open"] or flags["open_audit_exceptions_present"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["soc2_opinion_not_unqualified"]:
+            add_finding("soc2_opinion_not_unqualified", "high", "ISM-01",
+                        f"{label}: latest SOC 2 Type II report does not carry an unqualified CPA opinion",
+                        "AICPA TSC CC1-CC9",
+                        "Obtain a current SOC 2 Type II report with an unqualified CPA opinion")
+        if flags["observation_window_lapsed"]:
+            add_finding("observation_window_lapsed", "high", "ISM-01",
+                        f"{label}: SOC 2 Type II 12-month observation window is lapsed or not continuous",
+                        "AICPA TSC CC1-CC9",
+                        "Close the gap in the SOC 2 Type II observation window with a new examination or bridge letter")
+        if flags["soa_not_current"]:
+            add_finding("soa_not_current", "high", "ISM-02",
+                        f"{label}: ISO/IEC 27001:2022 Statement of Applicability (Annex A.5-A.8) is missing or not current",
+                        "ISO/IEC 27001:2022 Clause 6.1.3",
+                        "Refresh the Statement of Applicability against ISO/IEC 27001:2022 Annex A.5-A.8")
+        if flags["logical_access_reviews_stale"]:
+            add_finding("logical_access_reviews_stale", "high", "ISM-03",
+                        f"{label}: periodic logical access reviews are not current",
+                        "AICPA TSC CC6",
+                        "Complete and evidence periodic logical access reviews (ISO/IEC 27001:2022 A.5.15)")
+        if flags["segregation_of_duties_not_enforced"]:
+            add_finding("segregation_of_duties_not_enforced", "high", "ISM-03",
+                        f"{label}: segregation of duties is not enforced across privileged and production roles",
+                        "NIST SP 800-53 Rev. 5 AC-2/AC-6",
+                        "Enforce segregation of duties and remove conflicting role assignments")
+        if flags["change_management_evidence_not_sampled"]:
+            add_finding("change_management_evidence_not_sampled", "high", "ISM-03",
+                        f"{label}: production change-management evidence has not been sampled",
+                        "AICPA TSC CC8",
+                        "Sample production change tickets for approval, testing and rollback evidence (ISO/IEC 27001:2022 A.8.32)")
+        if flags["subservice_carveout_undocumented"]:
+            add_finding("subservice_carveout_undocumented", "high", "ISM-04",
+                        f"{label}: subservice organization carve-out or inclusive treatment is not documented",
+                        "AICPA TSC CC9",
+                        "Document subservice organizations and the carve-out or inclusive method (ISO/IEC 27001:2022 A.5.19-A.5.22)")
+        if flags["cuec_not_mapped"]:
+            add_finding("cuec_not_mapped", "high", "ISM-04",
+                        f"{label}: complementary user entity controls (CUEC) are not mapped to internal controls",
+                        "AICPA TSC CC9",
+                        "Map each CUEC from subservice SOC 2 reports to an internal control and owner")
+        if flags["internal_isms_audit_not_independent"]:
+            add_finding("internal_isms_audit_not_independent", "high", "ISM-05",
+                        f"{label}: internal ISMS audit is missing or not performed by independent auditors",
+                        "ISO/IEC 27001:2022 Clause 9.2",
+                        "Schedule an internal ISMS audit by auditors independent of the audited area")
+        if flags["capa_root_cause_open"]:
+            add_finding("capa_root_cause_open", "high", "ISM-06",
+                        f"{label}: root-cause corrective action (CAPA) for audit exceptions is not closed",
+                        "ISO/IEC 27001:2022 Clause 10.2",
+                        "Complete root-cause analysis and close CAPA for each audit exception")
+        if flags["open_audit_exceptions_present"]:
+            add_finding("open_audit_exceptions_present", "high", "ISM-06",
+                        f"{label}: {exceptions} open audit exception(s) or overdue major nonconformity(ies)",
+                        "NIST SP 800-53 Rev. 5 CA-2/CA-5",
+                        "Close open audit exceptions and overdue major nonconformities with verified corrective action")
+        if flags["bridge_letter_gap_over_90"]:
+            add_finding("bridge_letter_gap_over_90", "high", "ISM-04",
+                        f"{label}: bridge-letter gap is {bridge_days} days (limit 90 days)",
+                        "AICPA TSC CC9",
+                        "Obtain a current bridge letter so the gap since the last SOC 2 period end is 90 days or less")
+        if flags["stale_surveillance_audit"]:
+            detail = "has no recorded date" if surv_age is None else f"was {surv_age} days ago"
+            add_finding("stale_surveillance_audit", "medium", "ISM-02",
+                        f"{label}: last accredited ISO/IEC 27001 surveillance or recertification audit {detail} (limit 365 days)",
+                        "ISO/IEC 27001:2022 Annex A.5-A.8",
+                        "Schedule and record the accredited ISO/IEC 27001 surveillance or recertification audit")
+        if flags["stale_mgmt_review"]:
+            detail = "has no recorded date" if mgmt_age is None else f"was {mgmt_age} days ago"
+            add_finding("stale_mgmt_review", "medium", "ISM-05",
+                        f"{label}: last executive management review {detail} (limit 365 days)",
+                        "ISO/IEC 27001:2022 Clause 9.3",
+                        "Hold and record the annual executive management review")
+        if flags["invalid_assurance_scope"]:
+            add_finding("invalid_assurance_scope", "medium", "ISM-01",
+                        f"{label}: assurance scope is missing or not a recognized SOC 2 / ISO 27001 assurance scope",
+                        "ISO/IEC 27001:2022 Clauses 4-10",
+                        "Set the assurance scope to soc2_type2, iso27001_2022, dual_soc2_iso27001, soc2_plus_hipaa or iso27001_plus_27701")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "assurance_scope": scope,
+            "isms_lead": str(r.get("isms_lead") or "").strip(),
+            "contract_value_usd": value,
+            "soc2_unqualified_opinion": opinion,
+            "observation_window_continuous": window,
+            "soa_annex_a_current": soa,
+            "logical_access_reviews_current": access,
+            "segregation_of_duties_enforced": sod,
+            "change_management_evidence_sampled": change,
+            "subservice_carveout_documented": carve,
+            "cuec_mapped": cuec,
+            "internal_isms_audit_independent": internal,
+            "capa_root_cause_closed": capa,
+            "open_audit_exceptions": exceptions,
+            "bridge_letter_days": bridge_days,
+            "last_surveillance_audit_date": r.get("last_surveillance_audit_date"),
+            "surveillance_audit_age_days": surv_age,
+            "last_mgmt_review_date": r.get("last_mgmt_review_date"),
+            "mgmt_review_age_days": mgmt_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["assurance_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_SOC2_ISO27001_ISMS_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_SOC2_ISO27001_ISMS_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"assurance_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_SOC2_ISO27001_ISMS_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-soc2-iso27001-isms-audit")
+def api_contracts_govcon_soc2_iso27001_isms_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_soc2_iso27001_isms_audit(
+        org_id=org_id, assurance_scope=p.get("assurance_scope") or "", status=p.get("status") or ""))

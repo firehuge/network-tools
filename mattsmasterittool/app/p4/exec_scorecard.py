@@ -6422,6 +6422,176 @@ def v38_justice_fti_nydfs_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+
+V39_MILESTONE = "29.7.0-beta.1"
+V39_FRAMEWORKS_ADDED = [
+    "SEC cyber disclosure (17 CFR 229.106, Form 8-K Item 1.05 and Form 10-K Item 1C) public-company issuer compliance: materiality assessment committee, board cyber oversight charter, CISO expertise disclosure, third-party vendor risk process, annual 10-K Item 1C filing, 8-K incident tabletop drills and 4-business-day Form 8-K Item 1.05 filing",
+    "EU NIS2 Directive (2022/2555) and DORA (2022/2554) multinational enterprise and ICT-provider resilience: management body cyber training, ICT third-party register, supply-chain contract clauses, continuity and failover plan, ICT risk framework review, TLPT resilience testing and 24-hour early-warning incident notice",
+    "NIST SP 800-161 Rev. 1 C-SCRM and EO 14028 / OMB M-22-18 federal software supply-chain and SBOM attestation: signed CISA self-attestation, CycloneDX or SPDX SBOM delivery, signed builds and provenance, supplier C-SCRM risk tiering, SBOM refresh, C-SCRM plan review and no open critical SBOM CVEs",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V39_TABLES = {
+    "sec_cyber_8k_10k_disclosure": "k_govcon_sec_cyber_8k_10k_disclosure_audits",
+    "eu_nis2_dora_ict_resilience": "k_govcon_eu_nis2_dora_ict_resilience_audits",
+    "nist_800_161_eo14028_sbom": "k_govcon_nist_800_161_eo14028_sbom_audits",
+}
+V39_BUILDERS = {
+    "sec_cyber_8k_10k_disclosure": "build_govcon_sec_cyber_8k_10k_disclosure_audit",
+    "eu_nis2_dora_ict_resilience": "build_govcon_eu_nis2_dora_ict_resilience_audit",
+    "nist_800_161_eo14028_sbom": "build_govcon_nist_800_161_eo14028_sbom_audit",
+}
+V39_AUDIT_ENDPOINTS = {
+    "sec_cyber_8k_10k_disclosure": "/api/v1/contracts/govcon-sec-cyber-8k-10k-disclosure-audit",
+    "eu_nis2_dora_ict_resilience": "/api/v1/contracts/govcon-eu-nis2-dora-ict-resilience-audit",
+    "nist_800_161_eo14028_sbom": "/api/v1/contracts/govcon-nist-800-161-eo14028-sbom-audit",
+}
+# (output key, summary key, kind) per register. The v3010-v3030 auditors report compliant / at_risk / non_compliant
+# without the _count suffix; they are reported as *_count so all three domains share one status vocabulary.
+V39_FIELDS = {
+    "sec_cyber_8k_10k_disclosure": (
+        ("total_issuers", "total_issuers", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("missing_materiality_committee_count", "missing_materiality_committee_count", "int"),
+        ("missing_board_oversight_count", "missing_board_oversight_count", "int"),
+        ("missing_ciso_disclosure_count", "missing_ciso_disclosure_count", "int"),
+        ("missing_third_party_risk_count", "missing_third_party_risk_count", "int"),
+        ("stale_10k_item1c_count", "stale_10k_item1c_count", "int"),
+        ("stale_8k_drill_count", "stale_8k_drill_count", "int"),
+        ("total_overdue_8k_filings", "total_overdue_8k_filings", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("disclosure_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "eu_nis2_dora_ict_resilience": (
+        ("total_entities", "total_entities", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("missing_mgmt_training_count", "missing_mgmt_training_count", "int"),
+        ("missing_ict_register_count", "missing_ict_register_count", "int"),
+        ("missing_supply_chain_clauses_count", "missing_supply_chain_clauses_count", "int"),
+        ("missing_continuity_plan_count", "missing_continuity_plan_count", "int"),
+        ("stale_ict_framework_count", "stale_ict_framework_count", "int"),
+        ("stale_tlpt_test_count", "stale_tlpt_test_count", "int"),
+        ("total_overdue_early_warnings", "total_overdue_early_warnings", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("ict_readiness_pct", "readiness_pct", "pct"),
+    ),
+    "nist_800_161_eo14028_sbom": (
+        ("total_products", "total_products", "int"),
+        ("compliant_count", "compliant", "int"),
+        ("at_risk_count", "at_risk", "int"),
+        ("non_compliant_count", "non_compliant", "int"),
+        ("missing_cisa_attestation_count", "missing_cisa_attestation_count", "int"),
+        ("missing_sbom_count", "missing_sbom_count", "int"),
+        ("missing_signed_builds_count", "missing_signed_builds_count", "int"),
+        ("missing_cscrm_tiering_count", "missing_cscrm_tiering_count", "int"),
+        ("stale_sbom_refresh_count", "stale_sbom_refresh_count", "int"),
+        ("stale_cscrm_review_count", "stale_cscrm_review_count", "int"),
+        ("total_open_critical_sbom_cves", "total_open_critical_sbom_cves", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_or_non_compliant_usd", "at_risk_or_non_compliant_usd", "usd"),
+        ("sbom_readiness_pct", "readiness_pct", "pct"),
+    ),
+}
+V39_TOTAL_KEYS = {
+    "sec_cyber_8k_10k_disclosure": "total_issuers",
+    "eu_nis2_dora_ict_resilience": "total_entities",
+    "nist_800_161_eo14028_sbom": "total_products",
+}
+V39_PORTFOLIO_USD_KEYS = {
+    "sec_cyber_8k_10k_disclosure": "total_contract_value_usd",
+    "eu_nis2_dora_ict_resilience": "total_contract_value_usd",
+    "nist_800_161_eo14028_sbom": "total_contract_value_usd",
+}
+V39_READINESS_KEYS = {
+    "sec_cyber_8k_10k_disclosure": "disclosure_readiness_pct",
+    "eu_nis2_dora_ict_resilience": "ict_readiness_pct",
+    "nist_800_161_eo14028_sbom": "sbom_readiness_pct",
+}
+
+
+def _v39_summary(group, org):
+    """Return the auditor summary for one v39 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V39_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V39_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v39_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v39_sec_nis2_sbom_rollups(org_id=None):
+    """Live 29.7.0-beta.1 rollups for the caller's organization: SEC cyber disclosure (17 CFR 229.106, Form 8-K Item 1.05 and Form 10-K Item 1C) public-company issuers with status counts, missing materiality assessment committees, missing board cyber oversight charters, missing CISO expertise disclosures, missing third-party vendor risk processes, stale 10-K Item 1C filings, stale 8-K incident tabletop drills, overdue 4-business-day Form 8-K Item 1.05 filings, contract value, at-risk or non-compliant value and disclosure readiness; EU NIS2 Directive (2022/2555) and DORA (2022/2554) multinational enterprise and ICT-provider entities with status counts, missing management body training, missing ICT third-party registers, missing supply-chain clauses, missing continuity plans, stale ICT risk framework reviews, stale TLPT resilience tests, overdue 24-hour early warnings, contract value, at-risk or non-compliant value and ICT resilience readiness; and NIST SP 800-161 Rev. 1 C-SCRM and EO 14028 / OMB M-22-18 federal software supply-chain products with status counts, missing CISA self-attestations, missing SBOMs, missing signed builds, missing supplier C-SCRM tiering, stale SBOM refreshes, stale C-SCRM plan reviews, open critical SBOM CVEs, contract value, at-risk or non-compliant value and SBOM readiness; plus a combined v39_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V39_MILESTONE,
+        "cert_pack_tier": "v39",
+    }
+    blocks = {}
+    for group, fields in V39_FIELDS.items():
+        summ = _v39_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in fields:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3010-v3030 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V39_TABLES[group]))
+        block["audit_endpoint"] = V39_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g][k] for g, k in V39_TOTAL_KEYS.items())
+    compliant = sum(blocks[g]["compliant_count"] for g in V39_TOTAL_KEYS)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v39_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V39_TOTAL_KEYS),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V39_TOTAL_KEYS),
+        "total_portfolio_usd": round(sum(blocks[g][k] for g, k in V39_PORTFOLIO_USD_KEYS.items()), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_or_non_compliant_usd"] for g in V39_TOTAL_KEYS), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v39_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g][V39_TOTAL_KEYS[g]],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g][V39_PORTFOLIO_USD_KEYS[g]],
+                "at_risk_usd": blocks[g]["at_risk_or_non_compliant_usd"],
+                "readiness_pct": blocks[g][V39_READINESS_KEYS[g]],
+            }
+            for g in V39_TOTAL_KEYS
+        },
+    }
+    out["frameworks_added"] = list(V39_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -6473,6 +6643,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v36 = v36_energy_medtech_transport_rollups(org_id)
     v37 = v37_payments_privacy_ai_rollups(org_id)
     v38 = v38_justice_fti_nydfs_rollups(org_id)
+    v39 = v39_sec_nis2_sbom_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -6547,6 +6718,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v36_milestone": V36_MILESTONE,
         "v37_milestone": V37_MILESTONE,
         "v38_milestone": V38_MILESTONE,
+        "v39_milestone": V39_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -6613,6 +6785,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v36_energy_medtech_transport_rollups": v36,
         "v37_payments_privacy_ai_rollups": v37,
         "v38_justice_fti_nydfs_rollups": v38,
+        "v39_sec_nis2_sbom_rollups": v39,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
