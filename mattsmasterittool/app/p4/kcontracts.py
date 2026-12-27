@@ -731,6 +731,8 @@ def migrate():
         ensure_govcon_nist800137_disa_srg_iscm_drift_audits_table()
         ensure_govcon_nist80034_iso27031_ict_continuity_audits_table()
         ensure_govcon_nist80040_cisa_bod1902_patch_sla_audits_table()
+        ensure_govcon_nist80053_tia942_datacenter_physical_audits_table()
+        ensure_govcon_nist800124_cisa_mdm_endpoint_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -83083,5 +83085,812 @@ def api_contracts_govcon_nist80040_cisa_bod1902_patch_sla_audit(request: Request
             render_govcon_nist80040_cisa_bod1902_patch_sla_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80040-cisa-bod1902-patch-sla-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v36.50 GovCon / Enterprise NIST SP 800-53 Rev 5 (PE) and TIA-942 / Uptime Tier III physical data-center and environmental security auditor ----------------
+GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_TABLE = "k_govcon_nist80053_tia942_datacenter_physical_audits"
+
+
+GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80053_tia942_datacenter_physical_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    facility_name TEXT,
+    facility_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    dual_factor_mantrap_access_enforced INTEGER DEFAULT 1,
+    cctv_access_log_90day_retention_met INTEGER DEFAULT 1,
+    ups_backup_power_load_test_ready INTEGER DEFAULT 1,
+    fire_suppression_vesda_inspection_current INTEGER DEFAULT 1,
+    cctv_access_log_retention_days REAL NOT NULL DEFAULT 0,
+    backup_power_runtime_minutes REAL NOT NULL DEFAULT 0,
+    last_environmental_telemetry_alert_test_date TEXT,
+    last_visitor_badge_revocation_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80053_tia942_datacenter_physical_audits_org_key
+    ON k_govcon_nist80053_tia942_datacenter_physical_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_TIERS = (
+    "uptime_tier_iii_concurrently_maintainable", "uptime_tier_iv_fault_tolerant",
+    "tia942_rated_3_facility", "federal_civilian_datacenter_facility",
+    "dod_mission_datacenter_facility",
+)
+
+
+GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_RETENTION_DAYS = 90
+
+
+GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_ENV_TELEMETRY_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_VISITOR_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_CONTROLS = (
+    ("DCP-C01", "Dual-Factor Biometric and Badge Mantrap Access Control Enforced",
+     "NIST SP 800-53 Rev 5 PE-3"),
+    ("DCP-C02", "90-Day CCTV and Physical Access-Log Retention Met",
+     "NIST SP 800-53 Rev 5 PE-6"),
+    ("DCP-C03", "N+1 Redundant UPS and Backup Diesel Power Load-Test Ready",
+     "NIST SP 800-53 Rev 5 PE-11 & TIA-942"),
+    ("DCP-C04", "Clean-Agent Fire Suppression and VESDA Smoke Detection Inspection Current",
+     "NIST SP 800-53 Rev 5 PE-13 & TIA-942"),
+    ("DCP-C05", "Environmental HVAC, Humidity and Water-Leak Telemetry Alerting Current",
+     "NIST SP 800-53 Rev 5 PE-14 & PE-15"),
+    ("DCP-C06", "Quarterly Escorted-Visitor and Badge-Revocation Audit Current",
+     "NIST SP 800-53 Rev 5 PE-3 & PE-8"),
+)
+
+GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_CLAUSE_REFS = [
+    "NIST SP 800-53 Rev 5 PE-3",
+    "NIST SP 800-53 Rev 5 PE-6",
+    "NIST SP 800-53 Rev 5 PE-11 & TIA-942",
+    "NIST SP 800-53 Rev 5 PE-13 & TIA-942",
+    "NIST SP 800-53 Rev 5 PE-14 & PE-15",
+    "NIST SP 800-53 Rev 5 PE-3 & PE-8",
+]
+
+
+def ensure_govcon_nist80053_tia942_datacenter_physical_audits_table() -> None:
+    """Create k_govcon_nist80053_tia942_datacenter_physical_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dcp3650_norm(v) -> str:
+    """Normalize spellings (TIA942-Rated-3-Facility, Uptime Tier III Concurrently Maintainable, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _dcp3650_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _dcp3650_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _dcp3650_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, facility_name, facility_tier, "
+        "contract_value_usd, dual_factor_mantrap_access_enforced, cctv_access_log_90day_retention_met, "
+        "ups_backup_power_load_test_ready, fire_suppression_vesda_inspection_current, "
+        "cctv_access_log_retention_days, backup_power_runtime_minutes, "
+        "last_environmental_telemetry_alert_test_date, last_visitor_badge_revocation_audit_date, notes, updated_at "
+        "FROM k_govcon_nist80053_tia942_datacenter_physical_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80053_tia942_datacenter_physical_audit(s, org_id, *, facility_tier=None, status=None,
+                                                            as_of=None) -> dict:
+    """Audit GovCon and enterprise physical data-center facilities
+    across uptime tier iii concurrently maintainable, uptime tier iv fault tolerant,
+    tia942 rated 3 facility, federal civilian datacenter facility and dod mission
+    datacenter facility tiers for NIST SP 800-53 Rev 5 Physical and Environmental Protection (PE)
+    and TIA-942 / Uptime Tier III physical data-center and environmental security readiness
+    (public framework IDs and clause references only):
+    DCP-C01 dual-factor biometric and badge mantrap access control enforced;
+    DCP-C02 90-day CCTV and physical access-log retention met;
+    DCP-C03 N+1 redundant UPS and backup diesel power load-test ready;
+    DCP-C04 clean-agent fire suppression and VESDA smoke detection inspection current;
+    DCP-C05 environmental HVAC, humidity and water-leak telemetry alerting current;
+    DCP-C06 quarterly escorted-visitor and badge-revocation audit current.
+
+    Non-compliant: dual-factor biometric and badge mantrap access control not enforced, 90-day CCTV and
+    physical access-log retention not met, N+1 redundant UPS and backup diesel power load-test not ready,
+    or clean-agent fire suppression and VESDA smoke detection inspection not current.
+    At risk: last environmental HVAC, humidity and water-leak telemetry alert test missing or more than 30 days old,
+    last quarterly escorted-visitor and badge-revocation audit missing or more than 90 days old, or a facility tier
+    outside uptime_tier_iii_concurrently_maintainable/uptime_tier_iv_fault_tolerant/
+    tia942_rated_3_facility/federal_civilian_datacenter_facility/dod_mission_datacenter_facility.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _dcp3650_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _dcp3650_norm(facility_tier)
+    if tier_filter not in GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_TIERS:
+        tier_filter = ""
+    status_filter = _dcp3650_norm(status)
+    if status_filter not in GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _dcp3650_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("facility_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _dcp3650_norm(r.get("facility_tier"))
+        mantrap = _dcp3650_flag(r.get("dual_factor_mantrap_access_enforced"), 1)
+        cctv = _dcp3650_flag(r.get("cctv_access_log_90day_retention_met"), 1)
+        power = _dcp3650_flag(r.get("ups_backup_power_load_test_ready"), 1)
+        fire = _dcp3650_flag(r.get("fire_suppression_vesda_inspection_current"), 1)
+        retention_days = round(max(0.0, _lof_float(r.get("cctv_access_log_retention_days"))), 2)
+        runtime_min = round(max(0.0, _lof_float(r.get("backup_power_runtime_minutes"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        env_date = _lof_date(r.get("last_environmental_telemetry_alert_test_date"))
+        env_age = (today - env_date).days if env_date is not None else None
+        env_stale = bool(env_date is None
+                         or env_age > GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_ENV_TELEMETRY_MAX_AGE_DAYS)
+        vis_date = _lof_date(r.get("last_visitor_badge_revocation_audit_date"))
+        vis_age = (today - vis_date).days if vis_date is not None else None
+        vis_stale = bool(vis_date is None
+                         or vis_age > GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_VISITOR_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "dual_factor_mantrap_access_not_enforced": bool(mantrap == 0),
+            "cctv_access_log_90day_retention_not_met": bool(cctv == 0),
+            "ups_backup_power_load_test_not_ready": bool(power == 0),
+            "fire_suppression_vesda_inspection_not_current": bool(fire == 0),
+            "stale_environmental_telemetry_alert_test": env_stale,
+            "stale_visitor_badge_revocation_audit": vis_stale,
+            "invalid_facility_tier": bool(tier not in GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_TIERS),
+        }
+        nc_keys = (
+            "dual_factor_mantrap_access_not_enforced",
+            "cctv_access_log_90day_retention_not_met",
+            "ups_backup_power_load_test_not_ready",
+            "fire_suppression_vesda_inspection_not_current",
+        )
+        ar_keys = ("stale_environmental_telemetry_alert_test", "stale_visitor_badge_revocation_audit",
+                   "invalid_facility_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "DCP-C01": "fail" if flags["dual_factor_mantrap_access_not_enforced"] else "pass",
+            "DCP-C02": "fail" if flags["cctv_access_log_90day_retention_not_met"] else "pass",
+            "DCP-C03": "fail" if flags["ups_backup_power_load_test_not_ready"] else "pass",
+            "DCP-C04": "fail" if flags["fire_suppression_vesda_inspection_not_current"] else "pass",
+            "DCP-C05": "at_risk" if flags["stale_environmental_telemetry_alert_test"] else "pass",
+            "DCP-C06": ("at_risk" if (flags["stale_visitor_badge_revocation_audit"]
+                                      or flags["invalid_facility_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "facility_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["dual_factor_mantrap_access_not_enforced"]:
+            add_finding("dual_factor_mantrap_access_not_enforced", "high", "DCP-C01",
+                        f"{label}: dual-factor biometric and badge mantrap access control is not enforced",
+                        "NIST SP 800-53 Rev 5 PE-3",
+                        "Enforce dual-factor biometric and badge mantrap access control at every data-center entry point and record the access rules")
+        if flags["cctv_access_log_90day_retention_not_met"]:
+            add_finding("cctv_access_log_90day_retention_not_met", "high", "DCP-C02",
+                        f"{label}: 90-day CCTV and physical access-log retention not met "
+                        f"(current retention {retention_days} days)",
+                        "NIST SP 800-53 Rev 5 PE-6",
+                        "Retain CCTV recordings and physical access logs for at least 90 days and verify retention on the recording and log stores")
+        if flags["ups_backup_power_load_test_not_ready"]:
+            add_finding("ups_backup_power_load_test_not_ready", "high", "DCP-C03",
+                        f"{label}: N+1 redundant UPS and backup diesel power load-test is not ready "
+                        f"(backup power runtime {runtime_min} minutes)",
+                        "NIST SP 800-53 Rev 5 PE-11 & TIA-942",
+                        "Run and record an N+1 redundant UPS and backup diesel power load test and fix any failed transfer or runtime result")
+        if flags["fire_suppression_vesda_inspection_not_current"]:
+            add_finding("fire_suppression_vesda_inspection_not_current", "high", "DCP-C04",
+                        f"{label}: clean-agent fire suppression and VESDA smoke detection inspection is not current",
+                        "NIST SP 800-53 Rev 5 PE-13 & TIA-942",
+                        "Complete and record the clean-agent fire suppression and VESDA smoke detection inspection")
+        if flags["stale_environmental_telemetry_alert_test"]:
+            detail = "has no recorded date" if env_age is None else f"was {env_age} days ago"
+            add_finding("stale_environmental_telemetry_alert_test", "medium", "DCP-C05",
+                        f"{label}: last environmental HVAC, humidity and water-leak telemetry alert test {detail} (limit 30 days)",
+                        "NIST SP 800-53 Rev 5 PE-14 & PE-15",
+                        "Test and record environmental HVAC, humidity and water-leak telemetry alerting at least every 30 days")
+        if flags["stale_visitor_badge_revocation_audit"]:
+            detail = "has no recorded date" if vis_age is None else f"was {vis_age} days ago"
+            add_finding("stale_visitor_badge_revocation_audit", "medium", "DCP-C06",
+                        f"{label}: last quarterly escorted-visitor and badge-revocation audit {detail} (limit 90 days)",
+                        "NIST SP 800-53 Rev 5 PE-3 & PE-8",
+                        "Run and record an escorted-visitor and badge-revocation audit at least every 90 days")
+        if flags["invalid_facility_tier"]:
+            add_finding("invalid_facility_tier", "medium", "DCP-C06",
+                        f"{label}: facility tier is missing or not a recognized physical data-center facility tier",
+                        "NIST SP 800-53 Rev 5 PE-3 & PE-8",
+                        "Set the facility tier to uptime_tier_iii_concurrently_maintainable, uptime_tier_iv_fault_tolerant, "
+                        "tia942_rated_3_facility, federal_civilian_datacenter_facility or "
+                        "dod_mission_datacenter_facility")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "facility_name": name,
+            "facility_tier": tier,
+            "contract_value_usd": value,
+            "dual_factor_mantrap_access_enforced": mantrap,
+            "cctv_access_log_90day_retention_met": cctv,
+            "ups_backup_power_load_test_ready": power,
+            "fire_suppression_vesda_inspection_current": fire,
+            "cctv_access_log_retention_days": retention_days,
+            "backup_power_runtime_minutes": runtime_min,
+            "last_environmental_telemetry_alert_test_date": r.get("last_environmental_telemetry_alert_test_date"),
+            "environmental_telemetry_alert_test_age_days": env_age,
+            "last_visitor_badge_revocation_audit_date": r.get("last_visitor_badge_revocation_audit_date"),
+            "visitor_badge_revocation_audit_age_days": vis_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["facility_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"facility_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80053_TIA942_DATACENTER_PHYSICAL_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80053_tia942_datacenter_physical_markdown(report: dict) -> str:
+    """Render the NIST SP 800-53 Rev 5 (PE) and TIA-942 / Uptime Tier III physical data-center and environmental security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-53 Rev 5 (PE) & TIA-942 / Uptime Tier III Physical Data-Center & Environmental Security Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Facility | Facility tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('facility_name')} | {x.get('facility_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80053-tia942-datacenter-physical-audit")
+def api_contracts_govcon_nist80053_tia942_datacenter_physical_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80053_tia942_datacenter_physical_audit(
+        None, org_id, facility_tier=p.get("facility_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80053_tia942_datacenter_physical_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80053-tia942-datacenter-physical-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v36.60 GovCon / Enterprise NIST SP 800-124 Rev 2 and CISA mobile device enterprise MDM, BYOD and zero-trust endpoint auditor ----------------
+GOVCON_NIST800124_CISA_MDM_ENDPOINT_TABLE = "k_govcon_nist800124_cisa_mdm_endpoint_audits"
+
+
+GOVCON_NIST800124_CISA_MDM_ENDPOINT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800124_cisa_mdm_endpoint_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    fleet_name TEXT,
+    fleet_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    full_disk_hardware_encryption_enforced INTEGER DEFAULT 1,
+    mdm_uem_enrollment_conditional_access_enforced INTEGER DEFAULT 1,
+    jailbreak_root_tamper_quarantine_enforced INTEGER DEFAULT 1,
+    managed_app_container_remote_wipe_verified INTEGER DEFAULT 1,
+    enrolled_device_count REAL NOT NULL DEFAULT 0,
+    os_security_patch_lag_days REAL NOT NULL DEFAULT 0,
+    last_mobile_os_security_patch_date TEXT,
+    last_byod_fleet_attestation_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800124_cisa_mdm_endpoint_audits_org_key
+    ON k_govcon_nist800124_cisa_mdm_endpoint_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800124_CISA_MDM_ENDPOINT_TIERS = (
+    "corporate_owned_fully_managed_fleet", "byod_personally_owned_fleet",
+    "cope_corporate_owned_personally_enabled_fleet", "federal_civilian_mobile_fleet",
+    "dod_mission_mobile_fleet",
+)
+
+
+GOVCON_NIST800124_CISA_MDM_ENDPOINT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800124_CISA_MDM_ENDPOINT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800124_CISA_MDM_ENDPOINT_OS_PATCH_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800124_CISA_MDM_ENDPOINT_ATTESTATION_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800124_CISA_MDM_ENDPOINT_CONTROLS = (
+    ("MDM-C01", "Full-Disk and Hardware-Backed Encryption Enforced",
+     "NIST SP 800-124 Rev 2"),
+    ("MDM-C02", "MDM/UEM Enrollment and Zero-Trust Conditional-Access Gating Enforced",
+     "NIST SP 800-124 Rev 2 & CISA MDM"),
+    ("MDM-C03", "Jailbreak, Root and Bootloader-Tamper Quarantine Enforced",
+     "NIST SP 800-124 Rev 2"),
+    ("MDM-C04", "Managed-App Containerization and Remote-Wipe Capability Verified",
+     "NIST SP 800-124 Rev 2 & CISA MDM"),
+    ("MDM-C05", "Mobile OS Security-Patch Cadence Current (30 Days or Less)",
+     "NIST SP 800-124 Rev 2 & CISA MDM"),
+    ("MDM-C06", "BYOD and Managed-Fleet Compliance Attestation Review Current (90 Days or Less)",
+     "CISA Mobile Device Security"),
+)
+
+GOVCON_NIST800124_CISA_MDM_ENDPOINT_CLAUSE_REFS = [
+    "NIST SP 800-124 Rev 2",
+    "NIST SP 800-124 Rev 2 & CISA MDM",
+    "CISA Mobile Device Security",
+]
+
+
+def ensure_govcon_nist800124_cisa_mdm_endpoint_audits_table() -> None:
+    """Create k_govcon_nist800124_cisa_mdm_endpoint_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800124_CISA_MDM_ENDPOINT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _mdm3660_norm(v) -> str:
+    """Normalize spellings (BYOD-Personally-Owned-Fleet, Corporate Owned Fully Managed Fleet, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _mdm3660_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _mdm3660_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _mdm3660_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, fleet_name, fleet_tier, "
+        "contract_value_usd, full_disk_hardware_encryption_enforced, mdm_uem_enrollment_conditional_access_enforced, "
+        "jailbreak_root_tamper_quarantine_enforced, managed_app_container_remote_wipe_verified, "
+        "enrolled_device_count, os_security_patch_lag_days, "
+        "last_mobile_os_security_patch_date, last_byod_fleet_attestation_review_date, notes, updated_at "
+        "FROM k_govcon_nist800124_cisa_mdm_endpoint_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800124_cisa_mdm_endpoint_audit(s, org_id, *, fleet_tier=None, status=None,
+                                                    as_of=None) -> dict:
+    """Audit GovCon and enterprise mobile device fleets
+    across corporate owned fully managed, byod personally owned,
+    cope corporate owned personally enabled, federal civilian mobile and dod mission
+    mobile fleet tiers for NIST SP 800-124 Rev 2 and CISA mobile device enterprise MDM, BYOD
+    and zero-trust endpoint readiness
+    (public framework IDs and clause references only):
+    MDM-C01 full-disk and hardware-backed encryption enforced;
+    MDM-C02 MDM/UEM enrollment and zero-trust conditional-access gating enforced;
+    MDM-C03 jailbreak, root and bootloader-tamper quarantine enforced;
+    MDM-C04 managed-app containerization and remote-wipe capability verified;
+    MDM-C05 mobile OS security-patch cadence current (30 days or less);
+    MDM-C06 BYOD and managed-fleet compliance attestation review current (90 days or less).
+
+    Non-compliant: full-disk and hardware-backed encryption not enforced, MDM/UEM enrollment and
+    zero-trust conditional-access gating not enforced, jailbreak, root and bootloader-tamper quarantine
+    not enforced, or managed-app containerization and remote-wipe capability not verified.
+    At risk: last mobile OS security patch missing or more than 30 days old,
+    last BYOD and managed-fleet compliance attestation review missing or more than 90 days old, or a fleet tier
+    outside corporate_owned_fully_managed_fleet/byod_personally_owned_fleet/
+    cope_corporate_owned_personally_enabled_fleet/federal_civilian_mobile_fleet/dod_mission_mobile_fleet.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _mdm3660_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _mdm3660_norm(fleet_tier)
+    if tier_filter not in GOVCON_NIST800124_CISA_MDM_ENDPOINT_TIERS:
+        tier_filter = ""
+    status_filter = _mdm3660_norm(status)
+    if status_filter not in GOVCON_NIST800124_CISA_MDM_ENDPOINT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _mdm3660_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("fleet_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _mdm3660_norm(r.get("fleet_tier"))
+        encryption = _mdm3660_flag(r.get("full_disk_hardware_encryption_enforced"), 1)
+        enrollment = _mdm3660_flag(r.get("mdm_uem_enrollment_conditional_access_enforced"), 1)
+        quarantine = _mdm3660_flag(r.get("jailbreak_root_tamper_quarantine_enforced"), 1)
+        container = _mdm3660_flag(r.get("managed_app_container_remote_wipe_verified"), 1)
+        devices = round(max(0.0, _lof_float(r.get("enrolled_device_count"))), 2)
+        patch_lag = round(max(0.0, _lof_float(r.get("os_security_patch_lag_days"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        patch_date = _lof_date(r.get("last_mobile_os_security_patch_date"))
+        patch_age = (today - patch_date).days if patch_date is not None else None
+        patch_stale = bool(patch_date is None
+                           or patch_age > GOVCON_NIST800124_CISA_MDM_ENDPOINT_OS_PATCH_MAX_AGE_DAYS)
+        att_date = _lof_date(r.get("last_byod_fleet_attestation_review_date"))
+        att_age = (today - att_date).days if att_date is not None else None
+        att_stale = bool(att_date is None
+                         or att_age > GOVCON_NIST800124_CISA_MDM_ENDPOINT_ATTESTATION_MAX_AGE_DAYS)
+
+        flags = {
+            "full_disk_hardware_encryption_not_enforced": bool(encryption == 0),
+            "mdm_uem_enrollment_conditional_access_not_enforced": bool(enrollment == 0),
+            "jailbreak_root_tamper_quarantine_not_enforced": bool(quarantine == 0),
+            "managed_app_container_remote_wipe_not_verified": bool(container == 0),
+            "stale_mobile_os_security_patch": patch_stale,
+            "stale_byod_fleet_attestation_review": att_stale,
+            "invalid_fleet_tier": bool(tier not in GOVCON_NIST800124_CISA_MDM_ENDPOINT_TIERS),
+        }
+        nc_keys = (
+            "full_disk_hardware_encryption_not_enforced",
+            "mdm_uem_enrollment_conditional_access_not_enforced",
+            "jailbreak_root_tamper_quarantine_not_enforced",
+            "managed_app_container_remote_wipe_not_verified",
+        )
+        ar_keys = ("stale_mobile_os_security_patch", "stale_byod_fleet_attestation_review",
+                   "invalid_fleet_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "MDM-C01": "fail" if flags["full_disk_hardware_encryption_not_enforced"] else "pass",
+            "MDM-C02": "fail" if flags["mdm_uem_enrollment_conditional_access_not_enforced"] else "pass",
+            "MDM-C03": "fail" if flags["jailbreak_root_tamper_quarantine_not_enforced"] else "pass",
+            "MDM-C04": "fail" if flags["managed_app_container_remote_wipe_not_verified"] else "pass",
+            "MDM-C05": "at_risk" if flags["stale_mobile_os_security_patch"] else "pass",
+            "MDM-C06": ("at_risk" if (flags["stale_byod_fleet_attestation_review"]
+                                      or flags["invalid_fleet_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "fleet_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["full_disk_hardware_encryption_not_enforced"]:
+            add_finding("full_disk_hardware_encryption_not_enforced", "high", "MDM-C01",
+                        f"{label}: full-disk and hardware-backed encryption is not enforced "
+                        f"(enrolled devices {devices})",
+                        "NIST SP 800-124 Rev 2",
+                        "Enforce full-disk and hardware-backed encryption on every enrolled mobile device through the MDM/UEM policy")
+        if flags["mdm_uem_enrollment_conditional_access_not_enforced"]:
+            add_finding("mdm_uem_enrollment_conditional_access_not_enforced", "high", "MDM-C02",
+                        f"{label}: MDM/UEM enrollment and zero-trust conditional-access gating is not enforced",
+                        "NIST SP 800-124 Rev 2 & CISA MDM",
+                        "Require MDM/UEM enrollment and zero-trust conditional-access gating before mobile devices reach enterprise resources")
+        if flags["jailbreak_root_tamper_quarantine_not_enforced"]:
+            add_finding("jailbreak_root_tamper_quarantine_not_enforced", "high", "MDM-C03",
+                        f"{label}: jailbreak, root and bootloader-tamper quarantine is not enforced",
+                        "NIST SP 800-124 Rev 2",
+                        "Detect jailbroken, rooted and bootloader-tampered devices and quarantine them from enterprise resources")
+        if flags["managed_app_container_remote_wipe_not_verified"]:
+            add_finding("managed_app_container_remote_wipe_not_verified", "high", "MDM-C04",
+                        f"{label}: managed-app containerization and remote-wipe capability is not verified",
+                        "NIST SP 800-124 Rev 2 & CISA MDM",
+                        "Verify managed-app containerization and remote-wipe capability and record the verification result")
+        if flags["stale_mobile_os_security_patch"]:
+            detail = "has no recorded date" if patch_age is None else f"was {patch_age} days ago"
+            add_finding("stale_mobile_os_security_patch", "medium", "MDM-C05",
+                        f"{label}: last mobile OS security patch {detail} (limit 30 days; recorded patch lag {patch_lag} days)",
+                        "NIST SP 800-124 Rev 2 & CISA MDM",
+                        "Install and record mobile OS security patches at least every 30 days across the fleet")
+        if flags["stale_byod_fleet_attestation_review"]:
+            detail = "has no recorded date" if att_age is None else f"was {att_age} days ago"
+            add_finding("stale_byod_fleet_attestation_review", "medium", "MDM-C06",
+                        f"{label}: last BYOD and managed-fleet compliance attestation review {detail} (limit 90 days)",
+                        "CISA Mobile Device Security",
+                        "Run and record a BYOD and managed-fleet compliance attestation review at least every 90 days")
+        if flags["invalid_fleet_tier"]:
+            add_finding("invalid_fleet_tier", "medium", "MDM-C06",
+                        f"{label}: fleet tier is missing or not a recognized mobile device fleet tier",
+                        "CISA Mobile Device Security",
+                        "Set the fleet tier to corporate_owned_fully_managed_fleet, byod_personally_owned_fleet, "
+                        "cope_corporate_owned_personally_enabled_fleet, federal_civilian_mobile_fleet or "
+                        "dod_mission_mobile_fleet")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "fleet_name": name,
+            "fleet_tier": tier,
+            "contract_value_usd": value,
+            "full_disk_hardware_encryption_enforced": encryption,
+            "mdm_uem_enrollment_conditional_access_enforced": enrollment,
+            "jailbreak_root_tamper_quarantine_enforced": quarantine,
+            "managed_app_container_remote_wipe_verified": container,
+            "enrolled_device_count": devices,
+            "os_security_patch_lag_days": patch_lag,
+            "last_mobile_os_security_patch_date": r.get("last_mobile_os_security_patch_date"),
+            "mobile_os_security_patch_age_days": patch_age,
+            "last_byod_fleet_attestation_review_date": r.get("last_byod_fleet_attestation_review_date"),
+            "byod_fleet_attestation_review_age_days": att_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["fleet_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800124_CISA_MDM_ENDPOINT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800124_CISA_MDM_ENDPOINT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"fleet_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800124_CISA_MDM_ENDPOINT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800124_cisa_mdm_endpoint_markdown(report: dict) -> str:
+    """Render the NIST SP 800-124 Rev 2 and CISA mobile device enterprise MDM, BYOD and zero-trust endpoint audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-124 Rev 2 & CISA Mobile Device Enterprise MDM, BYOD & Zero-Trust Endpoint Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Fleet | Fleet tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('fleet_name')} | {x.get('fleet_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800124-cisa-mdm-endpoint-audit")
+def api_contracts_govcon_nist800124_cisa_mdm_endpoint_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800124_cisa_mdm_endpoint_audit(
+        None, org_id, fleet_tier=p.get("fleet_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800124_cisa_mdm_endpoint_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800124-cisa-mdm-endpoint-audit.md"'},
         )
     return JSONResponse(report)

@@ -2106,3 +2106,144 @@ def audit_server_terraform_providers_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+_HOMEBREW_FORMULA_RE = r"^[a-z0-9][a-z0-9@_.-]{0,127}$"
+_HOMEBREW_MAX_BYTES = 512 * 1024  # 512 KiB bounded read
+
+
+def _parse_homebrew_semver(ver: str) -> tuple[int, int, int]:
+    """Parse a Homebrew formula version string into a comparable (major, minor, patch) tuple."""
+    import re as _re
+    cleaned = str(ver or "").strip().split("_")[0].lstrip("vV")
+    nums = [int(x) for x in _re.findall(r"\d+", cleaned)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_homebrew_formula_metadata(
+    formula_name: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Homebrew Formulae API metadata (zero-key, SSRF-locked, 512 KiB)."""
+    import json as _json
+    import re as _re
+
+    name = str(formula_name or "").strip().lower()
+    if not name or ".." in name or not _re.match(_HOMEBREW_FORMULA_RE, name):
+        raise ValueError(f"Invalid Homebrew formula name: {formula_name!r}")
+    url = f"https://formulae.brew.sh/api/formula/{name}.json"
+
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-HomebrewAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _HOMEBREW_MAX_BYTES + 1]
+        if len(body) > _HOMEBREW_MAX_BYTES:
+            raise ValueError("Homebrew Formulae response exceeded 512 KiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    versions = payload.get("versions") if isinstance(payload, dict) else None
+    stable = str((versions or {}).get("stable") or "") if isinstance(versions, dict) else ""
+    if not isinstance(payload, dict) or not stable:
+        raise ValueError(f"Unexpected Homebrew Formulae response for {name!r}")
+    return {
+        "formula": str(payload.get("name") or name),
+        "stable_version": stable,
+        "license": str(payload.get("license") or ""),
+        "deprecated": bool(payload.get("deprecated", False)),
+        "deprecation_reason": str(payload.get("deprecation_reason") or ""),
+        "disabled": bool(payload.get("disabled", False)),
+        "disable_reason": str(payload.get("disable_reason") or ""),
+        "source_url": url,
+    }
+
+
+def audit_server_homebrew_formulae_drift(
+    packages: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit macOS/Linux Homebrew server & ops workstation formulae for disabled, deprecated & drift states."""
+    _fetch = fetcher or fetch_homebrew_formula_metadata
+    cache: dict[str, dict] = {}
+    findings: list[dict] = []
+
+    for item in packages or []:
+        host = str(item.get("host") or "unknown-host")
+        formula = str(item.get("formula") or item.get("package") or "").strip().lower()
+        ver = str(item.get("version") or "").strip()
+        if not formula or not ver:
+            continue
+        if formula not in cache:
+            cache[formula] = _fetch(formula)
+        meta = cache[formula]
+        stable = str(meta.get("stable_version") or "")
+        if meta.get("disabled"):
+            findings.append({
+                "severity": "critical",
+                "type": "disabled_homebrew_formula_installed",
+                "host": host,
+                "formula": formula,
+                "installed_version": ver,
+                "stable_version": stable,
+                "reason": str(meta.get("disable_reason") or "disabled"),
+            })
+            continue
+        if meta.get("deprecated"):
+            findings.append({
+                "severity": "high",
+                "type": "deprecated_homebrew_formula_installed",
+                "host": host,
+                "formula": formula,
+                "installed_version": ver,
+                "stable_version": stable,
+                "reason": str(meta.get("deprecation_reason") or "deprecated"),
+            })
+        if not stable:
+            continue
+        iv = _parse_homebrew_semver(ver)
+        sv = _parse_homebrew_semver(stable)
+        if iv[0] < sv[0]:
+            findings.append({
+                "severity": "critical",
+                "type": "major_homebrew_formula_drift",
+                "host": host,
+                "formula": formula,
+                "installed_version": ver,
+                "stable_version": stable,
+            })
+        elif iv < sv:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_homebrew_formula_drift",
+                "host": host,
+                "formula": formula,
+                "installed_version": ver,
+                "stable_version": stable,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.homebrew_formula_drift.v1",
+        "packages_audited": len(packages or []),
+        "formulae_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

@@ -164610,6 +164610,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist800124-cisa-mdm-endpoint-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800124_cisa_mdm_endpoint_audits records from the caller organization for NIST SP 800-124 Rev 2 and CISA mobile device enterprise MDM, BYOD and zero-trust endpoint readiness across corporate_owned_fully_managed_fleet, byod_personally_owned_fleet, cope_corporate_owned_personally_enabled_fleet, federal_civilian_mobile_fleet and dod_mission_mobile_fleet fleet tiers: full-disk and hardware-backed encryption not enforced (NIST SP 800-124 Rev 2), MDM/UEM enrollment and zero-trust conditional-access gating not enforced (NIST SP 800-124 Rev 2 & CISA MDM), jailbreak, root and bootloader-tamper quarantine not enforced (NIST SP 800-124 Rev 2), or managed-app containerization and remote-wipe capability not verified (NIST SP 800-124 Rev 2 & CISA MDM) are non-compliant; last mobile OS security patch missing or older than 30 days, last BYOD and managed-fleet compliance attestation review missing or older than 90 days, or a fleet tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional fleet_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist800124CisaMdmEndpointAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-124 Rev 2 & CISA Mobile Device Enterprise MDM, BYOD & Zero-Trust Endpoint Compliance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist800137-disa-srg-iscm-drift-audit": {
       "get": {
         "description": "Audits k_govcon_nist800137_disa_srg_iscm_drift_audits records from the caller organization for NIST SP 800-137 and DISA SRG / STIG information security continuous monitoring (ISCM) and configuration drift readiness across fedramp_conmon_iscm_program, dod_rmf_ongoing_authorization_iscm, disa_srg_stig_enclave_monitoring, enterprise_cloud_cspm_drift_monitoring and onprem_datacenter_scap_baseline_monitoring monitoring tiers: continuous monitoring telemetry cadence defined in the ISCM strategy not met (NIST SP 800-137 Sec 3.2-3.3), configuration baseline drift not remediated within the defined SLA (NIST SP 800-137 Sec 3.4 & DISA STIG), POA&M milestones not current (NIST SP 800-137 Sec 3.6 & DISA SRG), or one or more open CAT I or CAT II STIG findings past remediation SLA (DISA SRG / STIG CAT I/II) are non-compliant; last monthly SCAP/OVAL automated benchmark scan missing or older than 30 days, last quarterly continuous authorization evidence package missing or older than 90 days, or a monitoring tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional monitoring_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
@@ -165013,6 +165081,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-40 Rev 4 & CISA BOD 19-02 Enterprise Patch Management & Vulnerability Remediation SLA Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist80053-tia942-datacenter-physical-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80053_tia942_datacenter_physical_audits records from the caller organization for NIST SP 800-53 Rev 5 Physical and Environmental Protection (PE) and TIA-942 / Uptime Tier III physical data-center and environmental security readiness across uptime_tier_iii_concurrently_maintainable, uptime_tier_iv_fault_tolerant, tia942_rated_3_facility, federal_civilian_datacenter_facility and dod_mission_datacenter_facility facility tiers: dual-factor biometric and badge mantrap access control not enforced (NIST SP 800-53 Rev 5 PE-3), 90-day CCTV and physical access-log retention not met (NIST SP 800-53 Rev 5 PE-6), N+1 redundant UPS and backup diesel power load-test not ready (NIST SP 800-53 Rev 5 PE-11 & TIA-942), or clean-agent fire suppression and VESDA smoke detection inspection not current (NIST SP 800-53 Rev 5 PE-13 & TIA-942) are non-compliant; last environmental HVAC, humidity and water-leak telemetry alert test missing or older than 30 days, last quarterly escorted-visitor and badge-revocation audit missing or older than 90 days, or a facility tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional facility_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist80053Tia942DatacenterPhysicalAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-53 Rev 5 (PE) & TIA-942 / Uptime Tier III Physical Data-Center & Environmental Security Auditor",
         "tags": [
           "Contracts"
         ]
@@ -228309,6 +228445,123 @@
         ]
       }
     },
+    "/api/v1/network/fw-metasfresh-idempiere-ofbiz-erp-supplychain/audit": {
+      "post": {
+        "operationId": "auditFwMetasfreshIdempiereOfbizErpSupplychain",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "deployment_name": {
+                      "description": "Audited platform deployment name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passing firewall controls",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total evaluated firewall controls",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Metasfresh iDempiere OFBiz ERP Supply-Chain FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-nat-pat-exhaustion-dnat-audit/audit": {
       "post": {
         "description": "Evaluates enterprise edge NAT/PAT hygiene, port-exhaustion resilience and shadow-DNAT risk against RFC 6302, NIST SC-7 and CIS v8.",
@@ -229016,6 +229269,123 @@
         ]
       }
     },
+    "/api/v1/network/fw-openems-evcc-emhass-microgrid-der-ot/audit": {
+      "post": {
+        "operationId": "auditFwOpenemsEvccEmhassMicrogridDerOt",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "deployment_name": {
+                      "description": "Audited platform deployment name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passing firewall controls",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total evaluated firewall controls",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OpenEMS EVCC EMHASS Microgrid DER OT FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-opengrok-zoekt-pterodactyl-pelican-panel/audit": {
       "post": {
         "operationId": "auditFwOpengrokZoektPterodactylPelicanPanel",
@@ -229367,6 +229737,123 @@
         ]
       }
     },
+    "/api/v1/network/fw-openwisp-uisp-libreqos-wisp-controller/audit": {
+      "post": {
+        "operationId": "auditFwOpenwispUispLibreqosWispController",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "deployment_name": {
+                      "description": "Audited platform deployment name",
+                      "type": "string"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passing firewall controls",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total evaluated firewall controls",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OpenWISP UISP LibreQoS WISP Controller FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-outbound-tls-decrypt-privacy-sec/audit": {
       "post": {
         "description": "Evaluates enterprise outbound TLS inspection and privacy governance against NSA TLS Inspection Guidance and NIST SP 800-52.",
@@ -229613,6 +230100,135 @@
           }
         ],
         "summary": "Audit Live PeeringDB Colocation Facility Interconnect FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-peeringdb-ixp-exchange-posture/audit": {
+      "post": {
+        "operationId": "auditFwPeeringdbIxpExchangePosture",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "country": {
+                      "description": "ISO-3166 country code",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "description": "UTC timestamp of audit",
+                      "type": "string"
+                    },
+                    "fac_count": {
+                      "description": "Number of physical colocation facilities",
+                      "type": "integer"
+                    },
+                    "findings_json": {
+                      "description": "JSON array of findings",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Unique audit row identifier",
+                      "type": "integer"
+                    },
+                    "ix_id": {
+                      "description": "PeeringDB IXP identifier",
+                      "type": "integer"
+                    },
+                    "ix_name": {
+                      "description": "Internet Exchange Point name",
+                      "type": "string"
+                    },
+                    "net_count": {
+                      "description": "Number of connected peer ASNs",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization scope identifier",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Compliance posture verdict",
+                      "type": "string"
+                    },
+                    "proto_ipv6": {
+                      "description": "Whether IPv6 peering LAN is enabled",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Live PeeringDB IXP Exchange Posture and Diversity FW Posture",
         "tags": [
           "Firewall"
         ]

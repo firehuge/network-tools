@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 32.8.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon physical data-center and environmental security auditor:**
+  - Added the NIST SP 800-53 Rev 5 (PE) and TIA-942 physical data-center and environmental security auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon mobile device MDM and BYOD endpoint compliance auditor:**
+  - Added the NIST SP 800-124 Rev 2 and CISA mobile device MDM / BYOD endpoint compliance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Homebrew formula drift auditing:**
+  - Added live, keyless official Homebrew Formulae auditing of macOS and Linux server and operations-workstation packages, flagging disabled or deprecated formulae and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV208A-FWV208D: live PeeringDB IXP exchange posture, Metasfresh / iDempiere / Apache OFBiz ERP and EDI supply-chain, OpenEMS / EVCC / EMHASS microgrid, battery storage and EV-charger DER OT, and OpenWISP / Ubiquiti UISP / LibreQoS WISP CPE-controller and traffic-shaper firewall auditors.
+
 ## 32.7.0-beta.1 (2026-12-27)
 
 ### Highlights
