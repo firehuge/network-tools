@@ -873,3 +873,131 @@ def api_container_workload_security_audit(request: Request, top_n: int = 25, for
             lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
         return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
     return JSONResponse(data)
+ALPINE_SECDB_BASE = "https://secdb.alpinelinux.org"
+import re as _alp_re
+_ALPINE_REL_RE = _alp_re.compile(r"^v3\.\d{1,2}$")
+_ALPINE_REPOS = frozenset({"main", "community"})
+_ALPINE_MAX_BYTES = 4 * 1024 * 1024
+
+
+def fetch_alpine_secdb(
+    *,
+    release: str = "v3.21",
+    repo: str = "main",
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Alpine Linux SecDB JSON (zero-key, SSRF-locked, 4 MiB max)."""
+    import json as _json
+
+    rel = (release or "v3.21").strip().lower()
+    rp = (repo or "main").strip().lower()
+    if not _ALPINE_REL_RE.match(rel):
+        raise ValueError(f"Unsupported Alpine SecDB release: {release!r}")
+    if rp not in _ALPINE_REPOS:
+        raise ValueError(f"Unsupported Alpine SecDB repo: {repo!r}")
+    url = f"{ALPINE_SECDB_BASE}/{rel}/{rp}.json"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-AlpineSecDB/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _ALPINE_MAX_BYTES + 1]
+        if len(body) > _ALPINE_MAX_BYTES:
+            raise ValueError("Alpine SecDB response exceeded 4 MiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    by_pkg: dict[str, dict[str, list[str]]] = {}
+    for entry in data.get("packages") or []:
+        pkg = entry.get("pkg") if isinstance(entry, dict) else None
+        if not isinstance(pkg, dict):
+            continue
+        name = str(pkg.get("name") or "").strip().lower()
+        secfixes = pkg.get("secfixes") if isinstance(pkg.get("secfixes"), dict) else {}
+        if name and secfixes:
+            by_pkg[name] = {
+                str(ver): [str(c).upper() for c in (cves or []) if str(c).strip()]
+                for ver, cves in secfixes.items()
+            }
+    return {
+        "source_url": url,
+        "distro_version": str(data.get("distroversion") or rel),
+        "repo": rp,
+        "package_count": len(by_pkg),
+        "by_pkg": by_pkg,
+    }
+
+
+def _apk_ver_tuple(ver: str) -> tuple:
+    parts = []
+    for tok in _alp_re.split(r"[._-]", str(ver or "")):
+        if tok.isdigit():
+            parts.append((0, int(tok)))
+        elif tok.startswith("r") and tok[1:].isdigit():
+            parts.append((0, int(tok[1:])))
+        else:
+            parts.append((1, tok.lower()))
+    return tuple(parts)
+
+
+def audit_alpine_container_packages(
+    container_packages: list[dict],
+    *,
+    release: str = "v3.21",
+    repo: str = "main",
+    http_get=None,
+) -> dict:
+    """Audit Alpine container image package inventories against live Alpine SecDB secfixes."""
+    secdb = fetch_alpine_secdb(release=release, repo=repo, http_get=http_get)
+    by_pkg = secdb["by_pkg"]
+    findings = []
+
+    for row in container_packages or []:
+        image = str(row.get("image") or "")
+        name = str(row.get("package") or "").strip().lower()
+        installed = str(row.get("version") or "").strip()
+        fixes = by_pkg.get(name)
+        if not fixes or not installed:
+            continue
+        inst_t = _apk_ver_tuple(installed)
+        missing_cves: list[str] = []
+        latest_fix = ""
+        for fix_ver, cves in fixes.items():
+            if inst_t < _apk_ver_tuple(fix_ver):
+                missing_cves.extend(cves)
+                if not latest_fix or _apk_ver_tuple(latest_fix) < _apk_ver_tuple(fix_ver):
+                    latest_fix = fix_ver
+        if missing_cves:
+            uniq = sorted(set(missing_cves))
+            findings.append({
+                "severity": "critical" if len(uniq) >= 3 else "high",
+                "image": image,
+                "package": name,
+                "installed_version": installed,
+                "fixed_version": latest_fix,
+                "cves": uniq,
+                "cve_count": len(uniq),
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    score = max(0, 100 - crit * 25 - high * 15)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.alpine_secdb_audit.v1",
+        "distro_version": secdb["distro_version"],
+        "repo": secdb["repo"],
+        "secdb_packages_indexed": secdb["package_count"],
+        "vulnerable_packages": len(findings),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

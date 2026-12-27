@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 29.9.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon state and local government cloud compliance:**
+  - Added the StateRAMP (GovRAMP) and Texas TX-RAMP state/local government (SLED) cloud authorization and continuous monitoring auditor.
+  - Registered the new SLED compliance audit table in the combined landmark GovCon rollup.
+- **Server container base-image vulnerabilities:**
+  - Added a live, keyless Alpine Linux SecDB audit that matches container base-image package inventories to published security fixes and fixed versions.
+- **Firewall auditors:**
+  - Added FWV179A-FWV179D: live RIPE Stat AS-neighbours transit peer and route-leak, Kopia / Restic REST / BorgBackup / Proxmox Backup Server backup-vault, Cloudflared / Ngrok / Bore / FRP reverse-tunnel shadow-ingress, and Authelia / Authentik / Zitadel / Ory identity-proxy firewall auditors.
+
 ## 29.8.0-beta.1 (2026-12-27)
 
 ### Highlights

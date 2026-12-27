@@ -688,6 +688,7 @@ def migrate():
         ensure_govcon_nist_800_161_eo14028_sbom_audits_table()
         ensure_govcon_gdpr_ccpa_cpra_privacy_audits_table()
         ensure_govcon_soc2_iso27001_isms_audits_table()
+        ensure_govcon_stateramp_txramp_sled_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -65382,3 +65383,417 @@ def api_contracts_govcon_soc2_iso27001_isms_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_soc2_iso27001_isms_audit(
         org_id=org_id, assurance_scope=p.get("assurance_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v30.70 GovCon StateRAMP (GovRAMP) and Texas TX-RAMP state/local government (SLED) cloud authorization and ConMon auditor ----------------
+GOVCON_STATERAMP_TXRAMP_SLED_TABLE = "k_govcon_stateramp_txramp_sled_audits"
+
+
+GOVCON_STATERAMP_TXRAMP_SLED_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_stateramp_txramp_sled_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    sled_tier TEXT NOT NULL,
+    sponsor_state TEXT NOT NULL,
+    sled_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    cloud_authorization_active INTEGER DEFAULT 1,
+    marketplace_registry_listed INTEGER DEFAULT 1,
+    conmon_scan_submitted INTEGER DEFAULT 1,
+    poam_submission_current INTEGER DEFAULT 1,
+    nist_baseline_implemented INTEGER DEFAULT 1,
+    fips_140_3_crypto_validated INTEGER DEFAULT 1,
+    us_sovereign_residency INTEGER DEFAULT 1,
+    multitenant_logical_isolation INTEGER DEFAULT 1,
+    state_data_ownership_guardrails INTEGER DEFAULT 1,
+    incident_notice_sla_met INTEGER DEFAULT 1,
+    scr_governance_active INTEGER DEFAULT 1,
+    state_sponsor_renewal_ready INTEGER DEFAULT 1,
+    overdue_poam_items INTEGER NOT NULL DEFAULT 0,
+    conmon_days_since_upload INTEGER NOT NULL DEFAULT 0,
+    last_3pao_assessment_date TEXT,
+    last_incident_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_stateramp_txramp_sled_audits_org_key
+    ON k_govcon_stateramp_txramp_sled_audits (org_id, program_code);
+"""
+
+
+GOVCON_STATERAMP_TXRAMP_SLED_TIERS = (
+    "govramp_low", "govramp_moderate", "govramp_high", "txramp_level1", "txramp_level2",
+)
+
+
+GOVCON_STATERAMP_TXRAMP_SLED_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_STATERAMP_TXRAMP_SLED_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_STATERAMP_TXRAMP_SLED_CONMON_MAX_DAYS = 35
+
+
+GOVCON_STATERAMP_TXRAMP_SLED_3PAO_MAX_AGE_DAYS = 365
+
+
+GOVCON_STATERAMP_TXRAMP_SLED_DRILL_MAX_AGE_DAYS = 365
+
+
+GOVCON_STATERAMP_TXRAMP_SLED_CONTROLS = (
+    ("SLD-01", "Active GovRAMP (Authorized / Ready) or Texas DIR TX-RAMP Certification Status & Listed Marketplace Registry Entry", "GovRAMP / TX-RAMP Status"),
+    ("SLD-02", "Monthly Continuous Monitoring (ConMon) Vulnerability Scan & POA&M Submission", "NIST SP 800-53 Rev. 5 CA-7/CA-5"),
+    ("SLD-03", "NIST SP 800-53 Rev. 5 Baseline Control Implementation & FIPS 140-3 Validated Cryptography", "NIST SP 800-53 Rev. 5 SC-13/SC-8"),
+    ("SLD-04", "US-Sovereign Cloud Data Residency, Multi-Tenant Logical Isolation & State-Agency Data Ownership Guardrails", "NIST SP 800-53 Rev. 5 SC-7/AC-4"),
+    ("SLD-05", "State Agency Cyber-Incident Notice SLA & Significant-Change Request (SCR) Governance", "NIST SP 800-53 Rev. 5 IR-6/CM-3"),
+    ("SLD-06", "Annual 3PAO Independent Assessment Currency & State Sponsor Renewal Readiness", "NIST SP 800-53 Rev. 5 CA-2"),
+)
+
+
+GOVCON_STATERAMP_TXRAMP_SLED_CLAUSE_REFS = [
+    "GovRAMP / TX-RAMP Status", "GovRAMP Low/Low+/Moderate/High", "Texas DIR TX-RAMP Level 1/Level 2",
+    "NIST SP 800-53 Rev. 5", "NIST SP 800-53 Rev. 5 CA-7/CA-5", "NIST SP 800-53 Rev. 5 CA-5",
+    "NIST SP 800-53 Rev. 5 SC-13/SC-8", "NIST SP 800-53 Rev. 5 SC-13", "NIST SP 800-53 Rev. 5 SC-8",
+    "NIST SP 800-53 Rev. 5 SC-7/AC-4", "NIST SP 800-53 Rev. 5 SC-7", "NIST SP 800-53 Rev. 5 AC-4",
+    "NIST SP 800-53 Rev. 5 IR-6/CM-3", "NIST SP 800-53 Rev. 5 IR-6", "NIST SP 800-53 Rev. 5 CM-3",
+    "NIST SP 800-53 Rev. 5 CA-2", "NIST SP 800-53 Rev. 5 CP-4",
+]
+
+
+def ensure_govcon_stateramp_txramp_sled_audits_table() -> None:
+    """Create k_govcon_stateramp_txramp_sled_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_STATERAMP_TXRAMP_SLED_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sld_norm(v) -> str:
+    """Normalize spellings (GovRAMP Moderate, txramp-level2, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _sld_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_stateramp_txramp_sled_audit(org_id=None, sled_tier: str = "", status: str = "") -> dict:
+    """Audit state and local government (SLED) cloud programs against StateRAMP (GovRAMP) and Texas
+    DIR TX-RAMP cloud authorization and continuous monitoring expectations (public framework IDs only):
+    SLD-01 active GovRAMP (Authorized / Ready) or Texas DIR TX-RAMP certification status and listed
+    marketplace registry entry; SLD-02 monthly continuous monitoring (ConMon) vulnerability scan and
+    POA&M submission (upload within 35 days, zero overdue POA&M items); SLD-03 NIST SP 800-53 Rev. 5
+    baseline control implementation and FIPS 140-3 validated cryptography (SC-13 / SC-8); SLD-04
+    US-sovereign cloud data residency, multi-tenant logical isolation and state-agency data ownership
+    guardrails; SLD-05 state agency cyber-incident notice SLA (<=24h / <=48h DIR/SOC notice) and
+    significant-change request (SCR) governance; SLD-06 annual 3PAO independent assessment currency
+    (<=365 days) and state sponsor renewal readiness.
+
+    Non-compliant: any SLD-01..SLD-06 control flag failing, overdue POA&M items, or a ConMon upload
+    older than 35 days.
+    At risk: last 3PAO assessment or last incident drill missing or more than 365 days old, or a SLED
+    tier outside govramp_low/govramp_moderate/govramp_high/txramp_level1/txramp_level2.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _sld_norm(sled_tier)
+    if tier_filter not in GOVCON_STATERAMP_TXRAMP_SLED_TIERS:
+        tier_filter = ""
+    status_filter = _sld_norm(status)
+    if status_filter not in GOVCON_STATERAMP_TXRAMP_SLED_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, sled_tier, "
+            "sponsor_state, sled_lead, contract_value_usd, cloud_authorization_active, "
+            "marketplace_registry_listed, conmon_scan_submitted, poam_submission_current, "
+            "nist_baseline_implemented, fips_140_3_crypto_validated, us_sovereign_residency, "
+            "multitenant_logical_isolation, state_data_ownership_guardrails, incident_notice_sla_met, "
+            "scr_governance_active, state_sponsor_renewal_ready, overdue_poam_items, "
+            "conmon_days_since_upload, last_3pao_assessment_date, last_incident_drill_date, notes, updated_at "
+            "FROM k_govcon_stateramp_txramp_sled_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _sld_norm(r.get("sled_tier"))
+        auth_active = _sld_flag(r.get("cloud_authorization_active"), 1)
+        listed = _sld_flag(r.get("marketplace_registry_listed"), 1)
+        scan = _sld_flag(r.get("conmon_scan_submitted"), 1)
+        poam_current = _sld_flag(r.get("poam_submission_current"), 1)
+        baseline = _sld_flag(r.get("nist_baseline_implemented"), 1)
+        fips = _sld_flag(r.get("fips_140_3_crypto_validated"), 1)
+        residency = _sld_flag(r.get("us_sovereign_residency"), 1)
+        isolation = _sld_flag(r.get("multitenant_logical_isolation"), 1)
+        ownership = _sld_flag(r.get("state_data_ownership_guardrails"), 1)
+        notice = _sld_flag(r.get("incident_notice_sla_met"), 1)
+        scr = _sld_flag(r.get("scr_governance_active"), 1)
+        renewal = _sld_flag(r.get("state_sponsor_renewal_ready"), 1)
+        overdue = max(0, _ci_int(r.get("overdue_poam_items"), 0))
+        conmon_days = max(0, _ci_int(r.get("conmon_days_since_upload"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        pao = _lof_date(r.get("last_3pao_assessment_date"))
+        pao_age = (today - pao).days if pao is not None else None
+        pao_stale = bool(pao is None or pao_age > GOVCON_STATERAMP_TXRAMP_SLED_3PAO_MAX_AGE_DAYS)
+        drill = _lof_date(r.get("last_incident_drill_date"))
+        drill_age = (today - drill).days if drill is not None else None
+        drill_stale = bool(drill is None or drill_age > GOVCON_STATERAMP_TXRAMP_SLED_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "cloud_authorization_inactive": bool(auth_active == 0),
+            "marketplace_registry_unlisted": bool(listed == 0),
+            "conmon_scan_not_submitted": bool(scan == 0),
+            "poam_submission_not_current": bool(poam_current == 0),
+            "overdue_poam_items_present": bool(overdue > 0),
+            "conmon_upload_over_35_days": bool(conmon_days > GOVCON_STATERAMP_TXRAMP_SLED_CONMON_MAX_DAYS),
+            "nist_baseline_not_implemented": bool(baseline == 0),
+            "fips_140_3_crypto_not_validated": bool(fips == 0),
+            "us_sovereign_residency_missing": bool(residency == 0),
+            "multitenant_isolation_missing": bool(isolation == 0),
+            "state_data_ownership_missing": bool(ownership == 0),
+            "incident_notice_sla_missed": bool(notice == 0),
+            "scr_governance_inactive": bool(scr == 0),
+            "state_sponsor_renewal_not_ready": bool(renewal == 0),
+            "stale_3pao_assessment": pao_stale,
+            "stale_incident_drill": drill_stale,
+            "invalid_sled_tier": bool(tier not in GOVCON_STATERAMP_TXRAMP_SLED_TIERS),
+        }
+        nc_keys = (
+            "cloud_authorization_inactive", "marketplace_registry_unlisted",
+            "conmon_scan_not_submitted", "poam_submission_not_current", "overdue_poam_items_present",
+            "conmon_upload_over_35_days",
+            "nist_baseline_not_implemented", "fips_140_3_crypto_not_validated",
+            "us_sovereign_residency_missing", "multitenant_isolation_missing", "state_data_ownership_missing",
+            "incident_notice_sla_missed", "scr_governance_inactive",
+            "state_sponsor_renewal_not_ready",
+        )
+        ar_keys = ("stale_3pao_assessment", "stale_incident_drill", "invalid_sled_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SLD-01": ("fail" if any(flags[k] for k in nc_keys[0:2])
+                       else "at_risk" if flags["invalid_sled_tier"] else "pass"),
+            "SLD-02": "fail" if any(flags[k] for k in nc_keys[2:6]) else "pass",
+            "SLD-03": "fail" if any(flags[k] for k in nc_keys[6:8]) else "pass",
+            "SLD-04": "fail" if any(flags[k] for k in nc_keys[8:11]) else "pass",
+            "SLD-05": ("fail" if any(flags[k] for k in nc_keys[11:13])
+                       else "at_risk" if flags["stale_incident_drill"] else "pass"),
+            "SLD-06": ("fail" if flags["state_sponsor_renewal_not_ready"]
+                       else "at_risk" if flags["stale_3pao_assessment"] else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["cloud_authorization_inactive"]:
+            add_finding("cloud_authorization_inactive", "high", "SLD-01",
+                        f"{label}: GovRAMP (Authorized / Ready) or Texas DIR TX-RAMP certification status is not active",
+                        "GovRAMP / TX-RAMP Status",
+                        "Obtain or renew the GovRAMP (Authorized / Ready) or Texas DIR TX-RAMP certification status")
+        if flags["marketplace_registry_unlisted"]:
+            add_finding("marketplace_registry_unlisted", "high", "SLD-01",
+                        f"{label}: product is not listed in the GovRAMP or Texas DIR TX-RAMP marketplace registry",
+                        "GovRAMP / TX-RAMP Status",
+                        "List the product in the GovRAMP or Texas DIR TX-RAMP marketplace registry")
+        if flags["conmon_scan_not_submitted"]:
+            add_finding("conmon_scan_not_submitted", "high", "SLD-02",
+                        f"{label}: monthly ConMon vulnerability scan has not been submitted",
+                        "NIST SP 800-53 Rev. 5 CA-7/CA-5",
+                        "Run and submit the monthly ConMon vulnerability scan")
+        if flags["poam_submission_not_current"]:
+            add_finding("poam_submission_not_current", "high", "SLD-02",
+                        f"{label}: monthly POA&M submission is not current",
+                        "NIST SP 800-53 Rev. 5 CA-5",
+                        "Update and submit the monthly POA&M with the ConMon package")
+        if flags["overdue_poam_items_present"]:
+            add_finding("overdue_poam_items_present", "high", "SLD-02",
+                        f"{label}: {overdue} overdue POA&M item(s)",
+                        "NIST SP 800-53 Rev. 5 CA-5",
+                        "Close or re-plan overdue POA&M items with the state sponsor")
+        if flags["conmon_upload_over_35_days"]:
+            add_finding("conmon_upload_over_35_days", "high", "SLD-02",
+                        f"{label}: last ConMon upload was {conmon_days} days ago (limit 35 days)",
+                        "NIST SP 800-53 Rev. 5 CA-7/CA-5",
+                        "Upload the current monthly ConMon package so the last upload is 35 days old or less")
+        if flags["nist_baseline_not_implemented"]:
+            add_finding("nist_baseline_not_implemented", "high", "SLD-03",
+                        f"{label}: NIST SP 800-53 Rev. 5 baseline controls for the SLED tier are not fully implemented",
+                        "NIST SP 800-53 Rev. 5",
+                        "Implement and evidence the NIST SP 800-53 Rev. 5 baseline controls for the SLED tier")
+        if flags["fips_140_3_crypto_not_validated"]:
+            add_finding("fips_140_3_crypto_not_validated", "high", "SLD-03",
+                        f"{label}: cryptography is not FIPS 140-3 validated for data at rest and in transit",
+                        "NIST SP 800-53 Rev. 5 SC-13/SC-8",
+                        "Move encryption to FIPS 140-3 validated cryptographic modules (SC-13, SC-8)")
+        if flags["us_sovereign_residency_missing"]:
+            add_finding("us_sovereign_residency_missing", "high", "SLD-04",
+                        f"{label}: state-agency data is not confined to US-sovereign cloud regions",
+                        "NIST SP 800-53 Rev. 5 SC-7",
+                        "Confine state-agency data storage and processing to US-sovereign cloud regions")
+        if flags["multitenant_isolation_missing"]:
+            add_finding("multitenant_isolation_missing", "high", "SLD-04",
+                        f"{label}: multi-tenant logical isolation between tenants is not enforced",
+                        "NIST SP 800-53 Rev. 5 AC-4",
+                        "Enforce multi-tenant logical isolation and test tenant boundary controls")
+        if flags["state_data_ownership_missing"]:
+            add_finding("state_data_ownership_missing", "high", "SLD-04",
+                        f"{label}: state-agency data ownership guardrails are not documented or enforced",
+                        "NIST SP 800-53 Rev. 5 SC-7/AC-4",
+                        "Document and enforce state-agency data ownership, export and return guardrails")
+        if flags["incident_notice_sla_missed"]:
+            add_finding("incident_notice_sla_missed", "high", "SLD-05",
+                        f"{label}: state agency cyber-incident notice SLA (<=24h / <=48h DIR/SOC notice) is not met",
+                        "NIST SP 800-53 Rev. 5 IR-6",
+                        "Put in place the state agency cyber-incident notice SLA (<=24h / <=48h DIR/SOC notice)")
+        if flags["scr_governance_inactive"]:
+            add_finding("scr_governance_inactive", "high", "SLD-05",
+                        f"{label}: significant-change request (SCR) governance is not active",
+                        "NIST SP 800-53 Rev. 5 CM-3",
+                        "Activate significant-change request (SCR) review and approval before major changes")
+        if flags["state_sponsor_renewal_not_ready"]:
+            add_finding("state_sponsor_renewal_not_ready", "high", "SLD-06",
+                        f"{label}: state sponsor renewal readiness package is not prepared",
+                        "GovRAMP / TX-RAMP Status",
+                        "Prepare the state sponsor renewal readiness package")
+        if flags["stale_3pao_assessment"]:
+            detail = "has no recorded date" if pao_age is None else f"was {pao_age} days ago"
+            add_finding("stale_3pao_assessment", "medium", "SLD-06",
+                        f"{label}: last annual 3PAO independent assessment {detail} (limit 365 days)",
+                        "NIST SP 800-53 Rev. 5 CA-2",
+                        "Schedule and record the annual 3PAO independent assessment")
+        if flags["stale_incident_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_incident_drill", "medium", "SLD-05",
+                        f"{label}: last cyber-incident notice drill {detail} (limit 365 days)",
+                        "NIST SP 800-53 Rev. 5 CP-4",
+                        "Run and record the annual cyber-incident notice drill")
+        if flags["invalid_sled_tier"]:
+            add_finding("invalid_sled_tier", "medium", "SLD-01",
+                        f"{label}: SLED tier is missing or not a recognized GovRAMP / TX-RAMP tier",
+                        "GovRAMP Low/Low+/Moderate/High",
+                        "Set the SLED tier to govramp_low, govramp_moderate, govramp_high, txramp_level1 or txramp_level2")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "sled_tier": tier,
+            "sponsor_state": str(r.get("sponsor_state") or "").strip(),
+            "sled_lead": str(r.get("sled_lead") or "").strip(),
+            "contract_value_usd": value,
+            "cloud_authorization_active": auth_active,
+            "marketplace_registry_listed": listed,
+            "conmon_scan_submitted": scan,
+            "poam_submission_current": poam_current,
+            "nist_baseline_implemented": baseline,
+            "fips_140_3_crypto_validated": fips,
+            "us_sovereign_residency": residency,
+            "multitenant_logical_isolation": isolation,
+            "state_data_ownership_guardrails": ownership,
+            "incident_notice_sla_met": notice,
+            "scr_governance_active": scr,
+            "state_sponsor_renewal_ready": renewal,
+            "overdue_poam_items": overdue,
+            "conmon_days_since_upload": conmon_days,
+            "last_3pao_assessment_date": r.get("last_3pao_assessment_date"),
+            "pao_assessment_age_days": pao_age,
+            "last_incident_drill_date": r.get("last_incident_drill_date"),
+            "incident_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["sled_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_STATERAMP_TXRAMP_SLED_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_STATERAMP_TXRAMP_SLED_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"sled_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_STATERAMP_TXRAMP_SLED_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-stateramp-txramp-sled-audit")
+def api_contracts_govcon_stateramp_txramp_sled_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_stateramp_txramp_sled_audit(
+        org_id=org_id, sled_tier=p.get("sled_tier") or "", status=p.get("status") or ""))

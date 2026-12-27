@@ -163930,6 +163930,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-stateramp-txramp-sled-audit": {
+      "get": {
+        "description": "Audits k_govcon_stateramp_txramp_sled_audits records from the caller organization for StateRAMP (GovRAMP) and Texas DIR TX-RAMP state and local government (SLED) cloud authorization and continuous monitoring: SLD-01 GovRAMP (Authorized / Ready) or Texas DIR TX-RAMP certification status not active or product not listed in the marketplace registry; SLD-02 monthly ConMon vulnerability scan or POA&M submission not current, overdue POA&M items, or last ConMon upload older than 35 days; SLD-03 NIST SP 800-53 Rev. 5 baseline controls not implemented or cryptography not FIPS 140-3 validated (SC-13 / SC-8); SLD-04 US-sovereign cloud data residency, multi-tenant logical isolation or state-agency data ownership guardrails missing; SLD-05 state agency cyber-incident notice SLA (<=24h / <=48h DIR/SOC notice) not met or significant-change request (SCR) governance inactive; or SLD-06 state sponsor renewal readiness not prepared are non-compliant; last annual 3PAO independent assessment missing or older than 365 days, last incident drill missing or older than 365 days, or a SLED tier outside govramp_low/govramp_moderate/govramp_high/txramp_level1/txramp_level2 is at risk. Read-only; returns empty zeros when the table is absent. Optional sled_tier (govramp_low, govramp_moderate, govramp_high, txramp_level1, txramp_level2) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconStaterampTxrampSledAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon StateRAMP (GovRAMP) & Texas TX-RAMP State/Local Government (SLED) Cloud Authorization & ConMon Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-tina-far15-pricing-audit": {
       "get": {
         "description": "Audits k_govcon_tina_pricing_submissions rows from the caller's organization for undocumented TINA exemptions, missing certified cost or pricing data packages on TINA-subject proposals at or above the 2000000 USD threshold, unsigned Certificates of Current Cost or Pricing Data, certificates signed more than 5 days after the handshake date, cost or pricing data sweeps incomplete at handshake, missing subcontractor FAR 52.215-12 TINA flow-down, and open DCAA defective-pricing audits with estimated price reduction exposure (FAR 15.403-4, FAR 52.215-10, FAR 52.215-12). Optional exemption (NONE, ADEQUATE_COMPETITION, COMMERCIAL_ITEM, WAIVER) and status (compliant, at_risk, non_compliant) filters.",
@@ -193553,6 +193621,111 @@
         ]
       }
     },
+    "/api/v1/network/authelia9091-authentik9000-zitadel-kratos-idp-fw-sec/audit": {
+      "post": {
+        "operationId": "auditAuthelia9091Authentik9000ZitadelKratosIdpFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Authelia 9091 / Authentik 9000 / Zitadel / Kratos Identity-Proxy FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/b2b-partner-extranet-vpn-isolation/audit": {
       "post": {
         "description": "Evaluates third-party B2B partner VPN isolation and supply-chain network risk against NIST SP 800-53 CA-3/SC-7.",
@@ -206181,6 +206354,111 @@
           }
         ],
         "summary": "Audit multi-cloud VPC, Security Group, NACL & NSG firewall posture against CIS Cloud & NIST SC-7",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cloudflared-ngrok-bore-frps7000-revtunnel-fw-sec/audit": {
+      "post": {
+        "operationId": "auditCloudflaredNgrokBoreFrps7000RevtunnelFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Cloudflared / Ngrok / Bore / FRP Reverse-Tunnel Firewall Posture",
         "tags": [
           "Firewall"
         ]
@@ -245447,6 +245725,111 @@
         ]
       }
     },
+    "/api/v1/network/kopia-restic-borg-pbs8007-backup-vault-fw-sec/audit": {
+      "post": {
+        "operationId": "auditKopiaResticBorgPbs8007BackupVaultFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Kopia / Restic-REST 8000 / Borg / PBS 8007 Backup-Vault Firewall Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/kubevirt-harvester-talos-50000-omni-bm-fw-sec/audit": {
       "post": {
         "operationId": "auditKubevirtHarvesterTalos50000OmniBmFwSec",
@@ -274476,6 +274859,122 @@
           }
         ],
         "summary": "Audit Live RIPE Stat AS-Overview & RIR Allocation Bogon-ASN Consistency",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ripe-asn-neighbours-transit-leak/audit": {
+      "post": {
+        "operationId": "auditRipeAsnNeighboursTransitLeak",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asn": {
+                      "description": "Target Autonomous System Number",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Transit Peer & Route-Leak Findings",
+                      "type": "array"
+                    },
+                    "left_count": {
+                      "description": "Upstream / Transit Neighbours (left)",
+                      "type": "integer"
+                    },
+                    "live_queried": {
+                      "description": "Live RIPE Stat API Queried",
+                      "type": "boolean"
+                    },
+                    "right_count": {
+                      "description": "Downstream / Customer Neighbours (right)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "uncertain_count": {
+                      "description": "Uncertain Relationship Neighbours",
+                      "type": "integer"
+                    },
+                    "unexpected_upstreams": {
+                      "description": "Unauthorized Upstream Transit ASNs",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RIPE Stat AS-Neighbours Transit Peer & Route-Leak Posture",
         "tags": [
           "Firewall"
         ]
