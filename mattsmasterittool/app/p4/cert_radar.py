@@ -2117,3 +2117,115 @@ def audit_server_tls_against_mozilla_guidelines(
         "grade": grade,
         "findings": findings,
     }
+ACME_PROVIDER_DIRECTORIES = {
+    "letsencrypt": "https://acme-v02.api.letsencrypt.org/directory",
+    "letsencrypt-staging": "https://acme-staging-v02.api.letsencrypt.org/directory",
+    "google-trust": "https://dv.acme-v02.api.pki.goog/directory",
+    "zerossl": "https://acme.zerossl.com/v2/DV90",
+}
+_ACME_DIR_MAX_BYTES = 64 * 1024
+
+
+def fetch_acme_directory_capabilities(
+    provider: str = "letsencrypt",
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official RFC 8555 ACME v2 directory & RFC 9773 ARI/short-lived profile capabilities (zero-key, SSRF-locked)."""
+    import json as _json
+
+    key = str(provider or "letsencrypt").strip().lower()
+    if key not in ACME_PROVIDER_DIRECTORIES:
+        raise ValueError(f"Unsupported ACME provider: {key!r}")
+    url = ACME_PROVIDER_DIRECTORIES[key]
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-ACMEAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _ACME_DIR_MAX_BYTES + 1]
+        if len(body) > _ACME_DIR_MAX_BYTES:
+            raise ValueError("ACME directory response exceeded 64 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+    profiles = sorted(str(k) for k in (meta.get("profiles") or {}).keys()) if isinstance(meta.get("profiles"), dict) else []
+    return {
+        "provider": key,
+        "source_url": url,
+        "supports_rfc8555_v2": bool(data.get("newNonce") and data.get("newOrder") and data.get("newAccount")),
+        "supports_ari_rfc9773": bool(data.get("renewalInfo")),
+        "profiles": profiles,
+        "supports_shortlived_profile": "shortlived" in profiles,
+        "external_account_required": bool(meta.get("externalAccountRequired")),
+    }
+
+
+def audit_server_acme_ari_pki_readiness(
+    acme_hosts: list[dict],
+    *,
+    provider: str = "letsencrypt",
+    max_cert_days: int = 47,
+    require_ari: bool = True,
+    http_get=None,
+) -> dict:
+    """Audit server ACME/ACR automation fleets against live CA directory capabilities & 47-day short-lived cert readiness."""
+    caps = fetch_acme_directory_capabilities(provider, http_get=http_get)
+    findings = []
+
+    for row in acme_hosts or []:
+        host = str(row.get("host") or "")
+        proto = str(row.get("acme_protocol") or "v2").strip().lower()
+        uses_ari = bool(row.get("uses_ari"))
+        try:
+            days = int(row.get("cert_lifetime_days") or 90)
+        except (TypeError, ValueError):
+            days = 90
+        if proto != "v2":
+            findings.append({
+                "severity": "critical",
+                "type": "deprecated_acme_protocol_version",
+                "host": host,
+                "acme_protocol": proto,
+            })
+        if require_ari and caps["supports_ari_rfc9773"] and not uses_ari:
+            findings.append({
+                "severity": "high",
+                "type": "missing_rfc9773_ari_renewal_automation",
+                "host": host,
+                "provider": caps["provider"],
+            })
+        if days > int(max_cert_days):
+            findings.append({
+                "severity": "medium",
+                "type": "cert_lifetime_exceeds_shortlived_readiness_target",
+                "host": host,
+                "cert_lifetime_days": days,
+                "max_cert_days": int(max_cert_days),
+                "shortlived_profile_available": caps["supports_shortlived_profile"],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.acme_ari_pki_readiness.v1",
+        "provider": caps["provider"],
+        "supports_ari_rfc9773": caps["supports_ari_rfc9773"],
+        "profiles": caps["profiles"],
+        "hosts_audited": len(acme_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

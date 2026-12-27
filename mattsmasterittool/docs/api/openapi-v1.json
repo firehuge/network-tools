@@ -163318,6 +163318,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-iso42001-aims-eu-ai-act-audit": {
+      "get": {
+        "description": "Audits k_govcon_iso42001_aims_eu_ai_act_audits records from the caller organization for ISO/IEC 42001 AI management system (AIMS) and EU AI Act high-risk AI governance across high_risk_annex_iii, gpai_systemic_risk, limited_risk_transparency, biometric_critical_infra and defense_decision_support AI tiers: AIMS scope and leadership charter missing (ISO/IEC 42001 Clauses 4-5), AI impact assessment or FRIA missing (ISO/IEC 42001 Clause 6.1.4 / Annex A.5, EU AI Act Art. 27), human oversight and kill-switch controls missing (EU AI Act Art. 14), training data lineage and bias testing missing (EU AI Act Art. 10, ISO/IEC 42001 Annex A.7), or overdue serious AI incident reports past the 15-day window (EU AI Act Art. 73) are non-compliant; last AIMS internal audit missing or older than 365 days (ISO/IEC 42001 Clause 9.2), last post-market drift review missing or older than 180 days (EU AI Act Art. 72), or an AI tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional ai_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconIso42001AimsEuAiActAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ISO/IEC 42001 AIMS & EU AI Act High-Risk AI Governance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-itar-ear-export-control-audit": {
       "get": {
         "description": "Audits k_govcon_itar_ear_export_programs rows from the caller's organization for export control readiness: DDTC registration lapsed or expiring within 45 days, Technology Control Plan missing or not reviewed within 12 months, foreign persons with technical-data access lacking a DDTC or BIS license or exemption (deemed export), TAA / MLA or BIS export license expired or expiring within 60 days, missing ITAR Part 130 political contribution or fee disclosure, and open Voluntary Self-Disclosures (22 CFR Parts 120-130, 22 CFR 127.12, 15 CFR Parts 730-774, 15 CFR 734.13, 15 CFR 764.5). Optional control_regime (itar, ear, dual_itar_ear) and status (compliant, at_risk, non_compliant) filters.",
@@ -163381,6 +163449,74 @@
           }
         ],
         "summary": "Enterprise GovCon ITAR (22 CFR Parts 120-130) & EAR (15 CFR Parts 730-774) DDTC Registration Currency, Technology Control Plan (TCP), Foreign-Person Deemed Export, TAA/MLA & BIS ECCN License, Part 130 Disclosure & Voluntary Self-Disclosure (VSD) Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-mas-apra-osfi-bank-cyber-audit": {
+      "get": {
+        "description": "Audits k_govcon_mas_apra_osfi_bank_cyber_audits records from the caller organization for MAS TRM (Singapore), APRA CPS 234 (Australia) and OSFI B-13 (Canada) global banking cyber resilience across mas_trm_singapore, apra_cps234_australia, osfi_b13_canada, multi_jurisdiction_gsib and cross_border_payment_psp regime tiers: board cyber accountability and risk appetite charter missing (APRA CPS 234 para 13, OSFI B-13 Domain 1), critical information asset classification missing (APRA CPS 234 para 16, MAS TRM Sec 5), third-party or cloud cyber assurance and right-to-audit clauses missing (APRA CPS 234 para 22, OSFI B-13 Sec 2.4), cyber hygiene privileged MFA and patching missing (MAS Notice on Cyber Hygiene), or overdue supervisory cyber incident notices past the APRA 72-hour, MAS 1-hour or OSFI 24-hour windows are non-compliant; last independent control assurance missing or older than 365 days (APRA CPS 234 para 30, OSFI B-13), last red team and resilience drill missing or older than 180 days (MAS TRM Sec 13, OSFI B-13 Domain 3), or a regime tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional regime_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconMasApraOsfiBankCyberAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "MAS TRM (Singapore) / APRA CPS 234 (Australia) / OSFI B-13 (Canada) Global Banking Cyber Resilience Auditor",
         "tags": [
           "Contracts"
         ]
@@ -205512,6 +205648,111 @@
         ]
       }
     },
+    "/api/v1/network/changedetection-urlwatch-visualping-monitor-fw-sec/audit": {
+      "post": {
+        "operationId": "auditChangedetectionUrlwatchVisualpingMonitorFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit changedetection.io / urlwatch Headless Web-Monitor FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/chargen-echo-udp-amp-sec/audit": {
       "post": {
         "operationId": "auditChargenEchoUdpAmpSec",
@@ -227775,6 +228016,111 @@
         ]
       }
     },
+    "/api/v1/network/hedgedoc-joplin-silverbullet-trilium-notes-fw-sec/audit": {
+      "post": {
+        "operationId": "auditHedgedocJoplinSilverbulletTriliumNotesFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit HedgeDoc / Joplin-Server / SilverBullet / Trilium Notes FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/homeassistant-openhab-zigbee2mqtt-frigate-iot-fw-sec/audit": {
       "post": {
         "operationId": "auditHomeassistantOpenhabZigbee2mqttFrigateIotFwSec",
@@ -248324,6 +248670,111 @@
           }
         ],
         "summary": "Audit edge WAFs and identity-plane firewalls for Keycloak /admin & /metrics exposure, ADFS WAP extranet-lockout / token-endpoint protection, Dex gRPC 5557 isolation, and password-spray rate limiting",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/kimai-solidtime-wakapi-timetracking-fw-sec/audit": {
+      "post": {
+        "operationId": "auditKimaiSolidtimeWakapiTimetrackingFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Kimai / Solidtime / Wakapi Time-Tracking & Billing FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -280187,6 +280638,119 @@
           }
         ],
         "summary": "Audit RIPE Stat Country-ASNs National Footprint & Peer ASN",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ripe-country-resource-stats/audit": {
+      "post": {
+        "operationId": "auditRipeCountryResourceStats",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asns_ris": {
+                      "description": "Active Global RIS Routed ASNs",
+                      "type": "integer"
+                    },
+                    "country_code": {
+                      "description": "Evaluated ISO 3166-1 Alpha-2 Country Code",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Country Routing & IPv6 Readiness Findings",
+                      "type": "array"
+                    },
+                    "ipv6_prefix_ratio_pct": {
+                      "description": "IPv6 Share of Total RIS Prefixes (%)",
+                      "type": "number"
+                    },
+                    "live_queried": {
+                      "description": "Live RIPE Stat Country-Resource-Stats API Queried",
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "v4_prefixes_ris": {
+                      "description": "Active Global RIS IPv4 Prefixes",
+                      "type": "integer"
+                    },
+                    "v6_prefixes_ris": {
+                      "description": "Active Global RIS IPv6 Prefixes",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RIPE Stat Country-Resource-Stats Sovereign Footprint",
         "tags": [
           "Firewall"
         ]

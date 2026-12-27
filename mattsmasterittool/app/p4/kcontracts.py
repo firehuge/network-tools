@@ -707,6 +707,8 @@ def migrate():
         ensure_govcon_csa_ccm_v4_caiq_vendor_audits_table()
         ensure_govcon_cis_v81_nist_csf20_audits_table()
         ensure_govcon_fips1403_cmvp_pki_lifecycle_audits_table()
+        ensure_govcon_iso42001_aims_eu_ai_act_audits_table()
+        ensure_govcon_mas_apra_osfi_bank_cyber_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -73376,3 +73378,821 @@ def api_contracts_govcon_fips1403_cmvp_pki_lifecycle_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_fips1403_cmvp_pki_lifecycle_audit(
         org_id=org_id, crypto_tier=p.get("crypto_tier") or "", status=p.get("status") or ""))
+
+# ---------------- v33.30 GovCon ISO/IEC 42001 AIMS and EU AI Act high-risk AI governance auditor ----------------
+GOVCON_ISO42001_AIMS_EU_AI_ACT_TABLE = "k_govcon_iso42001_aims_eu_ai_act_audits"
+
+
+GOVCON_ISO42001_AIMS_EU_AI_ACT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso42001_aims_eu_ai_act_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    system_name TEXT,
+    business_unit TEXT,
+    ai_tier TEXT,
+    ai_governance_lead TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    aims_scope_and_leadership_active INTEGER DEFAULT 1,
+    ai_impact_assessment_complete INTEGER DEFAULT 1,
+    human_oversight_and_killswitch_active INTEGER DEFAULT 1,
+    training_data_lineage_and_bias_tested INTEGER DEFAULT 1,
+    overdue_serious_incident_reports INTEGER NOT NULL DEFAULT 0,
+    last_aims_internal_audit_date TEXT,
+    last_post_market_drift_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso42001_aims_eu_ai_act_audits_org_key
+    ON k_govcon_iso42001_aims_eu_ai_act_audits (org_id, record_code);
+"""
+
+
+GOVCON_ISO42001_AIMS_EU_AI_ACT_TIERS = (
+    "high_risk_annex_iii", "gpai_systemic_risk", "limited_risk_transparency",
+    "biometric_critical_infra", "defense_decision_support",
+)
+
+
+GOVCON_ISO42001_AIMS_EU_AI_ACT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO42001_AIMS_EU_AI_ACT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO42001_AIMS_EU_AI_ACT_INTERNAL_AUDIT_MAX_AGE_DAYS = 365
+
+
+GOVCON_ISO42001_AIMS_EU_AI_ACT_DRIFT_REVIEW_MAX_AGE_DAYS = 180
+
+
+GOVCON_ISO42001_AIMS_EU_AI_ACT_CONTROLS = (
+    ("AIMS-01", "AIMS Scope Definition & AI Policy Leadership Charter Active", "ISO/IEC 42001 Clauses 4-5"),
+    ("AIMS-02", "AI System Impact Assessment & Fundamental Rights Impact Assessment (FRIA) Complete",
+     "ISO/IEC 42001 Clause 6.1.4 / Annex A.5 / EU AI Act Art. 27"),
+    ("AIMS-03", "Human Oversight, Override & Kill-Switch Controls Active", "EU AI Act Art. 14"),
+    ("AIMS-04", "Training Data Lineage, Provenance & Bias Testing", "EU AI Act Art. 10 / ISO/IEC 42001 Annex A.7"),
+    ("AIMS-05", "Serious AI Incident Reporting Within the 15-Day Window", "EU AI Act Art. 73"),
+    ("AIMS-06", "Annual AIMS Internal Audit & Post-Market Monitoring Drift Review Cadence",
+     "ISO/IEC 42001 Clause 9.2 / EU AI Act Art. 72"),
+)
+
+
+GOVCON_ISO42001_AIMS_EU_AI_ACT_CLAUSE_REFS = [
+    "ISO/IEC 42001 Clauses 4-5",
+    "ISO/IEC 42001 Clause 6.1.4 / Annex A.5 / EU AI Act Art. 27",
+    "EU AI Act Art. 14",
+    "EU AI Act Art. 10 / ISO/IEC 42001 Annex A.7",
+    "EU AI Act Art. 73",
+    "ISO/IEC 42001 Clause 9.2",
+    "EU AI Act Art. 72",
+    "ISO/IEC 42001 Clause 9.2 / EU AI Act Art. 72",
+]
+
+
+def ensure_govcon_iso42001_aims_eu_ai_act_audits_table() -> None:
+    """Create k_govcon_iso42001_aims_eu_ai_act_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO42001_AIMS_EU_AI_ACT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _aims3330_norm(v) -> str:
+    """Normalize spellings (High-Risk Annex III, gpai systemic risk, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _aims3330_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _aims3330_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _aims3330_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, system_name, business_unit, ai_tier, "
+        "ai_governance_lead, contract_value_usd, aims_scope_and_leadership_active, "
+        "ai_impact_assessment_complete, human_oversight_and_killswitch_active, "
+        "training_data_lineage_and_bias_tested, overdue_serious_incident_reports, "
+        "last_aims_internal_audit_date, last_post_market_drift_review_date, notes, updated_at "
+        "FROM k_govcon_iso42001_aims_eu_ai_act_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_iso42001_aims_eu_ai_act_audit(s, org_id, *, ai_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise AI systems across high-risk Annex III,
+    GPAI systemic-risk, limited-risk transparency, biometric / critical
+    infrastructure and defense decision-support tiers for ISO/IEC 42001 AI
+    management system (AIMS) and EU AI Act high-risk AI governance (public
+    framework IDs and clause references only):
+    AIMS-01 AIMS scope definition and AI policy leadership charter active;
+    AIMS-02 AI system impact assessment and fundamental rights impact
+    assessment (FRIA) complete; AIMS-03 human oversight, override and
+    kill-switch controls active; AIMS-04 training data lineage, provenance
+    and bias testing; AIMS-05 serious AI incident reporting within the
+    15-day window; AIMS-06 annual AIMS internal audit and post-market
+    monitoring drift review cadence.
+
+    Non-compliant: AIMS scope and leadership charter missing, AI impact
+    assessment missing, human oversight and kill-switch controls missing,
+    training data lineage and bias testing missing, or overdue serious
+    incident reports present.
+    At risk: last AIMS internal audit missing or more than 365 days old,
+    last post-market drift review missing or more than 180 days old, or an
+    AI tier outside high_risk_annex_iii/gpai_systemic_risk/
+    limited_risk_transparency/biometric_critical_infra/defense_decision_support.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _aims3330_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _aims3330_norm(ai_tier)
+    if tier_filter not in GOVCON_ISO42001_AIMS_EU_AI_ACT_TIERS:
+        tier_filter = ""
+    status_filter = _aims3330_norm(status)
+    if status_filter not in GOVCON_ISO42001_AIMS_EU_AI_ACT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _aims3330_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _aims3330_norm(r.get("ai_tier"))
+        scope_lead = _aims3330_flag(r.get("aims_scope_and_leadership_active"), 1)
+        impact = _aims3330_flag(r.get("ai_impact_assessment_complete"), 1)
+        oversight = _aims3330_flag(r.get("human_oversight_and_killswitch_active"), 1)
+        lineage = _aims3330_flag(r.get("training_data_lineage_and_bias_tested"), 1)
+        overdue = max(0, _ci_int(r.get("overdue_serious_incident_reports"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        audit_date = _lof_date(r.get("last_aims_internal_audit_date"))
+        audit_age = (today - audit_date).days if audit_date is not None else None
+        audit_stale = bool(audit_date is None
+                           or audit_age > GOVCON_ISO42001_AIMS_EU_AI_ACT_INTERNAL_AUDIT_MAX_AGE_DAYS)
+        drift_date = _lof_date(r.get("last_post_market_drift_review_date"))
+        drift_age = (today - drift_date).days if drift_date is not None else None
+        drift_stale = bool(drift_date is None
+                           or drift_age > GOVCON_ISO42001_AIMS_EU_AI_ACT_DRIFT_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "aims_scope_and_leadership_missing": bool(scope_lead == 0),
+            "ai_impact_assessment_missing": bool(impact == 0),
+            "human_oversight_and_killswitch_missing": bool(oversight == 0),
+            "training_data_lineage_and_bias_missing": bool(lineage == 0),
+            "overdue_serious_incident_reports_present": bool(overdue > 0),
+            "stale_aims_internal_audit": audit_stale,
+            "stale_post_market_drift_review": drift_stale,
+            "invalid_ai_tier": bool(tier not in GOVCON_ISO42001_AIMS_EU_AI_ACT_TIERS),
+        }
+        nc_keys = (
+            "aims_scope_and_leadership_missing", "ai_impact_assessment_missing",
+            "human_oversight_and_killswitch_missing", "training_data_lineage_and_bias_missing",
+            "overdue_serious_incident_reports_present",
+        )
+        ar_keys = ("stale_aims_internal_audit", "stale_post_market_drift_review", "invalid_ai_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "AIMS-01": "fail" if flags["aims_scope_and_leadership_missing"] else "pass",
+            "AIMS-02": "fail" if flags["ai_impact_assessment_missing"] else "pass",
+            "AIMS-03": "fail" if flags["human_oversight_and_killswitch_missing"] else "pass",
+            "AIMS-04": "fail" if flags["training_data_lineage_and_bias_missing"] else "pass",
+            "AIMS-05": "fail" if flags["overdue_serious_incident_reports_present"] else "pass",
+            "AIMS-06": ("at_risk" if (flags["stale_aims_internal_audit"] or flags["stale_post_market_drift_review"]
+                                      or flags["invalid_ai_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["aims_scope_and_leadership_missing"]:
+            add_finding("aims_scope_and_leadership_missing", "high", "AIMS-01",
+                        f"{label}: AIMS scope definition or AI policy leadership charter is missing",
+                        "ISO/IEC 42001 Clauses 4-5",
+                        "Define the AIMS scope and approve the AI policy leadership charter, then record both")
+        if flags["ai_impact_assessment_missing"]:
+            add_finding("ai_impact_assessment_missing", "high", "AIMS-02",
+                        f"{label}: AI system impact assessment or fundamental rights impact assessment (FRIA) is missing",
+                        "ISO/IEC 42001 Clause 6.1.4 / Annex A.5 / EU AI Act Art. 27",
+                        "Complete the AI system impact assessment and FRIA and record the results")
+        if flags["human_oversight_and_killswitch_missing"]:
+            add_finding("human_oversight_and_killswitch_missing", "high", "AIMS-03",
+                        f"{label}: human oversight, override or kill-switch controls are missing",
+                        "EU AI Act Art. 14",
+                        "Put human oversight, override and kill-switch controls in place and record the design")
+        if flags["training_data_lineage_and_bias_missing"]:
+            add_finding("training_data_lineage_and_bias_missing", "high", "AIMS-04",
+                        f"{label}: training data lineage, provenance or bias testing is missing",
+                        "EU AI Act Art. 10 / ISO/IEC 42001 Annex A.7",
+                        "Record training data lineage and provenance and run bias testing on the data sets")
+        if flags["overdue_serious_incident_reports_present"]:
+            add_finding("overdue_serious_incident_reports_present", "high", "AIMS-05",
+                        f"{label}: {overdue} serious AI incident report(s) past the 15-day reporting window",
+                        "EU AI Act Art. 73",
+                        "File every overdue serious AI incident report and track the 15-day reporting window")
+        if flags["stale_aims_internal_audit"]:
+            detail = "has no recorded date" if audit_age is None else f"was {audit_age} days ago"
+            add_finding("stale_aims_internal_audit", "medium", "AIMS-06",
+                        f"{label}: last AIMS internal audit {detail} (limit 365 days)",
+                        "ISO/IEC 42001 Clause 9.2",
+                        "Run and record an AIMS internal audit at least every 365 days")
+        if flags["stale_post_market_drift_review"]:
+            detail = "has no recorded date" if drift_age is None else f"was {drift_age} days ago"
+            add_finding("stale_post_market_drift_review", "medium", "AIMS-06",
+                        f"{label}: last post-market drift review {detail} (limit 180 days)",
+                        "EU AI Act Art. 72",
+                        "Review and record post-market monitoring drift at least every 180 days")
+        if flags["invalid_ai_tier"]:
+            add_finding("invalid_ai_tier", "medium", "AIMS-06",
+                        f"{label}: AI tier is missing or not a recognized ISO/IEC 42001 / EU AI Act AI tier",
+                        "ISO/IEC 42001 Clause 9.2 / EU AI Act Art. 72",
+                        "Set the AI tier to high_risk_annex_iii, gpai_systemic_risk, "
+                        "limited_risk_transparency, biometric_critical_infra or defense_decision_support")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "system_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "ai_tier": tier,
+            "ai_governance_lead": str(r.get("ai_governance_lead") or "").strip(),
+            "contract_value_usd": value,
+            "aims_scope_and_leadership_active": scope_lead,
+            "ai_impact_assessment_complete": impact,
+            "human_oversight_and_killswitch_active": oversight,
+            "training_data_lineage_and_bias_tested": lineage,
+            "overdue_serious_incident_reports": overdue,
+            "last_aims_internal_audit_date": r.get("last_aims_internal_audit_date"),
+            "aims_internal_audit_age_days": audit_age,
+            "last_post_market_drift_review_date": r.get("last_post_market_drift_review_date"),
+            "post_market_drift_review_age_days": drift_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["ai_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_ISO42001_AIMS_EU_AI_ACT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO42001_AIMS_EU_AI_ACT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"ai_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO42001_AIMS_EU_AI_ACT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_iso42001_aims_eu_ai_act_markdown(report: dict) -> str:
+    """Render the ISO/IEC 42001 AIMS and EU AI Act audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 42001 AIMS & EU AI Act High-Risk AI Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | System | AI tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('system_name')} | {x.get('ai_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-iso42001-aims-eu-ai-act-audit")
+def api_contracts_govcon_iso42001_aims_eu_ai_act_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_iso42001_aims_eu_ai_act_audit(
+        None, org_id, ai_tier=p.get("ai_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_iso42001_aims_eu_ai_act_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso42001-aims-eu-ai-act-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v33.40 GovCon MAS TRM / APRA CPS 234 / OSFI B-13 global banking cyber resilience auditor ----------------
+GOVCON_MAS_APRA_OSFI_BANK_CYBER_TABLE = "k_govcon_mas_apra_osfi_bank_cyber_audits"
+
+
+GOVCON_MAS_APRA_OSFI_BANK_CYBER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_mas_apra_osfi_bank_cyber_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    institution_name TEXT,
+    business_unit TEXT,
+    regime_tier TEXT,
+    cyber_resilience_lead TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    board_cyber_accountability_charter_active INTEGER DEFAULT 1,
+    critical_info_asset_classification_complete INTEGER DEFAULT 1,
+    third_party_cloud_cyber_clauses_enforced INTEGER DEFAULT 1,
+    cyber_hygiene_mfa_and_patching_enforced INTEGER DEFAULT 1,
+    overdue_supervisory_incident_notices INTEGER NOT NULL DEFAULT 0,
+    last_independent_control_assurance_date TEXT,
+    last_red_team_and_resilience_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_mas_apra_osfi_bank_cyber_audits_org_key
+    ON k_govcon_mas_apra_osfi_bank_cyber_audits (org_id, record_code);
+"""
+
+
+GOVCON_MAS_APRA_OSFI_BANK_CYBER_TIERS = (
+    "mas_trm_singapore", "apra_cps234_australia", "osfi_b13_canada",
+    "multi_jurisdiction_gsib", "cross_border_payment_psp",
+)
+
+
+GOVCON_MAS_APRA_OSFI_BANK_CYBER_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_MAS_APRA_OSFI_BANK_CYBER_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_MAS_APRA_OSFI_BANK_CYBER_ASSURANCE_MAX_AGE_DAYS = 365
+
+
+GOVCON_MAS_APRA_OSFI_BANK_CYBER_DRILL_MAX_AGE_DAYS = 180
+
+
+GOVCON_MAS_APRA_OSFI_BANK_CYBER_CONTROLS = (
+    ("GBC-01", "Board Cyber Accountability & Risk Appetite Charter Active",
+     "APRA CPS 234 para 13 / OSFI B-13 Domain 1"),
+    ("GBC-02", "Critical Information Asset Inventory & Criticality Tiering Complete",
+     "APRA CPS 234 para 16 / MAS TRM Sec 5"),
+    ("GBC-03", "Third-Party & Cloud Cyber Assurance and Right-to-Audit Clauses Enforced",
+     "APRA CPS 234 para 22 / OSFI B-13 Sec 2.4"),
+    ("GBC-04", "Cyber Hygiene: Privileged MFA, Security Patching, Perimeter Defense & Malware Protection",
+     "MAS Notice on Cyber Hygiene"),
+    ("GBC-05", "Supervisory Cyber Incident Notices Within the 72-Hour / 1-Hour / 24-Hour Windows",
+     "APRA CPS 234 72-hour / MAS 1-hour / OSFI 24-hour"),
+    ("GBC-06", "Annual Independent Control Assurance & Semi-Annual Red Team / Resilience Drill Cadence",
+     "APRA CPS 234 para 30 / OSFI B-13 / MAS TRM Sec 13"),
+)
+
+
+GOVCON_MAS_APRA_OSFI_BANK_CYBER_CLAUSE_REFS = [
+    "APRA CPS 234 para 13 / OSFI B-13 Domain 1",
+    "APRA CPS 234 para 16 / MAS TRM Sec 5",
+    "APRA CPS 234 para 22 / OSFI B-13 Sec 2.4",
+    "MAS Notice on Cyber Hygiene",
+    "APRA CPS 234 72-hour / MAS 1-hour / OSFI 24-hour",
+    "APRA CPS 234 para 30 / OSFI B-13",
+    "MAS TRM Sec 13 / OSFI B-13 Domain 3",
+    "APRA CPS 234 para 30 / OSFI B-13 / MAS TRM Sec 13",
+]
+
+
+def ensure_govcon_mas_apra_osfi_bank_cyber_audits_table() -> None:
+    """Create k_govcon_mas_apra_osfi_bank_cyber_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_MAS_APRA_OSFI_BANK_CYBER_SCHEMA)
+    except Exception:
+        pass
+
+
+def _gbc3340_norm(v) -> str:
+    """Normalize spellings (MAS-TRM Singapore, APRA CPS234 Australia, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _gbc3340_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _gbc3340_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _gbc3340_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, institution_name, business_unit, regime_tier, "
+        "cyber_resilience_lead, contract_value_usd, board_cyber_accountability_charter_active, "
+        "critical_info_asset_classification_complete, third_party_cloud_cyber_clauses_enforced, "
+        "cyber_hygiene_mfa_and_patching_enforced, overdue_supervisory_incident_notices, "
+        "last_independent_control_assurance_date, last_red_team_and_resilience_drill_date, notes, updated_at "
+        "FROM k_govcon_mas_apra_osfi_bank_cyber_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_mas_apra_osfi_bank_cyber_audit(s, org_id, *, regime_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise banking institutions across MAS TRM
+    (Singapore), APRA CPS 234 (Australia), OSFI B-13 (Canada),
+    multi-jurisdiction G-SIB and cross-border payment PSP regime tiers for
+    global banking cyber resilience (public framework IDs and clause
+    references only):
+    GBC-01 board cyber accountability and risk appetite charter active;
+    GBC-02 critical information asset inventory and criticality tiering
+    complete; GBC-03 third-party and cloud cyber assurance and right-to-audit
+    clauses enforced; GBC-04 cyber hygiene privileged MFA, security patching,
+    network perimeter defense and malware protection enforced; GBC-05
+    supervisory cyber incident notices within the APRA 72-hour, MAS 1-hour
+    and OSFI 24-hour windows; GBC-06 annual independent control assurance and
+    semi-annual red team and resilience drill cadence.
+
+    Non-compliant: board cyber accountability charter missing, critical
+    information asset classification missing, third-party / cloud cyber
+    clauses missing, cyber hygiene MFA and patching missing, or overdue
+    supervisory incident notices present.
+    At risk: last independent control assurance missing or more than 365
+    days old, last red team and resilience drill missing or more than 180
+    days old, or a regime tier outside mas_trm_singapore/
+    apra_cps234_australia/osfi_b13_canada/multi_jurisdiction_gsib/
+    cross_border_payment_psp.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _gbc3340_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _gbc3340_norm(regime_tier)
+    if tier_filter not in GOVCON_MAS_APRA_OSFI_BANK_CYBER_TIERS:
+        tier_filter = ""
+    status_filter = _gbc3340_norm(status)
+    if status_filter not in GOVCON_MAS_APRA_OSFI_BANK_CYBER_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _gbc3340_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("institution_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _gbc3340_norm(r.get("regime_tier"))
+        board = _gbc3340_flag(r.get("board_cyber_accountability_charter_active"), 1)
+        assets = _gbc3340_flag(r.get("critical_info_asset_classification_complete"), 1)
+        third = _gbc3340_flag(r.get("third_party_cloud_cyber_clauses_enforced"), 1)
+        hygiene = _gbc3340_flag(r.get("cyber_hygiene_mfa_and_patching_enforced"), 1)
+        overdue = max(0, _ci_int(r.get("overdue_supervisory_incident_notices"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        assurance_date = _lof_date(r.get("last_independent_control_assurance_date"))
+        assurance_age = (today - assurance_date).days if assurance_date is not None else None
+        assurance_stale = bool(assurance_date is None
+                               or assurance_age > GOVCON_MAS_APRA_OSFI_BANK_CYBER_ASSURANCE_MAX_AGE_DAYS)
+        drill_date = _lof_date(r.get("last_red_team_and_resilience_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_MAS_APRA_OSFI_BANK_CYBER_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "board_cyber_accountability_charter_missing": bool(board == 0),
+            "critical_info_asset_classification_missing": bool(assets == 0),
+            "third_party_cloud_cyber_clauses_missing": bool(third == 0),
+            "cyber_hygiene_mfa_and_patching_missing": bool(hygiene == 0),
+            "overdue_supervisory_incident_notices_present": bool(overdue > 0),
+            "stale_independent_control_assurance": assurance_stale,
+            "stale_red_team_and_resilience_drill": drill_stale,
+            "invalid_regime_tier": bool(tier not in GOVCON_MAS_APRA_OSFI_BANK_CYBER_TIERS),
+        }
+        nc_keys = (
+            "board_cyber_accountability_charter_missing", "critical_info_asset_classification_missing",
+            "third_party_cloud_cyber_clauses_missing", "cyber_hygiene_mfa_and_patching_missing",
+            "overdue_supervisory_incident_notices_present",
+        )
+        ar_keys = ("stale_independent_control_assurance", "stale_red_team_and_resilience_drill",
+                   "invalid_regime_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "GBC-01": "fail" if flags["board_cyber_accountability_charter_missing"] else "pass",
+            "GBC-02": "fail" if flags["critical_info_asset_classification_missing"] else "pass",
+            "GBC-03": "fail" if flags["third_party_cloud_cyber_clauses_missing"] else "pass",
+            "GBC-04": "fail" if flags["cyber_hygiene_mfa_and_patching_missing"] else "pass",
+            "GBC-05": "fail" if flags["overdue_supervisory_incident_notices_present"] else "pass",
+            "GBC-06": ("at_risk" if (flags["stale_independent_control_assurance"]
+                                     or flags["stale_red_team_and_resilience_drill"]
+                                     or flags["invalid_regime_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "institution_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["board_cyber_accountability_charter_missing"]:
+            add_finding("board_cyber_accountability_charter_missing", "high", "GBC-01",
+                        f"{label}: board cyber accountability and risk appetite charter is missing",
+                        "APRA CPS 234 para 13 / OSFI B-13 Domain 1",
+                        "Approve the board cyber accountability and risk appetite charter and record it")
+        if flags["critical_info_asset_classification_missing"]:
+            add_finding("critical_info_asset_classification_missing", "high", "GBC-02",
+                        f"{label}: critical information asset inventory or criticality tiering is missing",
+                        "APRA CPS 234 para 16 / MAS TRM Sec 5",
+                        "Complete the critical information asset inventory and criticality tiering and record both")
+        if flags["third_party_cloud_cyber_clauses_missing"]:
+            add_finding("third_party_cloud_cyber_clauses_missing", "high", "GBC-03",
+                        f"{label}: third-party or cloud cyber assurance and right-to-audit clauses are missing",
+                        "APRA CPS 234 para 22 / OSFI B-13 Sec 2.4",
+                        "Add third-party and cloud cyber assurance and right-to-audit clauses to every contract")
+        if flags["cyber_hygiene_mfa_and_patching_missing"]:
+            add_finding("cyber_hygiene_mfa_and_patching_missing", "high", "GBC-04",
+                        f"{label}: privileged MFA, security patching, network perimeter defense "
+                        "or malware protection is missing",
+                        "MAS Notice on Cyber Hygiene",
+                        "Enforce privileged MFA, security patching, network perimeter defense and malware protection")
+        if flags["overdue_supervisory_incident_notices_present"]:
+            add_finding("overdue_supervisory_incident_notices_present", "high", "GBC-05",
+                        f"{label}: {overdue} supervisory cyber incident notice(s) past the "
+                        "APRA 72-hour, MAS 1-hour or OSFI 24-hour window",
+                        "APRA CPS 234 72-hour / MAS 1-hour / OSFI 24-hour",
+                        "File every overdue supervisory cyber incident notice and track the notice windows")
+        if flags["stale_independent_control_assurance"]:
+            detail = "has no recorded date" if assurance_age is None else f"was {assurance_age} days ago"
+            add_finding("stale_independent_control_assurance", "medium", "GBC-06",
+                        f"{label}: last independent control assurance {detail} (limit 365 days)",
+                        "APRA CPS 234 para 30 / OSFI B-13",
+                        "Run and record an independent control assurance review at least every 365 days")
+        if flags["stale_red_team_and_resilience_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("stale_red_team_and_resilience_drill", "medium", "GBC-06",
+                        f"{label}: last red team and resilience drill {detail} (limit 180 days)",
+                        "MAS TRM Sec 13 / OSFI B-13 Domain 3",
+                        "Run and record a red team and cyber resilience failover drill at least every 180 days")
+        if flags["invalid_regime_tier"]:
+            add_finding("invalid_regime_tier", "medium", "GBC-06",
+                        f"{label}: regime tier is missing or not a recognized MAS TRM / APRA CPS 234 / "
+                        "OSFI B-13 banking regime tier",
+                        "APRA CPS 234 para 30 / OSFI B-13 / MAS TRM Sec 13",
+                        "Set the regime tier to mas_trm_singapore, apra_cps234_australia, "
+                        "osfi_b13_canada, multi_jurisdiction_gsib or cross_border_payment_psp")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "institution_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "regime_tier": tier,
+            "cyber_resilience_lead": str(r.get("cyber_resilience_lead") or "").strip(),
+            "contract_value_usd": value,
+            "board_cyber_accountability_charter_active": board,
+            "critical_info_asset_classification_complete": assets,
+            "third_party_cloud_cyber_clauses_enforced": third,
+            "cyber_hygiene_mfa_and_patching_enforced": hygiene,
+            "overdue_supervisory_incident_notices": overdue,
+            "last_independent_control_assurance_date": r.get("last_independent_control_assurance_date"),
+            "independent_control_assurance_age_days": assurance_age,
+            "last_red_team_and_resilience_drill_date": r.get("last_red_team_and_resilience_drill_date"),
+            "red_team_and_resilience_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["regime_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_MAS_APRA_OSFI_BANK_CYBER_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_MAS_APRA_OSFI_BANK_CYBER_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"regime_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_MAS_APRA_OSFI_BANK_CYBER_CLAUSE_REFS),
+    }
+
+
+def render_govcon_mas_apra_osfi_bank_cyber_markdown(report: dict) -> str:
+    """Render the MAS TRM / APRA CPS 234 / OSFI B-13 global banking cyber resilience audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# MAS TRM / APRA CPS 234 / OSFI B-13 Global Banking Cyber Resilience Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Institution | Regime tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('institution_name')} | {x.get('regime_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-mas-apra-osfi-bank-cyber-audit")
+def api_contracts_govcon_mas_apra_osfi_bank_cyber_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_mas_apra_osfi_bank_cyber_audit(
+        None, org_id, regime_tier=p.get("regime_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_mas_apra_osfi_bank_cyber_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-mas-apra-osfi-bank-cyber-audit.md"'},
+        )
+    return JSONResponse(report)

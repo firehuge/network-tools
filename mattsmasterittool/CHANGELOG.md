@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 31.2.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon AI governance and global banking cyber resilience:**
+  - Added the ISO/IEC 42001 AI Management System (AIMS) and EU AI Act High-Risk AI Governance auditor, and registered its table in the combined landmark GovCon rollup.
+  - Added the MAS TRM (Singapore) / APRA CPS 234 (Australia) / OSFI B-13 (Canada) Global Banking Cyber Resilience auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server ACME and certificate renewal readiness:**
+  - Added live, keyless RFC 8555 ACME v2 and RFC 9773 ACME Renewal Information (ARI) server PKI readiness auditing, checking directory availability, ARI support, and automated certificate lifecycle readiness.
+- **Firewall auditors:**
+  - Added FWV192A-FWV192D: live RIPE Stat Country-Resource-Stats sovereign footprint, Kimai / Solidtime / Wakapi time-tracking, HedgeDoc / Joplin / SilverBullet / Trilium notes, and changedetection.io / urlwatch / Visualping web-monitor firewall auditors.
+
 ## 31.1.0-beta.1 (2026-12-27)
 
 ### Highlights
