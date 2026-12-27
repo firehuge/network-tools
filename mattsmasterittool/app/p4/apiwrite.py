@@ -98,8 +98,7 @@ def toggles_for_orgs(org_ids) -> dict[int, dict[str, bool]]:
     out = {i: {k: False for k, _ in WRITE_TOGGLE_SCOPES} for i in ids}
     if not ids:
         return out
-    mark = ",".join("?" * len(ids))
-    for r in ten.q_raw(f"SELECT org_id, scope, enabled FROM api_write_toggles WHERE org_id IN ({mark})", tuple(ids)):
+    for r in ten.q_raw("SELECT org_id, scope, enabled FROM api_write_toggles WHERE org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (json.dumps(list(ids)),)):
         if r["org_id"] in out and r["scope"] in out[r["org_id"]]:
             out[r["org_id"]][r["scope"]] = bool(r["enabled"])
     return out
@@ -370,20 +369,17 @@ def _resolve_asset(aid_key: str, allowed) -> dict:
             break
     if not val:
         raise apiq.ApiError(404, "not_found", "Asset not found")
+    _ASSET_LOOKUP_SQL = {
+        "external_id": "SELECT id, name, type, vendor, model, os_version, serial, external_id, ip, site, owner_group, criticality, status, lifecycle_state, last_seen, updated_ts, org_id FROM assets WHERE external_id=?",
+        "serial": "SELECT id, name, type, vendor, model, os_version, serial, external_id, ip, site, owner_group, criticality, status, lifecycle_state, last_seen, updated_ts, org_id FROM assets WHERE serial=?",
+        "name": "SELECT id, name, type, vendor, model, os_version, serial, external_id, ip, site, owner_group, criticality, status, lifecycle_state, last_seen, updated_ts, org_id FROM assets WHERE name=?",
+    }
     if col:
-        rows = q(
-            f"SELECT id, name, type, vendor, model, os_version, serial, external_id, ip, site, owner_group, criticality, status, lifecycle_state, last_seen, updated_ts, org_id "
-            f"FROM assets WHERE {col}=?",
-            (val,),
-        )
+        rows = q(_ASSET_LOOKUP_SQL[col], (val,))
     else:
         rows = []
         for cname in ("external_id", "serial", "name"):
-            rows = q(
-                f"SELECT id, name, type, vendor, model, os_version, serial, external_id, ip, site, owner_group, criticality, status, lifecycle_state, last_seen, updated_ts, org_id "
-                f"FROM assets WHERE {cname}=?",
-                (val,),
-            )
+            rows = q(_ASSET_LOOKUP_SQL[cname], (val,))
             if rows:
                 break
     rows = [r for r in rows if r["org_id"] in allowed]
@@ -662,27 +658,31 @@ async def api_asset_patch(aid: str, request: Request):
             raise apiq.ApiError(409, "already_exists", "An asset with that name already exists in this customer")
         updates["name"] = nm
     # Map retired status to lifecycle_state='Retired' while keeping allow-list strict
-    cols, vals, diffs = [], [], []
+    new_vals = {k: old.get(k) for k in ("name", "type", "vendor", "model", "os_version", "serial", "external_id", "ip", "site", "owner_group", "criticality", "status", "lifecycle_state")}
+    diffs = []
     for k in ("name", "type", "vendor", "model", "os_version", "serial", "external_id", "ip", "site", "owner_group", "criticality"):
         if k in updates:
             v = updates[k].strip() if isinstance(updates[k], str) else updates[k]
             v = v or None
             if (old.get(k) or None) != v:
                 diffs.append(f"{k}:{old.get(k) or ''}->{v or ''}")
-            cols.append(f"{k}=?"); vals.append(v)
+            new_vals[k] = v
     if "status" in updates and updates["status"] is not None:
         st = updates["status"]
         if st == "retired":
-            cols.append("lifecycle_state=?"); vals.append("Retired")
+            new_vals["lifecycle_state"] = "Retired"
             diffs.append("status->retired")
         else:
-            cols.append("status=?"); vals.append(st)
+            new_vals["status"] = st
             if old.get("lifecycle_state") in ("Retired", "Wiped", "Disposed"):
-                cols.append("lifecycle_state=?"); vals.append("Active")
+                new_vals["lifecycle_state"] = "Active"
             diffs.append(f"status:{old.get('status') or ''}->{st}")
-    cols.append("updated_ts=?"); vals.append(now())
-    vals.append(old["id"])
-    ex(f"UPDATE assets SET {', '.join(cols)} WHERE id=?", tuple(vals))
+    ex(
+        "UPDATE assets SET name=?, type=?, vendor=?, model=?, os_version=?, serial=?, external_id=?, ip=?, site=?, owner_group=?, criticality=?, status=?, lifecycle_state=?, updated_ts=? WHERE id=?",
+        (new_vals["name"], new_vals["type"], new_vals["vendor"], new_vals["model"], new_vals["os_version"], new_vals["serial"],
+         new_vals["external_id"], new_vals["ip"], new_vals["site"], new_vals["owner_group"], new_vals["criticality"],
+         new_vals["status"], new_vals["lifecycle_state"], now(), old["id"]),
+    )
     raw_after = _asset_raw_row(old["id"])
     view = _asset_view(old["id"], tok["allowed"])
     _audit_write(request, tok, f"patch asset {old['id']} ({'; '.join(diffs) or 'no-op'})", oid)

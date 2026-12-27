@@ -1102,19 +1102,22 @@ def audit_agent_telemetry_hygiene(org_id=None) -> dict:
     from app.db import q as _q
 
     now = datetime.now(timezone.utc)
-    params = (org_id,) if org_id is not None else ()
-    where = " WHERE org_id=?" if org_id is not None else ""
-
     def _safe(sql, p=()):
         try:
             return _q(sql, p) or []
         except Exception:
             return []
 
-    hyg_rows = _safe(f"SELECT id, asset_id, kind, principal, detail, severity, collected_ts FROM agent_hygiene{where}", params)
-    cert_rows = _safe(f"SELECT id, asset_id, path, subject, not_after, days_left, collected_ts FROM agent_local_certs{where}", params)
-    sbom_rows = _safe(f"SELECT id, asset_id, pkg_manager, pkg_count, collected_ts FROM agent_sbom_snapshots{where}", params)
-    eol_rows = _safe(f"SELECT id, asset_id, asset_name, product, cycle, status, days_to_eol FROM asset_eol_status{where}", params)
+    if org_id is not None:
+        hyg_rows = _safe("SELECT id, asset_id, kind, principal, detail, severity, collected_ts FROM agent_hygiene WHERE org_id=?", (org_id,))
+        cert_rows = _safe("SELECT id, asset_id, path, subject, not_after, days_left, collected_ts FROM agent_local_certs WHERE org_id=?", (org_id,))
+        sbom_rows = _safe("SELECT id, asset_id, pkg_manager, pkg_count, collected_ts FROM agent_sbom_snapshots WHERE org_id=?", (org_id,))
+        eol_rows = _safe("SELECT id, asset_id, asset_name, product, cycle, status, days_to_eol FROM asset_eol_status WHERE org_id=?", (org_id,))
+    else:
+        hyg_rows = _safe("SELECT id, asset_id, kind, principal, detail, severity, collected_ts FROM agent_hygiene")
+        cert_rows = _safe("SELECT id, asset_id, path, subject, not_after, days_left, collected_ts FROM agent_local_certs")
+        sbom_rows = _safe("SELECT id, asset_id, pkg_manager, pkg_count, collected_ts FROM agent_sbom_snapshots")
+        eol_rows = _safe("SELECT id, asset_id, asset_name, product, cycle, status, days_to_eol FROM asset_eol_status")
 
     findings = []
     score = 100

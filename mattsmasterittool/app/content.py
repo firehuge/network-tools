@@ -1,3 +1,4 @@
+import json
 from .safe_xml import safe_fromstring as _safe_xml_fromstring
 """Official, machine-readable control content — nothing hand-written except the FIPS 140-3 operational checks.
 - DISA STIGs: XCCDF from the DISA STIG Library compilation zip (zip of zips) or single STIG zips/XML (upload fallback)
@@ -500,7 +501,8 @@ def import_cklb_to_checklist(asset, data, fname, who="cklb-import"):
 
 # ---- assignment & checklists ----
 def auto_assign(fid=None):
-    fws = q("SELECT * FROM frameworks WHERE device_type!='' AND device_type IS NOT NULL" + (" AND id=?" if fid else ""), (fid,) if fid else ())
+    fws = (q("SELECT * FROM frameworks WHERE device_type!='' AND device_type IS NOT NULL AND id=?", (fid,))
+           if fid else q("SELECT * FROM frameworks WHERE device_type!='' AND device_type IS NOT NULL"))
     assets = q("SELECT * FROM assets"); n = 0
     for f in fws:
         for a in assets:
@@ -540,19 +542,21 @@ def auto_fill(asset_id, results, who="scanner"):
     for r in results:
         fws = [k for k, v in allf.items() if (not r.get("fw_kind") or v == r["fw_kind"]) and (not r.get("not_kind") or v != r["not_kind"])]
         if not fws: continue
-        ph = ",".join("?" * len(fws))
-        if r.get("ctrl_id") and r.get("vuln_id"): rows = q(f"SELECT id FROM fw_controls WHERE framework_id IN ({ph}) AND (ctrl_id=? OR vuln_id=?)", fws + [r["ctrl_id"], r["vuln_id"]])
-        elif r.get("ctrl_id"): rows = q(f"SELECT id FROM fw_controls WHERE framework_id IN ({ph}) AND ctrl_id=?", fws + [r["ctrl_id"]])
+        fws_j = json.dumps([int(x) for x in fws])
+        if r.get("ctrl_id") and r.get("vuln_id"): rows = q("SELECT id FROM fw_controls WHERE framework_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) AND (ctrl_id=? OR vuln_id=?)", (fws_j, r["ctrl_id"], r["vuln_id"]))
+        elif r.get("ctrl_id"): rows = q("SELECT id FROM fw_controls WHERE framework_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) AND ctrl_id=?", (fws_j, r["ctrl_id"]))
         elif r.get("title_rx"):
-            rows = [x for x in q(f"SELECT id, title FROM fw_controls WHERE framework_id IN ({ph})", fws) if re.search(r["title_rx"], x["title"] or "", re.I)]
+            rows = [x for x in q("SELECT id, title FROM fw_controls WHERE framework_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (fws_j,)) if re.search(r["title_rx"], x["title"] or "", re.I)]
         else: continue
         for x in rows: set_status(asset_id, x["id"], r["status"], who, "auto", details=r.get("details")); n += 1
     return n
 
 def score(asset_id, fw_id=None):
-    sql = """SELECT COALESCE(k.status,'Not_Reviewed') st, COUNT(*) n FROM asset_frameworks af JOIN fw_controls c ON c.framework_id=af.framework_id
-             LEFT JOIN checklist k ON k.asset_id=af.asset_id AND k.control_pk=c.id WHERE af.asset_id=?""" + (" AND af.framework_id=?" if fw_id else "") + " GROUP BY st"
-    d = {r["st"]: r["n"] for r in q(sql, (asset_id, fw_id) if fw_id else (asset_id,))}
+    if fw_id:
+        rows_sc = q("SELECT COALESCE(k.status,'Not_Reviewed') st, COUNT(*) n FROM asset_frameworks af JOIN fw_controls c ON c.framework_id=af.framework_id LEFT JOIN checklist k ON k.asset_id=af.asset_id AND k.control_pk=c.id WHERE af.asset_id=? AND af.framework_id=? GROUP BY st", (asset_id, fw_id))
+    else:
+        rows_sc = q("SELECT COALESCE(k.status,'Not_Reviewed') st, COUNT(*) n FROM asset_frameworks af JOIN fw_controls c ON c.framework_id=af.framework_id LEFT JOIN checklist k ON k.asset_id=af.asset_id AND k.control_pk=c.id WHERE af.asset_id=? GROUP BY st", (asset_id,))
+    d = {r["st"]: r["n"] for r in rows_sc}
     done = d.get("NotAFinding", 0) + d.get("Open", 0)
     pct = round(100 * d.get("NotAFinding", 0) / done) if done else None
     return dict(open=d.get("Open", 0), naf=d.get("NotAFinding", 0), na=d.get("Not_Applicable", 0), nr=d.get("Not_Reviewed", 0), total=sum(d.values()), pct=pct,
@@ -560,8 +564,9 @@ def score(asset_id, fw_id=None):
 
 def nist_rollup(asset_id=None, baseline=None):
     """STIG/FIPS results rolled up to NIST 800-53 controls via CCI. Any Open -> Open, all NAF -> Satisfied."""
-    sql = """SELECT c.nist, k.status FROM checklist k JOIN fw_controls c ON c.id=k.control_pk JOIN frameworks f ON f.id=c.framework_id
-             WHERE f.kind IN ('stig','fips','ssg','cis') AND c.nist IS NOT NULL AND c.nist!=''""" + (" AND k.asset_id=?" if asset_id else "")
+    sql = ("SELECT c.nist, k.status FROM checklist k JOIN fw_controls c ON c.id=k.control_pk JOIN frameworks f ON f.id=c.framework_id WHERE f.kind IN ('stig','fips','ssg','cis') AND c.nist IS NOT NULL AND c.nist!='' AND k.asset_id=?"
+           if asset_id else
+           "SELECT c.nist, k.status FROM checklist k JOIN fw_controls c ON c.id=k.control_pk JOIN frameworks f ON f.id=c.framework_id WHERE f.kind IN ('stig','fips','ssg','cis') AND c.nist IS NOT NULL AND c.nist!=''")
     agg = {}
     for r in q(sql, (asset_id,) if asset_id else ()):
         for n in r["nist"].split(","):

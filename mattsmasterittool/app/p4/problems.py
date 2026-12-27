@@ -30,18 +30,18 @@ CREATE INDEX IF NOT EXISTS ix_problem_links_ref ON problem_links(kind, ref_id);
 _NOW = "datetime('now','localtime')"
 TRIGGERS = [
     "DROP TRIGGER IF EXISTS prb_ins",
-    f"""CREATE TRIGGER prb_ins AFTER INSERT ON problems BEGIN
+    """CREATE TRIGGER prb_ins AFTER INSERT ON problems BEGIN
   INSERT INTO itsm_seq(prefix, n) VALUES('PRB', 1) ON CONFLICT(prefix) DO UPDATE SET n=n+1;
-  UPDATE problems SET problem_key=COALESCE(NEW.problem_key, 'PRB-' || printf('%04d', (SELECT n FROM itsm_seq WHERE prefix='PRB'))), created=COALESCE(NEW.created, {_NOW}) WHERE id=NEW.id;
-  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) VALUES('problem', NEW.id, {_NOW}, NEW.who, 'created', NULL, NEW.status);
+  UPDATE problems SET problem_key=COALESCE(NEW.problem_key, 'PRB-' || printf('%04d', (SELECT n FROM itsm_seq WHERE prefix='PRB'))), created=COALESCE(NEW.created, strftime('%Y-%m-%d %H:%M:%S','now','localtime')) WHERE id=NEW.id;
+  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) VALUES('problem', NEW.id, strftime('%Y-%m-%d %H:%M:%S','now','localtime'), NEW.who, 'created', NULL, NEW.status);
 END""",
     "DROP TRIGGER IF EXISTS prb_log",
     "CREATE TRIGGER prb_log AFTER UPDATE ON problems BEGIN\n" + "\n".join(
         f"  INSERT INTO itsm_events(kind, ref_id, ts, actor, field, old, new) SELECT 'problem', NEW.id, {_NOW}, COALESCE(NEW.updated_by,'system'), '{f}', OLD.{f}, NEW.{f} WHERE NEW.{f} IS NOT OLD.{f};"
         for f in ("status", "priority", "owner", "kb_article_id", "fix_change_id")) + "\nEND",
     "DROP TRIGGER IF EXISTS prb_resolved",
-    f"""CREATE TRIGGER prb_resolved AFTER UPDATE OF status ON problems BEGIN
-  UPDATE problems SET resolved_ts=CASE WHEN NEW.status IN ('Resolved','Closed') THEN COALESCE(resolved_ts, {_NOW}) ELSE NULL END WHERE id=NEW.id;
+    """CREATE TRIGGER prb_resolved AFTER UPDATE OF status ON problems BEGIN
+  UPDATE problems SET resolved_ts=CASE WHEN NEW.status IN ('Resolved','Closed') THEN COALESCE(resolved_ts, strftime('%Y-%m-%d %H:%M:%S','now','localtime')) ELSE NULL END WHERE id=NEW.id;
 END""",
 ]
 
@@ -267,8 +267,10 @@ def problem_publish_kb(pid: int, u=Depends(user)):
         kb._version(aid, u["username"], f"published from {keyp(p)}"); kb.review_log(aid, u["username"], "publish", None, "Published", f"known error {keyp(p)}")
     for l in q("SELECT ref_id FROM problem_links WHERE problem_id=? AND kind='ticket'", (pid,)):
         ex("INSERT OR IGNORE INTO kb_links(article_id,kind,oid,who,ts) VALUES(?,?,?,?,?)", (aid, "ticket", l["ref_id"], u["username"], now()))
-    sets = "kb_article_id=?, updated_by=?" + (", status='Known Error'" if p["status"] in ("New", "Investigating") else "")
-    ex(f"UPDATE problems SET {sets} WHERE id=?", (aid, u["username"], pid))
+    if p["status"] in ("New", "Investigating"):
+        ex("UPDATE problems SET kb_article_id=?, updated_by=?, status='Known Error' WHERE id=?", (aid, u["username"], pid))
+    else:
+        ex("UPDATE problems SET kb_article_id=?, updated_by=? WHERE id=?", (aid, u["username"], pid))
     audit(u, f"problem {pid}: known error published to KB #{aid}"); return go(f"/problems/{pid}", f"Known error published to KB article #{aid}")
 
 @router.post("/problems/{pid}/fix-change")
@@ -288,7 +290,10 @@ def problem_fix(pid: int, u=Depends(user), change_ref: str = Form("")):
             from .itsm import link; link(p["service_id"], "change", cid, u["username"])
         txt = "Permanent-fix change raised (Draft) — complete the plan and submit for CAB"
     _link(pid, "change", cid, u["username"])
-    ex("UPDATE problems SET fix_change_id=?, updated_by=?" + (", status='Fix Scheduled'" if p["status"] in ("New", "Investigating", "Known Error") else "") + " WHERE id=?", (cid, u["username"], pid))
+    if p["status"] in ("New", "Investigating", "Known Error"):
+        ex("UPDATE problems SET fix_change_id=?, updated_by=?, status='Fix Scheduled' WHERE id=?", (cid, u["username"], pid))
+    else:
+        ex("UPDATE problems SET fix_change_id=?, updated_by=? WHERE id=?", (cid, u["username"], pid))
     audit(u, f"problem {pid}: fix change {cid}")
     return go(f"/changes/{cid}" if not ref else f"/problems/{pid}", txt)
 

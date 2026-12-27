@@ -5291,6 +5291,144 @@ def v31_samgov_sbom_sca_itar_rollups(org_id=None):
     return out
 
 
+
+V32_MILESTONE = "28.1.0-beta.1"
+V32_FRAMEWORKS_ADDED = [
+    "Shipley Capture Gate 0-4 lifecycle, Black-Hat and Price-to-Win review, teaming agreements and mutual NDAs, Pink / Red / Gold color-team proposal readiness and B&P budget control (FAR 9.6, FAR 31.205-18)",
+    "GAO / COFC bid protest and FAR Subpart 33.1 protest governance, FAR 15.506 post-award debriefing, 31 U.S.C. 3553 CICA stay deadlines, FAR Subpart 9.5 OCI mitigation plans and H-Clause Key Personnel substitution",
+    "EIA-748 earned value management guidelines, DFARS 252.234-7002 and FAR 52.234-4 EVMS, DCMA EVMS verification, integrated baseline review, CPI / SPI, EAC vs BAC, IPMDAR monthly reporting, management reserve and over-target baseline",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V32_TABLES = {
+    "capture_gate_color_teams": "k_govcon_capture_gate_color_teams",
+    "protest_oci_key_personnel": "k_govcon_protest_oci_key_personnel",
+    "eia748_evm_programs": "k_govcon_eia748_evm_programs",
+}
+V32_BUILDERS = {
+    "capture_gate_color_teams": "build_govcon_capture_gate_color_team_audit",
+    "protest_oci_key_personnel": "build_govcon_protest_oci_key_personnel_audit",
+    "eia748_evm_programs": "build_govcon_eia748_evm_audit",
+}
+V32_AUDIT_ENDPOINTS = {
+    "capture_gate_color_teams": "/api/v1/contracts/govcon-capture-gate-color-team-audit",
+    "protest_oci_key_personnel": "/api/v1/contracts/govcon-protest-oci-key-personnel-audit",
+    "eia748_evm_programs": "/api/v1/contracts/govcon-eia748-evm-audit",
+}
+# (output key, summary key, kind) per register. Capture pursuits use ready / at_risk / blocked; ready is reported as
+# compliant and blocked as non-compliant so all three registers share one status vocabulary.
+V32_FIELDS = {
+    "capture_gate_color_teams": (
+        ("total_pursuits", "total_pursuits", "int"),
+        ("compliant_count", "ready_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "blocked_count", "int"),
+        ("ready_count", "ready_count", "int"),
+        ("blocked_count", "blocked_count", "int"),
+        ("total_pipeline_tcv_usd", "total_pipeline_tcv_usd", "usd"),
+        ("pwin_weighted_tcv_usd", "pwin_weighted_tcv_usd", "usd"),
+        ("at_risk_or_blocked_tcv_usd", "at_risk_or_blocked_tcv_usd", "usd"),
+        ("capture_readiness_pct", "capture_readiness_pct", "pct"),
+    ),
+    "protest_oci_key_personnel": (
+        ("total_programs", "total_programs", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("total_contract_value_usd", "total_contract_value_usd", "usd"),
+        ("at_risk_contract_value_usd", "at_risk_contract_value_usd", "usd"),
+        ("protest_oci_readiness_pct", "protest_oci_readiness_pct", "pct"),
+    ),
+    "eia748_evm_programs": (
+        ("total_programs", "total_programs", "int"),
+        ("compliant_count", "compliant_count", "int"),
+        ("at_risk_count", "at_risk_count", "int"),
+        ("non_compliant_count", "non_compliant_count", "int"),
+        ("total_bac_usd", "total_bac_usd", "usd"),
+        ("total_eac_usd", "total_eac_usd", "usd"),
+        ("portfolio_vac_usd", "portfolio_vac_usd", "usd"),
+        ("portfolio_cpi", "portfolio_cpi", "ratio"),
+        ("portfolio_spi", "portfolio_spi", "ratio"),
+        ("at_risk_or_non_compliant_bac_usd", "at_risk_or_non_compliant_bac_usd", "usd"),
+        ("evm_readiness_pct", "evm_readiness_pct", "pct"),
+    ),
+}
+V32_TOTAL_KEYS = {
+    "capture_gate_color_teams": "total_pursuits",
+    "protest_oci_key_personnel": "total_programs",
+    "eia748_evm_programs": "total_programs",
+}
+V32_AT_RISK_USD_KEYS = {
+    "capture_gate_color_teams": "at_risk_or_blocked_tcv_usd",
+    "protest_oci_key_personnel": "at_risk_contract_value_usd",
+    "eia748_evm_programs": "at_risk_or_non_compliant_bac_usd",
+}
+
+
+def _v32_ratio(summ, key):
+    """Portfolio CPI / SPI keep the auditor's 3-decimal precision; an empty register reports 1.0."""
+    raw = summ.get(key)
+    if raw is None:
+        return 1.0
+    try:
+        return round(float(raw), 3)
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _v32_summary(group, org):
+    """Return the auditor summary for one v32 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V32_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V32_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def v32_capture_protest_evm_rollups(org_id=None):
+    """Live 28.1.0-beta.1 rollups for the caller's organization: Shipley capture gate and color-team pursuits with ready, at-risk and blocked counts (reported as compliant, at-risk and non-compliant), pipeline TCV, PWin-weighted TCV, at-risk or blocked TCV and capture readiness; bid protest, debriefing, CICA stay, OCI and Key Personnel programs with status counts, portfolio contract value, at-risk contract value and protest / OCI readiness; and EIA-748 / DFARS 252.234-7002 earned value programs with status counts, total BAC, total EAC, portfolio VAC, portfolio CPI and SPI, at-risk or non-compliant BAC and EVM readiness; plus a combined v32_summary. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V32_MILESTONE,
+        "cert_pack_tier": "v32",
+    }
+    blocks = {}
+    for group, fields in V32_FIELDS.items():
+        summ = _v32_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in fields:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            elif kind == "ratio":
+                block[out_key] = _v32_ratio(summ, src_key)
+            else:
+                block[out_key] = _v30_pct(summ, src_key)
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V32_TABLES[group]))
+        block["audit_endpoint"] = V32_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g][k] for g, k in V32_TOTAL_KEYS.items())
+    compliant = sum(blocks[g]["compliant_count"] for g in V32_TOTAL_KEYS)
+    out["v32_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V32_TOTAL_KEYS),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V32_TOTAL_KEYS),
+        "combined_at_risk_usd": round(sum(blocks[g][k] for g, k in V32_AT_RISK_USD_KEYS.items()), 2),
+        "overall_readiness_pct": round(compliant * 100.0 / total, 1) if total else 100.0,
+    }
+    out["frameworks_added"] = list(V32_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -5335,6 +5473,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v29 = v29_los_cpsr_estimating_gsa_sec889_rollups(org_id)
     v30 = v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups(org_id)
     v31 = v31_samgov_sbom_sca_itar_rollups(org_id)
+    v32 = v32_capture_protest_evm_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -5402,6 +5541,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v29_milestone": V29_MILESTONE,
         "v30_milestone": V30_MILESTONE,
         "v31_milestone": V31_MILESTONE,
+        "v32_milestone": V32_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -5461,6 +5601,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v29_los_cpsr_estimating_gsa_sec889_rollups": v29,
         "v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups": v30,
         "v31_samgov_sbom_sca_itar_rollups": v31,
+        "v32_capture_protest_evm_rollups": v32,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

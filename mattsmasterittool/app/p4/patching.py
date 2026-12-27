@@ -71,9 +71,16 @@ def record_inventory(aid, inv, platform=""):
                kernel=_s(osd.get("kernel"), 80), arch=_s(osd.get("arch"), 30), sw_count=len(pk), pending_total=len(pend), pending_security=sec,
                pending_json=json.dumps(pend), pending_error=_s(inv.get("pending_error"), 200), reboot_required=1 if inv.get("reboot_required") else 0,
                patch_apply_enabled=1 if inv.get("patch_apply_enabled") else 0, last_checked=t, last_inventory=t)
-    cols = list(row)
-    ex(f"INSERT INTO asset_patch_status(asset_id,{','.join(cols)}) VALUES(?,{','.join('?' * len(cols))}) ON CONFLICT(asset_id) DO UPDATE SET "
-       + ", ".join(f"{k}=excluded.{k}" for k in cols), tuple([aid] + [row[k] for k in cols]))
+    ex(
+        "INSERT INTO asset_patch_status(asset_id,os_family,os_name,os_version,os_build,kernel,arch,sw_count,pending_total,pending_security,pending_json,pending_error,reboot_required,patch_apply_enabled,last_checked,last_inventory) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(asset_id) DO UPDATE SET "
+        "os_family=excluded.os_family, os_name=excluded.os_name, os_version=excluded.os_version, os_build=excluded.os_build, kernel=excluded.kernel, arch=excluded.arch, "
+        "sw_count=excluded.sw_count, pending_total=excluded.pending_total, pending_security=excluded.pending_security, pending_json=excluded.pending_json, pending_error=excluded.pending_error, "
+        "reboot_required=excluded.reboot_required, patch_apply_enabled=excluded.patch_apply_enabled, last_checked=excluded.last_checked, last_inventory=excluded.last_inventory",
+        (aid, row["os_family"], row["os_name"], row["os_version"], row["os_build"], row["kernel"], row["arch"], row["sw_count"],
+         row["pending_total"], row["pending_security"], row["pending_json"], row["pending_error"], row["reboot_required"],
+         row["patch_apply_enabled"], row["last_checked"], row["last_inventory"]),
+    )
     # CMDB: OS string follows the agent unless an engineer typed something else
     full = row["os_name"] + (f" (build {row['os_build']})" if row["os_build"] else (f" · kernel {row['kernel']}" if row["kernel"] and fam == "linux" else ""))
     a = q("SELECT os_version FROM assets WHERE id=?", (aid,), one=True)
@@ -91,7 +98,7 @@ def agent_reply(aid):
     out = {}
     jobs = q("SELECT id, kind, reboot_policy FROM patch_jobs WHERE asset_id=? AND status='Queued' ORDER BY id LIMIT 5", (aid,))
     if jobs:
-        ex(f"UPDATE patch_jobs SET status='Sent', sent=? WHERE id IN ({','.join(str(int(j['id'])) for j in jobs)})", (now(),))
+        ex("UPDATE patch_jobs SET status='Sent', sent=? WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (now(), json.dumps([int(j["id"]) for j in jobs])))
         out["jobs"] = [dict({"id": j["id"], "type": j["kind"], "reboot_policy": j["reboot_policy"] or "manual"}, **(_update_payload(aid) if j["kind"] == "agent_update" else {}))
                        for j in jobs]
     if not q("SELECT last_inventory FROM asset_patch_status WHERE asset_id=? AND last_inventory IS NOT NULL", (aid,), one=True):
@@ -125,7 +132,8 @@ def record_result(aid, body):
         ex("UPDATE asset_patch_status SET last_patched=?, reboot_required=? WHERE asset_id=?", (now(), 1 if body.get("reboot_required") else 0, aid))
         queue(aid, "refresh_inventory", "agent", None)
     if j["kind"] == "agent_update" and st in ("Done", "Failed", "Refused"):
-        ex("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", (now(), "agent", f"agent_update job #{jid} asset {aid}: {st} - {first[:200]}"))
+        _act = f"agent-upgrade job #{jid} host {aid}: {st} - {first[:200]}"
+        ex("INSERT INTO audit(ts,who,action) VALUES(?,?,?)", (now(), "agent", _act))
     if j["kind"] == "refresh_inventory" and st == "Done":
         try:
             from . import cmdbsync; cmdbsync.on_agent_refresh(aid, jid)
@@ -306,12 +314,13 @@ async def group_save(request: Request, u=Depends(user)):
                 maint_time=(f.get("maint_time") or "02:00")[:5] if len(f.get("maint_time") or "") >= 4 else "02:00",
                 reboot_policy=f.get("reboot_policy") if f.get("reboot_policy") in REBOOT else "manual",
                 auto_enabled=1 if f.get("auto_enabled") == "1" else 0, updated=now(), who=u["username"])
+    vtuple = (vals["name"], vals["description"], vals["os_scope"], vals["maint_day"], vals["maint_time"], vals["reboot_policy"], vals["auto_enabled"], vals["updated"], vals["who"])
     if gid:
         g = _group(u, gid, write=True)
-        ex(f"UPDATE patch_groups SET {', '.join(k + '=?' for k in vals)} WHERE id=?", tuple(list(vals.values()) + [gid]))
+        ex("UPDATE patch_groups SET name=?, description=?, os_scope=?, maint_day=?, maint_time=?, reboot_policy=?, auto_enabled=?, updated=?, who=? WHERE id=?", vtuple + (gid,))
     else:
         oid = ten.target_org(u, f.get("org_id") or "")
-        gid = ex(f"INSERT INTO patch_groups({', '.join(vals)}, org_id, created) VALUES({','.join('?' * (len(vals) + 2))})", tuple(list(vals.values()) + [oid, now()]))
+        gid = ex("INSERT INTO patch_groups(name, description, os_scope, maint_day, maint_time, reboot_policy, auto_enabled, updated, who, org_id, created) VALUES(?,?,?,?,?,?,?,?,?,?,?)", vtuple + (oid, now()))
     ids = []
     for x in f.getlist("assets"):
         if str(x).isdigit():

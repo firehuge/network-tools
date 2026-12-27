@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 28.3.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v32:**
+  - Added the Certification Pack v32 rollup for the capture gate and color-team reviews, bid protest, organizational conflict of interest and key personnel checks, and earned value management, with refreshed backlog, buyer and testing documentation.
+- **Static analysis hardening for six core server modules:**
+  - Removed the remaining medium-severity findings in the content, patching, agent telemetry, API write, monitoring and problem management modules by replacing dynamically built SQL with fixed queries and bound parameters.
+- **Enterprise Firewall Suite FWV167A-FWV167D:**
+  - Added the live zero-key Cloudflare DNS-over-HTTPS DNSSEC and resolver perimeter firewall checker.
+  - Added the Zitadel, Ory Hydra and Casdoor OIDC firewall checker; the Dragonfly, Valkey, Garnet and KeyDB cache firewall checker; and the Arkime (8005) and Malcolm packet-capture sensor management firewall checker.
+  - Registered 1,020 modules.
+
 ## 28.2.0-beta.1 (2026-12-27)
 
 ### Highlights

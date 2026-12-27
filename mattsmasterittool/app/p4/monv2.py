@@ -72,16 +72,27 @@ def raw(sql, args=()): return ten.q_raw(sql, args)
 def rule_for(a, metric):
     """Most specific enabled-or-disabled rule wins: device > customer > global > built-in default."""
     oid = a.get("org_id")
-    for sql, args in (("asset_id=?", (a.get("id"),)), ("asset_id IS NULL AND org_id=?", (oid,)), ("asset_id IS NULL AND org_id IS NULL", ())):
-        if "org_id=?" in sql and oid is None: continue
-        r = raw(f"SELECT * FROM mon_thresholds WHERE metric=? AND {sql} ORDER BY id DESC LIMIT 1", (metric,) + args)
+    _rule_queries = [
+        ("SELECT * FROM mon_thresholds WHERE metric=? AND asset_id=? ORDER BY id DESC LIMIT 1", (metric, a.get("id"))),
+    ]
+    if oid is not None:
+        _rule_queries.append(("SELECT * FROM mon_thresholds WHERE metric=? AND asset_id IS NULL AND org_id=? ORDER BY id DESC LIMIT 1", (metric, oid)))
+    _rule_queries.append(("SELECT * FROM mon_thresholds WHERE metric=? AND asset_id IS NULL AND org_id IS NULL ORDER BY id DESC LIMIT 1", (metric,)))
+    for qsql, qargs in _rule_queries:
+        r = raw(qsql, qargs)
         if r: return r[0]
     w, c, n = DEFAULTS[metric]
     return dict(metric=metric, warn=w, crit=c, consecutive=n, enabled=1, page=1 if metric == "device_down" else 0, id=None)
 
 
+_RECENT_SQL = {
+    "cpu": "SELECT cpu FROM metrics WHERE asset_id=? AND COALESCE(rollup,0)=0 ORDER BY id DESC LIMIT ?",
+    "mem": "SELECT mem FROM metrics WHERE asset_id=? AND COALESCE(rollup,0)=0 ORDER BY id DESC LIMIT ?",
+    "disk": "SELECT disk FROM metrics WHERE asset_id=? AND COALESCE(rollup,0)=0 ORDER BY id DESC LIMIT ?",
+}
+
 def _recent(aid, col, n):
-    return [r[col] for r in raw(f"SELECT {col} FROM metrics WHERE asset_id=? AND COALESCE(rollup,0)=0 ORDER BY id DESC LIMIT ?", (aid, n))]
+    return [r[col] for r in raw(_RECENT_SQL[col], (aid, n))]
 
 
 def breaches(a, data):
@@ -228,8 +239,9 @@ def page_device_down(a_id, message, oid):
 def resolve_down_page(a_id, oid):
     try:
         from . import oncall
-        oc = "org_id IS NULL" if oid is None else "org_id=?"
-        for p in raw(f"SELECT id FROM pages WHERE dedup=? AND status!='Resolved' AND {oc}", (f"device-down-{a_id}",) + (() if oid is None else (oid,))):
+        _p_rows = (raw("SELECT id FROM pages WHERE dedup=? AND status!='Resolved' AND org_id IS NULL", (f"device-down-{a_id}",))
+                   if oid is None else raw("SELECT id FROM pages WHERE dedup=? AND status!='Resolved' AND org_id=?", (f"device-down-{a_id}", oid)))
+        for p in _p_rows:
             oncall.resolve(p["id"], "monitoring", via="device recovered")
     except Exception: log.exception("resolve page")
 
@@ -302,12 +314,15 @@ def ingest_ifaces(asset_id, ifaces, t=None):
 def iface_breaches(a):
     """Latest interface samples vs if_util / if_errors rules -> list of text."""
     out = []
-    for m, col in (("if_util", "MAX(COALESCE(in_util,0), COALESCE(out_util,0))"), ("if_errors", "err_d")):
+    for m, if_sql in (
+        ("if_util", "SELECT MAX(COALESCE(in_util,0), COALESCE(out_util,0)) v FROM iface_stats WHERE asset_id=? AND if_index=? AND COALESCE(rollup,0)=0 ORDER BY ts DESC, id DESC LIMIT ?"),
+        ("if_errors", "SELECT err_d v FROM iface_stats WHERE asset_id=? AND if_index=? AND COALESCE(rollup,0)=0 ORDER BY ts DESC, id DESC LIMIT ?"),
+    ):
         r = rule_for(a, m)
         if not r.get("enabled") or r.get("warn") is None: continue
         n = max(1, int(r.get("consecutive") or 1))
         for i in raw("SELECT DISTINCT if_index, name FROM iface_stats WHERE asset_id=? AND COALESCE(rollup,0)=0", (a["id"],)):
-            vals = [x["v"] for x in raw(f"SELECT {col} v FROM iface_stats WHERE asset_id=? AND if_index=? AND COALESCE(rollup,0)=0 ORDER BY ts DESC, id DESC LIMIT ?", (a["id"], i["if_index"], n))]
+            vals = [x["v"] for x in raw(if_sql, (a["id"], i["if_index"], n))]
             if len(vals) < n or any(v is None for v in vals): continue
             lvl = "crit" if r.get("crit") is not None and all(v >= float(r["crit"]) for v in vals) else "warn" if all(v >= float(r["warn"]) for v in vals) else None
             if lvl: out.append((lvl, f"{i['name'] or i['if_index']} {METRICS[m]} {vals[0]:.0f} >= {lvl} {float(r[lvl]):.0f}"))
