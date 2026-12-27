@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 27.3.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon DFARS business systems, CMMC 2.0 and FedRAMP 20x auditors:**
+  - Added the DFARS 252.242-7004 / 252.242-7005 Material Management and Accounting System (MMAS) 10-standards auditor (GET /api/v1/contracts/govcon-dfars242-mmas-material-audit), completing coverage of all six DoD DFARS business systems.
+  - Added the CMMC 2.0 (32 CFR Part 170) SPRS score, 180-day POA&M closeout eligibility, annual affirmation and NIST SP 800-171 Rev 3 organization-defined parameter auditor (GET /api/v1/contracts/govcon-cmmc2-sprs-poam-audit).
+  - Added the FedRAMP 20x key security indicators, monthly continuous monitoring, vulnerability remediation SLAs, significant change requests, annual assessment and machine-readable OSCAL readiness auditor (GET /api/v1/contracts/govcon-fedramp20x-conmon-audit).
+  - Wired the three new GovCon tables into the 1,700-server / 1,800-combined landmark rollup so every operational table stays covered.
+- **Enterprise scale and backup/restore gate:**
+  - Added a regression gate that seeds 1,000 assets and 10,000 findings in SQLite WAL mode, runs the full 1,700-pillar enterprise server posture audit within its time budget, and verifies an online backup, simulated database loss and restore with full row recovery and integrity checks.
+- **Enterprise Firewall Suite FWV160A-FWV160D (Milestone 160):**
+  - Added live zero-key External Dynamic List sync and blocklist hygiene FW (Spamhaus DROP, Feodo Tracker and CISA KEV feeds); Panorama (3978), FortiManager (541), Cisco FMC (8305) and SmartCenter firewall-management plane FW; Grafana Loki (3100), Tempo (3200), Mimir (9009) and Jaeger tracing FW; and Ollama (11434), vLLM (8000) and LiteLLM (4000) enterprise LLM-inference FW. Enterprise modules: 990.
+
 ## 27.2.0-beta.1 (2026-12-27)
 
 ### Highlights

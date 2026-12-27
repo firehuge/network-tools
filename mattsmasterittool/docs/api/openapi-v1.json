@@ -160114,6 +160114,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-cmmc2-sprs-poam-audit": {
+      "get": {
+        "description": "Audits k_govcon_cmmc2_sprs_poam_assessments rows from the caller's organization for CMMC 2.0 readiness: SPRS score below the 88-point conditional Level 2 floor or inside the 88 to 109 conditional band, ineligible 5-point or 3-point controls on a POA&M (32 CFR 170.21), 180-day POA&M closeout overdue, due within 30 days or missing a deadline, stale System Security Plan, incomplete NIST SP 800-171 Rev 3 organization-defined parameters, lapsed senior official annual SPRS affirmation (32 CFR 170.22), C3PAO certification expired or expiring within 60 days, and unverified CMMC flowdown to CUI-handling subcontractors (32 CFR 170.23). Optional target_cmmc_level (L1_SELF, L2_SELF, L2_C3PAO, L3_DIBCAC) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconCmmc2SprsPoamAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon CMMC 2.0 (32 CFR Part 170) SPRS Score, 180-Day POA&M Closeout Eligibility, Annual Affirmation (32 CFR 170.22) & NIST SP 800-171 Rev 3 Organization-Defined Parameter (ODP) auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-cpars-fapiis-past-performance-cure-audit": {
       "get": {
         "description": "Audits k_govcon_cpars_evaluations rows from the caller's organization for active FAR 49.402-3 show-cause notices, adverse FAPIIS / SAM.gov responsibility entries, Unsatisfactory and Marginal CPARS factor ratings, active FAR 49.607 cure notices, missed or soon-closing FAR 42.1503 14-day contractor comment windows, Would Not Recommend decisions, unapproved remediation plans and pending rating disputes (FAR Subpart 42.15, FAR 42.1503, FAR 9.104 / FAPIIS, FAR Subpart 49.4).",
@@ -160381,6 +160449,74 @@
           }
         ],
         "summary": "Enterprise GovCon Intellectual Property, Technical Data Rights (DFARS 252.227-7013 / 7014 / 7017), SBIR Data Rights & Restrictive Markings auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-dfars242-mmas-material-audit": {
+      "get": {
+        "description": "Audits k_govcon_dfars242_mmas_sites rows from the caller's organization against the DFARS 252.242-7004 MMAS system standards: bill of materials accuracy below 98 percent or within a tight margin, master production schedule and physical inventory accuracy below 95 percent or within a tight margin, undocumented inter-contract material cost transfers, unapproved commingled inventory cost assignment, residual or scrap material credits not returned to government contracts, material loan and payback policy gaps, stale periodic internal MMAS reviews, open DCAA or DCMA MMAS deficiencies with payment withhold exposure under DFARS 252.242-7005, and MMAS audits overdue or due within 30 days. Optional erp_platform and status filters; results are scoped to the token organization.",
+        "operationId": "getGovconDfars242MmasMaterialAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon Material Management and Accounting System (MMAS / DFARS 252.242-7004 / DFARS 252.242-7005) 10-Standards auditor",
         "tags": [
           "Contracts"
         ]
@@ -161264,6 +161400,74 @@
           }
         ],
         "summary": "Enterprise GovCon Live Zero-Key Federal Data Feed Sync & Currency auditor (eCFR Title 48 FAR/DFARS & Title 32 CMMC, Federal Register Rulemaking, USAspending Award Intel, CISA KEV Catalog, FIRST EPSS Scores)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-fedramp20x-conmon-audit": {
+      "get": {
+        "description": "Audits k_govcon_fedramp20x_conmon_packages rows from the caller's organization for FedRAMP cloud service offering readiness: FedRAMP 20x Key Security Metrics pass rate below 90 percent or inside the 90 to 98 percent watch band, invalid machine-readable OSCAL SSP, SAR or POA&M JSON, missed current month ConMon scan and POA&M bundle delivery, High findings more than 30 days past the remediation SLA, Moderate findings more than 90 days past the remediation SLA, Significant Change Requests deployed without prior agency or 3PAO sign-off, 3PAO annual assessment overdue or due within 45 days, and unverified FIPS 140-3 crypto modules across the system boundary (FedRAMP 20x KSI, FedRAMP Rev 5 ConMon, NIST SP 800-53 Rev 5, OSCAL 1.1.2, FIPS 140-3). Optional impact_level (li_saas, low, moderate, high), fedramp_track (fedramp_20x, rev5_agency) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconFedramp20xConmonAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon FedRAMP 20x Key Security Metrics (KSI), Monthly ConMon Delivery, 30/90/180-Day Vulnerability Remediation SLAs, Significant Change Request (SCR), 3PAO Annual Assessment & Machine-Readable OSCAL Package auditor",
         "tags": [
           "Contracts"
         ]
@@ -242142,6 +242346,123 @@
         ]
       }
     },
+    "/api/v1/network/loki3100-tempo3200-mimir9009-jaeger14250-obs-fw-sec/audit": {
+      "post": {
+        "operationId": "auditLoki3100Tempo3200Mimir9009Jaeger14250ObsFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC ISO-8601 audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_count": {
+                      "description": "Critical findings count",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "High findings count",
+                      "type": "integer"
+                    },
+                    "remediation_cli": {
+                      "description": "Vendor-neutral CLI remediation lines",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Audit posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Compliance standards referenced",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit observability-backend firewalls for Grafana Loki TCP 3100 tenant isolation, Tempo 3200 & Jaeger 14250/16686 trace-store lockdown, Mimir 9009 mTLS, and zero unauthenticated WAN telemetry exposure",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/lorawan-lpwan-ntn-backhaul-sec/audit": {
       "post": {
         "operationId": "auditLorawanLpwanNtnBackhaul",
@@ -242376,6 +242697,123 @@
           }
         ],
         "summary": "Audit low-latency financial trading perimeters (FIX/ITCH/OUCH + Arista 7130 FPGA) for SEC 15c3-5 inline kill-switches, exchange VRF air-gapping, PTP <100us & optical PCAP taps",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/m160-live-edl-spamhaus-feodo-kev-sync-fw-sec/audit": {
+      "post": {
+        "operationId": "auditM160LiveEdlSpamhausFeodoKevSyncFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC ISO-8601 audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_count": {
+                      "description": "Critical findings count",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "High findings count",
+                      "type": "integer"
+                    },
+                    "remediation_cli": {
+                      "description": "Vendor-neutral CLI remediation lines",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Audit posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Compliance standards referenced",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit firewall External Dynamic List (EDL) blocklist enforcement and optionally fetch zero-key public threat feeds (Spamhaus DROP, abuse.ch Feodo Tracker, CISA KEV) over allow-listed HTTPS with SHA-256 provenance",
         "tags": [
           "Firewall"
         ]
@@ -254563,6 +255001,123 @@
         ]
       }
     },
+    "/api/v1/network/ollama11434-vllm8000-litellm4000-llm-api-fw-sec/audit": {
+      "post": {
+        "operationId": "auditOllama11434Vllm8000Litellm4000LlmApiFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC ISO-8601 audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_count": {
+                      "description": "Critical findings count",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "High findings count",
+                      "type": "integer"
+                    },
+                    "remediation_cli": {
+                      "description": "Vendor-neutral CLI remediation lines",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Audit posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Compliance standards referenced",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise AI inference firewalls for unauthenticated Ollama TCP 11434 exposure, vLLM/NIM 8000 isolation, LiteLLM 4000 API-gateway lockdown, and GPU-cluster model/prompt exfiltration blocking",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ontap11104-flasharray-onefs8080-ceph6789-storage-fw-sec/audit": {
       "post": {
         "operationId": "auditOntap11104FlasharrayOnefs8080Ceph6789StorageFwSec",
@@ -257665,6 +258220,123 @@
           }
         ],
         "summary": "Audit PAM bastion/jump-host zones for 100% brokered SSH/RDP, ephemeral CA-signed SSH certs, WORM session recording & JIT privilege elevation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/panorama3978-fmg541-fmc8305-fwmgmt-plane-fw-sec/audit": {
+      "post": {
+        "operationId": "auditPanorama3978Fmg541Fmc8305FwmgmtPlaneFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC ISO-8601 audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_count": {
+                      "description": "Critical findings count",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "High findings count",
+                      "type": "integer"
+                    },
+                    "remediation_cli": {
+                      "description": "Vendor-neutral CLI remediation lines",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Audit posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Compliance standards referenced",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Tier-0 firewall-management planes for Palo Alto Panorama TCP 3978/28443, FortiManager FGFM 541, Cisco FMC sftunnel 8305, and Check Point SmartCenter 18190-18210 OOB isolation",
         "tags": [
           "Firewall"
         ]

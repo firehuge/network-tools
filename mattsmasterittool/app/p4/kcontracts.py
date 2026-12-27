@@ -655,6 +655,9 @@ def migrate():
         ensure_govcon_gsa_mas_prc_iff_records_table()
         ensure_govcon_sec889_fascsa_attestations_table()
         ensure_govcon_federal_feed_snapshots_table()
+        ensure_govcon_dfars242_mmas_sites_table()
+        ensure_govcon_cmmc2_sprs_poam_assessments_table()
+        ensure_govcon_fedramp20x_conmon_packages_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -56226,3 +56229,852 @@ def api_contracts_govcon_federal_feed_sync_audit(request: Request):
     return JSONResponse(build_govcon_federal_feed_sync_audit(
         org_id=org_id, feed_key=p.get("feed_key") or "", status=p.get("status") or "",
         sync_mode=p.get("sync_mode") or ""))
+
+
+# ---------------- v25.90 enterprise GovCon Material Management and Accounting System (MMAS / DFARS 252.242-7004 / DFARS 252.242-7005) 10-standards auditor ----------------
+GOVCON_DFARS242_MMAS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_dfars242_mmas_sites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    mmas_ref TEXT NOT NULL,
+    plant_name TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    erp_platform TEXT NOT NULL DEFAULT 'sap_s4',
+    annual_material_spend_usd REAL NOT NULL DEFAULT 0.0,
+    bom_accuracy_pct REAL NOT NULL DEFAULT 99.0,
+    inventory_accuracy_pct REAL NOT NULL DEFAULT 97.5,
+    cost_transfer_documented INTEGER NOT NULL DEFAULT 1,
+    commingled_inventory_fair INTEGER NOT NULL DEFAULT 1,
+    residual_material_credited INTEGER NOT NULL DEFAULT 1,
+    loan_payback_policy_compliant INTEGER NOT NULL DEFAULT 1,
+    internal_mmas_audit_current INTEGER NOT NULL DEFAULT 1,
+    open_dcaa_deficiency_count INTEGER NOT NULL DEFAULT 0,
+    withhold_risk_pct REAL NOT NULL DEFAULT 0.0,
+    last_mmas_audit_date TEXT,
+    next_mmas_audit_due TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_dfars242_mmas_sites_org_ref
+    ON k_govcon_dfars242_mmas_sites (org_id, mmas_ref);
+"""
+
+
+GOVCON_DFARS242_MMAS_PLATFORMS = ("sap_s4", "deltek_costpoint", "oracle_erp", "infor_ln")
+
+
+GOVCON_DFARS242_MMAS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_DFARS242_MMAS_DUE_SOON_DAYS = 30
+
+
+GOVCON_DFARS242_MMAS_BOM_MIN_PCT = 98.0
+
+
+GOVCON_DFARS242_MMAS_BOM_TIGHT_PCT = 98.5
+
+
+GOVCON_DFARS242_MMAS_INV_MIN_PCT = 95.0
+
+
+GOVCON_DFARS242_MMAS_INV_TIGHT_PCT = 96.0
+
+
+GOVCON_DFARS242_MMAS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_DFARS242_MMAS_NONCOMPLIANT_FLAGS = (
+    "bom_accuracy_below_98pct", "inventory_accuracy_below_95pct", "undocumented_cost_transfer",
+    "commingled_inventory_unapproved", "uncredited_residual_material", "open_dcaa_deficiency", "mmas_audit_overdue",
+)
+
+
+GOVCON_DFARS242_MMAS_AT_RISK_FLAGS = (
+    "bom_accuracy_tight_margin", "inventory_accuracy_tight_margin", "loan_payback_policy_gap",
+    "internal_mmas_audit_stale", "mmas_audit_due_soon",
+)
+
+
+GOVCON_DFARS242_MMAS_CLAUSE_REFS = ["DFARS 252.242-7004", "DFARS 252.242-7005", "FAR 42.302"]
+
+
+def ensure_govcon_dfars242_mmas_sites_table() -> None:
+    """Create k_govcon_dfars242_mmas_sites if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_DFARS242_MMAS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _mmas_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _mmas_int(v, default: int = 0) -> int:
+    try:
+        return int(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_govcon_dfars242_mmas_material_audit(org_id=None, erp_platform: str = "", status: str = "") -> dict:
+    """Audit GovCon Material Management and Accounting System (MMAS) sites against the DFARS 252.242-7004 system standards: bill of materials accuracy below 98 percent or within a tight margin, master production schedule and physical inventory accuracy below 95 percent or within a tight margin, undocumented inter-contract material cost transfers, unapproved commingled inventory cost assignment, residual or scrap material credits not returned to government contracts, material loan and payback policy gaps, stale periodic internal MMAS reviews, open DCAA or DCMA MMAS deficiencies with payment withhold exposure under DFARS 252.242-7005, and MMAS audits overdue or due within 30 days."""
+    ensure_govcon_dfars242_mmas_sites_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    soon_limit = today + dt.timedelta(days=GOVCON_DFARS242_MMAS_DUE_SOON_DAYS)
+    org_filter = _lof_org_int(org_id)
+    platform_filter = _mmas_norm(erp_platform)
+    if platform_filter not in GOVCON_DFARS242_MMAS_PLATFORMS:
+        platform_filter = ""
+    status_filter = _mmas_norm(status)
+    if status_filter not in GOVCON_DFARS242_MMAS_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, mmas_ref, plant_name, program_name, erp_platform, "
+            "annual_material_spend_usd, bom_accuracy_pct, inventory_accuracy_pct, cost_transfer_documented, "
+            "commingled_inventory_fair, residual_material_credited, loan_payback_policy_compliant, "
+            "internal_mmas_audit_current, open_dcaa_deficiency_count, withhold_risk_pct, "
+            "last_mmas_audit_date, next_mmas_audit_due, notes, created_at "
+            "FROM k_govcon_dfars242_mmas_sites WHERE org_id = ? ORDER BY mmas_ref, id",
+            (org_filter,),
+        )
+
+    sites: list[dict] = []
+    for r in rows:
+        ref = str(r.get("mmas_ref") or "").strip()
+        plant = str(r.get("plant_name") or "").strip()
+        program = str(r.get("program_name") or "").strip()
+        platform = _mmas_norm(r.get("erp_platform")) or "sap_s4"
+        label = f"{ref} ({plant}, {platform})".strip()
+        spend = _lof_float(r.get("annual_material_spend_usd"))
+        bom = _lof_float(r.get("bom_accuracy_pct"), 99.0)
+        inv = _lof_float(r.get("inventory_accuracy_pct"), 97.5)
+        transfer_ok = _lof_flag(r.get("cost_transfer_documented"), 1)
+        commingled_ok = _lof_flag(r.get("commingled_inventory_fair"), 1)
+        residual_ok = _lof_flag(r.get("residual_material_credited"), 1)
+        loan_ok = _lof_flag(r.get("loan_payback_policy_compliant"), 1)
+        internal_ok = _lof_flag(r.get("internal_mmas_audit_current"), 1)
+        deficiencies = max(0, _mmas_int(r.get("open_dcaa_deficiency_count"), 0))
+        withhold_pct = _lof_float(r.get("withhold_risk_pct"))
+        due_raw = str(r.get("next_mmas_audit_due") or "").strip()
+        due_d = _lof_date(due_raw)
+        days_until_audit = (due_d - today).days if due_d is not None else None
+
+        flags = {
+            "bom_accuracy_below_98pct": bool(bom < GOVCON_DFARS242_MMAS_BOM_MIN_PCT),
+            "bom_accuracy_tight_margin": bool(
+                GOVCON_DFARS242_MMAS_BOM_MIN_PCT <= bom < GOVCON_DFARS242_MMAS_BOM_TIGHT_PCT),
+            "inventory_accuracy_below_95pct": bool(inv < GOVCON_DFARS242_MMAS_INV_MIN_PCT),
+            "inventory_accuracy_tight_margin": bool(
+                GOVCON_DFARS242_MMAS_INV_MIN_PCT <= inv < GOVCON_DFARS242_MMAS_INV_TIGHT_PCT),
+            "undocumented_cost_transfer": bool(transfer_ok == 0),
+            "commingled_inventory_unapproved": bool(commingled_ok == 0),
+            "uncredited_residual_material": bool(residual_ok == 0),
+            "loan_payback_policy_gap": bool(loan_ok == 0),
+            "internal_mmas_audit_stale": bool(internal_ok == 0),
+            "open_dcaa_deficiency": bool(deficiencies > 0),
+            "mmas_audit_overdue": bool(due_d is not None and due_d < today),
+            "mmas_audit_due_soon": bool(due_d is not None and today <= due_d <= soon_limit),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "mmas_ref": ref, "plant_name": plant,
+                          "erp_platform": platform, "message": message, "clause_ref": clause_ref})
+
+        if flags["bom_accuracy_below_98pct"]:
+            add("bom_accuracy_below_98pct", "critical",
+                f"{label}: bill of materials accuracy is {bom:.2f} percent, below the 98 percent MMAS standard",
+                "DFARS 252.242-7004(d)(2)")
+        if flags["bom_accuracy_tight_margin"]:
+            add("bom_accuracy_tight_margin", "low",
+                f"{label}: bill of materials accuracy is {bom:.2f} percent, within a tight margin of the 98 percent MMAS standard",
+                "DFARS 252.242-7004(d)(2)")
+        if flags["inventory_accuracy_below_95pct"]:
+            add("inventory_accuracy_below_95pct", "critical",
+                f"{label}: master production schedule and physical inventory accuracy is {inv:.2f} percent, below the 95 percent MMAS standard",
+                "DFARS 252.242-7004(d)(2)")
+        if flags["inventory_accuracy_tight_margin"]:
+            add("inventory_accuracy_tight_margin", "low",
+                f"{label}: master production schedule and physical inventory accuracy is {inv:.2f} percent, within a tight margin of the 95 percent MMAS standard",
+                "DFARS 252.242-7004(d)(2)")
+        if flags["undocumented_cost_transfer"]:
+            add("undocumented_cost_transfer", "high",
+                f"{label}: inter-contract material cost transfers are not properly documented and priced",
+                "DFARS 252.242-7004(d)(3)")
+        if flags["commingled_inventory_unapproved"]:
+            add("commingled_inventory_unapproved", "high",
+                f"{label}: the commingled inventory cost assignment method is not approved or not equitable",
+                "DFARS 252.242-7004(d)(7)")
+        if flags["uncredited_residual_material"]:
+            add("uncredited_residual_material", "high",
+                f"{label}: residual or scrap material credits are not properly returned to government contracts",
+                "DFARS 252.242-7004(d)(8)")
+        if flags["loan_payback_policy_gap"]:
+            add("loan_payback_policy_gap", "medium",
+                f"{label}: material loan and payback controls are not aligned with the time-phased material requirements plan",
+                "DFARS 252.242-7004(d)(6)")
+        if flags["internal_mmas_audit_stale"]:
+            add("internal_mmas_audit_stale", "medium",
+                f"{label}: the periodic internal MMAS compliance review is not current",
+                "DFARS 252.242-7004(d)(10)")
+        if flags["open_dcaa_deficiency"]:
+            add("open_dcaa_deficiency", "critical",
+                f"{label}: {deficiencies} open DCAA or DCMA MMAS deficiency finding(s) remain, with payment withhold exposure",
+                "DFARS 252.242-7005")
+        if flags["mmas_audit_overdue"]:
+            add("mmas_audit_overdue", "high",
+                f"{label}: the MMAS audit was due {due_raw} and is overdue by {-days_until_audit} days",
+                "DFARS 252.242-7004; FAR 42.302")
+        if flags["mmas_audit_due_soon"]:
+            add("mmas_audit_due_soon", "low",
+                f"{label}: the MMAS audit is due {due_raw} (in {days_until_audit} days)",
+                "DFARS 252.242-7004; FAR 42.302")
+
+        if any(flags[k] for k in GOVCON_DFARS242_MMAS_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_DFARS242_MMAS_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "mmas_ref": ref,
+            "plant_name": plant,
+            "program_name": program,
+            "erp_platform": platform,
+            "annual_material_spend_usd": spend,
+            "bom_accuracy_pct": bom,
+            "inventory_accuracy_pct": inv,
+            "cost_transfer_documented": transfer_ok,
+            "commingled_inventory_fair": commingled_ok,
+            "residual_material_credited": residual_ok,
+            "loan_payback_policy_compliant": loan_ok,
+            "internal_mmas_audit_current": internal_ok,
+            "open_dcaa_deficiency_count": deficiencies,
+            "withhold_risk_pct": withhold_pct,
+            "last_mmas_audit_date": str(r.get("last_mmas_audit_date") or "").strip() or None,
+            "next_mmas_audit_due": due_raw or None,
+            "days_until_mmas_audit": days_until_audit,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = comp
+        sites.append(item)
+
+    if platform_filter:
+        sites = [x for x in sites if x["erp_platform"] == platform_filter]
+    if status_filter:
+        sites = [x for x in sites if x["status"] == status_filter]
+    sites.sort(key=lambda x: (GOVCON_DFARS242_MMAS_SEVERITY_ORDER[x["status"]], x["mmas_ref"], x["id"]))
+
+    findings = [f for x in sites for f in x["findings"]]
+    n = len(sites)
+    compliant_n = sum(1 for x in sites if x["status"] == "compliant")
+    summary = {
+        "total_sites": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": sum(1 for x in sites if x["status"] == "at_risk"),
+        "non_compliant_count": sum(1 for x in sites if x["status"] == "non_compliant"),
+        "bom_breach_count": sum(1 for x in sites if x["bom_accuracy_below_98pct"]),
+        "inventory_breach_count": sum(1 for x in sites if x["inventory_accuracy_below_95pct"]),
+        "commingled_issue_count": sum(1 for x in sites if x["commingled_inventory_unapproved"]),
+        "open_deficiency_total": sum(x["open_dcaa_deficiency_count"] for x in sites),
+        "avg_bom_accuracy_pct": round(sum(x["bom_accuracy_pct"] for x in sites) / n, 2) if n else 100.0,
+        "avg_inventory_accuracy_pct": round(sum(x["inventory_accuracy_pct"] for x in sites) / n, 2) if n else 100.0,
+        "total_material_spend_usd": round(sum(x["annual_material_spend_usd"] for x in sites), 2),
+        "at_risk_material_spend_usd": round(
+            sum(x["annual_material_spend_usd"] for x in sites if x["status"] != "compliant"), 2),
+        "dfars242_withhold_exposure_usd": round(sum(
+            x["annual_material_spend_usd"] * (x["withhold_risk_pct"] / 100.0)
+            for x in sites if x["status"] == "non_compliant" or x["open_dcaa_deficiency_count"] > 0), 2),
+        "mmas_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"erp_platform": platform_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "sites": sites,
+        "findings": findings,
+        "clause_refs": list(GOVCON_DFARS242_MMAS_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-dfars242-mmas-material-audit")
+def api_contracts_govcon_dfars242_mmas_material_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_dfars242_mmas_material_audit(
+        org_id=org_id, erp_platform=p.get("erp_platform") or "", status=p.get("status") or ""))
+
+
+# ---------------- v26.00 enterprise GovCon CMMC 2.0 (32 CFR Part 170) SPRS score, 180-day POA&M closeout eligibility, annual affirmation (32 CFR 170.22) and NIST SP 800-171 Rev 3 organization-defined parameter (ODP) auditor ----------------
+GOVCON_CMMC2_SPRS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_cmmc2_sprs_poam_assessments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    cmmc_ref TEXT NOT NULL,
+    enclave_name TEXT NOT NULL,
+    target_cmmc_level TEXT NOT NULL DEFAULT 'L2_C3PAO',
+    cui_contract_value_usd REAL NOT NULL DEFAULT 0.0,
+    sprs_score INTEGER NOT NULL DEFAULT 110,
+    open_poam_count INTEGER NOT NULL DEFAULT 0,
+    prohibited_high_weight_poam_count INTEGER NOT NULL DEFAULT 0,
+    poam_180d_deadline TEXT,
+    ssp_current INTEGER NOT NULL DEFAULT 1,
+    rev3_odp_defined_pct REAL NOT NULL DEFAULT 100.0,
+    annual_affirmation_current INTEGER NOT NULL DEFAULT 1,
+    c3pao_cert_expiry TEXT,
+    subcontractor_flowdown_verified INTEGER NOT NULL DEFAULT 1,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_cmmc2_sprs_poam_assessments_org_ref
+    ON k_govcon_cmmc2_sprs_poam_assessments (org_id, cmmc_ref);
+"""
+
+
+GOVCON_CMMC2_SPRS_LEVELS = ("L1_SELF", "L2_SELF", "L2_C3PAO", "L3_DIBCAC")
+
+
+GOVCON_CMMC2_SPRS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_CMMC2_SPRS_CONDITIONAL_FLOOR = 88
+
+
+GOVCON_CMMC2_SPRS_FULL_SCORE = 110
+
+
+GOVCON_CMMC2_SPRS_POAM_DUE_SOON_DAYS = 30
+
+
+GOVCON_CMMC2_SPRS_CERT_EXPIRING_SOON_DAYS = 60
+
+
+GOVCON_CMMC2_SPRS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_CMMC2_SPRS_NONCOMPLIANT_FLAGS = (
+    "sprs_below_88_conditional_floor", "ineligible_high_weight_poam", "poam_180d_closeout_overdue",
+    "missing_poam_deadline", "ssp_stale", "annual_affirmation_lapsed", "c3pao_cert_expired",
+    "missing_cui_sub_flowdown",
+)
+
+
+GOVCON_CMMC2_SPRS_AT_RISK_FLAGS = (
+    "sprs_conditional_band", "poam_180d_closeout_due_soon", "rev3_odp_incomplete", "c3pao_cert_expiring_soon",
+)
+
+
+GOVCON_CMMC2_SPRS_CLAUSE_REFS = [
+    "32 CFR Part 170", "32 CFR 170.21", "32 CFR 170.22", "DFARS 252.204-7021", "NIST SP 800-171 Rev 3",
+]
+
+
+def ensure_govcon_cmmc2_sprs_poam_assessments_table() -> None:
+    """Create k_govcon_cmmc2_sprs_poam_assessments if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CMMC2_SPRS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cmmc2_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _cmmc2_level_norm(v) -> str:
+    return str(v or "").strip().upper().replace("-", "_").replace(" ", "_")
+
+
+def build_govcon_cmmc2_sprs_poam_audit(org_id=None, target_cmmc_level: str = "", status: str = "") -> dict:
+    """Audit GovCon CMMC 2.0 (32 CFR Part 170) enclave assessments: SPRS score below the 88-point conditional floor or inside the 88 to 109 conditional band, ineligible 5-point or 3-point controls on a POA&M (32 CFR 170.21), 180-day POA&M closeout overdue, due within 30 days or missing a deadline, stale System Security Plan, incomplete NIST SP 800-171 Rev 3 organization-defined parameters, lapsed senior official annual affirmation (32 CFR 170.22), C3PAO certification expired or expiring within 60 days, and unverified CMMC flowdown to CUI-handling subcontractors (32 CFR 170.23)."""
+    ensure_govcon_cmmc2_sprs_poam_assessments_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    poam_soon_limit = today + dt.timedelta(days=GOVCON_CMMC2_SPRS_POAM_DUE_SOON_DAYS)
+    cert_soon_limit = today + dt.timedelta(days=GOVCON_CMMC2_SPRS_CERT_EXPIRING_SOON_DAYS)
+    org_filter = _lof_org_int(org_id)
+    level_filter = _cmmc2_level_norm(target_cmmc_level)
+    if level_filter not in GOVCON_CMMC2_SPRS_LEVELS:
+        level_filter = ""
+    status_filter = _cmmc2_norm(status)
+    if status_filter not in GOVCON_CMMC2_SPRS_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, cmmc_ref, enclave_name, target_cmmc_level, cui_contract_value_usd, "
+            "sprs_score, open_poam_count, prohibited_high_weight_poam_count, poam_180d_deadline, ssp_current, "
+            "rev3_odp_defined_pct, annual_affirmation_current, c3pao_cert_expiry, subcontractor_flowdown_verified, "
+            "notes, created_at "
+            "FROM k_govcon_cmmc2_sprs_poam_assessments WHERE org_id = ? ORDER BY cmmc_ref, id",
+            (org_filter,),
+        )
+
+    enclaves: list[dict] = []
+    for r in rows:
+        ref = str(r.get("cmmc_ref") or "").strip()
+        enclave = str(r.get("enclave_name") or "").strip()
+        level = _cmmc2_level_norm(r.get("target_cmmc_level")) or "L2_C3PAO"
+        label = f"{ref} ({enclave}, {level})".strip()
+        value = _lof_float(r.get("cui_contract_value_usd"))
+        sprs = _ci_int(r.get("sprs_score"), 110)
+        open_poam = max(0, _ci_int(r.get("open_poam_count"), 0))
+        prohibited = max(0, _ci_int(r.get("prohibited_high_weight_poam_count"), 0))
+        poam_raw = str(r.get("poam_180d_deadline") or "").strip()
+        poam_d = _lof_date(poam_raw)
+        days_until_poam = (poam_d - today).days if poam_d is not None else None
+        ssp_ok = _lof_flag(r.get("ssp_current"), 1)
+        odp_pct = _lof_float(r.get("rev3_odp_defined_pct"), 100.0)
+        affirm_ok = _lof_flag(r.get("annual_affirmation_current"), 1)
+        cert_raw = str(r.get("c3pao_cert_expiry") or "").strip()
+        cert_d = _lof_date(cert_raw)
+        days_until_cert = (cert_d - today).days if cert_d is not None else None
+        flowdown_ok = _lof_flag(r.get("subcontractor_flowdown_verified"), 1)
+
+        flags = {
+            "sprs_below_88_conditional_floor": bool(sprs < GOVCON_CMMC2_SPRS_CONDITIONAL_FLOOR),
+            "sprs_conditional_band": bool(
+                GOVCON_CMMC2_SPRS_CONDITIONAL_FLOOR <= sprs < GOVCON_CMMC2_SPRS_FULL_SCORE),
+            "ineligible_high_weight_poam": bool(prohibited > 0),
+            "poam_180d_closeout_overdue": bool(open_poam > 0 and poam_d is not None and poam_d < today),
+            "poam_180d_closeout_due_soon": bool(
+                open_poam > 0 and poam_d is not None and today <= poam_d <= poam_soon_limit),
+            "missing_poam_deadline": bool(open_poam > 0 and not poam_raw),
+            "ssp_stale": bool(ssp_ok == 0),
+            "rev3_odp_incomplete": bool(odp_pct < 100.0),
+            "annual_affirmation_lapsed": bool(affirm_ok == 0),
+            "c3pao_cert_expired": bool(cert_d is not None and cert_d < today),
+            "c3pao_cert_expiring_soon": bool(cert_d is not None and today <= cert_d <= cert_soon_limit),
+            "missing_cui_sub_flowdown": bool(flowdown_ok == 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "cmmc_ref": ref, "enclave_name": enclave,
+                          "target_cmmc_level": level, "message": message, "clause_ref": clause_ref})
+
+        if flags["sprs_below_88_conditional_floor"]:
+            add("sprs_below_88_conditional_floor", "critical",
+                f"{label}: SPRS score is {sprs}, below the 88-point (80 percent) conditional CMMC Level 2 floor",
+                "32 CFR 170.21; NIST SP 800-171 DoD Assessment Methodology")
+        if flags["sprs_conditional_band"]:
+            add("sprs_conditional_band", "low",
+                f"{label}: SPRS score is {sprs}, inside the conditional band (88 to 109) that requires a closed POA&M",
+                "32 CFR 170.21")
+        if flags["ineligible_high_weight_poam"]:
+            add("ineligible_high_weight_poam", "critical",
+                f"{label}: {prohibited} ineligible 5-point or 3-point control(s) are on a POA&M, which blocks conditional certification",
+                "32 CFR 170.21")
+        if flags["poam_180d_closeout_overdue"]:
+            add("poam_180d_closeout_overdue", "high",
+                f"{label}: {open_poam} open POA&M item(s) passed the 180-day closeout deadline {poam_raw} ({-days_until_poam} days overdue)",
+                "32 CFR 170.21")
+        if flags["poam_180d_closeout_due_soon"]:
+            add("poam_180d_closeout_due_soon", "medium",
+                f"{label}: {open_poam} open POA&M item(s) must close by the 180-day deadline {poam_raw} (in {days_until_poam} days)",
+                "32 CFR 170.21")
+        if flags["missing_poam_deadline"]:
+            add("missing_poam_deadline", "high",
+                f"{label}: {open_poam} open POA&M item(s) have no 180-day closeout deadline recorded",
+                "32 CFR 170.21")
+        if flags["ssp_stale"]:
+            add("ssp_stale", "high",
+                f"{label}: the System Security Plan is not current or not aligned to the enclave boundary",
+                "32 CFR Part 170; NIST SP 800-171 Rev 3")
+        if flags["rev3_odp_incomplete"]:
+            add("rev3_odp_incomplete", "medium",
+                f"{label}: only {odp_pct:.2f} percent of NIST SP 800-171 Rev 3 organization-defined parameters are defined and documented",
+                "NIST SP 800-171 Rev 3")
+        if flags["annual_affirmation_lapsed"]:
+            add("annual_affirmation_lapsed", "high",
+                f"{label}: the senior official annual affirmation in SPRS is not current",
+                "32 CFR 170.22")
+        if flags["c3pao_cert_expired"]:
+            add("c3pao_cert_expired", "critical",
+                f"{label}: the CMMC certification expired {cert_raw} ({-days_until_cert} days ago)",
+                "32 CFR Part 170; DFARS 252.204-7021")
+        if flags["c3pao_cert_expiring_soon"]:
+            add("c3pao_cert_expiring_soon", "low",
+                f"{label}: the CMMC certification expires {cert_raw} (in {days_until_cert} days)",
+                "32 CFR Part 170; DFARS 252.204-7021")
+        if flags["missing_cui_sub_flowdown"]:
+            add("missing_cui_sub_flowdown", "high",
+                f"{label}: CMMC flowdown to subcontractors that handle CUI is not verified",
+                "32 CFR 170.23; DFARS 252.204-7021")
+
+        if any(flags[k] for k in GOVCON_CMMC2_SPRS_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_CMMC2_SPRS_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "cmmc_ref": ref,
+            "enclave_name": enclave,
+            "target_cmmc_level": level,
+            "cui_contract_value_usd": value,
+            "sprs_score": sprs,
+            "open_poam_count": open_poam,
+            "prohibited_high_weight_poam_count": prohibited,
+            "poam_180d_deadline": poam_raw or None,
+            "days_until_poam_deadline": days_until_poam,
+            "ssp_current": ssp_ok,
+            "rev3_odp_defined_pct": odp_pct,
+            "annual_affirmation_current": affirm_ok,
+            "c3pao_cert_expiry": cert_raw or None,
+            "days_until_c3pao_cert_expiry": days_until_cert,
+            "subcontractor_flowdown_verified": flowdown_ok,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = comp
+        enclaves.append(item)
+
+    if level_filter:
+        enclaves = [x for x in enclaves if x["target_cmmc_level"] == level_filter]
+    if status_filter:
+        enclaves = [x for x in enclaves if x["status"] == status_filter]
+    enclaves.sort(key=lambda x: (GOVCON_CMMC2_SPRS_SEVERITY_ORDER[x["status"]], x["cmmc_ref"], x["id"]))
+
+    findings = [f for x in enclaves for f in x["findings"]]
+    n = len(enclaves)
+    compliant_n = sum(1 for x in enclaves if x["status"] == "compliant")
+    summary = {
+        "total_enclaves": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": sum(1 for x in enclaves if x["status"] == "at_risk"),
+        "non_compliant_count": sum(1 for x in enclaves if x["status"] == "non_compliant"),
+        "below_88_floor_count": sum(1 for x in enclaves if x["sprs_below_88_conditional_floor"]),
+        "ineligible_poam_enclave_count": sum(1 for x in enclaves if x["ineligible_high_weight_poam"]),
+        "lapsed_affirmation_count": sum(1 for x in enclaves if x["annual_affirmation_lapsed"]),
+        "total_open_poam_items": sum(x["open_poam_count"] for x in enclaves),
+        "avg_sprs_score": round(sum(x["sprs_score"] for x in enclaves) / n, 2) if n else 110.0,
+        "avg_rev3_odp_defined_pct": round(sum(x["rev3_odp_defined_pct"] for x in enclaves) / n, 2) if n else 100.0,
+        "total_cui_contract_value_usd": round(sum(x["cui_contract_value_usd"] for x in enclaves), 2),
+        "at_risk_cui_contract_value_usd": round(
+            sum(x["cui_contract_value_usd"] for x in enclaves if x["status"] != "compliant"), 2),
+        "cmmc2_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"target_cmmc_level": level_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "enclaves": enclaves,
+        "findings": findings,
+        "clause_refs": list(GOVCON_CMMC2_SPRS_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-cmmc2-sprs-poam-audit")
+def api_contracts_govcon_cmmc2_sprs_poam_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_cmmc2_sprs_poam_audit(
+        org_id=org_id, target_cmmc_level=p.get("target_cmmc_level") or "", status=p.get("status") or ""))
+
+
+# ---------------- v26.10 enterprise GovCon FedRAMP 20x Key Security Metrics (KSI), monthly ConMon delivery, 30/90/180-day vulnerability remediation SLAs, Significant Change Request (SCR), 3PAO annual assessment and machine-readable OSCAL package auditor ----------------
+GOVCON_FEDRAMP20X_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_fedramp20x_conmon_packages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    pkg_ref TEXT NOT NULL,
+    cso_name TEXT NOT NULL,
+    impact_level TEXT NOT NULL DEFAULT 'moderate',
+    fedramp_track TEXT NOT NULL DEFAULT 'fedramp_20x',
+    annual_arr_usd REAL NOT NULL DEFAULT 0.0,
+    ksi_pass_pct REAL NOT NULL DEFAULT 100.0,
+    oscal_machine_readable_valid INTEGER NOT NULL DEFAULT 1,
+    monthly_conmon_delivered INTEGER NOT NULL DEFAULT 1,
+    overdue_high_vuln_count INTEGER NOT NULL DEFAULT 0,
+    overdue_moderate_vuln_count INTEGER NOT NULL DEFAULT 0,
+    unapproved_sig_change_count INTEGER NOT NULL DEFAULT 0,
+    threepao_annual_due TEXT,
+    fips140_crypto_verified INTEGER NOT NULL DEFAULT 1,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_fedramp20x_conmon_packages_org_ref
+    ON k_govcon_fedramp20x_conmon_packages (org_id, pkg_ref);
+"""
+
+
+GOVCON_FEDRAMP20X_IMPACT_LEVELS = ("li_saas", "low", "moderate", "high")
+
+
+GOVCON_FEDRAMP20X_TRACKS = ("fedramp_20x", "rev5_agency")
+
+
+GOVCON_FEDRAMP20X_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_FEDRAMP20X_KSI_BREACH_PCT = 90.0
+
+
+GOVCON_FEDRAMP20X_KSI_WATCH_PCT = 98.0
+
+
+GOVCON_FEDRAMP20X_3PAO_DUE_SOON_DAYS = 45
+
+
+GOVCON_FEDRAMP20X_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_FEDRAMP20X_NONCOMPLIANT_FLAGS = (
+    "ksi_pass_rate_below_90pct", "oscal_schema_invalid", "monthly_conmon_missed", "overdue_high_vuln_sla_30d",
+    "unapproved_significant_change", "threepao_annual_overdue", "fips140_boundary_gap",
+)
+
+
+GOVCON_FEDRAMP20X_AT_RISK_FLAGS = (
+    "ksi_pass_rate_watch", "overdue_moderate_vuln_sla_90d", "threepao_annual_due_soon",
+)
+
+
+GOVCON_FEDRAMP20X_CLAUSE_REFS = [
+    "FedRAMP 20x KSI", "FedRAMP Rev 5 ConMon", "NIST SP 800-53 Rev 5", "OSCAL 1.1.2", "FIPS 140-3",
+]
+
+
+def ensure_govcon_fedramp20x_conmon_packages_table() -> None:
+    """Create k_govcon_fedramp20x_conmon_packages if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_FEDRAMP20X_SCHEMA)
+    except Exception:
+        pass
+
+
+def _frx_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def build_govcon_fedramp20x_conmon_audit(org_id=None, impact_level: str = "", fedramp_track: str = "",
+                                         status: str = "") -> dict:
+    """Audit GovCon FedRAMP cloud service offering packages: FedRAMP 20x Key Security Metrics (KSI) pass rate below 90 percent or in the 90 to 98 percent watch band, invalid machine-readable OSCAL SSP/SAR/POA&M JSON, missed monthly ConMon delivery, High findings past the 30-day remediation SLA, Moderate findings past the 90-day remediation SLA, Significant Change Requests deployed without prior agency or 3PAO sign-off, 3PAO annual assessment overdue or due within 45 days, and FIPS 140-3 crypto module gaps across the boundary."""
+    ensure_govcon_fedramp20x_conmon_packages_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    soon_limit = today + dt.timedelta(days=GOVCON_FEDRAMP20X_3PAO_DUE_SOON_DAYS)
+    org_filter = _lof_org_int(org_id)
+    impact_filter = _frx_norm(impact_level)
+    if impact_filter not in GOVCON_FEDRAMP20X_IMPACT_LEVELS:
+        impact_filter = ""
+    track_filter = _frx_norm(fedramp_track)
+    if track_filter not in GOVCON_FEDRAMP20X_TRACKS:
+        track_filter = ""
+    status_filter = _frx_norm(status)
+    if status_filter not in GOVCON_FEDRAMP20X_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, pkg_ref, cso_name, impact_level, fedramp_track, annual_arr_usd, "
+            "ksi_pass_pct, oscal_machine_readable_valid, monthly_conmon_delivered, overdue_high_vuln_count, "
+            "overdue_moderate_vuln_count, unapproved_sig_change_count, threepao_annual_due, fips140_crypto_verified, "
+            "notes, created_at "
+            "FROM k_govcon_fedramp20x_conmon_packages WHERE org_id = ? ORDER BY pkg_ref, id",
+            (org_filter,),
+        )
+
+    packages: list[dict] = []
+    for r in rows:
+        ref = str(r.get("pkg_ref") or "").strip()
+        cso = str(r.get("cso_name") or "").strip()
+        impact = _frx_norm(r.get("impact_level")) or "moderate"
+        track = _frx_norm(r.get("fedramp_track")) or "fedramp_20x"
+        label = f"{ref} ({cso}, {impact}, {track})".strip()
+        arr = _lof_float(r.get("annual_arr_usd"))
+        ksi = _lof_float(r.get("ksi_pass_pct"), 100.0)
+        oscal_ok = _lof_flag(r.get("oscal_machine_readable_valid"), 1)
+        conmon_ok = _lof_flag(r.get("monthly_conmon_delivered"), 1)
+        high_overdue = max(0, _ci_int(r.get("overdue_high_vuln_count"), 0))
+        mod_overdue = max(0, _ci_int(r.get("overdue_moderate_vuln_count"), 0))
+        scr_unapproved = max(0, _ci_int(r.get("unapproved_sig_change_count"), 0))
+        due_raw = str(r.get("threepao_annual_due") or "").strip()
+        due_d = _lof_date(due_raw)
+        days_until_due = (due_d - today).days if due_d is not None else None
+        fips_ok = _lof_flag(r.get("fips140_crypto_verified"), 1)
+
+        flags = {
+            "ksi_pass_rate_below_90pct": bool(ksi < GOVCON_FEDRAMP20X_KSI_BREACH_PCT),
+            "ksi_pass_rate_watch": bool(GOVCON_FEDRAMP20X_KSI_BREACH_PCT <= ksi < GOVCON_FEDRAMP20X_KSI_WATCH_PCT),
+            "oscal_schema_invalid": bool(oscal_ok == 0),
+            "monthly_conmon_missed": bool(conmon_ok == 0),
+            "overdue_high_vuln_sla_30d": bool(high_overdue > 0),
+            "overdue_moderate_vuln_sla_90d": bool(mod_overdue > 0),
+            "unapproved_significant_change": bool(scr_unapproved > 0),
+            "threepao_annual_overdue": bool(due_d is not None and due_d < today),
+            "threepao_annual_due_soon": bool(due_d is not None and today <= due_d <= soon_limit),
+            "fips140_boundary_gap": bool(fips_ok == 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "pkg_ref": ref, "cso_name": cso,
+                          "impact_level": impact, "fedramp_track": track, "message": message,
+                          "clause_ref": clause_ref})
+
+        if flags["ksi_pass_rate_below_90pct"]:
+            add("ksi_pass_rate_below_90pct", "critical",
+                f"{label}: FedRAMP 20x Key Security Metrics pass rate is {ksi:.2f} percent, below the 90 percent floor",
+                "FedRAMP 20x KSI")
+        if flags["ksi_pass_rate_watch"]:
+            add("ksi_pass_rate_watch", "low",
+                f"{label}: FedRAMP 20x Key Security Metrics pass rate is {ksi:.2f} percent, inside the 90 to 98 percent watch band",
+                "FedRAMP 20x KSI")
+        if flags["oscal_schema_invalid"]:
+            add("oscal_schema_invalid", "high",
+                f"{label}: the machine-readable OSCAL SSP, SAR or POA&M package does not pass JSON schema checks",
+                "OSCAL 1.1.2")
+        if flags["monthly_conmon_missed"]:
+            add("monthly_conmon_missed", "high",
+                f"{label}: the current month ConMon scan and POA&M bundle was not delivered",
+                "FedRAMP Rev 5 ConMon")
+        if flags["overdue_high_vuln_sla_30d"]:
+            add("overdue_high_vuln_sla_30d", "critical",
+                f"{label}: {high_overdue} High finding(s) are more than 30 days past the remediation SLA",
+                "FedRAMP Rev 5 ConMon; NIST SP 800-53 Rev 5")
+        if flags["overdue_moderate_vuln_sla_90d"]:
+            add("overdue_moderate_vuln_sla_90d", "medium",
+                f"{label}: {mod_overdue} Moderate finding(s) are more than 90 days past the remediation SLA",
+                "FedRAMP Rev 5 ConMon; NIST SP 800-53 Rev 5")
+        if flags["unapproved_significant_change"]:
+            add("unapproved_significant_change", "high",
+                f"{label}: {scr_unapproved} Significant Change Request(s) were deployed without prior agency or 3PAO sign-off",
+                "FedRAMP Rev 5 ConMon; NIST SP 800-53 Rev 5")
+        if flags["threepao_annual_overdue"]:
+            add("threepao_annual_overdue", "critical",
+                f"{label}: the 3PAO annual assessment was due {due_raw} ({-days_until_due} days overdue)",
+                "FedRAMP Rev 5 ConMon")
+        if flags["threepao_annual_due_soon"]:
+            add("threepao_annual_due_soon", "low",
+                f"{label}: the 3PAO annual assessment is due {due_raw} (in {days_until_due} days)",
+                "FedRAMP Rev 5 ConMon")
+        if flags["fips140_boundary_gap"]:
+            add("fips140_boundary_gap", "high",
+                f"{label}: FIPS 140-3 crypto modules are not verified across the system boundary",
+                "FIPS 140-3")
+
+        if any(flags[k] for k in GOVCON_FEDRAMP20X_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_FEDRAMP20X_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "pkg_ref": ref,
+            "cso_name": cso,
+            "impact_level": impact,
+            "fedramp_track": track,
+            "annual_arr_usd": arr,
+            "ksi_pass_pct": ksi,
+            "oscal_machine_readable_valid": oscal_ok,
+            "monthly_conmon_delivered": conmon_ok,
+            "overdue_high_vuln_count": high_overdue,
+            "overdue_moderate_vuln_count": mod_overdue,
+            "unapproved_sig_change_count": scr_unapproved,
+            "threepao_annual_due": due_raw or None,
+            "days_until_threepao_annual_due": days_until_due,
+            "fips140_crypto_verified": fips_ok,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = comp
+        packages.append(item)
+
+    if impact_filter:
+        packages = [x for x in packages if x["impact_level"] == impact_filter]
+    if track_filter:
+        packages = [x for x in packages if x["fedramp_track"] == track_filter]
+    if status_filter:
+        packages = [x for x in packages if x["status"] == status_filter]
+    packages.sort(key=lambda x: (GOVCON_FEDRAMP20X_SEVERITY_ORDER[x["status"]], x["pkg_ref"], x["id"]))
+
+    findings = [f for x in packages for f in x["findings"]]
+    n = len(packages)
+    compliant_n = sum(1 for x in packages if x["status"] == "compliant")
+    summary = {
+        "total_packages": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": sum(1 for x in packages if x["status"] == "at_risk"),
+        "non_compliant_count": sum(1 for x in packages if x["status"] == "non_compliant"),
+        "overdue_high_vuln_total": sum(x["overdue_high_vuln_count"] for x in packages),
+        "overdue_moderate_vuln_total": sum(x["overdue_moderate_vuln_count"] for x in packages),
+        "unapproved_scr_total": sum(x["unapproved_sig_change_count"] for x in packages),
+        "oscal_invalid_count": sum(1 for x in packages if x["oscal_schema_invalid"]),
+        "fips_gap_count": sum(1 for x in packages if x["fips140_boundary_gap"]),
+        "avg_ksi_pass_pct": round(sum(x["ksi_pass_pct"] for x in packages) / n, 2) if n else 100.0,
+        "total_annual_arr_usd": round(sum(x["annual_arr_usd"] for x in packages), 2),
+        "at_risk_annual_arr_usd": round(
+            sum(x["annual_arr_usd"] for x in packages if x["status"] != "compliant"), 2),
+        "fedramp20x_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"impact_level": impact_filter or None, "fedramp_track": track_filter or None,
+                    "status": status_filter or None},
+        "summary": summary,
+        "packages": packages,
+        "findings": findings,
+        "clause_refs": list(GOVCON_FEDRAMP20X_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-fedramp20x-conmon-audit")
+def api_contracts_govcon_fedramp20x_conmon_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_fedramp20x_conmon_audit(
+        org_id=org_id, impact_level=p.get("impact_level") or "", fedramp_track=p.get("fedramp_track") or "",
+        status=p.get("status") or ""))
