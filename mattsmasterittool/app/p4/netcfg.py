@@ -124,10 +124,14 @@ def protected_ids(aid):
     Per-target `protect_closed_drift` (NULL/1 = protect, 0 = allow prune of closed-drift-only versions)."""
     t = q("SELECT protect_closed_drift FROM cfg_targets WHERE asset_id=?", (aid,), one=True)
     protect_closed = True if not t or t["protect_closed_drift"] is None or int(t["protect_closed_drift"] or 0) == 1 else False
-    drift_clause = "status IS NOT NULL" if protect_closed else "status='Open'"
-    rows = q(f"""SELECT id FROM cfg_versions WHERE asset_id=? AND (baseline=1 OR COALESCE(pinned,0)=1 OR change_id IS NOT NULL
-                  OR id IN (SELECT version_id FROM cfg_drift WHERE asset_id=? AND {drift_clause} AND version_id IS NOT NULL)
-                  OR id IN (SELECT baseline_id FROM cfg_drift WHERE asset_id=? AND {drift_clause} AND baseline_id IS NOT NULL))""", (aid, aid, aid))
+    if protect_closed:
+        rows = q("""SELECT id FROM cfg_versions WHERE asset_id=? AND (baseline=1 OR COALESCE(pinned,0)=1 OR change_id IS NOT NULL
+                  OR id IN (SELECT version_id FROM cfg_drift WHERE asset_id=? AND status IS NOT NULL AND version_id IS NOT NULL)
+                  OR id IN (SELECT baseline_id FROM cfg_drift WHERE asset_id=? AND status IS NOT NULL AND baseline_id IS NOT NULL))""", (aid, aid, aid))
+    else:
+        rows = q("""SELECT id FROM cfg_versions WHERE asset_id=? AND (baseline=1 OR COALESCE(pinned,0)=1 OR change_id IS NOT NULL
+                  OR id IN (SELECT version_id FROM cfg_drift WHERE asset_id=? AND status='Open' AND version_id IS NOT NULL)
+                  OR id IN (SELECT baseline_id FROM cfg_drift WHERE asset_id=? AND status='Open' AND baseline_id IS NOT NULL))""", (aid, aid, aid))
     last = latest(aid)
     out = {r["id"] for r in rows} | ({last["id"]} if last else set())
     try:

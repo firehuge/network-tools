@@ -47,11 +47,12 @@ def _out(tok, what, rows, lim):
 @router.get("/api/v1/changes")
 def changes(request: Request, since: str = ""):
     tok = ten.api_auth(request, "changes:read")
-    base = "SELECT id, title, change_type, risk, requester, start, end, status, ticket_id, org_id FROM changes WHERE COALESCE(demo,0)=0" + (" AND start>=?" if since else "")
+    base = ("SELECT id, title, change_type, risk, requester, start, end, status, ticket_id, org_id FROM changes WHERE COALESCE(demo,0)=0 AND start>=?"
+            if since else "SELECT id, title, change_type, risk, requester, start, end, status, ticket_id, org_id FROM changes WHERE COALESCE(demo,0)=0")
     resp = apiq.listing(request, tok, "changes", base, [since] if since else [], apiq.COLS_CHANGES)
     d = json.loads(resp.body); ids = [r["id"] for r in d["items"]]
     if ids:
-        ap = q(f"SELECT change_id, step, group_name, decision, approver, ts FROM change_approvals WHERE change_id IN ({','.join('?' * len(ids))}) ORDER BY change_id, step", tuple(ids))
+        ap = q("SELECT change_id, step, group_name, decision, approver, ts FROM change_approvals WHERE change_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY change_id, step", (json.dumps(list(ids)),))
         by = {}
         for a in ap: by.setdefault(a["change_id"], []).append({k: a[k] for k in ("step", "group_name", "decision", "approver", "ts")})
         for r in d["items"]: r["approvals"] = by.get(r["id"], [])
@@ -60,7 +61,8 @@ def changes(request: Request, since: str = ""):
 @router.get("/api/v1/tickets")
 def tickets(request: Request, status: str = ""):
     tok = ten.api_auth(request, "tickets:read")
-    base = "SELECT id, title, requester, group_name, assignee, priority, status, created, due, closed, change_id, asset_id, org_id FROM tickets WHERE COALESCE(demo,0)=0" + (" AND status=?" if status else "")
+    base = ("SELECT id, title, requester, group_name, assignee, priority, status, created, due, closed, change_id, asset_id, org_id FROM tickets WHERE COALESCE(demo,0)=0 AND status=?"
+            if status else "SELECT id, title, requester, group_name, assignee, priority, status, created, due, closed, change_id, asset_id, org_id FROM tickets WHERE COALESCE(demo,0)=0")
     return apiq.listing(request, tok, "tickets", base, [status] if status else [], apiq.COLS_TICKETS)
 
 @router.get("/api/v1/finance")
@@ -104,18 +106,25 @@ def audit_api(request: Request, limit: str = "100", after_id: str = "0", since: 
     """A key narrowed to some customers reads only entries recorded for those customers (org_id); entries with no customer stay hidden from it.
     A whole-client key also reads its customers' people's entries (as before) and every API entry recorded for its customers."""
     tok = ten.api_auth(request, "audit:read"); lim, aid = _page(limit, after_id)
-    allowed = sorted(tok["allowed"]); oq = ",".join("?" * len(allowed)) or "NULL"
+    allowed = sorted(int(o) for o in tok["allowed"]); allowed_j = json.dumps(allowed)
+    u_bound = (until + " 23:59:59") if until else ""
     if apiq.narrowed(tok):
-        sql, args = f"SELECT id, ts, who, action, org_id, token_id, prev_hash, hash FROM audit WHERE id>? AND org_id IN ({oq})", [aid, *allowed]
+        rows = ten.q_raw(
+            "SELECT id, ts, who, action, org_id, token_id, prev_hash, hash FROM audit "
+            "WHERE id>? AND org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) "
+            "AND (?='' OR ts>=?) AND (?='' OR ts<=?) ORDER BY id LIMIT ?",
+            (aid, allowed_j, since, since, u_bound, u_bound, lim),
+        )
     else:
-        names = sorted({r["username"] for r in ten.q_raw(f"SELECT DISTINCT username FROM org_members WHERE org_id IN ({oq})", tuple(allowed))})
+        names = sorted({r["username"] for r in ten.q_raw("SELECT DISTINCT username FROM org_members WHERE org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", (allowed_j,))})
         names.append(f"api:{tok['client_id']}")
-        sql = (f"SELECT id, ts, who, action, org_id, token_id, prev_hash, hash FROM audit WHERE id>? AND ((who IN ({','.join('?' * len(names))}) AND (org_id IS NULL OR org_id IN ({oq}))) "
-               f"OR org_id IN ({oq}))")
-        args = [aid, *names, *allowed, *allowed]
-    if since: sql += " AND ts>=?"; args.append(since)
-    if until: sql += " AND ts<=?"; args.append(until + " 23:59:59")
-    rows = ten.q_raw(sql + " ORDER BY id LIMIT ?", tuple(args) + (lim,))
+        rows = ten.q_raw(
+            "SELECT id, ts, who, action, org_id, token_id, prev_hash, hash FROM audit "
+            "WHERE id>? AND ((who IN (SELECT value FROM json_each(?)) AND (org_id IS NULL OR org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)))) "
+            "OR org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))) "
+            "AND (?='' OR ts>=?) AND (?='' OR ts<=?) ORDER BY id LIMIT ?",
+            (aid, json.dumps(names), allowed_j, allowed_j, since, since, u_bound, u_bound, lim),
+        )
     return _out(tok, "audit", [dict(r) for r in rows], lim)
 
 @router.get("/api/v1/vulns")
@@ -274,7 +283,7 @@ _CFG_SQL = "SELECT v.id, v.asset_id, a.name asset, v.ts, v.sha, v.size, v.source
 @router.get("/api/v1/configs")
 def configs_api(request: Request):
     tok = ten.api_auth(request, "configs:read")
-    return apiq.listing(request, tok, "configs", f"SELECT * FROM ({_CFG_SQL})", [], COLS_CONFIGS)
+    return apiq.listing(request, tok, "configs", "SELECT * FROM (SELECT v.id, v.asset_id, a.name asset, v.ts, v.sha, v.size, v.source, v.baseline, v.change_id, v.who, a.org_id FROM cfg_versions v JOIN assets a ON a.id=v.asset_id)", [], COLS_CONFIGS)
 
 COLS_CFGCHANGES = [("id", "ID", "int"), ("asset_id", "Asset", "int"), ("asset", "Asset name"), ("version_id", "New backup", "int"), ("prev_id", "Previous backup", "int"),
                    ("ts", "Checked", "datetime"), ("window_from", "Previous backup taken", "datetime"), ("window_to", "New backup taken", "datetime"),
@@ -287,9 +296,15 @@ def config_changes_api(request: Request, status: str = ""):
     """Scheduled config change checks: one row per changed backup, Authorized (covered by an approved change), Unapproved or Acknowledged."""
     tok = ten.api_auth(request, "configs:read")
     if status and status not in ("Authorized", "Unapproved", "Acknowledged"): raise ApiError(400, "invalid_parameter", "status is Authorized, Unapproved or Acknowledged")
-    base = ("SELECT k.id, k.asset_id, a.name asset, k.version_id, k.prev_id, k.ts, k.window_from, k.window_to, k.added, k.removed, k.status, k.change_id, c.change_key, "
-            "k.alert_id, k.decided_by, k.decided_ts, k.note, COALESCE(k.org_id, a.org_id) org_id FROM cfg_change_checks k JOIN assets a ON a.id=k.asset_id "
-            "LEFT JOIN changes c ON c.id=k.change_id" + (" WHERE k.status=?" if status else ""))
+    base = (
+        "SELECT k.id, k.asset_id, a.name asset, k.version_id, k.prev_id, k.ts, k.window_from, k.window_to, k.added, k.removed, k.status, k.change_id, c.change_key, "
+        "k.alert_id, k.decided_by, k.decided_ts, k.note, COALESCE(k.org_id, a.org_id) org_id FROM cfg_change_checks k JOIN assets a ON a.id=k.asset_id "
+        "LEFT JOIN changes c ON c.id=k.change_id WHERE k.status=?"
+        if status else
+        "SELECT k.id, k.asset_id, a.name asset, k.version_id, k.prev_id, k.ts, k.window_from, k.window_to, k.added, k.removed, k.status, k.change_id, c.change_key, "
+        "k.alert_id, k.decided_by, k.decided_ts, k.note, COALESCE(k.org_id, a.org_id) org_id FROM cfg_change_checks k JOIN assets a ON a.id=k.asset_id "
+        "LEFT JOIN changes c ON c.id=k.change_id"
+    )
     return apiq.listing(request, tok, "config-changes", base, [status] if status else [], COLS_CFGCHANGES)
 
 @router.get("/api/v1/configs/{vid}")
@@ -335,7 +350,7 @@ def report_get(rid: int, request: Request):
     tok = ten.api_auth(request, "reports:read")
     """reports:read plus access to the report's customer. Secrets are masked exactly like the screen (cmppack.snapshot_html); sections marked as
     personal details (prepared by, data-pii) are included only with pii:read."""
-    r = q("SELECT " + ", ".join(c[0] for c in COLS_REPORTS) + ", html FROM cmp_qbr_snapshots WHERE id=?", (rid,), one=True)
+    r = q("SELECT id, title, period_from, period_to, sha256, cdrl_id, created, who, org_id, html FROM cmp_qbr_snapshots WHERE id=?", (rid,), one=True)
     if not r or r["org_id"] is None or r["org_id"] not in tok["allowed"]: raise ApiError(404, "not_found", "No such report")
     from . import cmppack
     r = dict(r); r["html"] = cmppack.snapshot_html(r, pii="pii:read" in (tok.get("scopes") or "").split())

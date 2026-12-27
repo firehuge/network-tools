@@ -59,16 +59,23 @@ class SshFiles(Adapter):
         # stage next to the destination as <file>.acr-new; bind() moves them into place
         files = self._files(bundle)
         with self._ssh() as s:
-            for path, data, mode in files:
-                tmp = f"/tmp/{bundle.name}-{posixpath.basename(path)}"
-                sf = s.sftp()
-                with sf.open(tmp, "wb") as f:
-                    f.write(data)
-                sf.chmod(tmp, 0o600)
-                sf.close()
-                rc, out, err = s.run(self._sudo(f"install {self._install_flags(mode)} {shlex.quote(tmp)} {shlex.quote(path + '.acr-new')}") + f" && rm -f {shlex.quote(tmp)}")
-                if rc != 0:
-                    raise AdapterError(f"could not stage {path}: {err.strip()[:200]}")
+            rc_d, stage_dir, err_d = s.run("mktemp -d -t acr-stage.XXXXXX")
+            stage_dir = (stage_dir or "").strip()
+            if rc_d != 0 or not stage_dir:
+                raise AdapterError(f"could not create remote staging dir: {(err_d or '').strip()[:200]}")
+            try:
+                for path, data, mode in files:
+                    tmp = posixpath.join(stage_dir, f"{bundle.name}-{posixpath.basename(path)}")
+                    sf = s.sftp()
+                    with sf.open(tmp, "wb") as f:
+                        f.write(data)
+                    sf.chmod(tmp, 0o600)
+                    sf.close()
+                    rc, out, err = s.run(self._sudo(f"install {self._install_flags(mode)} {shlex.quote(tmp)} {shlex.quote(path + '.acr-new')}") + f" && rm -f {shlex.quote(tmp)}")
+                    if rc != 0:
+                        raise AdapterError(f"could not stage {path}: {err.strip()[:200]}")
+            finally:
+                s.run(f"rm -rf {shlex.quote(stage_dir)}")
         self.log(f"ssh-files: staged {len(files)} file(s) for {bundle.name}")
 
     def _files(self, bundle):

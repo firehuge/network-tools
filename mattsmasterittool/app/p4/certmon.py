@@ -194,8 +194,38 @@ def store(aid, source, target, d, binding="", org_id=None, port=None, host=None)
         old = q("SELECT id FROM certs WHERE host=? AND port=? AND COALESCE(source,'') IN ('tls-probe','tls-discover','tls-scan','')", (host, port), one=True)
     vals = {k: v for k, v in vals.items() if v is not None or k in ("binding", "check_error")}
     if old:
-        ex(f"UPDATE certs SET {', '.join(k + '=?' for k in vals)} WHERE id=?", list(vals.values()) + [old["id"]]); return old["id"]
-    return ex(f"INSERT INTO certs({','.join(vals)}) VALUES({','.join('?' * len(vals))})", list(vals.values()))
+        cur = q("SELECT * FROM certs WHERE id=?", (old["id"],), one=True) or {}
+        m = dict(cur)
+        m.update(vals)
+        ex(
+            "UPDATE certs SET subject=?, sans=?, issuer=?, serial=?, key_type=?, key_size=?, sig_alg=?, "
+            "not_before=?, not_after=?, pem=?, name=?, source=?, asset_id=?, target=?, binding=?, "
+            "fingerprint=?, mon_key=?, last_scan=?, last_seen=?, check_error=?, status=?, port=?, host=?, "
+            "org_id=?, owner_group=? WHERE id=?",
+            (
+                m.get("subject"), m.get("sans"), m.get("issuer"), m.get("serial"), m.get("key_type"),
+                m.get("key_size"), m.get("sig_alg"), m.get("not_before"), m.get("not_after"), m.get("pem"),
+                m.get("name"), m.get("source"), m.get("asset_id"), m.get("target"), m.get("binding"),
+                m.get("fingerprint"), m.get("mon_key"), m.get("last_scan"), m.get("last_seen"),
+                m.get("check_error"), m.get("status"), m.get("port"), m.get("host"),
+                m.get("org_id"), m.get("owner_group"), old["id"],
+            ),
+        )
+        return old["id"]
+    return ex(
+        "INSERT INTO certs(subject, sans, issuer, serial, key_type, key_size, sig_alg, not_before, "
+        "not_after, pem, name, source, asset_id, target, binding, fingerprint, mon_key, last_scan, "
+        "last_seen, check_error, status, port, host, org_id, owner_group) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            vals.get("subject"), vals.get("sans"), vals.get("issuer"), vals.get("serial"), vals.get("key_type"),
+            vals.get("key_size"), vals.get("sig_alg"), vals.get("not_before"), vals.get("not_after"), vals.get("pem"),
+            vals.get("name"), vals.get("source"), vals.get("asset_id"), vals.get("target"), vals.get("binding"),
+            vals.get("fingerprint"), vals.get("mon_key"), vals.get("last_scan"), vals.get("last_seen"),
+            vals.get("check_error"), vals.get("status"), vals.get("port"), vals.get("host"),
+            vals.get("org_id"), vals.get("owner_group"),
+        ),
+    )
 
 
 def _gone(aid, source, keep_keys):

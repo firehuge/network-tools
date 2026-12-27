@@ -72,7 +72,7 @@ def _cmdb_cols():
         c.execute("UPDATE assets SET updated_ts=COALESCE(lifecycle_updated, last_seen, datetime('now','localtime')) WHERE updated_ts IS NULL")
         c.execute("CREATE TRIGGER IF NOT EXISTS trg_assets_cmdb_ins AFTER INSERT ON assets BEGIN "
                   "UPDATE assets SET updated_ts=datetime('now','localtime') WHERE id=NEW.id; DELETE FROM asset_tombstones WHERE id=NEW.id; END")
-        c.execute(f"CREATE TRIGGER IF NOT EXISTS trg_assets_cmdb_upd AFTER UPDATE OF {', '.join(ASSET_CMDB_FIELDS)} ON assets BEGIN "
+        c.execute("CREATE TRIGGER IF NOT EXISTS trg_assets_cmdb_upd AFTER UPDATE OF name, type, vendor, model, os_version, serial, ip, site, owner_group, criticality, lifecycle_state, org_id ON assets BEGIN "
                   "UPDATE assets SET updated_ts=datetime('now','localtime') WHERE id=NEW.id; END")
         c.execute("CREATE TRIGGER IF NOT EXISTS trg_assets_cmdb_del AFTER DELETE ON assets WHEN COALESCE(OLD.demo,0)=0 BEGIN "
                   "INSERT OR REPLACE INTO asset_tombstones(id,name,type,vendor,model,os_version,serial,ip,site,owner_group,criticality,last_seen,org_id,deleted_ts) "
@@ -81,23 +81,26 @@ def _cmdb_cols():
     ten._tables.clear()
 
 
-def _asset_sql(allowed):
+_ASSET_SQL_BASE = (
+    "SELECT * FROM (SELECT a.id, a.name, COALESCE((SELECT g.hostname FROM agents g WHERE g.asset_id=a.id AND COALESCE(g.hostname,'')<>'' ORDER BY g.last_seen DESC LIMIT 1), "
+    "(SELECT i.hostname FROM ip_addrs i WHERE i.asset_id=a.id AND COALESCE(i.hostname,'')<>'' ORDER BY i.id LIMIT 1), a.name) hostname, a.type, a.vendor, a.model, a.os_version, "
+    "a.serial, a.ip, (SELECT i.mac FROM ip_addrs i WHERE (i.asset_id=a.id OR (a.ip IS NOT NULL AND i.ip=a.ip)) AND COALESCE(i.mac,'')<>'' ORDER BY i.id LIMIT 1) mac, "
+    "a.site, a.owner_group, a.criticality, CASE WHEN a.lifecycle_state IN ('Retired','Wiped','Disposed') THEN 'retired' ELSE a.status END status, a.last_seen, "
+    "a.updated_ts last_changed, a.org_id FROM assets a "
+    "UNION ALL SELECT t.id, t.name, t.name, t.type, t.vendor, t.model, t.os_version, t.serial, t.ip, NULL, t.site, t.owner_group, t.criticality, 'retired', t.last_seen, "
+    "t.deleted_ts, t.org_id FROM asset_tombstones t WHERE t.org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)))"
+)
+
+def _asset_sql_args(allowed):
     """Live devices plus deleted ones (tombstones), with the CMDB fields. Tombstones are also filtered by the key's customers explicitly."""
-    ids = ",".join(str(int(o)) for o in sorted(allowed)) or "NULL"
-    return ("SELECT * FROM (SELECT a.id, a.name, COALESCE((SELECT g.hostname FROM agents g WHERE g.asset_id=a.id AND COALESCE(g.hostname,'')<>'' ORDER BY g.last_seen DESC LIMIT 1), "
-            "(SELECT i.hostname FROM ip_addrs i WHERE i.asset_id=a.id AND COALESCE(i.hostname,'')<>'' ORDER BY i.id LIMIT 1), a.name) hostname, a.type, a.vendor, a.model, a.os_version, "
-            "a.serial, a.ip, (SELECT i.mac FROM ip_addrs i WHERE (i.asset_id=a.id OR (a.ip IS NOT NULL AND i.ip=a.ip)) AND COALESCE(i.mac,'')<>'' ORDER BY i.id LIMIT 1) mac, "
-            "a.site, a.owner_group, a.criticality, CASE WHEN a.lifecycle_state IN ('Retired','Wiped','Disposed') THEN 'retired' ELSE a.status END status, a.last_seen, "
-            "a.updated_ts last_changed, a.org_id FROM assets a "
-            "UNION ALL SELECT t.id, t.name, t.name, t.type, t.vendor, t.model, t.os_version, t.serial, t.ip, NULL, t.site, t.owner_group, t.criticality, 'retired', t.last_seen, "
-            f"t.deleted_ts, t.org_id FROM asset_tombstones t WHERE t.org_id IN ({ids}))")
+    return _ASSET_SQL_BASE, [json.dumps(sorted(int(o) for o in allowed))]
 
 def assets_listing(request: Request, tok):
-    p = request.query_params; base, args = _asset_sql(tok["allowed"]), []
+    p = request.query_params; base, args = _asset_sql_args(tok["allowed"])
     cs = (p.get("changed_since") or "").strip()
     if cs:
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?", cs): raise ApiError(400, "invalid_parameter", "changed_since is a date or date-time (YYYY-MM-DD or YYYY-MM-DD HH:MM:SS)")
-        base += " WHERE last_changed >= ?"; args.append(cs.replace("T", " "))
+        base = base + " WHERE last_changed >= ?"; args.append(cs.replace("T", " "))
     return listing(request, tok, "assets", base, args, COLS_ASSETS)
 
 def _revert_pii_grant():
@@ -107,11 +110,14 @@ def _revert_pii_grant():
     if setting("api_pii_grant_v1") != "done": return
     kept = {(r["kind"], r["ref"]) for r in ten.q_raw("SELECT kind, ref FROM api_pii_grants")} if _has_table("api_pii_grants") else set()
     with db.conn() as c:
-        for t, k, kind in (("api_clients", "client_id", "client"), ("api_tokens", "token_hash", "token")):
-            for r in c.execute(f"SELECT {k}, scopes FROM {t}").fetchall():
+        for sel_sql, upd_sql, kind in (
+            ("SELECT client_id, scopes FROM api_clients", "UPDATE api_clients SET scopes=? WHERE client_id=?", "client"),
+            ("SELECT token_hash, scopes FROM api_tokens", "UPDATE api_tokens SET scopes=? WHERE token_hash=?", "token"),
+        ):
+            for r in c.execute(sel_sql).fetchall():
                 sc = (r[1] or "").split()
                 if "pii:read" in sc and (kind, r[0] if kind == "client" else r[0][:12]) not in kept:
-                    c.execute(f"UPDATE {t} SET scopes=? WHERE {k}=?", (" ".join(x for x in sc if x != "pii:read"), r[0]))
+                    c.execute(upd_sql, (" ".join(x for x in sc if x != "pii:read"), r[0]))
     setset("api_pii_grant_v1", "reverted")
 
 def _has_table(t): return bool(ten.q_raw("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (t,)))
@@ -320,8 +326,9 @@ def listing(request: Request, tok, what: str, base_sql: str, args: list, cols: l
     default_order = qy.sort == [("id", "asc")]
     if after is not None and (page > 1 or not default_order): raise ApiError(400, "invalid_parameter", "after_id cannot be combined with page or sort; use page for sorted lists")
     csql, ca = lq.to_sql(qy, base_sql, args, cs, count=True); total = q(csql, ca, one=True)["n"]
-    b2, a2 = (f"SELECT * FROM ({base_sql}) WHERE id>?", list(args) + [after]) if after else (base_sql, list(args))
-    sql, a = lq.to_sql(qy, b2, a2, cs, paged=False)
+    if after:
+        qy.filters.append(lq.Filter("id", "gt", (after,), "int", f">{after}"))
+    sql, a = lq.to_sql(qy, base_sql, list(args), cs, paged=False)
     if lim: sql += " LIMIT ? OFFSET ?"; a += [lim + 1, 0 if after else (page - 1) * lim]
     rows = q(sql, a); has_more = bool(lim and len(rows) > lim); rows = rows[:lim] if lim else rows
     return _envelope(request, tok, what, rows, total, lim, page, rows[-1]["id"] if rows else None, has_more, not default_order)
@@ -524,7 +531,7 @@ def api_ticket_get(tid: int, request: Request):
 def api_asset_get(aid: int, request: Request):
     from . import apiwrite
     tok = authenticate(request, "assets:read")
-    r = q(_asset_sql(tok["allowed"]) + " WHERE id=?", (aid,), one=True)
+    asql, aargs = _asset_sql_args(tok["allowed"]); r = q(asql + " WHERE id=?", tuple(aargs) + (aid,), one=True)
     if not r: raise ApiError(404, "not_found", "No such asset")
     log_read(tok, f"asset {aid}", 1)
     raw_a = apiwrite._asset_raw_row(aid)
@@ -552,20 +559,18 @@ def token_use_report(allowed_orgs_in, days: int = 30, org_id: int | None = None)
         return []
     days = _clamp_days(days)
     cutoff = (_dt.datetime.now() - _dt.timedelta(days=days)).isoformat(sep=" ")[:19]
-    oq = ",".join("?" * len(allowed))
     toks = ten.q_raw(
-        f"SELECT token_hash, client_id, org_id, name, kind, exp, created, last_used, revoked, rotated_to FROM api_tokens WHERE org_id IS NOT NULL AND org_id IN ({oq}) ORDER BY created DESC",
-        tuple(sorted(allowed)),
+        "SELECT token_hash, client_id, org_id, name, kind, exp, created, last_used, revoked, rotated_to FROM api_tokens WHERE org_id IS NOT NULL AND org_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY created DESC",
+        (json.dumps(sorted(allowed)),),
     )
     if not toks:
         return []
     cnames = {c["client_id"]: c["name"] for c in ten.q_raw("SELECT client_id, name FROM api_clients")}
     onames = {o["id"]: o["name"] for o in ten.q_raw("SELECT id, name FROM orgs")}
     tids = sorted({x["token_hash"][:12] for x in toks})
-    tq = ",".join("?" * len(tids))
     reqs = ten.q_raw(
-        f"SELECT token_id, ts, method, path, status, ip FROM api_requests WHERE token_id IN ({tq}) AND ts>=? ORDER BY id ASC",
-        tuple(tids) + (cutoff,),
+        "SELECT token_id, ts, method, path, status, ip FROM api_requests WHERE token_id IN (SELECT value FROM json_each(?)) AND ts>=? ORDER BY id ASC",
+        (json.dumps(tids), cutoff),
     )
     agg = {}
     for r in reqs:
@@ -859,9 +864,9 @@ def _parse_ips(s):
 def tokens_page(request: Request, msg: str = "", days: str = "30", org_id: str = "", u=Depends(user)):
     """API keys: API clients (OAuth client credentials) and personal access tokens for the customers this user administers.
     Sections are hidden, not greyed out, when the user may not use them (no administered customer, not a global administrator)."""
-    ao = ten.admin_orgs(u); cl = _my_clients(u); ids = [c["client_id"] for c in cl]; mark = ",".join("?" * len(ids)) or "''"
-    toks = ten.q_raw(f"SELECT token_hash, client_id, org_id, name, scopes, exp, created, created_by, last_used, last_ip, use_count, allow_ips, revoked, org_ids, rotated_to, rotated_from FROM api_tokens WHERE kind='pat' AND client_id IN ({mark}) ORDER BY created DESC", tuple(ids)) if ids else []
-    act = ten.q_raw(f"SELECT ts, client_id, token_id, method, path, status, ip, ms FROM api_requests WHERE client_id IN ({mark}) ORDER BY id DESC LIMIT 100", tuple(ids)) if ids else []
+    ao = ten.admin_orgs(u); cl = _my_clients(u); ids = [c["client_id"] for c in cl]; ids_j = json.dumps(ids)
+    toks = ten.q_raw("SELECT token_hash, client_id, org_id, name, scopes, exp, created, created_by, last_used, last_ip, use_count, allow_ips, revoked, org_ids, rotated_to, rotated_from FROM api_tokens WHERE kind='pat' AND client_id IN (SELECT value FROM json_each(?)) ORDER BY created DESC", (ids_j,)) if ids else []
+    act = ten.q_raw("SELECT ts, client_id, token_id, method, path, status, ip, ms FROM api_requests WHERE client_id IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 100", (ids_j,)) if ids else []
     names = {o["id"]: o["name"] for o in ten.q_raw("SELECT id, name FROM orgs")}
     t = time.time(); fmt = lambda x: time.strftime("%Y-%m-%d %H:%M", time.localtime(x))
     for x in toks:
@@ -983,7 +988,11 @@ def _client_for_admin(u, cid):
 def _add_pii(table, keycol, ref, scopes):
     sc = (scopes or "").split()
     if "pii:read" in sc: return False
-    with db.conn() as k: k.execute(f"UPDATE {table} SET scopes=? WHERE {keycol}=?", (" ".join(sorted(sc + ["pii:read"])), ref))
+    new_sc = " ".join(sorted(sc + ["pii:read"]))
+    with db.conn() as k:
+        if table == "api_clients" and keycol == "client_id": k.execute("UPDATE api_clients SET scopes=? WHERE client_id=?", (new_sc, ref))
+        elif table == "api_tokens" and keycol == "token_hash": k.execute("UPDATE api_tokens SET scopes=? WHERE token_hash=?", (new_sc, ref))
+        else: raise ValueError(f"unsupported pii target: {table}.{keycol}")
     return True
 
 def _note_grant(kind, ref, u):

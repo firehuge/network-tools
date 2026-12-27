@@ -350,8 +350,8 @@ def _asset_raw_row(aid: int):
 
 
 def _asset_view(aid: int, allowed):
-    sql = apiq._asset_sql(allowed) + " WHERE id=?"
-    return q(sql, (aid,))
+    sql, args = apiq._asset_sql_args(allowed)
+    return q(sql + " WHERE id=?", tuple(args) + (aid,))
 
 
 def _resolve_asset(aid_key: str, allowed) -> dict:

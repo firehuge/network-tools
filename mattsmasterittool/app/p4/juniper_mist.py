@@ -338,7 +338,7 @@ def upsert_asset(c, d):
 
 
 def mark_missing(c, seen):
-    if seen: _x(f"UPDATE mist_devices SET present=0 WHERE conn_id=? AND remote_id NOT IN ({','.join('?' * len(seen))})", (c["id"], *seen))
+    if seen: _x("UPDATE mist_devices SET present=0 WHERE conn_id=? AND remote_id NOT IN (SELECT value FROM json_each(?))", (c["id"], json.dumps(list(seen))))
     else: _x("UPDATE mist_devices SET present=0 WHERE conn_id=?", (c["id"],))
 
 

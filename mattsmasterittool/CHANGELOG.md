@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 28.1.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Static analysis hardening for the API query and API read modules:**
+  - Removed the remaining medium-severity findings in the API query and API read modules by replacing dynamically built SQL with fixed queries, static schema statements and bound parameters, keeping existing behavior and access controls unchanged.
+- **Static analysis hardening for Meraki, certificate monitoring, Juniper Mist, network configuration and certificate file staging:**
+  - Removed the remaining medium-severity findings in the Meraki, certificate monitoring, Juniper Mist and network configuration modules by replacing dynamically built SQL with fixed queries and bound parameters.
+  - Certificate automation now stages remote files in a uniquely named temporary directory created on the target host, and removes that directory when staging finishes.
+- **Module count:** 1,012 modules.
+
 ## 28.0.0-beta.1 (2026-12-27)
 
 ### Highlights

@@ -149,7 +149,7 @@ def load_orgs(c, cl):
         _x("INSERT INTO mk_orgs(conn_id,meraki_org_id,name,licensing_model,api_enabled,updated) VALUES(?,?,?,?,?,?) ON CONFLICT(conn_id,meraki_org_id) DO UPDATE SET "
            "name=excluded.name, licensing_model=excluded.licensing_model, api_enabled=excluded.api_enabled, updated=excluded.updated",
            (c["id"], oid, _clean(o.get("name"), 120), _clean((o.get("licensing") or {}).get("model"), 40), 1 if (o.get("api") or {}).get("enabled", True) else 0, now()))
-    if seen: _x(f"DELETE FROM mk_orgs WHERE conn_id=? AND meraki_org_id NOT IN ({','.join('?' * len(seen))})", (c["id"], *seen))
+    if seen: _x("DELETE FROM mk_orgs WHERE conn_id=? AND meraki_org_id NOT IN (SELECT value FROM json_each(?))", (c["id"], json.dumps(list(seen))))
     else: _x("DELETE FROM mk_orgs WHERE conn_id=?", (c["id"],))
     return sorted(_q("SELECT meraki_org_id, name, licensing_model FROM mk_orgs WHERE conn_id=?", (c["id"],)), key=lambda r: (r["name"] or "").casefold())
 
@@ -348,7 +348,7 @@ def sync_inventory(c, cl, who="system"):
                "time_zone=excluded.time_zone, tags=excluded.tags, updated=excluded.updated",
                (c["id"], nid, oid, netname[nid], ",".join(sorted(str(p) for p in (n.get("productTypes") or []))), _clean(n.get("timeZone"), 60),
                 ",".join(_clean(t, 40) for t in (n.get("tags") or [])), now()))
-        if netname: _x(f"DELETE FROM mk_networks WHERE conn_id=? AND meraki_org_id=? AND network_id NOT IN ({','.join('?' * len(netname))})", (c["id"], oid, *netname))
+        if netname: _x("DELETE FROM mk_networks WHERE conn_id=? AND meraki_org_id=? AND network_id NOT IN (SELECT value FROM json_each(?))", (c["id"], oid, json.dumps(list(netname))))
         # wireless + firmware for up to MAX_NETS networks (alphabetical, stable)
         fwinfo = {}
         for nid in sorted(netname, key=lambda k: netname[k].casefold())[:MAX_NETS]:
@@ -384,7 +384,7 @@ def sync_inventory(c, cl, who="system"):
             if not had: tot["assets_new"] += 1
             _x("UPDATE mk_devices SET asset_id=? WHERE conn_id=? AND serial=?", (aid, c["id"], serial))
             tot["eox"] += 1 if d["_eox"] else 0
-        if seen: _x(f"UPDATE mk_devices SET present=0 WHERE conn_id=? AND meraki_org_id=? AND serial NOT IN ({','.join('?' * len(seen))})", (c["id"], oid, *seen))
+        if seen: _x("UPDATE mk_devices SET present=0 WHERE conn_id=? AND meraki_org_id=? AND serial NOT IN (SELECT value FROM json_each(?))", (c["id"], oid, json.dumps(list(seen))))
         statuses = cl.get_all(f"/organizations/{oid}/devices/statuses", per_page=1000)
         apply_statuses(c, statuses, who)
         tot["orgs"] += 1; tot["networks"] += len(netname); tot["devices"] += len(seen)
@@ -666,12 +666,19 @@ def mk_save(u=Depends(user), org_id: str = Form("0"), enabled: str = Form(""), b
     enc = old["secret_enc"] if (old and not key and not gen and not region_changed) else (cloud.enc(sec) if sec else None)
     token = (old or {}).get("webhook_token") or _sec.token_urlsafe(24)
     vals = (1 if enabled else 0, base, enc, ",".join(sel), sm, im, 1 if webhook_on else 0, token, now(), u["username"])
-    cols = "enabled,base_url,secret_enc,org_ids,status_minutes,inventory_minutes,webhook_on,webhook_token,updated,updated_by"
     if old:
-        _x(f"UPDATE mk_connections SET {', '.join(k + '=?' for k in cols.split(','))} WHERE id=?", (*vals, old["id"]))
+        _x(
+            "UPDATE mk_connections SET enabled=?, base_url=?, secret_enc=?, org_ids=?, status_minutes=?, "
+            "inventory_minutes=?, webhook_on=?, webhook_token=?, updated=?, updated_by=? WHERE id=?",
+            (*vals, old["id"]),
+        )
         if region_changed: _x("DELETE FROM mk_orgs WHERE conn_id=?", (old["id"],))
     else:
-        _x(f"INSERT INTO mk_connections(scope_key,org_id,{cols}) VALUES(?,?,{','.join('?' * len(vals))})", (scope_key(oid), oid, *vals))
+        _x(
+            "INSERT INTO mk_connections(scope_key,org_id,enabled,base_url,secret_enc,org_ids,status_minutes,"
+            "inventory_minutes,webhook_on,webhook_token,updated,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (scope_key(oid), oid, *vals),
+        )
     c = get_conn(oid)
     changed = [k for k in ("enabled", "base_url", "org_ids", "status_minutes", "inventory_minutes", "webhook_on") if not old or str(old.get(k) or "") != str(c.get(k) or "")]
     if key: changed.append("API key (new value, not logged)")
