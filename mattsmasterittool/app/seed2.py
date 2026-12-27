@@ -44,13 +44,16 @@ def run():
     if not certs.ca_exists(): certs.ca_create()
     c1 = certs.ca_issue("demo-web01.internal", "10.10.2.21", days=20, owner_group="Server", asset_id=6, renew_days=10)
     certs.ca_issue("demo-splunk.internal", "", days=200, owner_group="Security", asset_id=None, auto_renew=0)
+    # DEMO weak-certificate finding: build a compliant RSA-2048 / SHA-256 certificate (no weak key or SHA-1 signature is
+    # generated at runtime), then record the demo finding's display fields as RSA-1024 with a SHA-1 signature so
+    # demo-f5-mgmt.internal still shows as Weak in the certificate findings.
     from cryptography import x509; from cryptography.x509.oid import NameOID; from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import rsa
-    k = rsa.generate_private_key(public_exponent=65537, key_size=1024); n = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "demo-f5-mgmt.internal")])
+    k = rsa.generate_private_key(public_exponent=65537, key_size=2048); n = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "demo-f5-mgmt.internal")])
     t = dt.datetime.now(dt.timezone.utc)
-    try: c = x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(k.public_key()).serial_number(x509.random_serial_number()).not_valid_before(t - dt.timedelta(days=700)).not_valid_after(t + dt.timedelta(days=45)).sign(k, hashes.SHA1())
-    except Exception: c = x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(k.public_key()).serial_number(x509.random_serial_number()).not_valid_before(t - dt.timedelta(days=700)).not_valid_after(t + dt.timedelta(days=45)).sign(k, hashes.SHA256())
-    i = certs.info(c); certs.upsert(i, [i], host="10.10.0.9", port=443, source="tls-probe", asset_id=8, owner_group="Network", last_scan=now())
+    c = x509.CertificateBuilder().subject_name(n).issuer_name(n).public_key(k.public_key()).serial_number(x509.random_serial_number()).not_valid_before(t - dt.timedelta(days=700)).not_valid_after(t + dt.timedelta(days=45)).sign(k, hashes.SHA256())
+    i = certs.info(c); i.update(key_type="RSA", key_size=1024, sig_alg="SHA1-RSA")   # demo display fields only
+    certs.upsert(i, [i], host="10.10.0.9", port=443, source="tls-probe", asset_id=8, owner_group="Network", last_scan=now())
     ex("UPDATE certs SET demo=1")
     # Cloud (DEMO accounts; pricing tries live Azure Retail API)
     from . import cloud

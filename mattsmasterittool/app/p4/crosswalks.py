@@ -1305,3 +1305,102 @@ def api_crosswalk_attestation_currency_audit(request: Request, top_n: int = 25, 
             lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
         return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
     return JSONResponse(data)
+NIST_OSCAL_LATEST_RELEASE_URL = "https://api.github.com/repos/usnistgov/oscal-content/releases/latest"
+_NIST_OSCAL_MAX_BYTES = 256 * 1024
+_OVERLAY_KEYS = (
+    "fedramp_rev5_low",
+    "fedramp_rev5_moderate",
+    "fedramp_rev5_high",
+    "dod_il4",
+    "dod_il5",
+)
+
+
+def fetch_nist_oscal_latest_release(http_get=None, *, timeout: int = 10) -> dict[str, Any]:
+    """Fetch latest official usnistgov/oscal-content release metadata (zero-key, SSRF-locked, bounded 256 KiB)."""
+    if http_get is not None:
+        raw = http_get(NIST_OSCAL_LATEST_RELEASE_URL)
+        data = raw if isinstance(raw, dict) else json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            NIST_OSCAL_LATEST_RELEASE_URL,
+            timeout=timeout,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "MMIT-OSCAL-Currency/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _NIST_OSCAL_MAX_BYTES + 1]
+        if len(body) > _NIST_OSCAL_MAX_BYTES:
+            raise ValueError("NIST OSCAL release response exceeded 256 KiB cap")
+        data = json.loads(body.decode("utf-8"))
+    return {
+        "source_url": NIST_OSCAL_LATEST_RELEASE_URL,
+        "tag_name": str(data.get("tag_name") or ""),
+        "published_at": str(data.get("published_at") or ""),
+        "html_url": str(data.get("html_url") or ""),
+    }
+
+
+def audit_compliance_rule_currency(*, live_oscal: bool = False, http_get=None) -> dict[str, Any]:
+    """GA Gate G6 compliance rule & OSCAL crosswalk currency verifier across CMMC 2.0, NIST 800-171, FedRAMP Rev 5, and DoD IL4/IL5."""
+    from pathlib import Path as _Path
+    import re as _re
+    data_dir = _Path(__file__).resolve().parent / "data"
+    findings: list[dict[str, str]] = []
+
+    cmmc_rules = json.loads((data_dir / "cmmc_rules.json").read_text())
+    l1_reqs = cmmc_rules.get("l1_reqs") or []
+    levels = cmmc_rules.get("levels") or {}
+    if len(l1_reqs) < 17:
+        findings.append({"severity": "high", "artifact": "cmmc_rules.json", "detail": f"Expected >=17 CMMC L1 practices, found {len(l1_reqs)}."})
+    if not {"L1 Self", "L2 Self", "L2 C3PAO", "L3"} <= set(levels.keys()):
+        findings.append({"severity": "high", "artifact": "cmmc_rules.json", "detail": "Missing required CMMC 2.0 assessment levels."})
+
+    cmmc_cw = json.loads((data_dir / "cmmc_crosswalk.json").read_text())
+    cw_map = cmmc_cw.get("map") or {}
+    if not cw_map:
+        findings.append({"severity": "high", "artifact": "cmmc_crosswalk.json", "detail": "CMMC crosswalk map is empty."})
+    for ctrl_id, mapped in cw_map.items():
+        if not _re.fullmatch(r"[A-Z]{2}-\d+(?:\(\d+\))?", str(ctrl_id)) or not mapped:
+            findings.append({"severity": "medium", "artifact": "cmmc_crosswalk.json", "detail": f"Invalid or empty crosswalk entry: {ctrl_id}."})
+
+    overlay_summary: dict[str, dict[str, Any]] = {}
+    for key in _OVERLAY_KEYS:
+        ov_path = data_dir / "overlays" / f"{key}.json"
+        ov = json.loads(ov_path.read_text())
+        ctrls = ov.get("controls") or []
+        prof = overlay_oscal_profile(key)
+        oscal_ver = str(ov.get("oscal_version") or "")
+        overlay_summary[key] = {
+            "version": str(ov.get("version") or ""),
+            "oscal_version": oscal_ver,
+            "control_count": len(ctrls),
+            "sprs_isolated": bool(ov.get("sprs_isolated")),
+            "profile_ok": bool(prof and isinstance(prof.get("profile"), dict)),
+        }
+        if not ctrls or not overlay_summary[key]["profile_ok"]:
+            findings.append({"severity": "high", "artifact": f"overlays/{key}.json", "detail": f"Overlay {key} missing controls or invalid OSCAL profile."})
+        if not ov.get("sprs_isolated"):
+            findings.append({"severity": "medium", "artifact": f"overlays/{key}.json", "detail": f"Overlay {key} is not marked sprs_isolated."})
+
+    oscal_live = None
+    if live_oscal or http_get is not None:
+        oscal_live = fetch_nist_oscal_latest_release(http_get=http_get)
+        if not oscal_live.get("tag_name"):
+            findings.append({"severity": "low", "artifact": "oscal-content", "detail": "Live NIST OSCAL release tag was empty."})
+
+    score = max(0, 100 - sum(20 if f["severity"] == "high" else (10 if f["severity"] == "medium" else 3) for f in findings))
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.ga_gate_g6_currency.v1",
+        "score": score,
+        "grade": grade,
+        "cmmc_rules_version": str(cmmc_rules.get("version") or ""),
+        "cmmc_l1_count": len(l1_reqs),
+        "cmmc_crosswalk_entries": len(cw_map),
+        "overlays": overlay_summary,
+        "nist_oscal_live": oscal_live,
+        "findings_count": len(findings),
+        "findings": findings,
+    }

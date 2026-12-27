@@ -51,8 +51,14 @@ T = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates
 def _redacted_html(v):
     """Escape masked evidence text for HTML but keep the <redacted> / <redacted:hash> markers readable as on the evidence page."""
     from markupsafe import Markup, escape
-    t = str(escape(v or ""))
-    return Markup(re.sub(r"&lt;redacted(:[0-9a-f]+)?&gt;", lambda m: "<redacted" + (m.group(1) or "") + ">", t))
+    s = str(v or "")
+    parts = []; pos = 0
+    for m in re.finditer(r"<redacted(:[0-9a-f]+)?>", s):
+        parts.append(escape(s[pos:m.start()]))
+        parts.append(Markup("<redacted") + escape(m.group(1) or "") + Markup(">"))
+        pos = m.end()
+    parts.append(escape(s[pos:]))
+    return Markup("").join(parts)
 T.env.filters["redacted_html"] = _redacted_html
 from fastapi.staticfiles import StaticFiles
 class _CachedStatic(StaticFiles):

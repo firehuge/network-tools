@@ -877,6 +877,10 @@ from . import fw_enterprise_live_ripe_as_overview_rir_alloc_fw_auditor as FWV172
 from . import fw_enterprise_crossplane_kargo_rancher_fleet_keptn_fw_auditor as FWV172B
 from . import fw_enterprise_clickhouse_keeper_patroni_pgbouncer_odyssey_fw_auditor as FWV172C
 from . import fw_enterprise_envoy_gw_kgateway_higress_emissary_xds_fw_auditor as FWV172D
+from . import fw_enterprise_live_ripe_abuse_contact_perimeter_fw_auditor as FWV173A
+from . import fw_enterprise_centrifugo_soketi_mercure_leafnode_pubsub_fw_auditor as FWV173B
+from . import fw_enterprise_libsql_vitess_vtgate_neon_litestream_sql_fw_auditor as FWV173C
+from . import fw_enterprise_calico_typha_antrea_ovn_central_6641_cni_fw_auditor as FWV173D
 from . import fw_public_dns_caa_bimi_mta_sts_tls_rpt_perimeter_auditor as FWV13D
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
@@ -3826,6 +3830,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/crossplane-kargo-rancher-fleet-keptn-fw-sec/audit"): _I("auditCrossplaneKargoRancherFleetKeptnFwSec", "Audit Crossplane / Kargo / Rancher Fleet / Keptn Multi-Cluster Firewall Posture", "compliance:read", "Firewall", FWV172B.COLS_CROSSPLANE_KARGO_RANCHER_FLEET_KEPTN_FW_SEC),
     ("POST", "/api/v1/network/clickhouse-keeper-patroni-pgbouncer-odyssey-fw-sec/audit"): _I("auditClickhouseKeeperPatroniPgbouncerOdysseyFwSec", "Audit ClickHouse Keeper / Patroni / PgBouncer / Odyssey HA-Consensus Firewall Posture", "compliance:read", "Firewall", FWV172C.COLS_CLICKHOUSE_KEEPER_PATRONI_PGBOUNCER_ODYSSEY_FW_SEC),
     ("POST", "/api/v1/network/envoy-gw-kgateway-higress-emissary-xds-fw-sec/audit"): _I("auditEnvoyGwKgatewayHigressEmissaryXdsFwSec", "Audit Envoy Gateway / kgateway / Higress / Emissary-Ingress xDS Firewall Posture", "compliance:read", "Firewall", FWV172D.COLS_ENVOY_GW_KGATEWAY_HIGRESS_EMISSARY_XDS_FW_SEC),
+    ("POST", "/api/v1/network/ripe-abuse-contact-perimeter-fw-sec/audit"): _I("auditRipeAbuseContactPerimeterFwSec", "Audit Live RIPE Stat Abuse-Contact Finder & Perimeter CIDR Readiness", "compliance:read", "Firewall", FWV173A.COLS_RIPE_ABUSE_CONTACT_PERIMETER_FW_SEC),
+    ("POST", "/api/v1/network/centrifugo-soketi-mercure-leafnode-pubsub-fw-sec/audit"): _I("auditCentrifugoSoketiMercureLeafnodePubsubFwSec", "Audit Centrifugo / Soketi / Mercure / NATS-Leafnode PubSub Firewall Posture", "compliance:read", "Firewall", FWV173B.COLS_CENTRIFUGO_SOKETI_MERCURE_LEAFNODE_PUBSUB_FW_SEC),
+    ("POST", "/api/v1/network/libsql-vitess-vtgate-neon-litestream-sql-fw-sec/audit"): _I("auditLibsqlVitessVtgateNeonLitestreamSqlFwSec", "Audit Turso libSQL / Vitess VTGate / Neon-Proxy / Litestream Edge-SQL Firewall Posture", "compliance:read", "Firewall", FWV173C.COLS_LIBSQL_VITESS_VTGATE_NEON_LITESTREAM_SQL_FW_SEC),
+    ("POST", "/api/v1/network/calico-typha-antrea-ovn-central-6641-cni-fw-sec/audit"): _I("auditCalicoTyphaAntreaOvnCentral6641CniFwSec", "Audit Calico Typha / Antrea / OVN-Central 6641 / Flannel CNI Firewall Posture", "compliance:read", "Firewall", FWV173D.COLS_CALICO_TYPHA_ANTREA_OVN_CENTRAL_6641_CNI_FW_SEC),
     ("GET", "/api/v1/compliance/server-ops-nispom-fcl-cv-sva-or-reinvest-audit"): _O("serverOpsNispomFclCvSvaOrReinvestAudit", "Live Server NISPOM FCL Continuous Vetting, Overdue Reinvestigations, DCSA SVA Rating & FSO Cert Audit.", "compliance:read", "Compliance"),
     ("GET", "/api/v1/compliance/server-ops-nispom-insider-kmp-scif-travel-audit"): _O("serverOpsNispomInsiderKmpScifTravelAudit", "Live Server NISPOM Insider Threat, KMP Currency, SCIF Accreditation, Foreign Travel & Self-Inspection Audit.", "compliance:read", "Compliance"),
     ("GET", "/api/v1/compliance/server-ops-oci-co-disclosure-firewall-nda-audit"): _O("serverOpsOciCoDisclosureFirewallNdaAudit", "Live Server FAR 9.5 OCI CO Disclosure, Plan Approval, Enclave Firewall & NDA Attestations Audit.", "compliance:read", "Compliance"),
@@ -7053,6 +7061,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/crossplane-kargo-rancher-fleet-keptn-fw-sec/audit"): {c[0]: True for c in FWV172B.COLS_CROSSPLANE_KARGO_RANCHER_FLEET_KEPTN_FW_SEC},
     ("POST", "/api/v1/network/clickhouse-keeper-patroni-pgbouncer-odyssey-fw-sec/audit"): {c[0]: True for c in FWV172C.COLS_CLICKHOUSE_KEEPER_PATRONI_PGBOUNCER_ODYSSEY_FW_SEC},
     ("POST", "/api/v1/network/envoy-gw-kgateway-higress-emissary-xds-fw-sec/audit"): {c[0]: True for c in FWV172D.COLS_ENVOY_GW_KGATEWAY_HIGRESS_EMISSARY_XDS_FW_SEC},
+    ("POST", "/api/v1/network/ripe-abuse-contact-perimeter-fw-sec/audit"): {c[0]: True for c in FWV173A.COLS_RIPE_ABUSE_CONTACT_PERIMETER_FW_SEC},
+    ("POST", "/api/v1/network/centrifugo-soketi-mercure-leafnode-pubsub-fw-sec/audit"): {c[0]: True for c in FWV173B.COLS_CENTRIFUGO_SOKETI_MERCURE_LEAFNODE_PUBSUB_FW_SEC},
+    ("POST", "/api/v1/network/libsql-vitess-vtgate-neon-litestream-sql-fw-sec/audit"): {c[0]: True for c in FWV173C.COLS_LIBSQL_VITESS_VTGATE_NEON_LITESTREAM_SQL_FW_SEC},
+    ("POST", "/api/v1/network/calico-typha-antrea-ovn-central-6641-cni-fw-sec/audit"): {c[0]: True for c in FWV173D.COLS_CALICO_TYPHA_ANTREA_OVN_CENTRAL_6641_CNI_FW_SEC},
     ("GET", "/api/v1/compliance/server-ops-nispom-fcl-cv-sva-or-reinvest-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},
     ("GET", "/api/v1/compliance/server-ops-nispom-insider-kmp-scif-travel-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},
     ("GET", "/api/v1/compliance/server-ops-oci-co-disclosure-firewall-nda-audit"): {"pillar": True, "score": True, "status": True, "summary": True, "findings": True},

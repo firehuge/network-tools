@@ -291,11 +291,22 @@ def redact(s, key=None):
     return s.replace(key, "[REDACTED]") if key else s
 
 
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only while they stay on https."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlparse(newurl).scheme.lower() != "https":
+            raise urllib.error.URLError("redirect to a non-https URL refused")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _http_get(url, timeout=60):
-    """-> (status, body bytes). HTTP errors come back as (code, body); network errors raise OSError."""
+    """-> (status, body bytes). HTTP errors come back as (code, body); network errors raise OSError.
+    Only https URLs are opened (the SAM.gov API and redirects); any other scheme is refused with ValueError."""
+    if urllib.parse.urlparse(url).scheme.lower() != "https":
+        raise ValueError("SAM.gov URL must use https")
     req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "MMIT capture feed"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, r.read(50 * 1024 * 1024)
+        with urllib.request.build_opener(urllib.request.HTTPSHandler(), _HttpsOnlyRedirect()).open(req, timeout=timeout) as r: return r.status, r.read(50 * 1024 * 1024)
     except urllib.error.HTTPError as e:
         try: body = e.read(65536)
         except Exception: body = b""
@@ -332,9 +343,18 @@ def store(notices, search_id, run_id, origin, sha, artifact, feed=True):
     return new
 
 
+_RUN_INSERT = ("INSERT INTO bd_feed_runs(ts, trigger, search_id, status, who, http_status, items, new_items, artifact, sha256, posted_from, posted_to, error)"
+               " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+_RUN_OPTIONAL = ("http_status", "items", "new_items", "artifact", "sha256", "posted_from", "posted_to", "error")
+
+
 def _run_row(trigger, sid, status, who, **kw):
-    cols = {"ts": now(), "trigger": trigger, "search_id": sid, "status": status, "who": who, **kw}
-    return ex(f"INSERT INTO bd_feed_runs({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})", tuple(cols.values()))
+    """Insert one bd_feed_runs row with one static parameterized INSERT through ex() (same tenancy path as before).
+    Omitted optional columns keep their schema defaults (items / new_items default 0, others NULL)."""
+    if any(k not in _RUN_OPTIONAL for k in kw): raise ValueError("unknown bd_feed_runs column")
+    vals = (now(), trigger, sid, status, who, kw.get("http_status"), kw.get("items", 0), kw.get("new_items", 0),
+            kw.get("artifact"), kw.get("sha256"), kw.get("posted_from"), kw.get("posted_to"), kw.get("error"))
+    return ex(_RUN_INSERT, vals)
 
 
 def run_search(s, trigger="schedule", who="system", today=None):

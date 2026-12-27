@@ -199803,6 +199803,127 @@
         ]
       }
     },
+    "/api/v1/network/calico-typha-antrea-ovn-central-6641-cni-fw-sec/audit": {
+      "post": {
+        "operationId": "auditCalicoTyphaAntreaOvnCentral6641CniFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auth_enforced": {
+                      "description": "Whether strong token/cert auth is enforced",
+                      "type": "boolean"
+                    },
+                    "egress_allowlist_locked": {
+                      "description": "Whether outbound firewall egress allowlist is locked",
+                      "type": "boolean"
+                    },
+                    "engine": {
+                      "description": "Platform or control-plane engine",
+                      "type": "string"
+                    },
+                    "exposed_to_untrusted": {
+                      "description": "Whether control-plane port is reachable from untrusted zones",
+                      "type": "boolean"
+                    },
+                    "finding": {
+                      "description": "Primary firewall or segmentation finding",
+                      "type": "string"
+                    },
+                    "mtls_enabled": {
+                      "description": "Whether mutual TLS is enforced on control-plane traffic",
+                      "type": "boolean"
+                    },
+                    "port": {
+                      "description": "Audited TCP/UDP/gRPC control-plane port",
+                      "type": "integer"
+                    },
+                    "remediation": {
+                      "description": "Recommended perimeter or east-west firewall remediation",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Computed firewall posture risk (LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited service endpoint or cluster host",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Calico Typha / Antrea / OVN-Central 6641 / Flannel CNI Firewall Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/campus-8021x-eaptls-nac-quarantine/audit": {
       "post": {
         "description": "Evaluates campus 802.1X EAP-TLS NAC and dynamic quarantine enforcement against NIST SP 800-207 and CISA ZTMM 2.0.",
@@ -201572,6 +201693,127 @@
           }
         ],
         "summary": "Audit CDN-fronted apps for origin-firewall IP lockdown + mTLS Authenticated Origin Pulls, unkeyed-header cache-poison blocks & Web Cache Deception guards",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/centrifugo-soketi-mercure-leafnode-pubsub-fw-sec/audit": {
+      "post": {
+        "operationId": "auditCentrifugoSoketiMercureLeafnodePubsubFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auth_enforced": {
+                      "description": "Whether strong token/cert auth is enforced",
+                      "type": "boolean"
+                    },
+                    "egress_allowlist_locked": {
+                      "description": "Whether outbound firewall egress allowlist is locked",
+                      "type": "boolean"
+                    },
+                    "engine": {
+                      "description": "Platform or control-plane engine",
+                      "type": "string"
+                    },
+                    "exposed_to_untrusted": {
+                      "description": "Whether control-plane port is reachable from untrusted zones",
+                      "type": "boolean"
+                    },
+                    "finding": {
+                      "description": "Primary firewall or segmentation finding",
+                      "type": "string"
+                    },
+                    "mtls_enabled": {
+                      "description": "Whether mutual TLS is enforced on control-plane traffic",
+                      "type": "boolean"
+                    },
+                    "port": {
+                      "description": "Audited TCP/UDP/gRPC control-plane port",
+                      "type": "integer"
+                    },
+                    "remediation": {
+                      "description": "Recommended perimeter or east-west firewall remediation",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Computed firewall posture risk (LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited service endpoint or cluster host",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Centrifugo / Soketi / Mercure / NATS-Leafnode PubSub Firewall Posture",
         "tags": [
           "Firewall"
         ]
@@ -245087,6 +245329,127 @@
         ]
       }
     },
+    "/api/v1/network/libsql-vitess-vtgate-neon-litestream-sql-fw-sec/audit": {
+      "post": {
+        "operationId": "auditLibsqlVitessVtgateNeonLitestreamSqlFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auth_enforced": {
+                      "description": "Whether strong token/cert auth is enforced",
+                      "type": "boolean"
+                    },
+                    "egress_allowlist_locked": {
+                      "description": "Whether outbound firewall egress allowlist is locked",
+                      "type": "boolean"
+                    },
+                    "engine": {
+                      "description": "Platform or control-plane engine",
+                      "type": "string"
+                    },
+                    "exposed_to_untrusted": {
+                      "description": "Whether control-plane port is reachable from untrusted zones",
+                      "type": "boolean"
+                    },
+                    "finding": {
+                      "description": "Primary firewall or segmentation finding",
+                      "type": "string"
+                    },
+                    "mtls_enabled": {
+                      "description": "Whether mutual TLS is enforced on control-plane traffic",
+                      "type": "boolean"
+                    },
+                    "port": {
+                      "description": "Audited TCP/UDP/gRPC control-plane port",
+                      "type": "integer"
+                    },
+                    "remediation": {
+                      "description": "Recommended perimeter or east-west firewall remediation",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Computed firewall posture risk (LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited service endpoint or cluster host",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Turso libSQL / Vitess VTGate / Neon-Proxy / Litestream Edge-SQL Firewall Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/lisp-sdaccess-rfc9300-mapserver-sec/audit": {
       "post": {
         "description": "Evaluates campus LISP/SD-Access control-plane posture against IETF RFC 9300 and NIST SP 800-207.",
@@ -271644,6 +272007,123 @@
           }
         ],
         "summary": "Audit edge reverse proxies for strict RFC 9112 parsing, HTTP/2 Rapid-Reset limits, XFF strip & backend mTLS",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ripe-abuse-contact-perimeter-fw-sec/audit": {
+      "post": {
+        "operationId": "auditRipeAbuseContactPerimeterFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "abuse_contact_count": {
+                      "description": "Number of registered RIR abuse contact emails",
+                      "type": "integer"
+                    },
+                    "authoritative_rir": {
+                      "description": "Authoritative RIR returned by RIPE Stat",
+                      "type": "string"
+                    },
+                    "finding": {
+                      "description": "Primary RIR abuse-contact or perimeter readiness finding",
+                      "type": "string"
+                    },
+                    "is_private_or_bogon": {
+                      "description": "Whether prefix is RFC 1918 / RFC 5737 / non-global",
+                      "type": "boolean"
+                    },
+                    "live_http_status": {
+                      "description": "HTTP status from live stat.ripe.net abuse-contact-finder API (0 if offline)",
+                      "type": "integer"
+                    },
+                    "primary_abuse_contact": {
+                      "description": "Primary RIR abuse contact email (or NONE)",
+                      "type": "string"
+                    },
+                    "remediation": {
+                      "description": "Recommended RIR registration or perimeter egress remediation",
+                      "type": "string"
+                    },
+                    "resource": {
+                      "description": "Public perimeter CIDR prefix or ASN audited",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Computed incident-response readiness risk (LOW, MEDIUM, HIGH, CRITICAL)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Live RIPE Stat Abuse-Contact Finder & Perimeter CIDR Readiness",
         "tags": [
           "Firewall"
         ]

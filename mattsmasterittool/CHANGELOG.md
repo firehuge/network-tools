@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 29.2.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Firewall auditors (FWV173A-D):**
+  - Added the live RIPE Stat abuse-contact perimeter auditor, the Centrifugo, Soketi, Mercure and Leafnode pub/sub firewall auditor, the libSQL, Vitess VTGate, Neon and Litestream SQL firewall auditor, and the Calico Typha, Antrea and OVN central 6641 CNI firewall auditor.
+- **GA Gate G6 compliance currency:**
+  - Added a live NIST OSCAL release check and a currency audit of the CMMC rules, the NIST 800-53 to 800-171 crosswalk, and the FedRAMP Rev 5 and DoD SRG overlays.
+- **GA Gate G2 static analysis hardening:**
+  - Cleared the last Bandit Medium findings in the capture, demo certificate seed and main application files, reaching zero High and zero Medium findings across the application with no suppressions added.
+
 ## 29.1.0-beta.1 (2026-12-27)
 
 ### Highlights
