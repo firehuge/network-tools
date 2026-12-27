@@ -12,7 +12,8 @@ Status key: **Done** · **In progress** · **Queued** · **On hold**
 |---|---|---|
 | `26.9.0-beta.1` | 974 modules; Firewall `v2660` (FWV156A-FWV156D) and Admin `v2530` DFARS 252.244-7001 CPSR purchasing system auditor | **Done** (private + scrubbed public) |
 | `27.0.0-beta.1` Ed25519-Signed Landmark | Server `v2590` 1,700 Server / 1,800 Combined Posture landmark, Firewall `v2670` (API contract fixes + FWV157A-FWV157D), Admin `v2540`-`v2560` GovCon auditors; Ed25519-signed GitHub prerelease | **In progress** |
-| `27.5.0-beta.1` Certification Pack v29 | Admin `v2570`: `v29_milestone = 27.5.0-beta.1` with live `v29_los_cpsr_estimating_gsa_sec889_rollups` for `v2520` FAR 52.219-14 limitations on subcontracting, `v2530` DFARS 252.244-7001 CPSR, `v2540` DFARS 252.215-7002 estimating system, `v2550` GSA MAS PRC / IFF / TDR and `v2560` Section 889 / FASCSA, plus this backlog and the 4 Buyer GTM docs refresh | **In progress** |
+| `27.5.0-beta.1` Certification Pack v29 | Admin `v2570`: `v29_milestone = 27.5.0-beta.1` with live `v29_los_cpsr_estimating_gsa_sec889_rollups` for `v2520` FAR 52.219-14 limitations on subcontracting, `v2530` DFARS 252.244-7001 CPSR, `v2540` DFARS 252.215-7002 estimating system, `v2550` GSA MAS PRC / IFF / TDR and `v2560` Section 889 / FASCSA, plus this backlog and the 4 Buyer GTM docs refresh | **Done** |
+| `27.6.0-beta.1` Certification Pack v30 | Admin `v2620`: `v30_milestone = 27.6.0-beta.1` with live `v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups` for `v2580` live zero-key federal data feeds, `v2590` DFARS 252.242-7004 MMAS, `v2600` CMMC 2.0 (32 CFR Part 170) SPRS / POA&M and NIST SP 800-171 Rev 3 organization-defined parameters, and `v2610` FedRAMP 20x KSI / ConMon / machine-readable OSCAL, plus this backlog refresh and the 4 Buyer GTM docs refresh | **Done** |
 
 Public demo: the public MMIT demo host still serves `26.5.0-beta.1`; refresh is planned with the `27.0.0-beta.1` landmark.
 
@@ -25,18 +26,31 @@ All items here are free and pre-approved; no per-item approval is needed.
 ### 2.1 Live zero-key federal & cyber API sync
 Endpoints verified live (HTTP 200) by the credential research pass. Goal: GovCon and vulnerability checks can pull real public data instead of only seeded rows.
 
+Admin `v2580` shipped the GovCon Live Zero-Key Federal Data Feed Sync & Currency auditor (`GET /api/v1/contracts/govcon-federal-feed-sync-audit`), with a live sync proven against the real zero-key endpoints for all 6 feeds below that are marked **Done**.
+
 | Source | Use | Status |
 |---|---|---|
 | SAM.gov Exclusions v4 and Entities v3 | FAR 9.4 debarment and SAM registration checks | **Queued** |
-| USAspending v2 | Federal award and past-performance intel | **Queued** |
-| eCFR v1 | Clause text currency for FAR / DFARS auditors | **Queued** |
-| Federal Register v1 | Rule change watch for compliance baselines | **Queued** |
-| CISA KEV | Known exploited vulnerability remediation SLAs and EDL feeds | **Queued** |
+| USAspending v2 | Federal award and past-performance intel | **Done** (Admin `v2580`) |
+| eCFR v1 | Clause text currency for FAR / DFARS auditors | **Done** (Admin `v2580`) |
+| Federal Register v1 | Rule change watch for compliance baselines | **Done** (Admin `v2580`) |
+| CISA KEV | Known exploited vulnerability remediation SLAs and EDL feeds | **Done** (Admin `v2580`) |
 | NVD 2.0 | CVE detail enrichment | **Queued** |
-| FIRST EPSS v1 | Exploit probability scoring | **Queued** |
+| FIRST EPSS v1 | Exploit probability scoring | **Done** (Admin `v2580`) |
 
 ### 2.2 Additional GovCon & enterprise modules
-- Continue GovCon business systems and supply-chain auditors after Certification Pack v29. **Queued**
+- GovCon waves completed after Certification Pack v29:
+  - Admin `v2580` Live Zero-Key Federal Data Feed Sync & Currency auditor. **Done**
+  - Admin `v2590` DFARS 252.242-7004 MMAS material management and accounting system auditor, completing 6/6 DoD DFARS Business Systems. **Done**
+  - Admin `v2600` CMMC 2.0 (32 CFR Part 170) SPRS score, POA&M closeout, annual affirmation and NIST SP 800-171 Rev 3 organization-defined parameter auditor. **Done**
+  - Admin `v2610` FedRAMP 20x KSI, monthly ConMon, remediation SLAs, significant change requests and machine-readable OSCAL package auditor. **Done**
+  - Admin `v2620` Certification Pack v30 (`v30_milestone = 27.6.0-beta.1`) rolling up `v2580`-`v2610`. **Done**
+  - Server `v2600` `1.6.0` to `27.x` upgrade migration safety gate (supports GA gate G1). **Done**
+- Remaining free-work swarm candidates:
+  - SAM.gov Exclusions v4 / Entities v3 zero-key feed sync for FAR 9.4 debarment and SAM registration checks. **Queued**
+  - NVD 2.0 CVE detail enrichment feed. **Queued**
+  - Next GovCon auditor wave after Certification Pack v30 (for example SAM.gov responsibility follow-ups, subcontract flowdown checks and clause currency drift from the live federal feeds). **Queued**
+  - Certification Pack v31 rollup once the next GovCon wave lands. **Queued**
 - Server posture waves beyond the 1,700 Server / 1,800 Combined landmark. **Queued**
 - Firewall enterprise protocol suites after FWV157. **Queued**
 - Rich demo seed data for every new module. **In progress**
@@ -57,7 +71,7 @@ Every gate must be **Go** before v1.0 GA is declared. New feature waves stop at 
 
 | # | Gate | Go criteria | Status |
 |---|---|---|---|
-| G1 | Schema upgrade & zero-data-loss migration | Upgrade an existing `1.6.0-beta.1` database (including the lab instance) to current; row counts and key records match before and after; app starts cleanly; rollback copy kept | **Queued** |
+| G1 | Schema upgrade & zero-data-loss migration | Upgrade an existing `1.6.0-beta.1` database (including the lab instance) to current; row counts and key records match before and after; app starts cleanly; rollback copy kept; Server `v2600` `1.6.0` to `27.x` upgrade migration safety gate shipped | **In progress** |
 | G2 | Full test and security gates | Full `pytest` suite green; `tests/test_api_gate.py` green; `tests/test_api_contract.py` green; Bandit `0` Medium / `0` High; `tests/test_public_scrub.py` `0` findings; public `--nav-guard` clean | **In progress** |
 | G3 | Ed25519-signed release bundle & archive parity | Signed `SHA256SUMS.sig` and signed CycloneDX SBOM verify; archive parity across release assets; private and scrubbed public trees match in module set | **Queued** |
 | G4 | Public demo host refresh & seed check | Public MMIT demo host serves the GA candidate; full demo seed verified across all modules; hourly reset works; demo login and top workflows respond | **Queued** |
@@ -71,8 +85,8 @@ Every gate must be **Go** before v1.0 GA is declared. New feature waves stop at 
 
 | Item | Reason | Status |
 |---|---|---|
-| Live cloud account posture tests (AWS / Azure / GCP) | No cloud test accounts available | **On hold** |
-| Short-lived cloud FIPS proof host | Depends on cloud accounts | **On hold** |
+| Live cloud account posture tests (AWS / Azure / GCP) | Paused / held: no cloud test accounts available to test against | **On hold** |
+| Short-lived cloud FIPS proof host | Paused / held: depends on cloud test accounts | **On hold** |
 | `B-77` | Parked | **On hold** |
 | `B-79` | Parked | **On hold** |
 | M365 / Azure Free | Dropped | Dropped |

@@ -4961,6 +4961,185 @@ def v29_los_cpsr_estimating_gsa_sec889_rollups(org_id=None):
     return out
 
 
+V30_MILESTONE = "27.6.0-beta.1"
+V30_FRAMEWORKS_ADDED = [
+    "Live zero-key federal data feeds: eCFR Title 48 FAR / DFARS and Title 32 CMMC, Federal Register rulemaking, USAspending award intel, CISA KEV catalog and FIRST EPSS scores",
+    "DFARS 252.242-7004 Material Management and Accounting System (MMAS) 10 standards, completing 6 of 6 DoD DFARS business systems",
+    "CMMC 2.0 (32 CFR Part 170) SPRS score, 180-day POA&M closeout, annual affirmation (32 CFR 170.22) and NIST SP 800-171 Rev 3 organization-defined parameters",
+    "FedRAMP 20x Key Security Metrics (KSI), monthly ConMon delivery, remediation SLAs, significant change requests and machine-readable OSCAL packages",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V30_TABLES = {
+    "federal_feed_sync": "k_govcon_federal_feed_snapshots",
+    "dfars_mmas_material": "k_govcon_dfars242_mmas_sites",
+    "cmmc2_sprs_poam_rev3": "k_govcon_cmmc2_sprs_poam_assessments",
+    "fedramp20x_conmon_oscal": "k_govcon_fedramp20x_conmon_packages",
+}
+V30_BUILDERS = {
+    "federal_feed_sync": "build_govcon_federal_feed_sync_audit",
+    "dfars_mmas_material": "build_govcon_dfars242_mmas_material_audit",
+    "cmmc2_sprs_poam_rev3": "build_govcon_cmmc2_sprs_poam_audit",
+    "fedramp20x_conmon_oscal": "build_govcon_fedramp20x_conmon_audit",
+}
+V30_AUDIT_ENDPOINTS = {
+    "federal_feed_sync": "/api/v1/contracts/govcon-federal-feed-sync-audit",
+    "dfars_mmas_material": "/api/v1/contracts/govcon-dfars242-mmas-material-audit",
+    "cmmc2_sprs_poam_rev3": "/api/v1/contracts/govcon-cmmc2-sprs-poam-audit",
+    "fedramp20x_conmon_oscal": "/api/v1/contracts/govcon-fedramp20x-conmon-audit",
+}
+V30_TOTAL_KEYS = {
+    "federal_feed_sync": "total_feeds",
+    "dfars_mmas_material": "total_sites",
+    "cmmc2_sprs_poam_rev3": "total_assessments",
+    "fedramp20x_conmon_oscal": "total_packages",
+}
+V30_READINESS_KEYS = {
+    "federal_feed_sync": "feed_health_pct",
+    "dfars_mmas_material": "mmas_readiness_pct",
+    "cmmc2_sprs_poam_rev3": "cmmc2_readiness_pct",
+    "fedramp20x_conmon_oscal": "fedramp20x_readiness_pct",
+}
+V30_DOD_BUSINESS_SYSTEMS = 6
+
+
+def _v30_summary(group, org):
+    """Return the auditor summary for one v30 register scoped to the caller organization, or {} when unavailable."""
+    if not isinstance(org, int):
+        return {}
+    try:
+        if not _table_present(V30_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        rep = getattr(kc_mod, V30_BUILDERS[group])(org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v30_int(summ, key):
+    try:
+        return int(summ.get(key) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _v30_usd(summ, key):
+    try:
+        return round(float(summ.get(key) or 0.0), 2)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _v30_num(summ, key, default):
+    raw = summ.get(key)
+    if raw is None:
+        return float(default)
+    try:
+        return round(float(raw), 2)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def _v30_pct(summ, key):
+    raw = summ.get(key)
+    if raw is None:
+        return 100.0
+    try:
+        return round(float(raw), 1)
+    except (TypeError, ValueError):
+        return 100.0
+
+
+def v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups(org_id=None):
+    """Live 27.6.0-beta.1 rollups for the caller's organization: live zero-key federal data feed snapshots with fresh, stale, error and live-verified counts and feed health; DFARS 252.242-7004 MMAS material sites with status counts, material spend, payment withhold exposure and MMAS readiness, completing 6 of 6 DoD DFARS business systems; CMMC 2.0 (32 CFR Part 170) SPRS and POA&M assessments with status counts, average SPRS score, average NIST SP 800-171 Rev 3 organization-defined parameter share, CUI contract value and CMMC 2.0 readiness; and FedRAMP 20x KSI, ConMon and machine-readable OSCAL packages with status counts, average KSI pass share, annual recurring revenue and FedRAMP 20x readiness; plus a combined block. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    present = {g: bool(isinstance(org, int) and _table_present(t)) for g, t in V30_TABLES.items()}
+    sums = {g: _v30_summary(g, org) for g in V30_TABLES}
+    risk = {}
+
+    ff = sums["federal_feed_sync"]
+    ff_total = _v30_int(ff, "total_feeds")
+    ff_stale = _v30_int(ff, "stale_feed_count")
+    federal = {
+        "total_feeds": ff_total,
+        "fresh_count": max(0, ff_total - ff_stale),
+        "stale_count": ff_stale,
+        "error_count": _v30_int(ff, "http_error_count"),
+        "live_verified_count": _v30_int(ff, "live_https_count"),
+        "feed_health_pct": _v30_pct(ff, "feed_currency_readiness_pct"),
+    }
+    risk["federal_feed_sync"] = _v30_int(ff, "at_risk_count") + _v30_int(ff, "non_compliant_count")
+
+    mm = sums["dfars_mmas_material"]
+    mmas = {
+        "total_sites": _v30_int(mm, "total_sites"),
+        "compliant_count": _v30_int(mm, "compliant_count"),
+        "at_risk_count": _v30_int(mm, "at_risk_count"),
+        "non_compliant_count": _v30_int(mm, "non_compliant_count"),
+        "total_material_spend_usd": _v30_usd(mm, "total_material_spend_usd"),
+        "total_withhold_exposure_usd": _v30_usd(mm, "dfars242_withhold_exposure_usd"),
+        "mmas_readiness_pct": _v30_pct(mm, "mmas_readiness_pct"),
+        "dod_business_systems_complete": V30_DOD_BUSINESS_SYSTEMS,
+        "dod_business_systems_total": V30_DOD_BUSINESS_SYSTEMS,
+    }
+    risk["dfars_mmas_material"] = mmas["at_risk_count"] + mmas["non_compliant_count"]
+
+    cm = sums["cmmc2_sprs_poam_rev3"]
+    cmmc = {
+        "total_assessments": _v30_int(cm, "total_enclaves"),
+        "compliant_count": _v30_int(cm, "compliant_count"),
+        "at_risk_count": _v30_int(cm, "at_risk_count"),
+        "non_compliant_count": _v30_int(cm, "non_compliant_count"),
+        "avg_sprs_score": _v30_num(cm, "avg_sprs_score", 110.0),
+        "avg_rev3_odp_pct": _v30_num(cm, "avg_rev3_odp_defined_pct", 100.0),
+        "total_cui_contract_value_usd": _v30_usd(cm, "total_cui_contract_value_usd"),
+        "at_risk_contract_value_usd": _v30_usd(cm, "at_risk_cui_contract_value_usd"),
+        "cmmc2_readiness_pct": _v30_pct(cm, "cmmc2_readiness_pct"),
+    }
+    risk["cmmc2_sprs_poam_rev3"] = cmmc["at_risk_count"] + cmmc["non_compliant_count"]
+
+    fr = sums["fedramp20x_conmon_oscal"]
+    fedramp = {
+        "total_packages": _v30_int(fr, "total_packages"),
+        "compliant_count": _v30_int(fr, "compliant_count"),
+        "at_risk_count": _v30_int(fr, "at_risk_count"),
+        "non_compliant_count": _v30_int(fr, "non_compliant_count"),
+        "avg_ksi_pass_pct": _v30_num(fr, "avg_ksi_pass_pct", 100.0),
+        "total_annual_arr_usd": _v30_usd(fr, "total_annual_arr_usd"),
+        "at_risk_annual_arr_usd": _v30_usd(fr, "at_risk_annual_arr_usd"),
+        "fedramp20x_readiness_pct": _v30_pct(fr, "fedramp20x_readiness_pct"),
+    }
+    risk["fedramp20x_conmon_oscal"] = fedramp["at_risk_count"] + fedramp["non_compliant_count"]
+
+    blocks = {
+        "federal_feed_sync": federal,
+        "dfars_mmas_material": mmas,
+        "cmmc2_sprs_poam_rev3": cmmc,
+        "fedramp20x_conmon_oscal": fedramp,
+    }
+    out = {
+        "signed_landmark_version": V30_MILESTONE,
+        "cert_pack_tier": "v30",
+    }
+    for g, block in blocks.items():
+        block["register_present"] = present[g]
+        block["audit_endpoint"] = V30_AUDIT_ENDPOINTS[g]
+        out[g] = block
+    readiness = [blocks[g][k] for g, k in V30_READINESS_KEYS.items()]
+    out["combined"] = {
+        "total_v30_records": sum(blocks[g][k] for g, k in V30_TOTAL_KEYS.items()),
+        "total_at_risk_or_non_compliant_records": sum(risk.values()),
+        "combined_withhold_exposure_usd": mmas["total_withhold_exposure_usd"],
+        "combined_at_risk_portfolio_usd": round(
+            cmmc["at_risk_contract_value_usd"] + fedramp["at_risk_annual_arr_usd"], 2),
+        "v30_pack_readiness_pct": round(sum(readiness) / len(readiness), 1) if readiness else 100.0,
+    }
+    out["frameworks_added"] = list(V30_FRAMEWORKS_ADDED)
+    out["org_id"] = org if isinstance(org, int) and not isinstance(org, bool) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -5003,6 +5182,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v27 = v27_ip_ethics_ctip_rollups(org_id)
     v28 = v28_sam_far31_wawf_protest_lof_rollups(org_id)
     v29 = v29_los_cpsr_estimating_gsa_sec889_rollups(org_id)
+    v30 = v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -5068,6 +5248,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v27_milestone": V27_MILESTONE,
         "v28_milestone": V28_MILESTONE,
         "v29_milestone": V29_MILESTONE,
+        "v30_milestone": V30_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -5125,6 +5306,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v27_ip_ethics_ctip_rollups": v27,
         "v28_sam_far31_wawf_protest_lof_rollups": v28,
         "v29_los_cpsr_estimating_gsa_sec889_rollups": v29,
+        "v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups": v30,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

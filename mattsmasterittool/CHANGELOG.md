@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 27.4.0-beta.1 (2026-12-27)
+
+### Highlights
+- **Certification Pack v30 and GovCon SAM.gov screening auditor:**
+  - Added Certification Pack v30, rolling up the live zero-key federal data feed sync, DFARS 252.242-7004 MMAS, CMMC 2.0 SPRS/POA&M and FedRAMP 20x auditors, and refreshed the backlog, buyer overview and testing matrix docs.
+  - Added the SAM.gov UEI registration currency (FAR 52.204-7 / 52.204-13) and subcontractor exclusion and debarment screening auditor (FAR 9.405 / FAR 52.209-6 / 2 CFR Part 180) (GET /api/v1/contracts/govcon-samgov-exclusion-screening-audit), and wired its table into the 1,700-server / 1,800-combined landmark rollup so every operational table stays covered.
+- **Static analysis hardening:**
+  - Removed the remaining medium-severity static analysis findings in the GRC module by replacing dynamically built SQL fragments with fixed queries and bound parameters.
+- **Enterprise Firewall Suite FWV161A-FWV161D (Milestone 161):**
+  - Added Cloudflared (7844), ZeroTier (9993) and Ngrok shadow-tunnel egress FW; MinIO (9000-9001), Ceph RGW (7480) and SeaweedFS (8333) on-premises S3 FW; Hazelcast (5701), Apache Ignite (10800) and Oracle Coherence (7574) data-grid FW; and Quay, OCI Registry v2 (5000), Cosign and Sigstore Rekor supply-chain FW. Enterprise modules: 994.
+
 ## 27.3.0-beta.1 (2026-12-27)
 
 ### Highlights

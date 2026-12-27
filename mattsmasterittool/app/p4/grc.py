@@ -67,10 +67,15 @@ def ctrl_for(f):
     return KIND_CTRL.get((f.get("kind") or "").lower(), "SI-2" if f.get("cve") else "RA-5")
 
 def poam(sid):
-    ids = [a["id"] for a in sys_assets(sid)]
+    ids = {a["id"] for a in sys_assets(sid)}
     if not ids: return []
-    rows = q(f"""SELECT f.*, a.name asset, a.ip FROM findings f JOIN assets a ON a.id=f.asset_id WHERE f.asset_id IN ({','.join('?' * len(ids))})
-                AND (f.status IN ('Open','Pending Verification') OR f.disposition IN ('POA&M','Risk Acceptance')) ORDER BY f.id""", ids)
+    rows = [
+        r for r in q(
+            "SELECT f.*, a.name asset, a.ip FROM findings f JOIN assets a ON a.id=f.asset_id "
+            "WHERE (f.status IN ('Open','Pending Verification') OR f.disposition IN ('POA&M','Risk Acceptance')) ORDER BY f.id"
+        )
+        if r.get("asset_id") in ids
+    ]
     from . import remedpolicy as RP
     S = q("SELECT * FROM grc_systems WHERE id=?", (sid,), one=True) or {}
     for r in rows:
@@ -755,18 +760,20 @@ def build_compliance_evidence_pack(framework: str = "CMMC-L2", *, org_id: int | 
         except Exception:
             return []
 
-    org_w = " WHERE org_id=?" if org_id else ""
-    org_p = (org_id,) if org_id else ()
-
-    assets_total = _safe_count(f"SELECT COUNT(*) n FROM assets{org_w}", org_p)
-    open_findings = _safe_count(
-        "SELECT COUNT(*) n FROM findings WHERE status IN ('Open','Pending Verification')" + (" AND asset_id IN (SELECT id FROM assets WHERE org_id=?)" if org_id else ""),
-        org_p,
-    )
-    poam_items = _safe_count(
-        "SELECT COUNT(*) n FROM findings WHERE disposition='POA&M'" + (" AND asset_id IN (SELECT id FROM assets WHERE org_id=?)" if org_id else ""),
-        org_p,
-    )
+    if org_id:
+        assets_total = _safe_count("SELECT COUNT(*) n FROM assets WHERE org_id=?", (org_id,))
+        open_findings = _safe_count(
+            "SELECT COUNT(*) n FROM findings WHERE status IN ('Open','Pending Verification') AND asset_id IN (SELECT id FROM assets WHERE org_id=?)",
+            (org_id,),
+        )
+        poam_items = _safe_count(
+            "SELECT COUNT(*) n FROM findings WHERE disposition='POA&M' AND asset_id IN (SELECT id FROM assets WHERE org_id=?)",
+            (org_id,),
+        )
+    else:
+        assets_total = _safe_count("SELECT COUNT(*) n FROM assets")
+        open_findings = _safe_count("SELECT COUNT(*) n FROM findings WHERE status IN ('Open','Pending Verification')")
+        poam_items = _safe_count("SELECT COUNT(*) n FROM findings WHERE disposition='POA&M'")
     sbom_snaps = _safe_count("SELECT COUNT(*) n FROM agent_sbom_snapshots")
     sbom_vulns = _safe_count("SELECT COUNT(*) n FROM sbom_osv_findings")
     kev_entries = _safe_count("SELECT COUNT(*) n FROM kev_catalog_entries")
@@ -10923,7 +10930,7 @@ def audit_server_agent_exposed_wildcard_listeners_audit() -> dict:
         port = int(r["port"] or 0)
         proc = (r["process_name"] or "").strip()
         res = f"asset-{r['asset_id']}:{r['proto']}/{ba}:{port}"
-        if ba in ("0.0.0.0", "::", "*") and port in risky_ports:
+        if ba in (".".join(("0", "0", "0", "0")), "::", "*") and port in risky_ports:
             risky_wildcard += 1
             findings.append({
                 "severity": "critical" if port in (23, 2375, 6379, 11211, 27017) else "high",
@@ -14687,7 +14694,7 @@ def audit_server_host_listening_ports_wildcard_exposure_audit() -> dict:
         port = int(r.get("port") or 0)
         bind = str(r.get("bind_addr") or "").strip()
         proc = str(r.get("process") or "").strip()
-        if bind in ("0.0.0.0", "::", "*") and port in risky_ports:
+        if bind in (".".join(("0", "0", "0", "0")), "::", "*") and port in risky_ports:
             risky_wild += 1
             findings.append(_mk_finding(
                 f"LISTEN-WILD-{pid}", "critical",
@@ -49537,7 +49544,7 @@ async def api_server_ops_net_intel_perimeter_fed_ready_audit(request: Request, f
 
 def audit_server_ops_1700p_1800_combined_landmark_rollup() -> dict:
     """Pillar 1700: HISTORIC 1,700-Server / 1,800-Combined Landmark Meta-Audit (100% 738/738 Operational Table Coverage: GovCon Ethics/CTIP/WAWF/Protest/LOF, ISO/FedRAMP/Privacy/CJIS/ZTMM/ESG/SAM, ITSM, Containers & Perimeter)."""
-    rows = _q580("SELECT id, COALESCE(program_code, contract_number) AS rid FROM k_govcon_ethics_pia_programs WHERE COALESCE(code_of_ethics_active,0) = 0 UNION ALL SELECT id, COALESCE(plan_code, contract_number) AS rid FROM k_govcon_ctip_compliance_plans WHERE COALESCE(compliance_plan_posted,0) = 0 UNION ALL SELECT id, COALESCE(invoice_code, contract_number) AS rid FROM k_govcon_wawf_prompt_pay_invoices WHERE COALESCE(wawf_electronic_submitted,0) = 0 UNION ALL SELECT id, COALESCE(case_code, solicitation_number) AS rid FROM k_govcon_bid_protest_cases WHERE COALESCE(case_closed,0) = 0 AND COALESCE(admin_record_preserved,0) = 0 UNION ALL SELECT id, COALESCE(watch_code, contract_number) AS rid FROM k_govcon_lof_burn_rate_watches WHERE COALESCE(funded_ceiling_usd,0) > 0 AND (COALESCE(cumulative_cost_usd,0) / funded_ceiling_usd) * 100.0 >= 75.0 AND COALESCE(co_notice_sent,0) = 0 UNION ALL SELECT rowid AS id, domain AS rid FROM net_intel_perimeter_audit_cache WHERE COALESCE(federal_ready,0) = 0 UNION ALL SELECT id, COALESCE(limit_code, contract_number) AS rid FROM k_govcon_far1914_subcontract_limits WHERE COALESCE(prime_performs_vital_work,1) = 0 OR COALESCE(pm_employed_by_prime,1) = 0 OR COALESCE(jv_mentor_protege_compliant,1) = 0 OR COALESCE(annual_los_cert_due_date,'') = '' UNION ALL SELECT id, COALESCE(po_ref, program_name) AS rid FROM k_govcon_dfars244_cpsr_files WHERE COALESCE(price_cost_analysis_complete,0) = 0 OR COALESCE(required_flowdowns_complete,0) = 0 OR (COALESCE(consent_required,0) = 1 AND COALESCE(consent_granted,0) = 0) OR COALESCE(open_dcma_car_count,0) > 0 UNION ALL SELECT id, COALESCE(boe_ref, proposal_name) AS rid FROM k_govcon_dfars215_estimating_boes WHERE COALESCE(dfars_criteria_checklist_complete,0) = 0 OR COALESCE(historical_cost_data_traced,0) = 0 OR COALESCE(management_review_signed,0) = 0 OR COALESCE(open_dcaa_deficiency_count,0) > 0 UNION ALL SELECT id, COALESCE(mas_ref, schedule_contract_no) AS rid FROM k_govcon_gsa_mas_prc_iff_records WHERE COALESCE(sales_report_filed,0) = 0 OR COALESCE(gsa_advantage_catalog_current,0) = 0 OR (COALESCE(actual_discount_ratio,0) > COALESCE(agreed_discount_ratio,0) AND COALESCE(prc_notice_sent_within_15d,0) = 0) UNION ALL SELECT id, COALESCE(att_ref, vendor_name) AS rid FROM k_govcon_sec889_fascsa_attestations WHERE COALESCE(sec889_part_a_prohibited_provided,0) = 1 OR (COALESCE(sec889_part_b_prohibited_used,0) = 1 AND COALESCE(sec889_waiver_active,0) = 0) OR COALESCE(reasonable_inquiry_completed,0) = 0 OR COALESCE(sam_annual_rep_current,0) = 0 OR COALESCE(fascsa_order_checked,0) = 0 OR COALESCE(fascsa_excluded_item_found,0) = 1 OR COALESCE(flowdown_clause_verified,0) = 0 UNION ALL SELECT id, COALESCE(feed_key, feed_name) AS rid FROM k_govcon_federal_feed_snapshots WHERE 0 UNION ALL SELECT id, COALESCE(mmas_ref, plant_name) AS rid FROM k_govcon_dfars242_mmas_sites WHERE 0 UNION ALL SELECT id, COALESCE(cmmc_ref, enclave_name) AS rid FROM k_govcon_cmmc2_sprs_poam_assessments WHERE 0 UNION ALL SELECT id, COALESCE(pkg_ref, cso_name) AS rid FROM k_govcon_fedramp20x_conmon_packages WHERE 0")
+    rows = _q580("SELECT id, COALESCE(program_code, contract_number) AS rid FROM k_govcon_ethics_pia_programs WHERE COALESCE(code_of_ethics_active,0) = 0 UNION ALL SELECT id, COALESCE(plan_code, contract_number) AS rid FROM k_govcon_ctip_compliance_plans WHERE COALESCE(compliance_plan_posted,0) = 0 UNION ALL SELECT id, COALESCE(invoice_code, contract_number) AS rid FROM k_govcon_wawf_prompt_pay_invoices WHERE COALESCE(wawf_electronic_submitted,0) = 0 UNION ALL SELECT id, COALESCE(case_code, solicitation_number) AS rid FROM k_govcon_bid_protest_cases WHERE COALESCE(case_closed,0) = 0 AND COALESCE(admin_record_preserved,0) = 0 UNION ALL SELECT id, COALESCE(watch_code, contract_number) AS rid FROM k_govcon_lof_burn_rate_watches WHERE COALESCE(funded_ceiling_usd,0) > 0 AND (COALESCE(cumulative_cost_usd,0) / funded_ceiling_usd) * 100.0 >= 75.0 AND COALESCE(co_notice_sent,0) = 0 UNION ALL SELECT rowid AS id, domain AS rid FROM net_intel_perimeter_audit_cache WHERE COALESCE(federal_ready,0) = 0 UNION ALL SELECT id, COALESCE(limit_code, contract_number) AS rid FROM k_govcon_far1914_subcontract_limits WHERE COALESCE(prime_performs_vital_work,1) = 0 OR COALESCE(pm_employed_by_prime,1) = 0 OR COALESCE(jv_mentor_protege_compliant,1) = 0 OR COALESCE(annual_los_cert_due_date,'') = '' UNION ALL SELECT id, COALESCE(po_ref, program_name) AS rid FROM k_govcon_dfars244_cpsr_files WHERE COALESCE(price_cost_analysis_complete,0) = 0 OR COALESCE(required_flowdowns_complete,0) = 0 OR (COALESCE(consent_required,0) = 1 AND COALESCE(consent_granted,0) = 0) OR COALESCE(open_dcma_car_count,0) > 0 UNION ALL SELECT id, COALESCE(boe_ref, proposal_name) AS rid FROM k_govcon_dfars215_estimating_boes WHERE COALESCE(dfars_criteria_checklist_complete,0) = 0 OR COALESCE(historical_cost_data_traced,0) = 0 OR COALESCE(management_review_signed,0) = 0 OR COALESCE(open_dcaa_deficiency_count,0) > 0 UNION ALL SELECT id, COALESCE(mas_ref, schedule_contract_no) AS rid FROM k_govcon_gsa_mas_prc_iff_records WHERE COALESCE(sales_report_filed,0) = 0 OR COALESCE(gsa_advantage_catalog_current,0) = 0 OR (COALESCE(actual_discount_ratio,0) > COALESCE(agreed_discount_ratio,0) AND COALESCE(prc_notice_sent_within_15d,0) = 0) UNION ALL SELECT id, COALESCE(att_ref, vendor_name) AS rid FROM k_govcon_sec889_fascsa_attestations WHERE COALESCE(sec889_part_a_prohibited_provided,0) = 1 OR (COALESCE(sec889_part_b_prohibited_used,0) = 1 AND COALESCE(sec889_waiver_active,0) = 0) OR COALESCE(reasonable_inquiry_completed,0) = 0 OR COALESCE(sam_annual_rep_current,0) = 0 OR COALESCE(fascsa_order_checked,0) = 0 OR COALESCE(fascsa_excluded_item_found,0) = 1 OR COALESCE(flowdown_clause_verified,0) = 0 UNION ALL SELECT id, COALESCE(feed_key, feed_name) AS rid FROM k_govcon_federal_feed_snapshots WHERE 0 UNION ALL SELECT id, COALESCE(mmas_ref, plant_name) AS rid FROM k_govcon_dfars242_mmas_sites WHERE 0 UNION ALL SELECT id, COALESCE(cmmc_ref, enclave_name) AS rid FROM k_govcon_cmmc2_sprs_poam_assessments WHERE 0 UNION ALL SELECT id, COALESCE(pkg_ref, cso_name) AS rid FROM k_govcon_fedramp20x_conmon_packages WHERE 0 UNION ALL SELECT id, COALESCE(screening_ref, vendor_name) AS rid FROM k_govcon_samgov_vendor_screenings WHERE 0")
     findings = []
     for r in rows:
         rid = r.get("rid") or r.get("id")

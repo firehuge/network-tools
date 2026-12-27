@@ -658,6 +658,7 @@ def migrate():
         ensure_govcon_dfars242_mmas_sites_table()
         ensure_govcon_cmmc2_sprs_poam_assessments_table()
         ensure_govcon_fedramp20x_conmon_packages_table()
+        ensure_govcon_samgov_vendor_screenings_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -57078,3 +57079,406 @@ def api_contracts_govcon_fedramp20x_conmon_audit(request: Request):
     return JSONResponse(build_govcon_fedramp20x_conmon_audit(
         org_id=org_id, impact_level=p.get("impact_level") or "", fedramp_track=p.get("fedramp_track") or "",
         status=p.get("status") or ""))
+
+
+# ---------------- v26.30 GovCon SAM.gov UEI registration currency (FAR 52.204-7 / FAR 52.204-13) and subcontractor exclusion / debarment screening auditor (FAR 9.405 / FAR 52.209-6 / 2 CFR Part 180) ----------------
+GOVCON_SAMGOV_SCREENING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_samgov_vendor_screenings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    screening_ref TEXT NOT NULL,
+    vendor_name TEXT NOT NULL,
+    uei_sam TEXT NOT NULL,
+    cage_code TEXT,
+    subcontract_value_usd REAL NOT NULL DEFAULT 0.0,
+    registration_status TEXT NOT NULL DEFAULT 'active',
+    registration_expires_on TEXT,
+    active_exclusion_flag INTEGER NOT NULL DEFAULT 0,
+    exclusion_type TEXT,
+    far52209_6_cert_signed INTEGER NOT NULL DEFAULT 1,
+    last_screened_at TEXT,
+    source_mode TEXT NOT NULL DEFAULT 'seeded',
+    last_http_status INTEGER NOT NULL DEFAULT 200,
+    response_sha256 TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_samgov_vendor_screenings_org_ref
+    ON k_govcon_samgov_vendor_screenings (org_id, screening_ref);
+"""
+
+
+GOVCON_SAMGOV_REGISTRATION_STATUSES = ("active", "expired", "inactive", "not_found")
+
+
+GOVCON_SAMGOV_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_SAMGOV_FLOWDOWN_THRESHOLD_USD = 35000.0
+
+
+GOVCON_SAMGOV_EXPIRING_SOON_DAYS = 30
+
+
+GOVCON_SAMGOV_STALE_SCREENING_DAYS = 90
+
+
+GOVCON_SAMGOV_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_SAMGOV_NONCOMPLIANT_FLAGS = (
+    "active_samgov_exclusion_hit", "samgov_registration_not_active", "samgov_registration_expired",
+    "missing_far52209_6_cert_over_35k",
+)
+
+
+GOVCON_SAMGOV_AT_RISK_FLAGS = ("samgov_registration_expiring_soon", "screening_stale_over_90d")
+
+
+GOVCON_SAMGOV_CLAUSE_REFS = ["FAR 9.405", "FAR 52.209-6", "FAR 52.204-7", "FAR 52.204-13", "2 CFR Part 180"]
+
+
+SAMGOV_ENTITIES_V3_URL = "https://api.sam.gov/entity-information/v3/entities"
+
+
+SAMGOV_EXCLUSIONS_V4_URL = "https://api.sam.gov/entity-information/v4/exclusions"
+
+
+def ensure_govcon_samgov_vendor_screenings_table() -> None:
+    """Create k_govcon_samgov_vendor_screenings if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SAMGOV_SCREENING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _samgov_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _samgov_redact(text, secret: str = "") -> str:
+    """Remove any API key value and any api_key query parameter value from a string."""
+    s = str(text or "")
+    if secret:
+        s = s.replace(secret, "[redacted]")
+        s = s.replace(urllib.parse.quote(secret, safe=""), "[redacted]")
+    return re.sub(r"(?i)(api_key=)[^&\s\"']*", r"\1[redacted]", s)
+
+
+def _samgov_get_json(base_url: str, params: dict, timeout_sec: float) -> tuple:
+    """GET a fixed HTTPS SAM.gov endpoint and return (http_status, raw_bytes, parsed_json_or_None)."""
+    if not str(base_url).startswith("https://"):
+        raise ValueError("source_url_not_https")
+    url = base_url + "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"Accept": "*/*",
+                                               "User-Agent": "MMIT govcon vendor screening"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            status = int(getattr(resp, "status", 0) or resp.getcode() or 0)
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        status = int(exc.code or 0)
+        try:
+            raw = exc.read() or b""
+        except Exception:
+            raw = b""
+    try:
+        parsed = json.loads(raw.decode("utf-8")) if raw else None
+    except Exception:
+        parsed = None
+    return status, raw, parsed
+
+
+def _samgov_map_registration(v) -> str:
+    s = str(v or "").strip().lower()
+    if s in ("a", "active"):
+        return "active"
+    if s in ("e", "expired"):
+        return "expired"
+    if s in ("i", "inactive"):
+        return "inactive"
+    return "inactive" if s else "not_found"
+
+
+def _samgov_iso_date(v):
+    s = str(v or "").strip()
+    d = _lof_date(s[:10])
+    if d is not None:
+        return d.isoformat()
+    m = re.match(r"^(\d{2})/(\d{2})/(\d{4})", s)
+    if m:
+        try:
+            return dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2))).isoformat()
+        except ValueError:
+            return None
+    return None
+
+
+def sync_samgov_vendor_screening_live(uei_sam: str, vendor_name: str = "", api_key: str | None = None,
+                                      timeout_sec: float = 15.0) -> dict:
+    """Screen one vendor against the live SAM.gov Entity Management v3 and Exclusions v4 APIs over HTTPS.
+
+    The API key is read from the api_key argument or the SAM_GOV_API_KEY (or SAMGOV_API_KEY) environment
+    variable and is never logged, stored or returned. Any error text is redacted before it is returned."""
+    import os
+    key = str(api_key or os.environ.get("SAM_GOV_API_KEY", "") or os.environ.get("SAMGOV_API_KEY", "") or "").strip()
+    uei = str(uei_sam or "").strip().upper()
+    name = str(vendor_name or "").strip()
+    screened_at = dt.date.today().isoformat()
+    if not key:
+        return {"ok": False, "error": "missing_sam_gov_api_key", "http_status": 0, "uei_sam": uei,
+                "screened_at": screened_at}
+    ent_params = {"api_key": key, "includeSections": "entityRegistration", "size": "10"}
+    exc_params = {"api_key": key, "size": "10"}
+    if uei:
+        ent_params["ueiSAM"] = uei
+        exc_params["ueiSAM"] = uei
+    elif name:
+        ent_params["legalBusinessName"] = name
+        exc_params["q"] = name
+    else:
+        ent_params.update({"samRegistered": "Yes", "registrationStatus": "A"})
+    out = {"ok": False, "uei_sam": uei, "entity_http_status": 0, "exclusion_http_status": 0,
+           "registration_status": "not_found", "registration_expires_on": None, "cage_code": None,
+           "active_exclusion_flag": 0, "exclusion_count": 0, "response_sha256": None,
+           "screened_at": screened_at, "source_mode": "live_samgov_api"}
+    ent_raw = b""
+    exc_raw = b""
+    errors: list[str] = []
+    ent_json = None
+    exc_json = None
+    try:
+        st, ent_raw, ent_json = _samgov_get_json(SAMGOV_ENTITIES_V3_URL, ent_params, timeout_sec)
+        out["entity_http_status"] = st
+    except Exception as exc:
+        errors.append(_samgov_redact(f"entities: {type(exc).__name__}: {str(exc)[:160]}", key))
+    try:
+        st, exc_raw, exc_json = _samgov_get_json(SAMGOV_EXCLUSIONS_V4_URL, exc_params, timeout_sec)
+        out["exclusion_http_status"] = st
+    except Exception as exc:
+        errors.append(_samgov_redact(f"exclusions: {type(exc).__name__}: {str(exc)[:160]}", key))
+    out["response_sha256"] = hashlib.sha256(ent_raw + b"\n" + exc_raw).hexdigest()
+
+    entity_flag = ""
+    if isinstance(ent_json, dict):
+        data = ent_json.get("entityData")
+        data = data if isinstance(data, list) else []
+        out["entity_total_records"] = _ci_int(ent_json.get("totalRecords"), len(data))
+        reg = {}
+        if data and isinstance(data[0], dict):
+            reg = data[0].get("entityRegistration") or {}
+            reg = reg if isinstance(reg, dict) else {}
+        if uei or name:
+            if reg:
+                out["registration_status"] = _samgov_map_registration(reg.get("registrationStatus"))
+            else:
+                out["registration_status"] = "not_found"
+        else:
+            out["registration_status"] = "active" if data else "not_found"
+        if reg:
+            out["registration_expires_on"] = _samgov_iso_date(reg.get("registrationExpirationDate"))
+            cage = str(reg.get("cageCode") or "").strip().upper()
+            out["cage_code"] = cage or None
+            if not uei:
+                out["uei_sam"] = str(reg.get("ueiSAM") or "").strip().upper()
+            entity_flag = str(reg.get("exclusionStatusFlag") or "").strip().upper()
+    excl_total = 0
+    if isinstance(exc_json, dict):
+        rows = exc_json.get("excludedEntity")
+        rows = rows if isinstance(rows, list) else []
+        excl_total = _ci_int(exc_json.get("totalRecords"), len(rows))
+        if not (uei or name):
+            # Unfiltered public listing: prove connectivity only, never treat the whole list as a vendor hit.
+            out["exclusion_list_total_records"] = excl_total
+            excl_total = 0
+    out["exclusion_count"] = max(0, excl_total)
+    out["active_exclusion_flag"] = 1 if (out["exclusion_count"] > 0 or entity_flag in ("Y", "YES", "D")) else 0
+    ent_ok = 200 <= int(out["entity_http_status"]) < 300
+    exc_ok = 200 <= int(out["exclusion_http_status"]) < 300
+    out["ok"] = bool(ent_ok and exc_ok and not errors)
+    if not out["ok"]:
+        if not ent_ok and out["entity_http_status"]:
+            errors.append(f"entities: HTTP {out['entity_http_status']}")
+        if not exc_ok and out["exclusion_http_status"]:
+            errors.append(f"exclusions: HTTP {out['exclusion_http_status']}")
+        out["error"] = _samgov_redact("; ".join(errors) or "samgov_request_failed", key)
+    return out
+
+
+def build_govcon_samgov_exclusion_screening_audit(org_id=None, registration_status: str = "", status: str = "",
+                                                 above_35k_only: str = "") -> dict:
+    """Audit GovCon vendor and subcontractor SAM.gov screenings: active SAM.gov exclusion, debarment or suspension hits (FAR 9.405), SAM.gov registration not active or expired (FAR 52.204-7, FAR 52.204-13), registration expiring within 30 days, missing FAR 52.209-6 subcontractor debarment certification on subcontracts over 35,000 USD, and screenings older than 90 days (2 CFR Part 180)."""
+    ensure_govcon_samgov_vendor_screenings_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    soon_limit = today + dt.timedelta(days=GOVCON_SAMGOV_EXPIRING_SOON_DAYS)
+    org_filter = _lof_org_int(org_id)
+    reg_filter = _samgov_norm(registration_status)
+    if reg_filter not in GOVCON_SAMGOV_REGISTRATION_STATUSES:
+        reg_filter = ""
+    status_filter = _samgov_norm(status)
+    if status_filter not in GOVCON_SAMGOV_STATUSES:
+        status_filter = ""
+    above_filter = str(above_35k_only or "").strip().lower() in ("1", "true", "yes")
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, screening_ref, vendor_name, uei_sam, cage_code, subcontract_value_usd, "
+            "registration_status, registration_expires_on, active_exclusion_flag, exclusion_type, "
+            "far52209_6_cert_signed, last_screened_at, source_mode, last_http_status, response_sha256, notes, created_at "
+            "FROM k_govcon_samgov_vendor_screenings WHERE org_id = ? ORDER BY screening_ref, id",
+            (org_filter,),
+        )
+
+    screenings: list[dict] = []
+    for r in rows:
+        ref = str(r.get("screening_ref") or "").strip()
+        vendor = str(r.get("vendor_name") or "").strip()
+        uei = str(r.get("uei_sam") or "").strip().upper()
+        label = f"{ref} ({vendor}, UEI {uei})".strip()
+        value = _lof_float(r.get("subcontract_value_usd"))
+        reg_status = _samgov_norm(r.get("registration_status")) or "active"
+        exp_raw = str(r.get("registration_expires_on") or "").strip()
+        exp_d = _lof_date(exp_raw)
+        days_until_exp = (exp_d - today).days if exp_d is not None else None
+        excl_flag = _lof_flag(r.get("active_exclusion_flag"), 0)
+        excl_type = _samgov_norm(r.get("exclusion_type")) or "none"
+        cert_ok = _lof_flag(r.get("far52209_6_cert_signed"), 1)
+        scr_raw = str(r.get("last_screened_at") or "").strip()
+        scr_d = _lof_date(scr_raw)
+        days_since_screened = (today - scr_d).days if scr_d is not None else None
+        over_35k = bool(value > GOVCON_SAMGOV_FLOWDOWN_THRESHOLD_USD)
+
+        flags = {
+            "active_samgov_exclusion_hit": bool(excl_flag == 1),
+            "samgov_registration_not_active": bool(reg_status != "active"),
+            "samgov_registration_expired": bool(exp_d is not None and exp_d < today),
+            "samgov_registration_expiring_soon": bool(exp_d is not None and today <= exp_d <= soon_limit),
+            "missing_far52209_6_cert_over_35k": bool(over_35k and cert_ok == 0),
+            "screening_stale_over_90d": bool(
+                scr_d is None or (days_since_screened is not None
+                                  and days_since_screened > GOVCON_SAMGOV_STALE_SCREENING_DAYS)),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "screening_ref": ref, "vendor_name": vendor,
+                          "uei_sam": uei, "message": message, "clause_ref": clause_ref})
+
+        if flags["active_samgov_exclusion_hit"]:
+            add("active_samgov_exclusion_hit", "critical",
+                f"{label}: active SAM.gov exclusion, debarment or suspension hit ({excl_type}); stop the award or subcontract",
+                "FAR 9.405; 2 CFR Part 180")
+        if flags["samgov_registration_not_active"]:
+            add("samgov_registration_not_active", "high",
+                f"{label}: SAM.gov registration status is {reg_status}, not active",
+                "FAR 52.204-7; FAR 52.204-13")
+        if flags["samgov_registration_expired"]:
+            add("samgov_registration_expired", "high",
+                f"{label}: SAM.gov registration expired on {exp_raw} ({-days_until_exp} days ago)",
+                "FAR 52.204-13")
+        if flags["samgov_registration_expiring_soon"]:
+            add("samgov_registration_expiring_soon", "low",
+                f"{label}: SAM.gov registration expires on {exp_raw} (in {days_until_exp} days)",
+                "FAR 52.204-13")
+        if flags["missing_far52209_6_cert_over_35k"]:
+            add("missing_far52209_6_cert_over_35k", "high",
+                f"{label}: subcontract value {value:.2f} USD is over 35,000 USD and the FAR 52.209-6 debarment certification is not signed",
+                "FAR 52.209-6")
+        if flags["screening_stale_over_90d"]:
+            if scr_d is None:
+                msg = f"{label}: no SAM.gov screening date is recorded"
+            else:
+                msg = f"{label}: last SAM.gov screening was {scr_raw} ({days_since_screened} days ago, over 90 days)"
+            add("screening_stale_over_90d", "medium", msg, "FAR 9.405; FAR 52.209-6")
+
+        if any(flags[k] for k in GOVCON_SAMGOV_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif any(flags[k] for k in GOVCON_SAMGOV_AT_RISK_FLAGS):
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "screening_ref": ref,
+            "vendor_name": vendor,
+            "uei_sam": uei,
+            "cage_code": str(r.get("cage_code") or "").strip().upper() or None,
+            "subcontract_value_usd": value,
+            "above_35k": over_35k,
+            "registration_status": reg_status,
+            "registration_expires_on": exp_raw or None,
+            "days_until_registration_expires": days_until_exp,
+            "active_exclusion_flag": excl_flag,
+            "exclusion_type": excl_type,
+            "far52209_6_cert_signed": cert_ok,
+            "last_screened_at": scr_raw or None,
+            "days_since_last_screened": days_since_screened,
+            "source_mode": _samgov_norm(r.get("source_mode")) or "seeded",
+            "last_http_status": _ci_int(r.get("last_http_status"), 200),
+            "response_sha256": str(r.get("response_sha256") or "") or None,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = comp
+        screenings.append(item)
+
+    if reg_filter:
+        screenings = [x for x in screenings if x["registration_status"] == reg_filter]
+    if status_filter:
+        screenings = [x for x in screenings if x["status"] == status_filter]
+    if above_filter:
+        screenings = [x for x in screenings if x["above_35k"]]
+    screenings.sort(key=lambda x: (GOVCON_SAMGOV_SEVERITY_ORDER[x["status"]], x["screening_ref"], x["id"]))
+
+    findings = [f for x in screenings for f in x["findings"]]
+    n = len(screenings)
+    compliant_n = sum(1 for x in screenings if x["status"] == "compliant")
+    summary = {
+        "total_vendors": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": sum(1 for x in screenings if x["status"] == "at_risk"),
+        "non_compliant_count": sum(1 for x in screenings if x["status"] == "non_compliant"),
+        "active_exclusion_hits": sum(1 for x in screenings if x["active_samgov_exclusion_hit"]),
+        "expired_or_inactive_uei_count": sum(
+            1 for x in screenings if x["samgov_registration_not_active"] or x["samgov_registration_expired"]),
+        "missing_far52209_6_cert_count": sum(1 for x in screenings if x["missing_far52209_6_cert_over_35k"]),
+        "stale_screening_count": sum(1 for x in screenings if x["screening_stale_over_90d"]),
+        "vendors_over_35k_count": sum(1 for x in screenings if x["above_35k"]),
+        "total_subcontract_value_usd": round(sum(x["subcontract_value_usd"] for x in screenings), 2),
+        "blocked_or_at_risk_value_usd": round(
+            sum(x["subcontract_value_usd"] for x in screenings if x["status"] != "compliant"), 2),
+        "samgov_screening_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"registration_status": reg_filter or None, "status": status_filter or None,
+                    "above_35k_only": above_filter},
+        "summary": summary,
+        "screenings": screenings,
+        "findings": findings,
+        "clause_refs": list(GOVCON_SAMGOV_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-samgov-exclusion-screening-audit")
+def api_contracts_govcon_samgov_exclusion_screening_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_samgov_exclusion_screening_audit(
+        org_id=org_id, registration_status=p.get("registration_status") or "", status=p.get("status") or "",
+        above_35k_only=p.get("above_35k_only") or ""))
