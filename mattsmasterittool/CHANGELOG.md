@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 31.0.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon cloud vendor assurance and enterprise controls compliance:**
+  - Added the CSA CCM v4.0 / CAIQ v4 Multi-Cloud Vendor Assurance and Shared-Responsibility Matrix auditor and the CIS Critical Security Controls v8.1 (IG1/IG2/IG3) and NIST CSF 2.0 Enterprise Implementation auditor, and registered both tables in the combined landmark GovCon rollup.
+- **Server Kubernetes support-window and kubelet skew currency:**
+  - Added live, keyless CNCF Kubernetes support-window and kubelet-to-apiserver version skew auditing against dl.k8s.io, flagging end-of-life control planes beyond the n-3 support window and unsupported kubelet skew.
+- **Firewall auditors:**
+  - Added FWV190A-FWV190D: live RIPE Stat BGP AS-Path Length and prepend/route-leak, Wallabag / Miniflux / FreshRSS / Linkding reader-archiver, Zammad / Chatwoot / Cal.com / Rallly helpdesk and scheduling, and Owncast / PeerTube / AzuraCast / Icecast broadcast-streaming firewall auditors.
+
 ## 30.9.0-beta.1 (2026-12-27)
 
 ### Highlights

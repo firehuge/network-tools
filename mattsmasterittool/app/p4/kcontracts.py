@@ -704,6 +704,8 @@ def migrate():
         ensure_govcon_bsi_c5_irap_sovereign_cloud_audits_table()
         ensure_govcon_cisa_bod2201_bod2301_kev_audits_table()
         ensure_govcon_iso27017_27018_ceplus_cloud_audits_table()
+        ensure_govcon_csa_ccm_v4_caiq_vendor_audits_table()
+        ensure_govcon_cis_v81_nist_csf20_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -72112,3 +72114,841 @@ def api_contracts_govcon_iso27017_27018_ceplus_cloud_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_iso27017_27018_ceplus_cloud_audit(
         org_id=org_id, cloud_assurance_scope=p.get("cloud_assurance_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v32.90 GovCon CSA CCM v4.0 / CAIQ v4 multi-cloud vendor assurance and shared-responsibility matrix auditor ----------------
+GOVCON_CSA_CCM_V4_CAIQ_VENDOR_TABLE = "k_govcon_csa_ccm_v4_caiq_vendor_audits"
+
+
+GOVCON_CSA_CCM_V4_CAIQ_VENDOR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_csa_ccm_v4_caiq_vendor_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    cloud_model_tier TEXT NOT NULL,
+    assurance_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    caiq_questionnaire_completeness_current INTEGER DEFAULT 1,
+    csa_star_registry_listing_current INTEGER DEFAULT 1,
+    ssrm_ownership_clarity_current INTEGER DEFAULT 1,
+    zero_unowned_ssrm_gaps_current INTEGER DEFAULT 1,
+    multicloud_identity_federation_current INTEGER DEFAULT 1,
+    customer_key_mgmt_tenant_isolation_current INTEGER DEFAULT 1,
+    supply_chain_fourth_party_register_current INTEGER DEFAULT 1,
+    contractual_breach_notice_sla_current INTEGER DEFAULT 1,
+    cloud_logging_telemetry_export_current INTEGER DEFAULT 1,
+    incident_response_joint_runbook_current INTEGER DEFAULT 1,
+    annual_ccm_reassessment_cadence_current INTEGER DEFAULT 1,
+    high_risk_vendor_finding_remediation_current INTEGER DEFAULT 1,
+    unanswered_caiq_controls INTEGER NOT NULL DEFAULT 0,
+    unowned_ssrm_gaps INTEGER NOT NULL DEFAULT 0,
+    last_caiq_submission_date TEXT,
+    last_ssrm_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_csa_ccm_v4_caiq_vendor_audits_org_key
+    ON k_govcon_csa_ccm_v4_caiq_vendor_audits (org_id, program_code);
+"""
+
+
+GOVCON_CSA_CCM_V4_CAIQ_VENDOR_TIERS = (
+    "iaas_hyperscaler", "paas_managed_platform", "saas_enterprise_tier1",
+    "multi_cloud_broker", "govcloud_regulated_csp",
+)
+
+
+GOVCON_CSA_CCM_V4_CAIQ_VENDOR_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_CSA_CCM_V4_CAIQ_VENDOR_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_CSA_CCM_V4_CAIQ_VENDOR_CAIQ_MAX_AGE_DAYS = 365
+
+
+GOVCON_CSA_CCM_V4_CAIQ_VENDOR_SSRM_MAX_AGE_DAYS = 180
+
+
+GOVCON_CSA_CCM_V4_CAIQ_VENDOR_CONTROLS = (
+    ("CCM-01", "CAIQ v4 Questionnaire Completeness & CSA STAR Registry Public Listing Verification", "CAIQ v4.0.3 / CSA STAR Registry"),
+    ("CCM-02", "Shared Security Responsibility Matrix (SSRM) Ownership Clarity & Zero Unowned Control Gaps", "CSA CCM v4.0 SSRM"),
+    ("CCM-03", "Multi-Cloud Identity Federation (IAM), Customer Key-Management (KMS/CEK) & Tenant Boundary Isolation", "CSA CCM v4.0 IAM / CEK"),
+    ("CCM-04", "Supply-Chain & Fourth-Party Sub-Processor Risk Register (CCM STA) with Contractual Breach-Notice SLAs", "CSA CCM v4.0 STA"),
+    ("CCM-05", "Cloud Logging, Continuous Telemetry Export & Incident-Response Joint Runbook Alignment", "CSA CCM v4.0 LOG / SEF"),
+    ("CCM-06", "Annual CCM v4.0 Independent Re-Assessment Cadence & Remediation Tracking for High-Risk Vendor Findings", "CSA CCM v4.0 / NIST SP 800-53"),
+)
+
+
+GOVCON_CSA_CCM_V4_CAIQ_VENDOR_CLAUSE_REFS = [
+    "CAIQ v4.0.3 / CSA STAR Registry", "CSA CCM v4.0 SSRM", "CSA CCM v4.0 IAM / CEK",
+    "CSA CCM v4.0 STA", "CSA CCM v4.0 LOG / SEF", "CSA CCM v4.0 / NIST SP 800-53",
+]
+
+
+def ensure_govcon_csa_ccm_v4_caiq_vendor_audits_table() -> None:
+    """Create k_govcon_csa_ccm_v4_caiq_vendor_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CSA_CCM_V4_CAIQ_VENDOR_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ccm_norm(v) -> str:
+    """Normalize spellings (IaaS Hyperscaler, paas-managed-platform, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ccm_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_csa_ccm_v4_caiq_vendor_audit(org_id=None, cloud_model_tier: str = "", status: str = "") -> dict:
+    """Audit IaaS hyperscaler, PaaS managed platform, SaaS enterprise tier-1,
+    multi-cloud broker and GovCloud regulated CSP vendor programs for CSA CCM
+    v4.0 / CAIQ v4 multi-cloud vendor assurance and shared-responsibility matrix
+    posture (public framework clause IDs and crosswalks only):
+    CCM-01 CAIQ v4 questionnaire completeness and CSA STAR Registry public
+    listing verification; CCM-02 Shared Security Responsibility Matrix (SSRM)
+    ownership clarity and zero unowned control gaps; CCM-03 multi-cloud identity
+    federation (IAM), customer key-management (KMS/CEK) and tenant boundary
+    isolation; CCM-04 supply-chain and fourth-party sub-processor risk register
+    (CCM STA) with contractual breach-notice SLAs; CCM-05 cloud logging,
+    continuous telemetry export and incident-response joint runbook alignment
+    (CCM LOG / SEF); CCM-06 annual CCM v4.0 independent re-assessment cadence and
+    remediation tracking for high-risk vendor findings.
+
+    Non-compliant: any CCM-01..CCM-06 control flag failing, unanswered CAIQ
+    controls, or unowned SSRM gaps.
+    At risk: last CAIQ submission missing or more than 365 days old, last SSRM
+    review missing or more than 180 days old, or a cloud model tier outside
+    iaas_hyperscaler/paas_managed_platform/saas_enterprise_tier1/
+    multi_cloud_broker/govcloud_regulated_csp.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ccm_norm(cloud_model_tier)
+    if tier_filter not in GOVCON_CSA_CCM_V4_CAIQ_VENDOR_TIERS:
+        tier_filter = ""
+    status_filter = _ccm_norm(status)
+    if status_filter not in GOVCON_CSA_CCM_V4_CAIQ_VENDOR_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, cloud_model_tier, "
+            "assurance_lead, contract_value_usd, caiq_questionnaire_completeness_current, "
+            "csa_star_registry_listing_current, ssrm_ownership_clarity_current, "
+            "zero_unowned_ssrm_gaps_current, multicloud_identity_federation_current, "
+            "customer_key_mgmt_tenant_isolation_current, supply_chain_fourth_party_register_current, "
+            "contractual_breach_notice_sla_current, cloud_logging_telemetry_export_current, "
+            "incident_response_joint_runbook_current, annual_ccm_reassessment_cadence_current, "
+            "high_risk_vendor_finding_remediation_current, unanswered_caiq_controls, "
+            "unowned_ssrm_gaps, last_caiq_submission_date, last_ssrm_review_date, "
+            "notes, updated_at "
+            "FROM k_govcon_csa_ccm_v4_caiq_vendor_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ccm_norm(r.get("cloud_model_tier"))
+        caiq_complete = _ccm_flag(r.get("caiq_questionnaire_completeness_current"), 1)
+        star_listing = _ccm_flag(r.get("csa_star_registry_listing_current"), 1)
+        ssrm_clarity = _ccm_flag(r.get("ssrm_ownership_clarity_current"), 1)
+        zero_unowned = _ccm_flag(r.get("zero_unowned_ssrm_gaps_current"), 1)
+        identity_fed = _ccm_flag(r.get("multicloud_identity_federation_current"), 1)
+        key_mgmt = _ccm_flag(r.get("customer_key_mgmt_tenant_isolation_current"), 1)
+        supply_chain = _ccm_flag(r.get("supply_chain_fourth_party_register_current"), 1)
+        breach_sla = _ccm_flag(r.get("contractual_breach_notice_sla_current"), 1)
+        logging_export = _ccm_flag(r.get("cloud_logging_telemetry_export_current"), 1)
+        joint_runbook = _ccm_flag(r.get("incident_response_joint_runbook_current"), 1)
+        reassessment = _ccm_flag(r.get("annual_ccm_reassessment_cadence_current"), 1)
+        finding_remediation = _ccm_flag(r.get("high_risk_vendor_finding_remediation_current"), 1)
+        unanswered = max(0, _ci_int(r.get("unanswered_caiq_controls"), 0))
+        unowned = max(0, _ci_int(r.get("unowned_ssrm_gaps"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        caiq_date = _lof_date(r.get("last_caiq_submission_date"))
+        caiq_age = (today - caiq_date).days if caiq_date is not None else None
+        caiq_stale = bool(caiq_date is None
+                          or caiq_age > GOVCON_CSA_CCM_V4_CAIQ_VENDOR_CAIQ_MAX_AGE_DAYS)
+        ssrm_date = _lof_date(r.get("last_ssrm_review_date"))
+        ssrm_age = (today - ssrm_date).days if ssrm_date is not None else None
+        ssrm_stale = bool(ssrm_date is None
+                          or ssrm_age > GOVCON_CSA_CCM_V4_CAIQ_VENDOR_SSRM_MAX_AGE_DAYS)
+
+        flags = {
+            "caiq_questionnaire_completeness_not_current": bool(caiq_complete == 0),
+            "csa_star_registry_listing_not_current": bool(star_listing == 0),
+            "unanswered_caiq_controls_present": bool(unanswered > 0),
+            "ssrm_ownership_clarity_not_current": bool(ssrm_clarity == 0),
+            "zero_unowned_ssrm_gaps_not_current": bool(zero_unowned == 0),
+            "unowned_ssrm_gaps_present": bool(unowned > 0),
+            "multicloud_identity_federation_not_current": bool(identity_fed == 0),
+            "customer_key_mgmt_tenant_isolation_not_current": bool(key_mgmt == 0),
+            "supply_chain_fourth_party_register_not_current": bool(supply_chain == 0),
+            "contractual_breach_notice_sla_not_current": bool(breach_sla == 0),
+            "cloud_logging_telemetry_export_not_current": bool(logging_export == 0),
+            "incident_response_joint_runbook_not_current": bool(joint_runbook == 0),
+            "annual_ccm_reassessment_cadence_not_current": bool(reassessment == 0),
+            "high_risk_vendor_finding_remediation_not_current": bool(finding_remediation == 0),
+            "stale_caiq_submission": caiq_stale,
+            "stale_ssrm_review": ssrm_stale,
+            "invalid_cloud_model_tier": bool(tier not in GOVCON_CSA_CCM_V4_CAIQ_VENDOR_TIERS),
+        }
+        nc_keys = (
+            "caiq_questionnaire_completeness_not_current", "csa_star_registry_listing_not_current",
+            "unanswered_caiq_controls_present",
+            "ssrm_ownership_clarity_not_current", "zero_unowned_ssrm_gaps_not_current",
+            "unowned_ssrm_gaps_present",
+            "multicloud_identity_federation_not_current", "customer_key_mgmt_tenant_isolation_not_current",
+            "supply_chain_fourth_party_register_not_current", "contractual_breach_notice_sla_not_current",
+            "cloud_logging_telemetry_export_not_current", "incident_response_joint_runbook_not_current",
+            "annual_ccm_reassessment_cadence_not_current", "high_risk_vendor_finding_remediation_not_current",
+        )
+        ar_keys = ("stale_caiq_submission", "stale_ssrm_review", "invalid_cloud_model_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CCM-01": ("fail" if any(flags[k] for k in nc_keys[0:3])
+                       else "at_risk" if (flags["stale_caiq_submission"] or flags["invalid_cloud_model_tier"])
+                       else "pass"),
+            "CCM-02": ("fail" if any(flags[k] for k in nc_keys[3:6])
+                       else "at_risk" if flags["stale_ssrm_review"] else "pass"),
+            "CCM-03": "fail" if any(flags[k] for k in nc_keys[6:8]) else "pass",
+            "CCM-04": "fail" if any(flags[k] for k in nc_keys[8:10]) else "pass",
+            "CCM-05": "fail" if any(flags[k] for k in nc_keys[10:12]) else "pass",
+            "CCM-06": "fail" if any(flags[k] for k in nc_keys[12:14]) else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["caiq_questionnaire_completeness_not_current"]:
+            add_finding("caiq_questionnaire_completeness_not_current", "high", "CCM-01",
+                        f"{label}: CAIQ v4 questionnaire completeness is not current",
+                        "CAIQ v4.0.3 / CSA STAR Registry",
+                        "Complete every CAIQ v4 questionnaire answer for the cloud vendor")
+        if flags["csa_star_registry_listing_not_current"]:
+            add_finding("csa_star_registry_listing_not_current", "high", "CCM-01",
+                        f"{label}: CSA STAR Registry public listing verification is not current",
+                        "CAIQ v4.0.3 / CSA STAR Registry",
+                        "Verify and record the cloud vendor CSA STAR Registry public listing")
+        if flags["unanswered_caiq_controls_present"]:
+            add_finding("unanswered_caiq_controls_present", "high", "CCM-01",
+                        f"{label}: {unanswered} unanswered CAIQ control(s) recorded",
+                        "CAIQ v4.0.3 / CSA STAR Registry",
+                        "Obtain answers for every unanswered CAIQ v4 control from the cloud vendor")
+        if flags["ssrm_ownership_clarity_not_current"]:
+            add_finding("ssrm_ownership_clarity_not_current", "high", "CCM-02",
+                        f"{label}: Shared Security Responsibility Matrix (SSRM) ownership clarity is not current",
+                        "CSA CCM v4.0 SSRM",
+                        "Assign a named owner to every control in the Shared Security Responsibility Matrix")
+        if flags["zero_unowned_ssrm_gaps_not_current"]:
+            add_finding("zero_unowned_ssrm_gaps_not_current", "high", "CCM-02",
+                        f"{label}: zero unowned SSRM control gaps check is not current",
+                        "CSA CCM v4.0 SSRM",
+                        "Review the SSRM for unowned control gaps and record the closure")
+        if flags["unowned_ssrm_gaps_present"]:
+            add_finding("unowned_ssrm_gaps_present", "high", "CCM-02",
+                        f"{label}: {unowned} unowned SSRM control gap(s) recorded",
+                        "CSA CCM v4.0 SSRM",
+                        "Assign ownership for every unowned SSRM control gap and record the closure")
+        if flags["multicloud_identity_federation_not_current"]:
+            add_finding("multicloud_identity_federation_not_current", "high", "CCM-03",
+                        f"{label}: multi-cloud identity federation (IAM) is not current",
+                        "CSA CCM v4.0 IAM / CEK",
+                        "Align multi-cloud identity federation with the vendor IAM baseline and record the review")
+        if flags["customer_key_mgmt_tenant_isolation_not_current"]:
+            add_finding("customer_key_mgmt_tenant_isolation_not_current", "high", "CCM-03",
+                        f"{label}: customer key-management (KMS/CEK) or tenant boundary isolation is not current",
+                        "CSA CCM v4.0 IAM / CEK",
+                        "Verify customer key-management and tenant boundary isolation for every cloud tenant")
+        if flags["supply_chain_fourth_party_register_not_current"]:
+            add_finding("supply_chain_fourth_party_register_not_current", "high", "CCM-04",
+                        f"{label}: supply-chain and fourth-party sub-processor risk register (CCM STA) is not current",
+                        "CSA CCM v4.0 STA",
+                        "Update the supply-chain and fourth-party sub-processor risk register")
+        if flags["contractual_breach_notice_sla_not_current"]:
+            add_finding("contractual_breach_notice_sla_not_current", "high", "CCM-04",
+                        f"{label}: contractual breach-notice SLAs with cloud vendors are not current",
+                        "CSA CCM v4.0 STA",
+                        "Add contractual breach-notice SLAs to every cloud vendor agreement")
+        if flags["cloud_logging_telemetry_export_not_current"]:
+            add_finding("cloud_logging_telemetry_export_not_current", "high", "CCM-05",
+                        f"{label}: cloud logging and continuous telemetry export are not current",
+                        "CSA CCM v4.0 LOG / SEF",
+                        "Enable cloud logging and continuous telemetry export from every cloud vendor")
+        if flags["incident_response_joint_runbook_not_current"]:
+            add_finding("incident_response_joint_runbook_not_current", "high", "CCM-05",
+                        f"{label}: incident-response joint runbook alignment is not current",
+                        "CSA CCM v4.0 LOG / SEF",
+                        "Align the incident-response joint runbook with each cloud vendor and record the exercise")
+        if flags["annual_ccm_reassessment_cadence_not_current"]:
+            add_finding("annual_ccm_reassessment_cadence_not_current", "high", "CCM-06",
+                        f"{label}: annual CCM v4.0 independent re-assessment cadence is not current",
+                        "CSA CCM v4.0 / NIST SP 800-53",
+                        "Complete the annual CCM v4.0 independent re-assessment of the cloud vendor")
+        if flags["high_risk_vendor_finding_remediation_not_current"]:
+            add_finding("high_risk_vendor_finding_remediation_not_current", "high", "CCM-06",
+                        f"{label}: remediation tracking for high-risk vendor findings is not current",
+                        "CSA CCM v4.0 / NIST SP 800-53",
+                        "Track every high-risk vendor finding to closure and record the remediation")
+        if flags["stale_caiq_submission"]:
+            detail = "has no recorded date" if caiq_age is None else f"was {caiq_age} days ago"
+            add_finding("stale_caiq_submission", "medium", "CCM-01",
+                        f"{label}: last CAIQ submission {detail} (limit 365 days)",
+                        "CAIQ v4.0.3 / CSA STAR Registry",
+                        "Request and record a CAIQ v4 submission from the cloud vendor at least every 365 days")
+        if flags["stale_ssrm_review"]:
+            detail = "has no recorded date" if ssrm_age is None else f"was {ssrm_age} days ago"
+            add_finding("stale_ssrm_review", "medium", "CCM-02",
+                        f"{label}: last SSRM review {detail} (limit 180 days)",
+                        "CSA CCM v4.0 SSRM",
+                        "Review and record the Shared Security Responsibility Matrix at least every 180 days")
+        if flags["invalid_cloud_model_tier"]:
+            add_finding("invalid_cloud_model_tier", "medium", "CCM-01",
+                        f"{label}: cloud model tier is missing or not a recognized CSA CCM v4.0 / CAIQ v4 cloud model tier",
+                        "CAIQ v4.0.3 / CSA STAR Registry",
+                        "Set the cloud model tier to iaas_hyperscaler, paas_managed_platform, "
+                        "saas_enterprise_tier1, multi_cloud_broker or govcloud_regulated_csp")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "cloud_model_tier": tier,
+            "assurance_lead": str(r.get("assurance_lead") or "").strip(),
+            "contract_value_usd": value,
+            "caiq_questionnaire_completeness_current": caiq_complete,
+            "csa_star_registry_listing_current": star_listing,
+            "ssrm_ownership_clarity_current": ssrm_clarity,
+            "zero_unowned_ssrm_gaps_current": zero_unowned,
+            "multicloud_identity_federation_current": identity_fed,
+            "customer_key_mgmt_tenant_isolation_current": key_mgmt,
+            "supply_chain_fourth_party_register_current": supply_chain,
+            "contractual_breach_notice_sla_current": breach_sla,
+            "cloud_logging_telemetry_export_current": logging_export,
+            "incident_response_joint_runbook_current": joint_runbook,
+            "annual_ccm_reassessment_cadence_current": reassessment,
+            "high_risk_vendor_finding_remediation_current": finding_remediation,
+            "unanswered_caiq_controls": unanswered,
+            "unowned_ssrm_gaps": unowned,
+            "last_caiq_submission_date": r.get("last_caiq_submission_date"),
+            "caiq_submission_age_days": caiq_age,
+            "last_ssrm_review_date": r.get("last_ssrm_review_date"),
+            "ssrm_review_age_days": ssrm_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["cloud_model_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_CSA_CCM_V4_CAIQ_VENDOR_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_CSA_CCM_V4_CAIQ_VENDOR_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"cloud_model_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_CSA_CCM_V4_CAIQ_VENDOR_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-csa-ccm-v4-caiq-vendor-audit")
+def api_contracts_govcon_csa_ccm_v4_caiq_vendor_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_csa_ccm_v4_caiq_vendor_audit(
+        org_id=org_id, cloud_model_tier=p.get("cloud_model_tier") or "", status=p.get("status") or ""))
+
+
+# ---------------- v33.00 GovCon CIS Critical Security Controls v8.1 (IG1/IG2/IG3) and NIST CSF 2.0 enterprise implementation auditor ----------------
+GOVCON_CIS_V81_NIST_CSF20_TABLE = "k_govcon_cis_v81_nist_csf20_audits"
+
+
+GOVCON_CIS_V81_NIST_CSF20_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_cis_v81_nist_csf20_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    implementation_group TEXT NOT NULL,
+    program_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    csf20_gv_cyber_risk_strategy_current INTEGER DEFAULT 1,
+    csf20_gv_supply_chain_policy_current INTEGER DEFAULT 1,
+    cis_ig1_cyber_hygiene_safeguards_current INTEGER DEFAULT 1,
+    cis_ig1_asset_data_account_baseline_current INTEGER DEFAULT 1,
+    cis_ig2_vuln_mgmt_audit_log_current INTEGER DEFAULT 1,
+    cis_ig2_network_defense_hardening_current INTEGER DEFAULT 1,
+    cis_ig3_app_security_pentest_current INTEGER DEFAULT 1,
+    cis_ig3_incident_response_automation_current INTEGER DEFAULT 1,
+    csf20_profile_gap_remediation_current INTEGER DEFAULT 1,
+    csf20_executive_board_scorecard_current INTEGER DEFAULT 1,
+    cis_v81_semiannual_maturity_scoring_current INTEGER DEFAULT 1,
+    csf20_annual_target_profile_revalidation_current INTEGER DEFAULT 1,
+    open_ig1_safeguard_gaps INTEGER NOT NULL DEFAULT 0,
+    unmapped_csf20_gv_outcomes INTEGER NOT NULL DEFAULT 0,
+    last_cis_v81_scoring_date TEXT,
+    last_csf20_profile_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_cis_v81_nist_csf20_audits_org_key
+    ON k_govcon_cis_v81_nist_csf20_audits (org_id, program_code);
+"""
+
+
+GOVCON_CIS_V81_NIST_CSF20_GROUPS = (
+    "cis_ig1_essential", "cis_ig2_enterprise", "cis_ig3_high_assurance",
+    "csf20_tier3_repeatable", "csf20_tier4_adaptive",
+)
+
+
+GOVCON_CIS_V81_NIST_CSF20_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_CIS_V81_NIST_CSF20_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_CIS_V81_NIST_CSF20_SCORING_MAX_AGE_DAYS = 180
+
+
+GOVCON_CIS_V81_NIST_CSF20_PROFILE_MAX_AGE_DAYS = 365
+
+
+GOVCON_CIS_V81_NIST_CSF20_CONTROLS = (
+    ("CIS-01", "NIST CSF 2.0 Govern (GV) Organizational Cyber-Risk Strategy & Supply-Chain Policy Alignment", "NIST CSF 2.0 GV"),
+    ("CIS-02", "CIS v8.1 IG1 Foundational Cyber-Hygiene Safeguard Enforcement (Controls 1-6 Asset/Data/Account Baseline)", "CIS v8.1 IG1 Controls 1-6"),
+    ("CIS-03", "CIS v8.1 IG2 Continuous Vulnerability Management, Audit-Log Collection & Network Defense Hardening (Controls 7-13)", "CIS v8.1 IG2 Controls 7-13"),
+    ("CIS-04", "CIS v8.1 IG3 Application Security, Penetration Testing & Incident-Response Automation (Controls 16-18)", "CIS v8.1 IG3 Controls 16-18"),
+    ("CIS-05", "NIST CSF 2.0 Current-vs-Target Organizational Profile Gap Remediation & Executive Board Scorecard Reporting (GV.OC / GV.RM)", "NIST CSF 2.0 GV.OC / GV.RM"),
+    ("CIS-06", "Semi-Annual CIS v8.1 Control-Maturity Scoring & Annual NIST CSF 2.0 Target-Profile Re-Validation Cadence", "CIS v8.1 / NIST CSF 2.0"),
+)
+
+
+GOVCON_CIS_V81_NIST_CSF20_CLAUSE_REFS = [
+    "NIST CSF 2.0 GV", "CIS v8.1 IG1 Controls 1-6", "CIS v8.1 IG2 Controls 7-13",
+    "CIS v8.1 IG3 Controls 16-18", "NIST CSF 2.0 GV.OC / GV.RM", "CIS v8.1 / NIST CSF 2.0",
+]
+
+
+def ensure_govcon_cis_v81_nist_csf20_audits_table() -> None:
+    """Create k_govcon_cis_v81_nist_csf20_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CIS_V81_NIST_CSF20_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cis81_norm(v) -> str:
+    """Normalize spellings (CIS IG1 Essential, cis-ig2-enterprise, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _cis81_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_cis_v81_nist_csf20_audit(org_id=None, implementation_group: str = "", status: str = "") -> dict:
+    """Audit CIS IG1 essential, CIS IG2 enterprise, CIS IG3 high-assurance,
+    NIST CSF 2.0 tier 3 repeatable and tier 4 adaptive enterprise programs for
+    CIS Critical Security Controls v8.1 (IG1/IG2/IG3) and NIST CSF 2.0
+    implementation posture (public framework IDs and crosswalks only):
+    CIS-01 NIST CSF 2.0 Govern (GV) organizational cyber-risk strategy and
+    supply-chain policy alignment, with zero unmapped CSF 2.0 GV outcomes;
+    CIS-02 CIS v8.1 IG1 foundational cyber-hygiene safeguard enforcement
+    (Controls 1-6 asset/data/account baseline), with zero open IG1 safeguard
+    gaps; CIS-03 CIS v8.1 IG2 continuous vulnerability management, audit-log
+    collection and network defense hardening (Controls 7-13); CIS-04 CIS v8.1
+    IG3 application security, penetration testing and incident-response
+    automation (Controls 16-18); CIS-05 NIST CSF 2.0 current-vs-target
+    organizational profile gap remediation and executive board scorecard
+    reporting (GV.OC / GV.RM); CIS-06 semi-annual CIS v8.1 control-maturity
+    scoring and annual NIST CSF 2.0 target-profile re-validation cadence.
+
+    Non-compliant: any CIS-01..CIS-06 control flag failing, open IG1 safeguard
+    gaps, or unmapped CSF 2.0 GV outcomes.
+    At risk: last CIS v8.1 scoring missing or more than 180 days old, last CSF
+    2.0 profile review missing or more than 365 days old, or an implementation
+    group outside cis_ig1_essential/cis_ig2_enterprise/cis_ig3_high_assurance/
+    csf20_tier3_repeatable/csf20_tier4_adaptive.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    group_filter = _cis81_norm(implementation_group)
+    if group_filter not in GOVCON_CIS_V81_NIST_CSF20_GROUPS:
+        group_filter = ""
+    status_filter = _cis81_norm(status)
+    if status_filter not in GOVCON_CIS_V81_NIST_CSF20_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, implementation_group, "
+            "program_lead, contract_value_usd, csf20_gv_cyber_risk_strategy_current, "
+            "csf20_gv_supply_chain_policy_current, cis_ig1_cyber_hygiene_safeguards_current, "
+            "cis_ig1_asset_data_account_baseline_current, cis_ig2_vuln_mgmt_audit_log_current, "
+            "cis_ig2_network_defense_hardening_current, cis_ig3_app_security_pentest_current, "
+            "cis_ig3_incident_response_automation_current, csf20_profile_gap_remediation_current, "
+            "csf20_executive_board_scorecard_current, cis_v81_semiannual_maturity_scoring_current, "
+            "csf20_annual_target_profile_revalidation_current, open_ig1_safeguard_gaps, "
+            "unmapped_csf20_gv_outcomes, last_cis_v81_scoring_date, last_csf20_profile_review_date, "
+            "notes, updated_at "
+            "FROM k_govcon_cis_v81_nist_csf20_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        group = _cis81_norm(r.get("implementation_group"))
+        gv_strategy = _cis81_flag(r.get("csf20_gv_cyber_risk_strategy_current"), 1)
+        gv_supply = _cis81_flag(r.get("csf20_gv_supply_chain_policy_current"), 1)
+        ig1_hygiene = _cis81_flag(r.get("cis_ig1_cyber_hygiene_safeguards_current"), 1)
+        ig1_baseline = _cis81_flag(r.get("cis_ig1_asset_data_account_baseline_current"), 1)
+        ig2_vuln = _cis81_flag(r.get("cis_ig2_vuln_mgmt_audit_log_current"), 1)
+        ig2_network = _cis81_flag(r.get("cis_ig2_network_defense_hardening_current"), 1)
+        ig3_appsec = _cis81_flag(r.get("cis_ig3_app_security_pentest_current"), 1)
+        ig3_ir = _cis81_flag(r.get("cis_ig3_incident_response_automation_current"), 1)
+        profile_gap = _cis81_flag(r.get("csf20_profile_gap_remediation_current"), 1)
+        board_scorecard = _cis81_flag(r.get("csf20_executive_board_scorecard_current"), 1)
+        maturity_scoring = _cis81_flag(r.get("cis_v81_semiannual_maturity_scoring_current"), 1)
+        revalidation = _cis81_flag(r.get("csf20_annual_target_profile_revalidation_current"), 1)
+        ig1_gaps = max(0, _ci_int(r.get("open_ig1_safeguard_gaps"), 0))
+        gv_unmapped = max(0, _ci_int(r.get("unmapped_csf20_gv_outcomes"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        scoring_date = _lof_date(r.get("last_cis_v81_scoring_date"))
+        scoring_age = (today - scoring_date).days if scoring_date is not None else None
+        scoring_stale = bool(scoring_date is None
+                             or scoring_age > GOVCON_CIS_V81_NIST_CSF20_SCORING_MAX_AGE_DAYS)
+        profile_date = _lof_date(r.get("last_csf20_profile_review_date"))
+        profile_age = (today - profile_date).days if profile_date is not None else None
+        profile_stale = bool(profile_date is None
+                             or profile_age > GOVCON_CIS_V81_NIST_CSF20_PROFILE_MAX_AGE_DAYS)
+
+        flags = {
+            "csf20_gv_cyber_risk_strategy_not_current": bool(gv_strategy == 0),
+            "csf20_gv_supply_chain_policy_not_current": bool(gv_supply == 0),
+            "unmapped_csf20_gv_outcomes_present": bool(gv_unmapped > 0),
+            "cis_ig1_cyber_hygiene_safeguards_not_current": bool(ig1_hygiene == 0),
+            "cis_ig1_asset_data_account_baseline_not_current": bool(ig1_baseline == 0),
+            "open_ig1_safeguard_gaps_present": bool(ig1_gaps > 0),
+            "cis_ig2_vuln_mgmt_audit_log_not_current": bool(ig2_vuln == 0),
+            "cis_ig2_network_defense_hardening_not_current": bool(ig2_network == 0),
+            "cis_ig3_app_security_pentest_not_current": bool(ig3_appsec == 0),
+            "cis_ig3_incident_response_automation_not_current": bool(ig3_ir == 0),
+            "csf20_profile_gap_remediation_not_current": bool(profile_gap == 0),
+            "csf20_executive_board_scorecard_not_current": bool(board_scorecard == 0),
+            "cis_v81_semiannual_maturity_scoring_not_current": bool(maturity_scoring == 0),
+            "csf20_annual_target_profile_revalidation_not_current": bool(revalidation == 0),
+            "stale_cis_v81_scoring": scoring_stale,
+            "stale_csf20_profile_review": profile_stale,
+            "invalid_implementation_group": bool(group not in GOVCON_CIS_V81_NIST_CSF20_GROUPS),
+        }
+        nc_keys = (
+            "csf20_gv_cyber_risk_strategy_not_current", "csf20_gv_supply_chain_policy_not_current",
+            "unmapped_csf20_gv_outcomes_present",
+            "cis_ig1_cyber_hygiene_safeguards_not_current", "cis_ig1_asset_data_account_baseline_not_current",
+            "open_ig1_safeguard_gaps_present",
+            "cis_ig2_vuln_mgmt_audit_log_not_current", "cis_ig2_network_defense_hardening_not_current",
+            "cis_ig3_app_security_pentest_not_current", "cis_ig3_incident_response_automation_not_current",
+            "csf20_profile_gap_remediation_not_current", "csf20_executive_board_scorecard_not_current",
+            "cis_v81_semiannual_maturity_scoring_not_current", "csf20_annual_target_profile_revalidation_not_current",
+        )
+        ar_keys = ("stale_cis_v81_scoring", "stale_csf20_profile_review", "invalid_implementation_group")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CIS-01": ("fail" if any(flags[k] for k in nc_keys[0:3])
+                       else "at_risk" if flags["invalid_implementation_group"] else "pass"),
+            "CIS-02": "fail" if any(flags[k] for k in nc_keys[3:6]) else "pass",
+            "CIS-03": "fail" if any(flags[k] for k in nc_keys[6:8]) else "pass",
+            "CIS-04": "fail" if any(flags[k] for k in nc_keys[8:10]) else "pass",
+            "CIS-05": ("fail" if any(flags[k] for k in nc_keys[10:12])
+                       else "at_risk" if flags["stale_csf20_profile_review"] else "pass"),
+            "CIS-06": ("fail" if any(flags[k] for k in nc_keys[12:14])
+                       else "at_risk" if flags["stale_cis_v81_scoring"] else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["csf20_gv_cyber_risk_strategy_not_current"]:
+            add_finding("csf20_gv_cyber_risk_strategy_not_current", "high", "CIS-01",
+                        f"{label}: NIST CSF 2.0 Govern (GV) organizational cyber-risk strategy alignment is not current",
+                        "NIST CSF 2.0 GV",
+                        "Align the organizational cyber-risk strategy with NIST CSF 2.0 Govern (GV) outcomes and record the approval")
+        if flags["csf20_gv_supply_chain_policy_not_current"]:
+            add_finding("csf20_gv_supply_chain_policy_not_current", "high", "CIS-01",
+                        f"{label}: NIST CSF 2.0 Govern (GV) supply-chain policy alignment is not current",
+                        "NIST CSF 2.0 GV",
+                        "Align the supply-chain risk policy with NIST CSF 2.0 Govern (GV) outcomes and record the review")
+        if flags["unmapped_csf20_gv_outcomes_present"]:
+            add_finding("unmapped_csf20_gv_outcomes_present", "high", "CIS-01",
+                        f"{label}: {gv_unmapped} unmapped NIST CSF 2.0 GV outcome(s) recorded",
+                        "NIST CSF 2.0 GV",
+                        "Map every unmapped NIST CSF 2.0 GV outcome to a CIS v8.1 safeguard and record the mapping")
+        if flags["cis_ig1_cyber_hygiene_safeguards_not_current"]:
+            add_finding("cis_ig1_cyber_hygiene_safeguards_not_current", "high", "CIS-02",
+                        f"{label}: CIS v8.1 IG1 foundational cyber-hygiene safeguard enforcement is not current",
+                        "CIS v8.1 IG1 Controls 1-6",
+                        "Enforce every CIS v8.1 IG1 foundational cyber-hygiene safeguard and record the evidence")
+        if flags["cis_ig1_asset_data_account_baseline_not_current"]:
+            add_finding("cis_ig1_asset_data_account_baseline_not_current", "high", "CIS-02",
+                        f"{label}: CIS v8.1 Controls 1-6 asset/data/account baseline is not current",
+                        "CIS v8.1 IG1 Controls 1-6",
+                        "Refresh the CIS v8.1 Controls 1-6 asset, data and account baseline")
+        if flags["open_ig1_safeguard_gaps_present"]:
+            add_finding("open_ig1_safeguard_gaps_present", "high", "CIS-02",
+                        f"{label}: {ig1_gaps} open CIS v8.1 IG1 safeguard gap(s) recorded",
+                        "CIS v8.1 IG1 Controls 1-6",
+                        "Close every open CIS v8.1 IG1 safeguard gap and record the closure")
+        if flags["cis_ig2_vuln_mgmt_audit_log_not_current"]:
+            add_finding("cis_ig2_vuln_mgmt_audit_log_not_current", "high", "CIS-03",
+                        f"{label}: CIS v8.1 IG2 continuous vulnerability management or audit-log collection is not current",
+                        "CIS v8.1 IG2 Controls 7-13",
+                        "Run continuous vulnerability management and collect audit logs per CIS v8.1 IG2")
+        if flags["cis_ig2_network_defense_hardening_not_current"]:
+            add_finding("cis_ig2_network_defense_hardening_not_current", "high", "CIS-03",
+                        f"{label}: CIS v8.1 IG2 network defense hardening is not current",
+                        "CIS v8.1 IG2 Controls 7-13",
+                        "Harden network defenses per CIS v8.1 IG2 Controls 7-13 and record the review")
+        if flags["cis_ig3_app_security_pentest_not_current"]:
+            add_finding("cis_ig3_app_security_pentest_not_current", "high", "CIS-04",
+                        f"{label}: CIS v8.1 IG3 application security or penetration testing is not current",
+                        "CIS v8.1 IG3 Controls 16-18",
+                        "Complete CIS v8.1 IG3 application security reviews and penetration testing")
+        if flags["cis_ig3_incident_response_automation_not_current"]:
+            add_finding("cis_ig3_incident_response_automation_not_current", "high", "CIS-04",
+                        f"{label}: CIS v8.1 IG3 incident-response automation is not current",
+                        "CIS v8.1 IG3 Controls 16-18",
+                        "Automate incident-response workflows per CIS v8.1 IG3 and record the exercise")
+        if flags["csf20_profile_gap_remediation_not_current"]:
+            add_finding("csf20_profile_gap_remediation_not_current", "high", "CIS-05",
+                        f"{label}: NIST CSF 2.0 current-vs-target organizational profile gap remediation is not current",
+                        "NIST CSF 2.0 GV.OC / GV.RM",
+                        "Remediate every gap between the current and target NIST CSF 2.0 organizational profiles")
+        if flags["csf20_executive_board_scorecard_not_current"]:
+            add_finding("csf20_executive_board_scorecard_not_current", "high", "CIS-05",
+                        f"{label}: NIST CSF 2.0 executive board scorecard reporting is not current",
+                        "NIST CSF 2.0 GV.OC / GV.RM",
+                        "Report the NIST CSF 2.0 posture scorecard to the executive board and record the session")
+        if flags["cis_v81_semiannual_maturity_scoring_not_current"]:
+            add_finding("cis_v81_semiannual_maturity_scoring_not_current", "high", "CIS-06",
+                        f"{label}: semi-annual CIS v8.1 control-maturity scoring is not current",
+                        "CIS v8.1 / NIST CSF 2.0",
+                        "Score CIS v8.1 control maturity every six months and record the score")
+        if flags["csf20_annual_target_profile_revalidation_not_current"]:
+            add_finding("csf20_annual_target_profile_revalidation_not_current", "high", "CIS-06",
+                        f"{label}: annual NIST CSF 2.0 target-profile re-validation cadence is not current",
+                        "CIS v8.1 / NIST CSF 2.0",
+                        "Re-validate the NIST CSF 2.0 target profile annually and record the review")
+        if flags["stale_cis_v81_scoring"]:
+            detail = "has no recorded date" if scoring_age is None else f"was {scoring_age} days ago"
+            add_finding("stale_cis_v81_scoring", "medium", "CIS-06",
+                        f"{label}: last CIS v8.1 scoring {detail} (limit 180 days)",
+                        "CIS v8.1 / NIST CSF 2.0",
+                        "Score and record CIS v8.1 control maturity at least every 180 days")
+        if flags["stale_csf20_profile_review"]:
+            detail = "has no recorded date" if profile_age is None else f"was {profile_age} days ago"
+            add_finding("stale_csf20_profile_review", "medium", "CIS-05",
+                        f"{label}: last NIST CSF 2.0 profile review {detail} (limit 365 days)",
+                        "NIST CSF 2.0 GV.OC / GV.RM",
+                        "Review and record the NIST CSF 2.0 organizational profile at least every 365 days")
+        if flags["invalid_implementation_group"]:
+            add_finding("invalid_implementation_group", "medium", "CIS-01",
+                        f"{label}: implementation group is missing or not a recognized CIS v8.1 / NIST CSF 2.0 implementation group",
+                        "NIST CSF 2.0 GV",
+                        "Set the implementation group to cis_ig1_essential, cis_ig2_enterprise, "
+                        "cis_ig3_high_assurance, csf20_tier3_repeatable or csf20_tier4_adaptive")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "implementation_group": group,
+            "program_lead": str(r.get("program_lead") or "").strip(),
+            "contract_value_usd": value,
+            "csf20_gv_cyber_risk_strategy_current": gv_strategy,
+            "csf20_gv_supply_chain_policy_current": gv_supply,
+            "cis_ig1_cyber_hygiene_safeguards_current": ig1_hygiene,
+            "cis_ig1_asset_data_account_baseline_current": ig1_baseline,
+            "cis_ig2_vuln_mgmt_audit_log_current": ig2_vuln,
+            "cis_ig2_network_defense_hardening_current": ig2_network,
+            "cis_ig3_app_security_pentest_current": ig3_appsec,
+            "cis_ig3_incident_response_automation_current": ig3_ir,
+            "csf20_profile_gap_remediation_current": profile_gap,
+            "csf20_executive_board_scorecard_current": board_scorecard,
+            "cis_v81_semiannual_maturity_scoring_current": maturity_scoring,
+            "csf20_annual_target_profile_revalidation_current": revalidation,
+            "open_ig1_safeguard_gaps": ig1_gaps,
+            "unmapped_csf20_gv_outcomes": gv_unmapped,
+            "last_cis_v81_scoring_date": r.get("last_cis_v81_scoring_date"),
+            "cis_v81_scoring_age_days": scoring_age,
+            "last_csf20_profile_review_date": r.get("last_csf20_profile_review_date"),
+            "csf20_profile_review_age_days": profile_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if group_filter:
+        records = [x for x in records if x["implementation_group"] == group_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_CIS_V81_NIST_CSF20_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_CIS_V81_NIST_CSF20_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"implementation_group": group_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_CIS_V81_NIST_CSF20_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-cis-v81-nist-csf20-audit")
+def api_contracts_govcon_cis_v81_nist_csf20_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_cis_v81_nist_csf20_audit(
+        org_id=org_id, implementation_group=p.get("implementation_group") or "", status=p.get("status") or ""))

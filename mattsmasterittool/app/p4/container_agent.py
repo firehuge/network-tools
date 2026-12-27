@@ -1120,3 +1120,112 @@ def audit_k8s_helm_charts_artifacthub(deployed_charts: list[dict], *, http_get=N
         "charts": inspected,
         "findings": findings,
     }
+K8S_STABLE_RELEASE_URL = "https://dl.k8s.io/release/stable.txt"
+_K8S_STABLE_MAX_BYTES = 1024
+
+
+def _parse_k8s_minor(ver: str) -> tuple[int, int, int] | None:
+    import re as _re
+    m = _re.search(r"v?(\d+)\.(\d+)(?:\.(\d+))?", str(ver or ""))
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+
+
+def fetch_kubernetes_stable_release(*, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official CNCF Kubernetes current stable release tag from dl.k8s.io (zero-key, SSRF-locked, 1 KiB)."""
+    if http_get is not None:
+        raw = str(http_get(K8S_STABLE_RELEASE_URL)).strip()
+    else:
+        import httpx
+        r = httpx.get(
+            K8S_STABLE_RELEASE_URL,
+            timeout=timeout,
+            headers={"Accept": "text/plain", "User-Agent": "MMIT-K8sSkewAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _K8S_STABLE_MAX_BYTES + 1]
+        if len(body) > _K8S_STABLE_MAX_BYTES:
+            raise ValueError("Kubernetes stable.txt response exceeded 1 KiB safety limit")
+        raw = body.decode("utf-8").strip()
+
+    parsed = _parse_k8s_minor(raw)
+    if not parsed:
+        raise ValueError(f"Unexpected Kubernetes stable release format: {raw!r}")
+    return {
+        "source_url": K8S_STABLE_RELEASE_URL,
+        "stable_version": raw,
+        "major": parsed[0],
+        "minor": parsed[1],
+        "patch": parsed[2],
+    }
+
+
+def audit_kubernetes_cluster_version_skew(
+    clusters: list[dict],
+    *,
+    max_support_minor_lag: int = 3,
+    max_kubelet_skew: int = 3,
+    http_get=None,
+) -> dict:
+    """Audit Kubernetes clusters against live CNCF stable release support window (n-3) & kubelet skew policy."""
+    live = fetch_kubernetes_stable_release(http_get=http_get)
+    cur_minor = live["minor"]
+    findings = []
+
+    for row in clusters or []:
+        name = str(row.get("cluster") or "")
+        cp_raw = str(row.get("control_plane_version") or "")
+        kl_raw = str(row.get("kubelet_version") or cp_raw)
+        cp = _parse_k8s_minor(cp_raw)
+        kl = _parse_k8s_minor(kl_raw)
+        if not cp or not kl:
+            findings.append({
+                "severity": "high",
+                "type": "unparseable_k8s_version",
+                "cluster": name,
+                "control_plane_version": cp_raw,
+                "kubelet_version": kl_raw,
+            })
+            continue
+        lag = cur_minor - cp[1]
+        if lag > int(max_support_minor_lag):
+            findings.append({
+                "severity": "critical",
+                "type": "eol_k8s_control_plane_beyond_support_window",
+                "cluster": name,
+                "control_plane_version": cp_raw,
+                "stable_version": live["stable_version"],
+                "minor_lag": lag,
+            })
+        if kl[1] > cp[1]:
+            findings.append({
+                "severity": "critical",
+                "type": "invalid_kubelet_newer_than_control_plane",
+                "cluster": name,
+                "control_plane_version": cp_raw,
+                "kubelet_version": kl_raw,
+            })
+        elif (cp[1] - kl[1]) > int(max_kubelet_skew):
+            findings.append({
+                "severity": "high",
+                "type": "unsupported_kubelet_version_skew",
+                "cluster": name,
+                "control_plane_version": cp_raw,
+                "kubelet_version": kl_raw,
+                "kubelet_skew": cp[1] - kl[1],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    score = max(0, 100 - crit * 30 - high * 15)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.k8s_cluster_skew.v1",
+        "stable_version": live["stable_version"],
+        "clusters_audited": len(clusters or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
