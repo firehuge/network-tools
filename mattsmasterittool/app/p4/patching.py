@@ -999,3 +999,123 @@ def audit_hashicorp_server_fleet_drift(deployments: list[dict], *, http_get=None
         "grade": grade,
         "findings": findings,
     }
+CNCF_CORE_DAEMON_REPOS = {
+    "prometheus": "prometheus/prometheus",
+    "etcd": "etcd-io/etcd",
+    "containerd": "containerd/containerd",
+    "envoy": "envoyproxy/envoy",
+    "traefik": "traefik/traefik",
+    "caddy": "caddyserver/caddy",
+    "grafana": "grafana/grafana",
+    "argocd": "argoproj/argo-cd",
+    "cilium": "cilium/cilium",
+    "coredns": "coredns/coredns",
+}
+_CNCF_GH_MAX_BYTES = 512 * 1024
+
+
+def fetch_cncf_daemon_latest_release(daemon: str, *, http_get=None, timeout: int = 12) -> dict:
+    """Fetch latest stable GitHub release for a core CNCF/Linux server daemon (zero-key, SSRF-locked, 512 KiB max)."""
+    import json as _json
+
+    key = (daemon or "").strip().lower()
+    slug = CNCF_CORE_DAEMON_REPOS.get(key)
+    if not slug:
+        raise ValueError(f"Unsupported CNCF server daemon: {daemon!r}")
+    url = f"https://api.github.com/repos/{slug}/releases/latest"
+
+    if http_get is not None:
+        raw = http_get(url)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "MMIT-CNCFDrift/1.0",
+            },
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _CNCF_GH_MAX_BYTES + 1]
+        if len(body) > _CNCF_GH_MAX_BYTES:
+            raise ValueError("GitHub latest release response exceeded 512 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    tag = str(data.get("tag_name") or "").strip()
+    return {
+        "source_url": url,
+        "daemon": key,
+        "repo": slug,
+        "latest_version": tag.lstrip("v"),
+        "tag_name": tag,
+        "published_at": str(data.get("published_at") or ""),
+    }
+
+
+def audit_cncf_server_daemon_drift(deployments: list[dict], *, http_get=None) -> dict:
+    """Audit deployed CNCF/Linux server daemons (etcd, containerd, prometheus, envoy, etc.) for release drift."""
+    by_daemon: dict[str, list[dict]] = {}
+    for row in deployments or []:
+        d = str(row.get("daemon") or "").strip().lower()
+        if d in CNCF_CORE_DAEMON_REPOS:
+            by_daemon.setdefault(d, []).append(row)
+
+    latest_by_daemon: dict[str, str] = {}
+    findings = []
+
+    for d, nodes in sorted(by_daemon.items()):
+        rel = fetch_cncf_daemon_latest_release(d, http_get=http_get)
+        latest = rel["latest_version"]
+        latest_by_daemon[d] = latest
+        lat_t = _parse_semver_core(latest)
+        for n in nodes:
+            host = str(n.get("host") or "")
+            inst = str(n.get("version") or "").strip().lstrip("v")
+            inst_t = _parse_semver_core(inst)
+            if not lat_t or not inst_t:
+                continue
+            if inst_t[0] < lat_t[0]:
+                findings.append({
+                    "severity": "critical",
+                    "type": "daemon_major_version_drift",
+                    "host": host,
+                    "daemon": d,
+                    "installed_version": inst,
+                    "latest_version": latest,
+                })
+            elif inst_t[1] + 2 <= lat_t[1]:
+                findings.append({
+                    "severity": "high",
+                    "type": "daemon_minor_version_lag",
+                    "host": host,
+                    "daemon": d,
+                    "installed_version": inst,
+                    "latest_version": latest,
+                })
+            elif inst_t < lat_t:
+                findings.append({
+                    "severity": "medium",
+                    "type": "daemon_patch_version_lag",
+                    "host": host,
+                    "daemon": d,
+                    "installed_version": inst,
+                    "latest_version": latest,
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 6)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.cncf_daemon_drift.v1",
+        "daemons_checked": sorted(by_daemon.keys()),
+        "latest_by_daemon": latest_by_daemon,
+        "nodes_audited": sum(len(v) for v in by_daemon.values()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

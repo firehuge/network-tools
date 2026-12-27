@@ -162842,6 +162842,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-iso27701-pims-iso22301-bcms-audit": {
+      "get": {
+        "description": "Audits k_govcon_iso27701_pims_iso22301_bcms_audits records from the caller organization for ISO/IEC 27701:2019 privacy information management (PIMS) and ISO 22301:2019 business continuity (BCMS) PII controller, PII processor, tier-1 enterprise BCMS, cloud region failover and dual-certified resilience posture: BCM-01 ISO/IEC 27701 PIMS certification or PII controller / processor record of processing activities (RoPA) register not current; BCM-02 privacy-by-design DPIA completion or sub-processor transfer-impact assessment (TIA) enforcement not current; BCM-03 ISO 22301 BCMS business impact analysis (BIA) or tiered RTO/RPO target alignment not current, or RTO SLA breaches present; BCM-04 immutable off-site backup air-gap or active-active / regional failover restoration-time verification not current; BCM-05 crisis-management executive communications tree or annual continuity tabletop exercise readiness not current; or BCM-06 accredited registrar surveillance-audit non-conformity closure or internal PIMS/BCMS audit cadence not current, or open surveillance NCRs present are non-compliant; last BIA refresh missing or older than 365 days, last failover exercise missing or older than 180 days, or a resilience scope outside iso27701_pii_controller/iso27701_pii_processor/iso22301_tier1_enterprise_bcms/iso22301_cloud_region_failover/iso27701_22301_dual_certified is at risk. Read-only; returns empty zeros when the table is absent. Optional resilience_scope (iso27701_pii_controller, iso27701_pii_processor, iso22301_tier1_enterprise_bcms, iso22301_cloud_region_failover, iso27701_22301_dual_certified) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconIso27701PimsIso22301BcmsAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ISO/IEC 27701 Privacy Information Management (PIMS) & ISO 22301 Business Continuity (BCMS) Enterprise Resilience Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-itar-ear-export-control-audit": {
       "get": {
         "description": "Audits k_govcon_itar_ear_export_programs rows from the caller's organization for export control readiness: DDTC registration lapsed or expiring within 45 days, Technology Control Plan missing or not reviewed within 12 months, foreign persons with technical-data access lacking a DDTC or BIS license or exemption (deemed export), TAA / MLA or BIS export license expired or expiring within 60 days, missing ITAR Part 130 political contribution or fee disclosure, and open Voluntary Self-Disclosures (22 CFR Parts 120-130, 22 CFR 127.12, 15 CFR Parts 730-774, 15 CFR 734.13, 15 CFR 764.5). Optional control_regime (itar, ear, dual_itar_ear) and status (compliant, at_risk, non_compliant) filters.",
@@ -162973,6 +163041,74 @@
           }
         ],
         "summary": "GovCon USCG MTSA (33 CFR Part 101 Subpart F / Part 105) & IMO MSC.428(98) Maritime & Port Facility Cyber-Risk Management Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-naic-mdl668-insurance-audit": {
+      "get": {
+        "description": "Audits k_govcon_naic_mdl668_insurance_audits records from the caller organization for NAIC Insurance Data Security Model Law (MDL-668) and state insurance-commissioner domestic life and annuity, property and casualty, health payer licensee, reinsurance treaty hub and MGA / third-party claims cyber posture: INS-01 NAIC MDL-668 Sec. 4 written information security program (ISP) or annual board-of-directors cyber risk briefing not current; INS-02 Sec. 4(D) multi-factor authentication (MFA) and least-privilege access or encryption of nonpublic policyholder information (NPI) in transit and at rest not current; INS-03 Sec. 4(F) third-party service-provider (TPSP) cyber due-diligence or contractual safeguards not current, or unassessed TPSP vendors present; INS-04 Sec. 5 prompt cybersecurity-event forensics and containment or 5-year immutable incident-record retention not current; INS-05 Sec. 6 72-hour state insurance-commissioner breach notification or consumer-notice runbook not current, or missed 72-hour commissioner notices present; or INS-06 Sec. 4(I) annual April 15 domestic-insurer written compliance certification filing or evidence binder not current are non-compliant; last board cyber briefing missing or older than 365 days, last annual certification filing missing or older than 365 days, or an insurer scope outside naic_domestic_life_annuity/naic_property_casualty_carrier/naic_health_payer_licensee/naic_reinsurance_treaty_hub/naic_mga_third_party_claims is at risk. Read-only; returns empty zeros when the table is absent. Optional insurer_scope (naic_domestic_life_annuity, naic_property_casualty_carrier, naic_health_payer_licensee, naic_reinsurance_treaty_hub, naic_mga_third_party_claims) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconNaicMdl668InsuranceAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NAIC Insurance Data Security Model Law (MDL-668) & State Insurance-Commissioner Cyber Auditor",
         "tags": [
           "Contracts"
         ]
@@ -164061,6 +164197,74 @@
           }
         ],
         "summary": "GovCon SEC Cyber Disclosure (17 CFR \u00a7229.106 Form 8-K Item 1.05 & 10-K Item 1C Governance) Public-Company Enterprise Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-sec-reg-sp-finra-cyber-audit": {
+      "get": {
+        "description": "Audits k_govcon_sec_reg_sp_finra_cyber_audits records from the caller organization for SEC Regulation S-P (17 CFR 248.30), FINRA Rule 4370, FINRA Rule 4511 and SEC Rule 17a-4 broker-dealer clearing, registered investment adviser, transfer agent, FINRA funding portal and wealth-management custody posture: RSP-01 17 CFR 248.30(a)(3) written incident-response program or 30-day customer breach-notice readiness not current, or overdue 30-day customer notices present; RSP-02 service-provider 72-hour breach-notification contractual clauses or third-party oversight not current, or uncontracted 72-hour vendors present; RSP-03 FINRA Rule 4370 business continuity plan (BCP) or emergency contact registry not current; RSP-04 FINRA Rule 4511 books-and-records retention or SEC Rule 17a-4 immutable WORM / audit-trail retention not current; RSP-05 17 CFR 248.30(b) customer nonpublic personal information (NPI) safeguards or NPI encryption and secure disposal verification not current; or RSP-06 annual incident-response tabletop exercise or Reg S-P customer-notice dry-run validation not current are non-compliant; last BCP senior-principal review missing or older than 365 days, last Reg S-P tabletop missing or older than 365 days, or a finserv scope outside sec_broker_dealer_clearing/sec_registered_investment_adviser/sec_transfer_agent_registry/sec_funding_portal_finra/sec_wealth_custody_platform is at risk. Read-only; returns empty zeros when the table is absent. Optional finserv_scope (sec_broker_dealer_clearing, sec_registered_investment_adviser, sec_transfer_agent_registry, sec_funding_portal_finra, sec_wealth_custody_platform) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconSecRegSpFinraCyberAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SEC Regulation S-P (2024 Amendments) & FINRA Rule 4370 / 4511 Broker-Dealer & Wealth-Management Cyber Auditor",
         "tags": [
           "Contracts"
         ]
@@ -236248,6 +236452,111 @@
         ]
       }
     },
+    "/api/v1/network/immich-photoprism-ente-lychee-dam-fw-sec/audit": {
+      "post": {
+        "operationId": "auditImmichPhotoprismEnteLycheeDamFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Immich / PhotoPrism / Ente-Museum / Lychee Media-DAM FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/influxdb8086-victoriametrics8428-tsdb-fw-sec/audit": {
       "post": {
         "operationId": "auditInfluxdb8086Victoriametrics8428TsdbFwSec",
@@ -244113,6 +244422,111 @@
           }
         ],
         "summary": "Enterprise IXP Route-Server, BGP Add-Path & RPKI-Invalid Drop Policy Firewall Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/jellyfin-emby-navidrome-audiobookshelf-media-fw-sec/audit": {
+      "post": {
+        "operationId": "auditJellyfinEmbyNavidromeAudiobookshelfMediaFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Jellyfin / Emby / Navidrome / Audiobookshelf Media-Server FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -269132,6 +269546,111 @@
         ]
       }
     },
+    "/api/v1/network/penpot-excalidraw-drawio-mermaid-design-fw-sec/audit": {
+      "post": {
+        "operationId": "auditPenpotExcalidrawDrawioMermaidDesignFwSec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Target Firewall / Policy Name",
+                      "type": "string"
+                    },
+                    "failed_checks": {
+                      "description": "Failed Policy Checks",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed Policy Findings",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "Compliance Posture Score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    },
+                    "total_checks": {
+                      "description": "Total Policy Checks Evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Penpot / Excalidraw / Drawio / Mermaid-Live Design-Collab FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/physical-security-cctv-badge-iot-vlan/audit": {
       "post": {
         "description": "Evaluates physical-security camera and badge-access network segmentation against NIST SP 800-82 and NDAA Sec 889.",
@@ -278356,6 +278875,119 @@
           }
         ],
         "summary": "Audit Live RIPE Stat Reverse-DNS PTR Consistency & Egress-IP Hygiene",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ripe-rir-geo-jurisdiction/audit": {
+      "post": {
+        "operationId": "auditRipeRirGeoJurisdiction",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "blocked_hits": {
+                      "description": "Matched Blocked / Sanctioned Countries",
+                      "type": "array"
+                    },
+                    "countries": {
+                      "description": "RIR-Registered Country Codes",
+                      "type": "array"
+                    },
+                    "findings": {
+                      "description": "Jurisdiction & Sovereign Geo-Fence Findings",
+                      "type": "array"
+                    },
+                    "live_queried": {
+                      "description": "Live RIPE Stat RIR-Geo API Queried",
+                      "type": "boolean"
+                    },
+                    "outside_allowlist": {
+                      "description": "Countries Outside Allowed Jurisdiction Set",
+                      "type": "array"
+                    },
+                    "resource": {
+                      "description": "Evaluated IP / BGP Prefix",
+                      "type": "string"
+                    },
+                    "result_time": {
+                      "description": "RIR-Geo Snapshot Timestamp",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Audit Status (pass/warn/fail)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RIPE Stat RIR-Geo Jurisdiction & Sovereign Geo-Fence",
         "tags": [
           "Firewall"
         ]

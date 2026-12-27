@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 30.6.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon financial, insurance, and privacy/resilience compliance:**
+  - Added the SEC Regulation S-P (2024 Amendments) and FINRA Rule 4370 / 4511 broker-dealer and wealth-management cyber auditor, the NAIC Insurance Data Security Model Law (MDL-668) cyber auditor, and the ISO/IEC 27701 Privacy Information Management (PIMS) and ISO 22301 Business Continuity (BCMS) enterprise resilience auditor, and registered all three tables in the combined landmark GovCon rollup.
+- **Server CNCF & Linux daemon release drift:**
+  - Added live, keyless CNCF and Linux core server daemon release drift auditing across 10 allowlisted daemons (Prometheus, etcd, containerd, Envoy, Traefik, Caddy, Grafana, ArgoCD, Cilium, CoreDNS), flagging major, minor, and patch version lag.
+- **Firewall auditors:**
+  - Added FWV186A-FWV186D: live RIPE Stat RIR-Geo jurisdiction and sovereign-routing geo-fence, Immich / PhotoPrism / Ente-Museum / Lychee media-DAM, Jellyfin / Emby / Navidrome / Audiobookshelf media-server, and Penpot / Excalidraw / Drawio / Mermaid-Live design-collaboration firewall auditors.
+
 ## 30.5.0-beta.1 (2026-12-27)
 
 ### Highlights

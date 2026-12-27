@@ -698,6 +698,9 @@ def migrate():
         ensure_govcon_soc1_ssae18_csa_star_audits_table()
         ensure_govcon_nrc_10cfr7354_doe205_audits_table()
         ensure_govcon_fcc_cpni_calea_telecom_audits_table()
+        ensure_govcon_sec_reg_sp_finra_cyber_audits_table()
+        ensure_govcon_naic_mdl668_insurance_audits_table()
+        ensure_govcon_iso27701_pims_iso22301_bcms_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -69596,3 +69599,1253 @@ def api_contracts_govcon_fcc_cpni_calea_telecom_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_fcc_cpni_calea_telecom_audit(
         org_id=org_id, telecom_scope=p.get("telecom_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v32.10 GovCon SEC Regulation S-P (2024 Amendments) and FINRA Rule 4370 / 4511 broker-dealer and wealth-management cyber auditor ----------------
+GOVCON_SEC_REG_SP_FINRA_CYBER_TABLE = "k_govcon_sec_reg_sp_finra_cyber_audits"
+
+
+GOVCON_SEC_REG_SP_FINRA_CYBER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_sec_reg_sp_finra_cyber_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    finserv_scope TEXT NOT NULL,
+    chief_compliance_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    written_incident_response_program_current INTEGER DEFAULT 1,
+    customer_breach_notice_30d_ready INTEGER DEFAULT 1,
+    service_provider_72h_breach_clause_current INTEGER DEFAULT 1,
+    third_party_oversight_current INTEGER DEFAULT 1,
+    finra_4370_bcp_current INTEGER DEFAULT 1,
+    emergency_contact_registry_current INTEGER DEFAULT 1,
+    finra_4511_books_records_retention_current INTEGER DEFAULT 1,
+    sec_17a4_worm_audit_trail_current INTEGER DEFAULT 1,
+    customer_npi_safeguards_current INTEGER DEFAULT 1,
+    npi_encryption_secure_disposal_current INTEGER DEFAULT 1,
+    incident_response_tabletop_current INTEGER DEFAULT 1,
+    reg_sp_customer_notice_dry_run_current INTEGER DEFAULT 1,
+    overdue_30d_customer_notices INTEGER NOT NULL DEFAULT 0,
+    uncontracted_72h_vendors INTEGER NOT NULL DEFAULT 0,
+    last_bcp_principal_review_date TEXT,
+    last_reg_sp_tabletop_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_sec_reg_sp_finra_cyber_audits_org_key
+    ON k_govcon_sec_reg_sp_finra_cyber_audits (org_id, program_code);
+"""
+
+
+GOVCON_SEC_REG_SP_FINRA_CYBER_SCOPES = (
+    "sec_broker_dealer_clearing", "sec_registered_investment_adviser", "sec_transfer_agent_registry",
+    "sec_funding_portal_finra", "sec_wealth_custody_platform",
+)
+
+
+GOVCON_SEC_REG_SP_FINRA_CYBER_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_SEC_REG_SP_FINRA_CYBER_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_SEC_REG_SP_FINRA_CYBER_BCP_PRINCIPAL_REVIEW_MAX_AGE_DAYS = 365
+
+
+GOVCON_SEC_REG_SP_FINRA_CYBER_TABLETOP_MAX_AGE_DAYS = 365
+
+
+GOVCON_SEC_REG_SP_FINRA_CYBER_CONTROLS = (
+    ("RSP-01", "17 CFR 248.30(a)(3) Written Incident-Response Program & 30-Day Customer Breach-Notice Readiness", "17 CFR 248.30(a)(3)"),
+    ("RSP-02", "Service-Provider 72-Hour Breach-Notification Contractual Clauses & Third-Party Oversight", "SEC Regulation S-P"),
+    ("RSP-03", "FINRA Rule 4370 Business Continuity Plan (BCP), Emergency Contact Registry & Annual Senior-Principal Review", "FINRA Rule 4370"),
+    ("RSP-04", "FINRA Rule 4511 / SEC Rule 17a-4 Books-and-Records Immutable WORM/Audit-Trail Retention", "FINRA Rule 4511 / SEC Rule 17a-4"),
+    ("RSP-05", "17 CFR 248.30(b) Customer Nonpublic Personal Information (NPI) Safeguards, Encryption & Secure Disposal Verification", "17 CFR 248.30(b)"),
+    ("RSP-06", "Annual Incident-Response Tabletop Exercise & Reg S-P Customer-Notice Dry-Run Validation", "SEC Regulation S-P"),
+)
+
+
+GOVCON_SEC_REG_SP_FINRA_CYBER_CLAUSE_REFS = [
+    "17 CFR 248.30(a)(3)", "SEC Regulation S-P", "FINRA Rule 4370", "FINRA Rule 4511 / SEC Rule 17a-4",
+    "17 CFR 248.30(b)",
+]
+
+
+def ensure_govcon_sec_reg_sp_finra_cyber_audits_table() -> None:
+    """Create k_govcon_sec_reg_sp_finra_cyber_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SEC_REG_SP_FINRA_CYBER_SCHEMA)
+    except Exception:
+        pass
+
+
+def _reg_sp_norm(v) -> str:
+    """Normalize spellings (SEC Broker Dealer Clearing, sec-wealth-custody-platform, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _reg_sp_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_sec_reg_sp_finra_cyber_audit(org_id=None, finserv_scope: str = "", status: str = "") -> dict:
+    """Audit broker-dealer clearing, registered investment adviser, transfer agent, FINRA funding
+    portal and wealth-management custody programs against SEC Regulation S-P (17 CFR 248.30),
+    FINRA Rule 4370, FINRA Rule 4511 and SEC Rule 17a-4 (public IDs only):
+    RSP-01 17 CFR 248.30(a)(3) written incident-response program and 30-day customer breach-notice
+    readiness (zero overdue 30-day customer notices); RSP-02 service-provider 72-hour
+    breach-notification contractual clauses and third-party oversight (zero uncontracted 72-hour
+    vendors); RSP-03 FINRA Rule 4370 business continuity plan (BCP), emergency contact registry and
+    annual senior-principal review; RSP-04 FINRA Rule 4511 / SEC Rule 17a-4 books-and-records
+    immutable WORM / audit-trail retention; RSP-05 17 CFR 248.30(b) customer nonpublic personal
+    information (NPI) safeguards, encryption and secure disposal verification; RSP-06 annual
+    incident-response tabletop exercise and Reg S-P customer-notice dry-run validation.
+
+    Non-compliant: any RSP-01..RSP-06 control flag failing, overdue 30-day customer notices, or
+    uncontracted 72-hour vendors.
+    At risk: last BCP principal review missing or more than 365 days old, last Reg S-P tabletop
+    missing or more than 365 days old, or a finserv scope outside sec_broker_dealer_clearing/
+    sec_registered_investment_adviser/sec_transfer_agent_registry/sec_funding_portal_finra/
+    sec_wealth_custody_platform.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _reg_sp_norm(finserv_scope)
+    if scope_filter not in GOVCON_SEC_REG_SP_FINRA_CYBER_SCOPES:
+        scope_filter = ""
+    status_filter = _reg_sp_norm(status)
+    if status_filter not in GOVCON_SEC_REG_SP_FINRA_CYBER_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, finserv_scope, "
+            "chief_compliance_lead, contract_value_usd, written_incident_response_program_current, "
+            "customer_breach_notice_30d_ready, service_provider_72h_breach_clause_current, "
+            "third_party_oversight_current, finra_4370_bcp_current, emergency_contact_registry_current, "
+            "finra_4511_books_records_retention_current, sec_17a4_worm_audit_trail_current, "
+            "customer_npi_safeguards_current, npi_encryption_secure_disposal_current, "
+            "incident_response_tabletop_current, reg_sp_customer_notice_dry_run_current, "
+            "overdue_30d_customer_notices, uncontracted_72h_vendors, last_bcp_principal_review_date, "
+            "last_reg_sp_tabletop_date, notes, updated_at "
+            "FROM k_govcon_sec_reg_sp_finra_cyber_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _reg_sp_norm(r.get("finserv_scope"))
+        ir_program = _reg_sp_flag(r.get("written_incident_response_program_current"), 1)
+        notice_ready = _reg_sp_flag(r.get("customer_breach_notice_30d_ready"), 1)
+        clause_72h = _reg_sp_flag(r.get("service_provider_72h_breach_clause_current"), 1)
+        oversight = _reg_sp_flag(r.get("third_party_oversight_current"), 1)
+        bcp = _reg_sp_flag(r.get("finra_4370_bcp_current"), 1)
+        contacts = _reg_sp_flag(r.get("emergency_contact_registry_current"), 1)
+        books = _reg_sp_flag(r.get("finra_4511_books_records_retention_current"), 1)
+        worm = _reg_sp_flag(r.get("sec_17a4_worm_audit_trail_current"), 1)
+        npi = _reg_sp_flag(r.get("customer_npi_safeguards_current"), 1)
+        disposal = _reg_sp_flag(r.get("npi_encryption_secure_disposal_current"), 1)
+        tabletop = _reg_sp_flag(r.get("incident_response_tabletop_current"), 1)
+        dry_run = _reg_sp_flag(r.get("reg_sp_customer_notice_dry_run_current"), 1)
+        overdue = max(0, _ci_int(r.get("overdue_30d_customer_notices"), 0))
+        uncontracted = max(0, _ci_int(r.get("uncontracted_72h_vendors"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        bcp_date = _lof_date(r.get("last_bcp_principal_review_date"))
+        bcp_age = (today - bcp_date).days if bcp_date is not None else None
+        bcp_stale = bool(bcp_date is None
+                         or bcp_age > GOVCON_SEC_REG_SP_FINRA_CYBER_BCP_PRINCIPAL_REVIEW_MAX_AGE_DAYS)
+        tabletop_date = _lof_date(r.get("last_reg_sp_tabletop_date"))
+        tabletop_age = (today - tabletop_date).days if tabletop_date is not None else None
+        tabletop_stale = bool(tabletop_date is None
+                              or tabletop_age > GOVCON_SEC_REG_SP_FINRA_CYBER_TABLETOP_MAX_AGE_DAYS)
+
+        flags = {
+            "written_incident_response_program_not_current": bool(ir_program == 0),
+            "customer_breach_notice_30d_not_ready": bool(notice_ready == 0),
+            "overdue_30d_customer_notices_present": bool(overdue > 0),
+            "service_provider_72h_breach_clause_not_current": bool(clause_72h == 0),
+            "third_party_oversight_not_current": bool(oversight == 0),
+            "uncontracted_72h_vendors_present": bool(uncontracted > 0),
+            "finra_4370_bcp_not_current": bool(bcp == 0),
+            "emergency_contact_registry_not_current": bool(contacts == 0),
+            "finra_4511_books_records_retention_not_current": bool(books == 0),
+            "sec_17a4_worm_audit_trail_not_current": bool(worm == 0),
+            "customer_npi_safeguards_not_current": bool(npi == 0),
+            "npi_encryption_secure_disposal_not_current": bool(disposal == 0),
+            "incident_response_tabletop_not_current": bool(tabletop == 0),
+            "reg_sp_customer_notice_dry_run_not_current": bool(dry_run == 0),
+            "stale_bcp_principal_review": bcp_stale,
+            "stale_reg_sp_tabletop": tabletop_stale,
+            "invalid_finserv_scope": bool(scope not in GOVCON_SEC_REG_SP_FINRA_CYBER_SCOPES),
+        }
+        nc_keys = (
+            "written_incident_response_program_not_current", "customer_breach_notice_30d_not_ready",
+            "overdue_30d_customer_notices_present",
+            "service_provider_72h_breach_clause_not_current", "third_party_oversight_not_current",
+            "uncontracted_72h_vendors_present",
+            "finra_4370_bcp_not_current", "emergency_contact_registry_not_current",
+            "finra_4511_books_records_retention_not_current", "sec_17a4_worm_audit_trail_not_current",
+            "customer_npi_safeguards_not_current", "npi_encryption_secure_disposal_not_current",
+            "incident_response_tabletop_not_current", "reg_sp_customer_notice_dry_run_not_current",
+        )
+        ar_keys = ("stale_bcp_principal_review", "stale_reg_sp_tabletop", "invalid_finserv_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "RSP-01": ("fail" if any(flags[k] for k in nc_keys[0:3])
+                       else "at_risk" if flags["invalid_finserv_scope"] else "pass"),
+            "RSP-02": "fail" if any(flags[k] for k in nc_keys[3:6]) else "pass",
+            "RSP-03": ("fail" if any(flags[k] for k in nc_keys[6:8])
+                       else "at_risk" if flags["stale_bcp_principal_review"] else "pass"),
+            "RSP-04": "fail" if any(flags[k] for k in nc_keys[8:10]) else "pass",
+            "RSP-05": "fail" if any(flags[k] for k in nc_keys[10:12]) else "pass",
+            "RSP-06": ("fail" if any(flags[k] for k in nc_keys[12:14])
+                       else "at_risk" if flags["stale_reg_sp_tabletop"] else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["written_incident_response_program_not_current"]:
+            add_finding("written_incident_response_program_not_current", "high", "RSP-01",
+                        f"{label}: 17 CFR 248.30(a)(3) written incident-response program is not current",
+                        "17 CFR 248.30(a)(3)",
+                        "Adopt and maintain the 17 CFR 248.30(a)(3) written incident-response program")
+        if flags["customer_breach_notice_30d_not_ready"]:
+            add_finding("customer_breach_notice_30d_not_ready", "high", "RSP-01",
+                        f"{label}: 30-day customer breach-notice readiness is missing",
+                        "17 CFR 248.30(a)(3)",
+                        "Prepare the 30-day customer breach-notice process under 17 CFR 248.30(a)(3)")
+        if flags["overdue_30d_customer_notices_present"]:
+            add_finding("overdue_30d_customer_notices_present", "high", "RSP-01",
+                        f"{label}: {overdue} overdue 30-day customer breach notice(s) recorded",
+                        "17 CFR 248.30(a)(3)",
+                        "Send every overdue 30-day customer breach notice and record completion")
+        if flags["service_provider_72h_breach_clause_not_current"]:
+            add_finding("service_provider_72h_breach_clause_not_current", "high", "RSP-02",
+                        f"{label}: service-provider 72-hour breach-notification contractual clauses are not current",
+                        "SEC Regulation S-P",
+                        "Add 72-hour breach-notification clauses to every service-provider contract")
+        if flags["third_party_oversight_not_current"]:
+            add_finding("third_party_oversight_not_current", "high", "RSP-02",
+                        f"{label}: service-provider third-party oversight is not current",
+                        "SEC Regulation S-P",
+                        "Restore service-provider third-party oversight reviews")
+        if flags["uncontracted_72h_vendors_present"]:
+            add_finding("uncontracted_72h_vendors_present", "high", "RSP-02",
+                        f"{label}: {uncontracted} service provider(s) without a 72-hour breach-notification clause recorded",
+                        "SEC Regulation S-P",
+                        "Execute 72-hour breach-notification clauses with every uncontracted service provider")
+        if flags["finra_4370_bcp_not_current"]:
+            add_finding("finra_4370_bcp_not_current", "high", "RSP-03",
+                        f"{label}: FINRA Rule 4370 business continuity plan (BCP) is not current",
+                        "FINRA Rule 4370",
+                        "Update the FINRA Rule 4370 business continuity plan")
+        if flags["emergency_contact_registry_not_current"]:
+            add_finding("emergency_contact_registry_not_current", "high", "RSP-03",
+                        f"{label}: FINRA Rule 4370 emergency contact registry is not current",
+                        "FINRA Rule 4370",
+                        "Update the FINRA Rule 4370 emergency contact registry")
+        if flags["finra_4511_books_records_retention_not_current"]:
+            add_finding("finra_4511_books_records_retention_not_current", "high", "RSP-04",
+                        f"{label}: FINRA Rule 4511 books-and-records retention is not current",
+                        "FINRA Rule 4511 / SEC Rule 17a-4",
+                        "Restore FINRA Rule 4511 books-and-records retention")
+        if flags["sec_17a4_worm_audit_trail_not_current"]:
+            add_finding("sec_17a4_worm_audit_trail_not_current", "high", "RSP-04",
+                        f"{label}: SEC Rule 17a-4 immutable WORM / audit-trail retention is not current",
+                        "FINRA Rule 4511 / SEC Rule 17a-4",
+                        "Retain books and records on SEC Rule 17a-4 immutable WORM storage with an audit trail")
+        if flags["customer_npi_safeguards_not_current"]:
+            add_finding("customer_npi_safeguards_not_current", "high", "RSP-05",
+                        f"{label}: 17 CFR 248.30(b) customer nonpublic personal information (NPI) safeguards are not current",
+                        "17 CFR 248.30(b)",
+                        "Restore 17 CFR 248.30(b) customer NPI safeguards")
+        if flags["npi_encryption_secure_disposal_not_current"]:
+            add_finding("npi_encryption_secure_disposal_not_current", "high", "RSP-05",
+                        f"{label}: customer NPI encryption and secure disposal verification is not current",
+                        "17 CFR 248.30(b)",
+                        "Encrypt customer NPI and verify secure disposal of customer NPI media")
+        if flags["incident_response_tabletop_not_current"]:
+            add_finding("incident_response_tabletop_not_current", "high", "RSP-06",
+                        f"{label}: annual incident-response tabletop exercise is not current",
+                        "SEC Regulation S-P",
+                        "Run the annual incident-response tabletop exercise")
+        if flags["reg_sp_customer_notice_dry_run_not_current"]:
+            add_finding("reg_sp_customer_notice_dry_run_not_current", "high", "RSP-06",
+                        f"{label}: Reg S-P customer-notice dry-run validation is not current",
+                        "SEC Regulation S-P",
+                        "Run and record the Reg S-P customer-notice dry-run")
+        if flags["stale_bcp_principal_review"]:
+            detail = "has no recorded date" if bcp_age is None else f"was {bcp_age} days ago"
+            add_finding("stale_bcp_principal_review", "medium", "RSP-03",
+                        f"{label}: last FINRA Rule 4370 BCP senior-principal review {detail} (limit 365 days)",
+                        "FINRA Rule 4370",
+                        "Complete and record the FINRA Rule 4370 BCP senior-principal review at least every 365 days")
+        if flags["stale_reg_sp_tabletop"]:
+            detail = "has no recorded date" if tabletop_age is None else f"was {tabletop_age} days ago"
+            add_finding("stale_reg_sp_tabletop", "medium", "RSP-06",
+                        f"{label}: last Reg S-P incident-response tabletop exercise {detail} (limit 365 days)",
+                        "SEC Regulation S-P",
+                        "Run and record a Reg S-P incident-response tabletop exercise at least every 365 days")
+        if flags["invalid_finserv_scope"]:
+            add_finding("invalid_finserv_scope", "medium", "RSP-01",
+                        f"{label}: finserv scope is missing or not a recognized SEC / FINRA financial-services scope",
+                        "17 CFR 248.30(a)(3)",
+                        "Set the finserv scope to sec_broker_dealer_clearing, sec_registered_investment_adviser, "
+                        "sec_transfer_agent_registry, sec_funding_portal_finra or sec_wealth_custody_platform")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "finserv_scope": scope,
+            "chief_compliance_lead": str(r.get("chief_compliance_lead") or "").strip(),
+            "contract_value_usd": value,
+            "written_incident_response_program_current": ir_program,
+            "customer_breach_notice_30d_ready": notice_ready,
+            "service_provider_72h_breach_clause_current": clause_72h,
+            "third_party_oversight_current": oversight,
+            "finra_4370_bcp_current": bcp,
+            "emergency_contact_registry_current": contacts,
+            "finra_4511_books_records_retention_current": books,
+            "sec_17a4_worm_audit_trail_current": worm,
+            "customer_npi_safeguards_current": npi,
+            "npi_encryption_secure_disposal_current": disposal,
+            "incident_response_tabletop_current": tabletop,
+            "reg_sp_customer_notice_dry_run_current": dry_run,
+            "overdue_30d_customer_notices": overdue,
+            "uncontracted_72h_vendors": uncontracted,
+            "last_bcp_principal_review_date": r.get("last_bcp_principal_review_date"),
+            "bcp_principal_review_age_days": bcp_age,
+            "last_reg_sp_tabletop_date": r.get("last_reg_sp_tabletop_date"),
+            "reg_sp_tabletop_age_days": tabletop_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["finserv_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_SEC_REG_SP_FINRA_CYBER_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_SEC_REG_SP_FINRA_CYBER_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"finserv_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_SEC_REG_SP_FINRA_CYBER_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-sec-reg-sp-finra-cyber-audit")
+def api_contracts_govcon_sec_reg_sp_finra_cyber_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_sec_reg_sp_finra_cyber_audit(
+        org_id=org_id, finserv_scope=p.get("finserv_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v32.20 GovCon NAIC Insurance Data Security Model Law (MDL-668) and state insurance-commissioner cyber auditor ----------------
+GOVCON_NAIC_MDL668_INSURANCE_TABLE = "k_govcon_naic_mdl668_insurance_audits"
+
+
+GOVCON_NAIC_MDL668_INSURANCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_naic_mdl668_insurance_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    insurer_scope TEXT NOT NULL,
+    ciso_filing_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    written_isp_current INTEGER DEFAULT 1,
+    board_cyber_risk_briefing_current INTEGER DEFAULT 1,
+    mfa_least_privilege_current INTEGER DEFAULT 1,
+    npi_transit_rest_encryption_current INTEGER DEFAULT 1,
+    tpsp_cyber_due_diligence_current INTEGER DEFAULT 1,
+    tpsp_contractual_safeguards_current INTEGER DEFAULT 1,
+    cyber_event_forensics_containment_current INTEGER DEFAULT 1,
+    five_year_incident_record_retention_current INTEGER DEFAULT 1,
+    commissioner_72h_breach_notice_current INTEGER DEFAULT 1,
+    consumer_notice_runbook_current INTEGER DEFAULT 1,
+    annual_april15_cert_filing_current INTEGER DEFAULT 1,
+    evidence_binder_current INTEGER DEFAULT 1,
+    unassessed_tpsp_vendors INTEGER NOT NULL DEFAULT 0,
+    missed_72h_commissioner_notices INTEGER NOT NULL DEFAULT 0,
+    last_board_cyber_briefing_date TEXT,
+    last_annual_cert_filing_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_naic_mdl668_insurance_audits_org_key
+    ON k_govcon_naic_mdl668_insurance_audits (org_id, program_code);
+"""
+
+
+GOVCON_NAIC_MDL668_INSURANCE_SCOPES = (
+    "naic_domestic_life_annuity", "naic_property_casualty_carrier", "naic_health_payer_licensee",
+    "naic_reinsurance_treaty_hub", "naic_mga_third_party_claims",
+)
+
+
+GOVCON_NAIC_MDL668_INSURANCE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NAIC_MDL668_INSURANCE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NAIC_MDL668_INSURANCE_BOARD_BRIEFING_MAX_AGE_DAYS = 365
+
+
+GOVCON_NAIC_MDL668_INSURANCE_CERT_FILING_MAX_AGE_DAYS = 365
+
+
+GOVCON_NAIC_MDL668_INSURANCE_CONTROLS = (
+    ("INS-01", "NAIC MDL-668 Sec. 4 Written Information Security Program (ISP) & Annual Board-of-Directors Cyber Risk Briefing", "NAIC MDL-668 Sec. 4"),
+    ("INS-02", "Sec. 4(D) Multi-Factor Authentication (MFA), Least-Privilege Access & Encryption of Nonpublic Policyholder Information (NPI) in Transit and at Rest", "NAIC MDL-668 Sec. 4(D)"),
+    ("INS-03", "Sec. 4(F) Third-Party Service-Provider (TPSP) Cyber Due-Diligence & Contractual Safeguards", "NAIC MDL-668 Sec. 4(F)"),
+    ("INS-04", "Sec. 5 Prompt Cybersecurity-Event Forensics, Containment & 5-Year Immutable Incident-Record Retention", "NAIC MDL-668 Sec. 5"),
+    ("INS-05", "Sec. 6 72-Hour State Insurance-Commissioner Breach Notification & Consumer-Notice Runbook", "NAIC MDL-668 Sec. 6"),
+    ("INS-06", "Sec. 4(I) Annual April 15 Domestic-Insurer Written Compliance Certification Filing & Evidence Binder Currency", "NAIC MDL-668 Sec. 4(I)"),
+)
+
+
+GOVCON_NAIC_MDL668_INSURANCE_CLAUSE_REFS = [
+    "NAIC MDL-668 Sec. 4", "NAIC MDL-668 Sec. 4(D)", "NAIC MDL-668 Sec. 4(F)",
+    "NAIC MDL-668 Sec. 5", "NAIC MDL-668 Sec. 6", "NAIC MDL-668 Sec. 4(I)",
+]
+
+
+def ensure_govcon_naic_mdl668_insurance_audits_table() -> None:
+    """Create k_govcon_naic_mdl668_insurance_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NAIC_MDL668_INSURANCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _naic_norm(v) -> str:
+    """Normalize spellings (NAIC Domestic Life Annuity, naic-health-payer-licensee, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _naic_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_naic_mdl668_insurance_audit(org_id=None, insurer_scope: str = "", status: str = "") -> dict:
+    """Audit domestic life and annuity insurers, property and casualty carriers, health payer
+    licensees, reinsurance treaty hubs and MGA / third-party claims handlers against the
+    NAIC Insurance Data Security Model Law (MDL-668) and state insurance-commissioner cyber
+    expectations (public section IDs only):
+    INS-01 NAIC MDL-668 Sec. 4 written information security program (ISP) and annual
+    board-of-directors cyber risk briefing; INS-02 Sec. 4(D) multi-factor authentication (MFA),
+    least-privilege access and encryption of nonpublic policyholder information (NPI) in transit
+    and at rest; INS-03 Sec. 4(F) third-party service-provider (TPSP) cyber due-diligence and
+    contractual safeguards (zero unassessed TPSP vendors); INS-04 Sec. 5 prompt
+    cybersecurity-event forensics, containment and 5-year immutable incident-record retention;
+    INS-05 Sec. 6 72-hour state insurance-commissioner breach notification and consumer-notice
+    runbook (zero missed 72-hour commissioner notices); INS-06 Sec. 4(I) annual April 15
+    domestic-insurer written compliance certification filing and evidence binder currency.
+
+    Non-compliant: any INS-01..INS-06 control flag failing, unassessed TPSP vendors, or missed
+    72-hour commissioner notices.
+    At risk: last board cyber briefing missing or more than 365 days old, last annual
+    certification filing missing or more than 365 days old, or an insurer scope outside
+    naic_domestic_life_annuity/naic_property_casualty_carrier/naic_health_payer_licensee/
+    naic_reinsurance_treaty_hub/naic_mga_third_party_claims.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _naic_norm(insurer_scope)
+    if scope_filter not in GOVCON_NAIC_MDL668_INSURANCE_SCOPES:
+        scope_filter = ""
+    status_filter = _naic_norm(status)
+    if status_filter not in GOVCON_NAIC_MDL668_INSURANCE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, insurer_scope, "
+            "ciso_filing_lead, contract_value_usd, written_isp_current, "
+            "board_cyber_risk_briefing_current, mfa_least_privilege_current, "
+            "npi_transit_rest_encryption_current, tpsp_cyber_due_diligence_current, "
+            "tpsp_contractual_safeguards_current, cyber_event_forensics_containment_current, "
+            "five_year_incident_record_retention_current, commissioner_72h_breach_notice_current, "
+            "consumer_notice_runbook_current, annual_april15_cert_filing_current, "
+            "evidence_binder_current, unassessed_tpsp_vendors, missed_72h_commissioner_notices, "
+            "last_board_cyber_briefing_date, last_annual_cert_filing_date, notes, updated_at "
+            "FROM k_govcon_naic_mdl668_insurance_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _naic_norm(r.get("insurer_scope"))
+        isp = _naic_flag(r.get("written_isp_current"), 1)
+        board = _naic_flag(r.get("board_cyber_risk_briefing_current"), 1)
+        mfa = _naic_flag(r.get("mfa_least_privilege_current"), 1)
+        npi_enc = _naic_flag(r.get("npi_transit_rest_encryption_current"), 1)
+        tpsp_dd = _naic_flag(r.get("tpsp_cyber_due_diligence_current"), 1)
+        tpsp_contract = _naic_flag(r.get("tpsp_contractual_safeguards_current"), 1)
+        forensics = _naic_flag(r.get("cyber_event_forensics_containment_current"), 1)
+        retention = _naic_flag(r.get("five_year_incident_record_retention_current"), 1)
+        comm_notice = _naic_flag(r.get("commissioner_72h_breach_notice_current"), 1)
+        consumer_runbook = _naic_flag(r.get("consumer_notice_runbook_current"), 1)
+        cert_filing = _naic_flag(r.get("annual_april15_cert_filing_current"), 1)
+        binder = _naic_flag(r.get("evidence_binder_current"), 1)
+        unassessed = max(0, _ci_int(r.get("unassessed_tpsp_vendors"), 0))
+        missed = max(0, _ci_int(r.get("missed_72h_commissioner_notices"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        board_date = _lof_date(r.get("last_board_cyber_briefing_date"))
+        board_age = (today - board_date).days if board_date is not None else None
+        board_stale = bool(board_date is None
+                           or board_age > GOVCON_NAIC_MDL668_INSURANCE_BOARD_BRIEFING_MAX_AGE_DAYS)
+        cert_date = _lof_date(r.get("last_annual_cert_filing_date"))
+        cert_age = (today - cert_date).days if cert_date is not None else None
+        cert_stale = bool(cert_date is None
+                          or cert_age > GOVCON_NAIC_MDL668_INSURANCE_CERT_FILING_MAX_AGE_DAYS)
+
+        flags = {
+            "written_isp_not_current": bool(isp == 0),
+            "board_cyber_risk_briefing_not_current": bool(board == 0),
+            "mfa_least_privilege_not_current": bool(mfa == 0),
+            "npi_transit_rest_encryption_not_current": bool(npi_enc == 0),
+            "tpsp_cyber_due_diligence_not_current": bool(tpsp_dd == 0),
+            "tpsp_contractual_safeguards_not_current": bool(tpsp_contract == 0),
+            "unassessed_tpsp_vendors_present": bool(unassessed > 0),
+            "cyber_event_forensics_containment_not_current": bool(forensics == 0),
+            "five_year_incident_record_retention_not_current": bool(retention == 0),
+            "commissioner_72h_breach_notice_not_current": bool(comm_notice == 0),
+            "consumer_notice_runbook_not_current": bool(consumer_runbook == 0),
+            "missed_72h_commissioner_notices_present": bool(missed > 0),
+            "annual_april15_cert_filing_not_current": bool(cert_filing == 0),
+            "evidence_binder_not_current": bool(binder == 0),
+            "stale_board_cyber_briefing": board_stale,
+            "stale_annual_cert_filing": cert_stale,
+            "invalid_insurer_scope": bool(scope not in GOVCON_NAIC_MDL668_INSURANCE_SCOPES),
+        }
+        nc_keys = (
+            "written_isp_not_current", "board_cyber_risk_briefing_not_current",
+            "mfa_least_privilege_not_current", "npi_transit_rest_encryption_not_current",
+            "tpsp_cyber_due_diligence_not_current", "tpsp_contractual_safeguards_not_current",
+            "unassessed_tpsp_vendors_present",
+            "cyber_event_forensics_containment_not_current", "five_year_incident_record_retention_not_current",
+            "commissioner_72h_breach_notice_not_current", "consumer_notice_runbook_not_current",
+            "missed_72h_commissioner_notices_present",
+            "annual_april15_cert_filing_not_current", "evidence_binder_not_current",
+        )
+        ar_keys = ("stale_board_cyber_briefing", "stale_annual_cert_filing", "invalid_insurer_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "INS-01": ("fail" if any(flags[k] for k in nc_keys[0:2])
+                       else "at_risk" if flags["stale_board_cyber_briefing"] else "pass"),
+            "INS-02": "fail" if any(flags[k] for k in nc_keys[2:4]) else "pass",
+            "INS-03": "fail" if any(flags[k] for k in nc_keys[4:7]) else "pass",
+            "INS-04": "fail" if any(flags[k] for k in nc_keys[7:9]) else "pass",
+            "INS-05": "fail" if any(flags[k] for k in nc_keys[9:12]) else "pass",
+            "INS-06": ("fail" if any(flags[k] for k in nc_keys[12:14])
+                       else "at_risk" if flags["stale_annual_cert_filing"] else "pass"),
+        }
+        if flags["invalid_insurer_scope"] and control_state["INS-01"] == "pass":
+            control_state["INS-01"] = "at_risk"
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["written_isp_not_current"]:
+            add_finding("written_isp_not_current", "high", "INS-01",
+                        f"{label}: NAIC MDL-668 Sec. 4 written information security program (ISP) is not current",
+                        "NAIC MDL-668 Sec. 4",
+                        "Adopt and maintain the NAIC MDL-668 Sec. 4 written information security program")
+        if flags["board_cyber_risk_briefing_not_current"]:
+            add_finding("board_cyber_risk_briefing_not_current", "high", "INS-01",
+                        f"{label}: annual board-of-directors cyber risk briefing is not current",
+                        "NAIC MDL-668 Sec. 4",
+                        "Deliver and record the annual board-of-directors cyber risk briefing")
+        if flags["mfa_least_privilege_not_current"]:
+            add_finding("mfa_least_privilege_not_current", "high", "INS-02",
+                        f"{label}: Sec. 4(D) multi-factor authentication (MFA) and least-privilege access are not current",
+                        "NAIC MDL-668 Sec. 4(D)",
+                        "Enforce MFA and least-privilege access for systems holding nonpublic policyholder information")
+        if flags["npi_transit_rest_encryption_not_current"]:
+            add_finding("npi_transit_rest_encryption_not_current", "high", "INS-02",
+                        f"{label}: encryption of nonpublic policyholder information (NPI) in transit and at rest is not current",
+                        "NAIC MDL-668 Sec. 4(D)",
+                        "Encrypt nonpublic policyholder information in transit and at rest")
+        if flags["tpsp_cyber_due_diligence_not_current"]:
+            add_finding("tpsp_cyber_due_diligence_not_current", "high", "INS-03",
+                        f"{label}: Sec. 4(F) third-party service-provider (TPSP) cyber due-diligence is not current",
+                        "NAIC MDL-668 Sec. 4(F)",
+                        "Complete Sec. 4(F) cyber due-diligence for every third-party service provider")
+        if flags["tpsp_contractual_safeguards_not_current"]:
+            add_finding("tpsp_contractual_safeguards_not_current", "high", "INS-03",
+                        f"{label}: Sec. 4(F) third-party service-provider contractual safeguards are not current",
+                        "NAIC MDL-668 Sec. 4(F)",
+                        "Add Sec. 4(F) contractual safeguards to every third-party service-provider agreement")
+        if flags["unassessed_tpsp_vendors_present"]:
+            add_finding("unassessed_tpsp_vendors_present", "high", "INS-03",
+                        f"{label}: {unassessed} third-party service provider(s) without Sec. 4(F) cyber due-diligence recorded",
+                        "NAIC MDL-668 Sec. 4(F)",
+                        "Assess every unassessed third-party service provider and record the due-diligence result")
+        if flags["cyber_event_forensics_containment_not_current"]:
+            add_finding("cyber_event_forensics_containment_not_current", "high", "INS-04",
+                        f"{label}: Sec. 5 prompt cybersecurity-event forensics and containment are not current",
+                        "NAIC MDL-668 Sec. 5",
+                        "Restore Sec. 5 prompt cybersecurity-event forensics and containment readiness")
+        if flags["five_year_incident_record_retention_not_current"]:
+            add_finding("five_year_incident_record_retention_not_current", "high", "INS-04",
+                        f"{label}: Sec. 5 5-year immutable incident-record retention is not current",
+                        "NAIC MDL-668 Sec. 5",
+                        "Retain cybersecurity-event records on immutable storage for at least 5 years")
+        if flags["commissioner_72h_breach_notice_not_current"]:
+            add_finding("commissioner_72h_breach_notice_not_current", "high", "INS-05",
+                        f"{label}: Sec. 6 72-hour state insurance-commissioner breach notification is not current",
+                        "NAIC MDL-668 Sec. 6",
+                        "Prepare the Sec. 6 72-hour state insurance-commissioner breach notification process")
+        if flags["consumer_notice_runbook_not_current"]:
+            add_finding("consumer_notice_runbook_not_current", "high", "INS-05",
+                        f"{label}: Sec. 6 consumer-notice runbook is not current",
+                        "NAIC MDL-668 Sec. 6",
+                        "Update the Sec. 6 consumer-notice runbook")
+        if flags["missed_72h_commissioner_notices_present"]:
+            add_finding("missed_72h_commissioner_notices_present", "high", "INS-05",
+                        f"{label}: {missed} missed 72-hour state insurance-commissioner breach notice(s) recorded",
+                        "NAIC MDL-668 Sec. 6",
+                        "Send every missed 72-hour commissioner breach notice and record completion")
+        if flags["annual_april15_cert_filing_not_current"]:
+            add_finding("annual_april15_cert_filing_not_current", "high", "INS-06",
+                        f"{label}: Sec. 4(I) annual April 15 domestic-insurer written compliance certification filing is not current",
+                        "NAIC MDL-668 Sec. 4(I)",
+                        "File the Sec. 4(I) annual April 15 written compliance certification")
+        if flags["evidence_binder_not_current"]:
+            add_finding("evidence_binder_not_current", "high", "INS-06",
+                        f"{label}: Sec. 4(I) compliance certification evidence binder is not current",
+                        "NAIC MDL-668 Sec. 4(I)",
+                        "Refresh the Sec. 4(I) compliance certification evidence binder")
+        if flags["stale_board_cyber_briefing"]:
+            detail = "has no recorded date" if board_age is None else f"was {board_age} days ago"
+            add_finding("stale_board_cyber_briefing", "medium", "INS-01",
+                        f"{label}: last annual board-of-directors cyber risk briefing {detail} (limit 365 days)",
+                        "NAIC MDL-668 Sec. 4",
+                        "Deliver and record the board-of-directors cyber risk briefing at least every 365 days")
+        if flags["stale_annual_cert_filing"]:
+            detail = "has no recorded date" if cert_age is None else f"was {cert_age} days ago"
+            add_finding("stale_annual_cert_filing", "medium", "INS-06",
+                        f"{label}: last annual April 15 written compliance certification filing {detail} (limit 365 days)",
+                        "NAIC MDL-668 Sec. 4(I)",
+                        "File and record the annual April 15 written compliance certification at least every 365 days")
+        if flags["invalid_insurer_scope"]:
+            add_finding("invalid_insurer_scope", "medium", "INS-01",
+                        f"{label}: insurer scope is missing or not a recognized NAIC insurance licensee scope",
+                        "NAIC MDL-668 Sec. 4",
+                        "Set the insurer scope to naic_domestic_life_annuity, naic_property_casualty_carrier, "
+                        "naic_health_payer_licensee, naic_reinsurance_treaty_hub or naic_mga_third_party_claims")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "insurer_scope": scope,
+            "ciso_filing_lead": str(r.get("ciso_filing_lead") or "").strip(),
+            "contract_value_usd": value,
+            "written_isp_current": isp,
+            "board_cyber_risk_briefing_current": board,
+            "mfa_least_privilege_current": mfa,
+            "npi_transit_rest_encryption_current": npi_enc,
+            "tpsp_cyber_due_diligence_current": tpsp_dd,
+            "tpsp_contractual_safeguards_current": tpsp_contract,
+            "cyber_event_forensics_containment_current": forensics,
+            "five_year_incident_record_retention_current": retention,
+            "commissioner_72h_breach_notice_current": comm_notice,
+            "consumer_notice_runbook_current": consumer_runbook,
+            "annual_april15_cert_filing_current": cert_filing,
+            "evidence_binder_current": binder,
+            "unassessed_tpsp_vendors": unassessed,
+            "missed_72h_commissioner_notices": missed,
+            "last_board_cyber_briefing_date": r.get("last_board_cyber_briefing_date"),
+            "board_cyber_briefing_age_days": board_age,
+            "last_annual_cert_filing_date": r.get("last_annual_cert_filing_date"),
+            "annual_cert_filing_age_days": cert_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["insurer_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NAIC_MDL668_INSURANCE_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NAIC_MDL668_INSURANCE_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"insurer_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NAIC_MDL668_INSURANCE_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-naic-mdl668-insurance-audit")
+def api_contracts_govcon_naic_mdl668_insurance_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_naic_mdl668_insurance_audit(
+        org_id=org_id, insurer_scope=p.get("insurer_scope") or "", status=p.get("status") or ""))
+
+
+# ---------------- v32.30 GovCon ISO/IEC 27701 Privacy Information Management (PIMS) and ISO 22301 Business Continuity (BCMS) enterprise resilience auditor ----------------
+GOVCON_ISO27701_PIMS_ISO22301_BCMS_TABLE = "k_govcon_iso27701_pims_iso22301_bcms_audits"
+
+
+GOVCON_ISO27701_PIMS_ISO22301_BCMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27701_pims_iso22301_bcms_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    resilience_scope TEXT NOT NULL,
+    resilience_lead TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    pims_certification_current INTEGER DEFAULT 1,
+    ropa_register_current INTEGER DEFAULT 1,
+    privacy_by_design_dpia_current INTEGER DEFAULT 1,
+    subprocessor_tia_enforcement_current INTEGER DEFAULT 1,
+    bcms_bia_current INTEGER DEFAULT 1,
+    tiered_rto_rpo_alignment_current INTEGER DEFAULT 1,
+    immutable_offsite_backup_airgap_current INTEGER DEFAULT 1,
+    regional_failover_restoration_time_verified INTEGER DEFAULT 1,
+    crisis_comms_tree_current INTEGER DEFAULT 1,
+    annual_continuity_tabletop_ready INTEGER DEFAULT 1,
+    surveillance_ncr_closure_current INTEGER DEFAULT 1,
+    internal_pims_bcms_audit_cadence_current INTEGER DEFAULT 1,
+    open_surveillance_ncrs INTEGER NOT NULL DEFAULT 0,
+    rto_sla_breach_count INTEGER NOT NULL DEFAULT 0,
+    last_bia_refresh_date TEXT,
+    last_failover_exercise_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso27701_pims_iso22301_bcms_audits_org_key
+    ON k_govcon_iso27701_pims_iso22301_bcms_audits (org_id, program_code);
+"""
+
+
+GOVCON_ISO27701_PIMS_ISO22301_BCMS_SCOPES = (
+    "iso27701_pii_controller", "iso27701_pii_processor", "iso22301_tier1_enterprise_bcms",
+    "iso22301_cloud_region_failover", "iso27701_22301_dual_certified",
+)
+
+
+GOVCON_ISO27701_PIMS_ISO22301_BCMS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO27701_PIMS_ISO22301_BCMS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO27701_PIMS_ISO22301_BCMS_BIA_REFRESH_MAX_AGE_DAYS = 365
+
+
+GOVCON_ISO27701_PIMS_ISO22301_BCMS_FAILOVER_EXERCISE_MAX_AGE_DAYS = 180
+
+
+GOVCON_ISO27701_PIMS_ISO22301_BCMS_CONTROLS = (
+    ("BCM-01", "ISO/IEC 27701 PIMS Certification Currency & PII Controller / Processor Record of Processing Activities (RoPA) Register", "ISO/IEC 27701:2019 Clause 7"),
+    ("BCM-02", "Privacy-by-Design DPIA Completion & Sub-Processor Transfer-Impact Assessment (TIA) Enforcement", "ISO/IEC 27701:2019 Clause 7.2.5"),
+    ("BCM-03", "ISO 22301 BCMS Business Impact Analysis (BIA) Currency & Tiered RTO/RPO Target Alignment", "ISO 22301:2019 Clause 8.2"),
+    ("BCM-04", "Immutable Off-Site Backup Air-Gap & Active-Active / Regional Failover Restoration-Time Verification", "ISO 22301:2019 Clause 8.4"),
+    ("BCM-05", "Crisis-Management Executive Communications Tree & Annual Continuity Tabletop Exercise Readiness", "ISO 22301:2019 Clause 8.5"),
+    ("BCM-06", "Accredited Registrar Surveillance-Audit Non-Conformity Closure & Internal PIMS/BCMS Audit Cadence", "ISO 22301:2019 Clause 9.2"),
+)
+
+
+GOVCON_ISO27701_PIMS_ISO22301_BCMS_CLAUSE_REFS = [
+    "ISO/IEC 27701:2019 Clause 7", "ISO/IEC 27701:2019 Clause 7.2.5", "ISO 22301:2019 Clause 8.2",
+    "ISO 22301:2019 Clause 8.4", "ISO 22301:2019 Clause 8.5", "ISO 22301:2019 Clause 9.2",
+]
+
+
+def ensure_govcon_iso27701_pims_iso22301_bcms_audits_table() -> None:
+    """Create k_govcon_iso27701_pims_iso22301_bcms_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO27701_PIMS_ISO22301_BCMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _bcm_norm(v) -> str:
+    """Normalize spellings (ISO27701 PII Controller, iso22301-cloud-region-failover, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _bcm_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def build_govcon_iso27701_pims_iso22301_bcms_audit(org_id=None, resilience_scope: str = "", status: str = "") -> dict:
+    """Audit ISO/IEC 27701 PII controller and PII processor programs, ISO 22301 tier-1
+    enterprise BCMS programs, cloud region failover programs and dual-certified
+    ISO/IEC 27701 / ISO 22301 programs for privacy information management (PIMS) and
+    business continuity (BCMS) enterprise resilience (public clause IDs only):
+    BCM-01 ISO/IEC 27701 PIMS certification currency and PII controller / processor
+    record of processing activities (RoPA) register; BCM-02 privacy-by-design DPIA
+    completion and sub-processor transfer-impact assessment (TIA) enforcement;
+    BCM-03 ISO 22301 BCMS business impact analysis (BIA) currency and tiered RTO/RPO
+    target alignment (zero RTO SLA breaches); BCM-04 immutable off-site backup air-gap
+    and active-active / regional failover restoration-time verification; BCM-05
+    crisis-management executive communications tree and annual continuity tabletop
+    exercise readiness; BCM-06 accredited registrar surveillance-audit non-conformity
+    closure (zero open surveillance NCRs) and internal PIMS/BCMS audit cadence.
+
+    Non-compliant: any BCM-01..BCM-06 control flag failing, open surveillance NCRs, or
+    RTO SLA breaches.
+    At risk: last BIA refresh missing or more than 365 days old, last failover exercise
+    missing or more than 180 days old, or a resilience scope outside
+    iso27701_pii_controller/iso27701_pii_processor/iso22301_tier1_enterprise_bcms/
+    iso22301_cloud_region_failover/iso27701_22301_dual_certified.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    scope_filter = _bcm_norm(resilience_scope)
+    if scope_filter not in GOVCON_ISO27701_PIMS_ISO22301_BCMS_SCOPES:
+        scope_filter = ""
+    status_filter = _bcm_norm(status)
+    if status_filter not in GOVCON_ISO27701_PIMS_ISO22301_BCMS_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, program_code, program_name, business_unit, resilience_scope, "
+            "resilience_lead, contract_value_usd, pims_certification_current, "
+            "ropa_register_current, privacy_by_design_dpia_current, "
+            "subprocessor_tia_enforcement_current, bcms_bia_current, "
+            "tiered_rto_rpo_alignment_current, immutable_offsite_backup_airgap_current, "
+            "regional_failover_restoration_time_verified, crisis_comms_tree_current, "
+            "annual_continuity_tabletop_ready, surveillance_ncr_closure_current, "
+            "internal_pims_bcms_audit_cadence_current, open_surveillance_ncrs, rto_sla_breach_count, "
+            "last_bia_refresh_date, last_failover_exercise_date, notes, updated_at "
+            "FROM k_govcon_iso27701_pims_iso22301_bcms_audits WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        scope = _bcm_norm(r.get("resilience_scope"))
+        pims_cert = _bcm_flag(r.get("pims_certification_current"), 1)
+        ropa = _bcm_flag(r.get("ropa_register_current"), 1)
+        dpia = _bcm_flag(r.get("privacy_by_design_dpia_current"), 1)
+        tia = _bcm_flag(r.get("subprocessor_tia_enforcement_current"), 1)
+        bia = _bcm_flag(r.get("bcms_bia_current"), 1)
+        rto_align = _bcm_flag(r.get("tiered_rto_rpo_alignment_current"), 1)
+        airgap = _bcm_flag(r.get("immutable_offsite_backup_airgap_current"), 1)
+        failover_time = _bcm_flag(r.get("regional_failover_restoration_time_verified"), 1)
+        crisis_tree = _bcm_flag(r.get("crisis_comms_tree_current"), 1)
+        tabletop = _bcm_flag(r.get("annual_continuity_tabletop_ready"), 1)
+        ncr_closure = _bcm_flag(r.get("surveillance_ncr_closure_current"), 1)
+        audit_cadence = _bcm_flag(r.get("internal_pims_bcms_audit_cadence_current"), 1)
+        open_ncrs = max(0, _ci_int(r.get("open_surveillance_ncrs"), 0))
+        rto_breaches = max(0, _ci_int(r.get("rto_sla_breach_count"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        bia_date = _lof_date(r.get("last_bia_refresh_date"))
+        bia_age = (today - bia_date).days if bia_date is not None else None
+        bia_stale = bool(bia_date is None
+                         or bia_age > GOVCON_ISO27701_PIMS_ISO22301_BCMS_BIA_REFRESH_MAX_AGE_DAYS)
+        failover_date = _lof_date(r.get("last_failover_exercise_date"))
+        failover_age = (today - failover_date).days if failover_date is not None else None
+        failover_stale = bool(failover_date is None
+                              or failover_age > GOVCON_ISO27701_PIMS_ISO22301_BCMS_FAILOVER_EXERCISE_MAX_AGE_DAYS)
+
+        flags = {
+            "pims_certification_not_current": bool(pims_cert == 0),
+            "ropa_register_not_current": bool(ropa == 0),
+            "privacy_by_design_dpia_not_current": bool(dpia == 0),
+            "subprocessor_tia_enforcement_not_current": bool(tia == 0),
+            "bcms_bia_not_current": bool(bia == 0),
+            "tiered_rto_rpo_alignment_not_current": bool(rto_align == 0),
+            "rto_sla_breaches_present": bool(rto_breaches > 0),
+            "immutable_offsite_backup_airgap_not_current": bool(airgap == 0),
+            "regional_failover_restoration_time_not_verified": bool(failover_time == 0),
+            "crisis_comms_tree_not_current": bool(crisis_tree == 0),
+            "annual_continuity_tabletop_not_ready": bool(tabletop == 0),
+            "surveillance_ncr_closure_not_current": bool(ncr_closure == 0),
+            "internal_pims_bcms_audit_cadence_not_current": bool(audit_cadence == 0),
+            "open_surveillance_ncrs_present": bool(open_ncrs > 0),
+            "stale_bia_refresh": bia_stale,
+            "stale_failover_exercise": failover_stale,
+            "invalid_resilience_scope": bool(scope not in GOVCON_ISO27701_PIMS_ISO22301_BCMS_SCOPES),
+        }
+        nc_keys = (
+            "pims_certification_not_current", "ropa_register_not_current",
+            "privacy_by_design_dpia_not_current", "subprocessor_tia_enforcement_not_current",
+            "bcms_bia_not_current", "tiered_rto_rpo_alignment_not_current",
+            "rto_sla_breaches_present",
+            "immutable_offsite_backup_airgap_not_current", "regional_failover_restoration_time_not_verified",
+            "crisis_comms_tree_not_current", "annual_continuity_tabletop_not_ready",
+            "surveillance_ncr_closure_not_current", "internal_pims_bcms_audit_cadence_not_current",
+            "open_surveillance_ncrs_present",
+        )
+        ar_keys = ("stale_bia_refresh", "stale_failover_exercise", "invalid_resilience_scope")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "BCM-01": ("fail" if any(flags[k] for k in nc_keys[0:2])
+                       else "at_risk" if flags["invalid_resilience_scope"] else "pass"),
+            "BCM-02": "fail" if any(flags[k] for k in nc_keys[2:4]) else "pass",
+            "BCM-03": ("fail" if any(flags[k] for k in nc_keys[4:7])
+                       else "at_risk" if flags["stale_bia_refresh"] else "pass"),
+            "BCM-04": ("fail" if any(flags[k] for k in nc_keys[7:9])
+                       else "at_risk" if flags["stale_failover_exercise"] else "pass"),
+            "BCM-05": "fail" if any(flags[k] for k in nc_keys[9:11]) else "pass",
+            "BCM-06": "fail" if any(flags[k] for k in nc_keys[11:14]) else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["pims_certification_not_current"]:
+            add_finding("pims_certification_not_current", "high", "BCM-01",
+                        f"{label}: ISO/IEC 27701 PIMS certification is not current",
+                        "ISO/IEC 27701:2019 Clause 7",
+                        "Renew and record the ISO/IEC 27701 PIMS certification")
+        if flags["ropa_register_not_current"]:
+            add_finding("ropa_register_not_current", "high", "BCM-01",
+                        f"{label}: PII controller / processor record of processing activities (RoPA) register is not current",
+                        "ISO/IEC 27701:2019 Clause 7",
+                        "Update the PII controller / processor record of processing activities (RoPA) register")
+        if flags["privacy_by_design_dpia_not_current"]:
+            add_finding("privacy_by_design_dpia_not_current", "high", "BCM-02",
+                        f"{label}: privacy-by-design DPIA completion is not current",
+                        "ISO/IEC 27701:2019 Clause 7.2.5",
+                        "Complete and record the privacy-by-design DPIA for every in-scope processing activity")
+        if flags["subprocessor_tia_enforcement_not_current"]:
+            add_finding("subprocessor_tia_enforcement_not_current", "high", "BCM-02",
+                        f"{label}: sub-processor transfer-impact assessment (TIA) enforcement is not current",
+                        "ISO/IEC 27701:2019 Clause 7.2.5",
+                        "Enforce a transfer-impact assessment (TIA) for every sub-processor transfer")
+        if flags["bcms_bia_not_current"]:
+            add_finding("bcms_bia_not_current", "high", "BCM-03",
+                        f"{label}: ISO 22301 BCMS business impact analysis (BIA) is not current",
+                        "ISO 22301:2019 Clause 8.2",
+                        "Refresh and approve the ISO 22301 BCMS business impact analysis (BIA)")
+        if flags["tiered_rto_rpo_alignment_not_current"]:
+            add_finding("tiered_rto_rpo_alignment_not_current", "high", "BCM-03",
+                        f"{label}: tiered RTO/RPO target alignment is not current",
+                        "ISO 22301:2019 Clause 8.2",
+                        "Align tiered RTO/RPO targets with the approved BIA priorities")
+        if flags["rto_sla_breaches_present"]:
+            add_finding("rto_sla_breaches_present", "high", "BCM-03",
+                        f"{label}: {rto_breaches} RTO SLA breach(es) recorded against tiered restoration targets",
+                        "ISO 22301:2019 Clause 8.2",
+                        "Close every RTO SLA breach and re-verify the tiered RTO/RPO targets")
+        if flags["immutable_offsite_backup_airgap_not_current"]:
+            add_finding("immutable_offsite_backup_airgap_not_current", "high", "BCM-04",
+                        f"{label}: immutable off-site backup air-gap is not current",
+                        "ISO 22301:2019 Clause 8.4",
+                        "Restore the immutable off-site backup air-gap and record verification")
+        if flags["regional_failover_restoration_time_not_verified"]:
+            add_finding("regional_failover_restoration_time_not_verified", "high", "BCM-04",
+                        f"{label}: active-active / regional failover restoration-time verification is not current",
+                        "ISO 22301:2019 Clause 8.4",
+                        "Verify active-active / regional failover restoration time against the RTO target")
+        if flags["crisis_comms_tree_not_current"]:
+            add_finding("crisis_comms_tree_not_current", "high", "BCM-05",
+                        f"{label}: crisis-management executive communications tree is not current",
+                        "ISO 22301:2019 Clause 8.5",
+                        "Update and test the crisis-management executive communications tree")
+        if flags["annual_continuity_tabletop_not_ready"]:
+            add_finding("annual_continuity_tabletop_not_ready", "high", "BCM-05",
+                        f"{label}: annual continuity tabletop exercise readiness is not current",
+                        "ISO 22301:2019 Clause 8.5",
+                        "Schedule and run the annual continuity tabletop exercise")
+        if flags["surveillance_ncr_closure_not_current"]:
+            add_finding("surveillance_ncr_closure_not_current", "high", "BCM-06",
+                        f"{label}: accredited registrar surveillance-audit non-conformity closure is not current",
+                        "ISO 22301:2019 Clause 9.2",
+                        "Close accredited registrar surveillance-audit non-conformities with recorded evidence")
+        if flags["internal_pims_bcms_audit_cadence_not_current"]:
+            add_finding("internal_pims_bcms_audit_cadence_not_current", "high", "BCM-06",
+                        f"{label}: internal PIMS/BCMS audit cadence is not current",
+                        "ISO 22301:2019 Clause 9.2",
+                        "Run the internal PIMS/BCMS audit on the planned cadence")
+        if flags["open_surveillance_ncrs_present"]:
+            add_finding("open_surveillance_ncrs_present", "high", "BCM-06",
+                        f"{label}: {open_ncrs} open accredited registrar surveillance-audit non-conformity(ies) recorded",
+                        "ISO 22301:2019 Clause 9.2",
+                        "Close every open surveillance-audit non-conformity and record the closure evidence")
+        if flags["stale_bia_refresh"]:
+            detail = "has no recorded date" if bia_age is None else f"was {bia_age} days ago"
+            add_finding("stale_bia_refresh", "medium", "BCM-03",
+                        f"{label}: last ISO 22301 BCMS business impact analysis (BIA) refresh {detail} (limit 365 days)",
+                        "ISO 22301:2019 Clause 8.2",
+                        "Refresh and record the business impact analysis (BIA) at least every 365 days")
+        if flags["stale_failover_exercise"]:
+            detail = "has no recorded date" if failover_age is None else f"was {failover_age} days ago"
+            add_finding("stale_failover_exercise", "medium", "BCM-04",
+                        f"{label}: last regional failover exercise {detail} (limit 180 days)",
+                        "ISO 22301:2019 Clause 8.4",
+                        "Run and record a regional failover exercise at least every 180 days")
+        if flags["invalid_resilience_scope"]:
+            add_finding("invalid_resilience_scope", "medium", "BCM-01",
+                        f"{label}: resilience scope is missing or not a recognized ISO/IEC 27701 PIMS / ISO 22301 BCMS scope",
+                        "ISO/IEC 27701:2019 Clause 7",
+                        "Set the resilience scope to iso27701_pii_controller, iso27701_pii_processor, "
+                        "iso22301_tier1_enterprise_bcms, iso22301_cloud_region_failover or iso27701_22301_dual_certified")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "resilience_scope": scope,
+            "resilience_lead": str(r.get("resilience_lead") or "").strip(),
+            "contract_value_usd": value,
+            "pims_certification_current": pims_cert,
+            "ropa_register_current": ropa,
+            "privacy_by_design_dpia_current": dpia,
+            "subprocessor_tia_enforcement_current": tia,
+            "bcms_bia_current": bia,
+            "tiered_rto_rpo_alignment_current": rto_align,
+            "immutable_offsite_backup_airgap_current": airgap,
+            "regional_failover_restoration_time_verified": failover_time,
+            "crisis_comms_tree_current": crisis_tree,
+            "annual_continuity_tabletop_ready": tabletop,
+            "surveillance_ncr_closure_current": ncr_closure,
+            "internal_pims_bcms_audit_cadence_current": audit_cadence,
+            "open_surveillance_ncrs": open_ncrs,
+            "rto_sla_breach_count": rto_breaches,
+            "last_bia_refresh_date": r.get("last_bia_refresh_date"),
+            "bia_refresh_age_days": bia_age,
+            "last_failover_exercise_date": r.get("last_failover_exercise_date"),
+            "failover_exercise_age_days": failover_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if scope_filter:
+        records = [x for x in records if x["resilience_scope"] == scope_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_ISO27701_PIMS_ISO22301_BCMS_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO27701_PIMS_ISO22301_BCMS_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"resilience_scope": scope_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO27701_PIMS_ISO22301_BCMS_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-iso27701-pims-iso22301-bcms-audit")
+def api_contracts_govcon_iso27701_pims_iso22301_bcms_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_iso27701_pims_iso22301_bcms_audit(
+        org_id=org_id, resilience_scope=p.get("resilience_scope") or "", status=p.get("status") or ""))
