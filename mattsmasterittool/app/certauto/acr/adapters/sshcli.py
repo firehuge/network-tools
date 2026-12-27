@@ -10,11 +10,24 @@ class HostKeyMismatch(Exception):
     pass
 
 
+class _PinHostKeyPolicy(paramiko.MissingHostKeyPolicy):
+    def __init__(self, expected_sha256=""):
+        self.expected_sha256 = expected_sha256 or ""
+        self.seen_sha256 = ""
+
+    def missing_host_key(self, client, hostname, key):
+        fp = "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
+        self.seen_sha256 = fp
+        if self.expected_sha256 and self.expected_sha256 != fp:
+            raise HostKeyMismatch(f"SSH host key for {hostname} is {fp}, expected {self.expected_sha256}")
+
+
 class SSH:
     def __init__(self, host, port=22, username="", password=None, pkey_pem=None, host_key_sha256="", timeout=20, log=print):
         self.log = log
         self.c = paramiko.SSHClient()
-        self.c.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # checked against the pin below
+        self._pin_policy = _PinHostKeyPolicy(host_key_sha256)
+        self.c.set_missing_host_key_policy(self._pin_policy)
         pkey = None
         if pkey_pem:
             import io

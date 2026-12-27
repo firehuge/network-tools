@@ -663,6 +663,7 @@ def migrate():
         ensure_govcon_sca_dba_wage_audits_table()
         ensure_govcon_itar_ear_export_programs_table()
         ensure_govcon_capture_gate_color_teams_table()
+        ensure_govcon_protest_oci_key_personnel_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -57171,6 +57172,19 @@ def _samgov_redact(text, secret: str = "") -> str:
     return re.sub(r"(?i)(api_key=)[^&\s\"']*", r"\1[redacted]", s)
 
 
+def _https_only_open(req, timeout_sec: float):
+    """Open a urllib Request only when its URL uses the https scheme.
+
+    The scheme is checked here, immediately before the connection is opened, so a file:/ or custom-scheme
+    URL is refused with ValueError. The opener is resolved on urllib.request at call time."""
+    url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
+    if urllib.parse.urlsplit(url).scheme.lower() != "https":
+        raise ValueError("source_url_not_https")
+    # Resolved on the module at call time so offline tests can substitute the opener.
+    open_https = getattr(urllib.request, "urlopen")
+    return open_https(req, timeout=timeout_sec)
+
+
 def _samgov_get_json(base_url: str, params: dict, timeout_sec: float) -> tuple:
     """GET a fixed HTTPS SAM.gov endpoint and return (http_status, raw_bytes, parsed_json_or_None)."""
     if not str(base_url).startswith("https://"):
@@ -57179,7 +57193,7 @@ def _samgov_get_json(base_url: str, params: dict, timeout_sec: float) -> tuple:
     req = urllib.request.Request(url, headers={"Accept": "*/*",
                                                "User-Agent": "MMIT govcon vendor screening"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+        with _https_only_open(req, timeout_sec) as resp:
             status = int(getattr(resp, "status", 0) or resp.getcode() or 0)
             raw = resp.read()
     except urllib.error.HTTPError as exc:
@@ -57613,7 +57627,7 @@ def sync_nvd_cve_live(cve_id: str = "", results_per_page: int = 5, api_key: str 
     status = 0
     err = ""
     try:
-        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+        with _https_only_open(req, timeout_sec) as resp:
             status = int(getattr(resp, "status", 0) or resp.getcode() or 0)
             raw = resp.read() or b""
     except urllib.error.HTTPError as exc:
@@ -58609,3 +58623,263 @@ def api_contracts_govcon_capture_gate_color_team_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_capture_gate_color_team_audit(
         org_id=org_id, capture_gate=p.get("capture_gate") or "", status=p.get("status") or ""))
+
+
+# ---------------- v26.90 GovCon bid protest (GAO / COFC / FAR 33.1), FAR 15.506 post-award debriefing, 31 U.S.C. 3553 CICA stay, FAR Subpart 9.5 OCI mitigation plan and H-Clause key personnel substitution governance auditor ----------------
+GOVCON_PROTEST_OCI_KP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_protest_oci_key_personnel (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    gov_ref TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    governance_stage TEXT NOT NULL DEFAULT 'post_award',
+    contract_value_usd REAL NOT NULL DEFAULT 0.0,
+    oci_risk_type TEXT NOT NULL DEFAULT 'none',
+    oci_mitigation_approved INTEGER NOT NULL DEFAULT 1,
+    debrief_request_due TEXT,
+    debrief_requested INTEGER NOT NULL DEFAULT 1,
+    cica_stay_deadline TEXT,
+    protest_filed INTEGER NOT NULL DEFAULT 0,
+    key_personnel_unapproved_subs INTEGER NOT NULL DEFAULT 0,
+    key_personnel_vacancy_over_30d INTEGER NOT NULL DEFAULT 0,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_protest_oci_key_personnel_org_ref
+    ON k_govcon_protest_oci_key_personnel (org_id, gov_ref);
+"""
+
+
+GOVCON_POK_STAGES = ("pre_award", "post_award", "protest_active", "transition")
+
+
+GOVCON_POK_OCI_TYPES = ("none", "unequal_access", "biased_ground_rules", "impaired_objectivity")
+
+
+GOVCON_POK_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_POK_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_POK_NON_COMPLIANT_FLAGS = (
+    "oci_mitigation_unapproved", "far15506_debrief_window_missed", "cica_stay_window_missed",
+    "key_personnel_unapproved_substitution",
+)
+
+
+GOVCON_POK_AT_RISK_FLAGS = (
+    "far15506_debrief_due_soon", "cica_stay_window_expiring", "key_personnel_vacancy_exceeds_30d",
+)
+
+
+GOVCON_POK_DEBRIEF_SOON_DAYS = 3
+
+
+GOVCON_POK_CICA_SOON_DAYS = 5
+
+
+GOVCON_POK_CLAUSE_REFS = [
+    "FAR Subpart 9.5 (OCI)", "FAR 15.506 (Debriefing)", "FAR Subpart 33.1 (Protests)",
+    "31 U.S.C. 3553 (CICA Stay)", "H-Clause Key Personnel",
+]
+
+
+def ensure_govcon_protest_oci_key_personnel_table() -> None:
+    """Create k_govcon_protest_oci_key_personnel if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_PROTEST_OCI_KP_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pok_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def build_govcon_protest_oci_key_personnel_audit(org_id=None, governance_stage: str = "", oci_risk_type: str = "",
+                                                 status: str = "") -> dict:
+    """Audit GovCon program governance for unapproved OCI mitigation plans (FAR Subpart 9.5), missed or soon-due FAR 15.506 post-award debriefing requests (3-day window), expiring or missed 31 U.S.C. 3553 CICA stay filing deadlines (5-day post-debrief window, GAO / COFC protests under FAR Subpart 33.1), named Key Personnel replaced without prior written Contracting Officer approval, and named Key Personnel positions vacant more than 30 days (H-Clause Key Personnel)."""
+    ensure_govcon_protest_oci_key_personnel_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    stage_filter = _pok_norm(governance_stage)
+    if stage_filter not in GOVCON_POK_STAGES:
+        stage_filter = ""
+    oci_filter = _pok_norm(oci_risk_type)
+    if oci_filter not in GOVCON_POK_OCI_TYPES:
+        oci_filter = ""
+    status_filter = _pok_norm(status)
+    if status_filter not in GOVCON_POK_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_id, gov_ref, program_name, governance_stage, contract_value_usd, "
+            "oci_risk_type, oci_mitigation_approved, debrief_request_due, debrief_requested, cica_stay_deadline, "
+            "protest_filed, key_personnel_unapproved_subs, key_personnel_vacancy_over_30d, notes, created_at "
+            "FROM k_govcon_protest_oci_key_personnel WHERE org_id = ? ORDER BY gov_ref, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        ref = str(r.get("gov_ref") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{ref} ({name})".strip()
+        stage = _pok_norm(r.get("governance_stage")) or "post_award"
+        value = _lof_float(r.get("contract_value_usd"))
+        oci_type = _pok_norm(r.get("oci_risk_type")) or "none"
+        oci_ok = 1 if _ci_int(r.get("oci_mitigation_approved"), 1) else 0
+        debrief_due_raw = str(r.get("debrief_request_due") or "").strip()
+        debrief_due = _lof_date(debrief_due_raw)
+        debrief_req = 1 if _ci_int(r.get("debrief_requested"), 1) else 0
+        cica_raw = str(r.get("cica_stay_deadline") or "").strip()
+        cica_due = _lof_date(cica_raw)
+        filed = 1 if _ci_int(r.get("protest_filed"), 0) else 0
+        unapproved_subs = max(0, _ci_int(r.get("key_personnel_unapproved_subs"), 0))
+        vacancy = max(0, _ci_int(r.get("key_personnel_vacancy_over_30d"), 0))
+        days_to_debrief = (debrief_due - today).days if debrief_due is not None else None
+        days_to_cica = (cica_due - today).days if cica_due is not None else None
+        debrief_open = debrief_req == 0 and days_to_debrief is not None
+        cica_open = filed == 0 and days_to_cica is not None
+
+        flags = {
+            "oci_mitigation_unapproved": bool(oci_type != "none" and oci_ok == 0),
+            "far15506_debrief_window_missed": bool(debrief_open and days_to_debrief < 0),
+            "far15506_debrief_due_soon": bool(
+                debrief_open and 0 <= days_to_debrief <= GOVCON_POK_DEBRIEF_SOON_DAYS),
+            "cica_stay_window_expiring": bool(cica_open and 0 <= days_to_cica <= GOVCON_POK_CICA_SOON_DAYS),
+            "cica_stay_window_missed": bool(cica_open and days_to_cica < 0),
+            "key_personnel_unapproved_substitution": bool(unapproved_subs > 0),
+            "key_personnel_vacancy_exceeds_30d": bool(vacancy > 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "gov_ref": ref, "program_name": name,
+                          "message": message, "clause_ref": clause_ref})
+
+        if flags["oci_mitigation_unapproved"]:
+            add("oci_mitigation_unapproved", "high",
+                f"{label}: {oci_type} organizational conflict of interest has no Contracting Officer approved "
+                "mitigation plan with firewall NDAs on file",
+                "FAR Subpart 9.5 (OCI)")
+        if flags["far15506_debrief_window_missed"]:
+            add("far15506_debrief_window_missed", "high",
+                f"{label}: post-award debriefing was not requested by {debrief_due_raw} "
+                f"({-days_to_debrief} day(s) ago)",
+                "FAR 15.506 (Debriefing)")
+        if flags["far15506_debrief_due_soon"]:
+            add("far15506_debrief_due_soon", "medium",
+                f"{label}: post-award debriefing request is due {debrief_due_raw} (in {days_to_debrief} day(s))",
+                "FAR 15.506 (Debriefing)")
+        if flags["cica_stay_window_expiring"]:
+            add("cica_stay_window_expiring", "medium",
+                f"{label}: no GAO or COFC protest filed and the CICA stay filing deadline is {cica_raw} "
+                f"(in {days_to_cica} day(s))",
+                "31 U.S.C. 3553 (CICA Stay)")
+        if flags["cica_stay_window_missed"]:
+            add("cica_stay_window_missed", "high",
+                f"{label}: no GAO or COFC protest filed and the CICA stay filing deadline {cica_raw} passed "
+                f"{-days_to_cica} day(s) ago",
+                "31 U.S.C. 3553 (CICA Stay)")
+        if flags["key_personnel_unapproved_substitution"]:
+            add("key_personnel_unapproved_substitution", "high",
+                f"{label}: {unapproved_subs} named Key Personnel replaced without prior written Contracting "
+                "Officer approval or resume equivalency review",
+                "H-Clause Key Personnel")
+        if flags["key_personnel_vacancy_exceeds_30d"]:
+            add("key_personnel_vacancy_exceeds_30d", "medium",
+                f"{label}: {vacancy} named Key Personnel position(s) vacant more than 30 days",
+                "H-Clause Key Personnel")
+
+        if any(flags[k] for k in GOVCON_POK_NON_COMPLIANT_FLAGS):
+            state = "non_compliant"
+        elif any(flags[k] for k in GOVCON_POK_AT_RISK_FLAGS):
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "gov_ref": ref,
+            "program_name": name,
+            "governance_stage": stage,
+            "contract_value_usd": value,
+            "oci_risk_type": oci_type,
+            "oci_mitigation_approved": oci_ok,
+            "debrief_request_due": debrief_due_raw or None,
+            "days_to_debrief_request_due": days_to_debrief,
+            "debrief_requested": debrief_req,
+            "cica_stay_deadline": cica_raw or None,
+            "days_to_cica_stay_deadline": days_to_cica,
+            "protest_filed": filed,
+            "key_personnel_unapproved_subs": unapproved_subs,
+            "key_personnel_vacancy_over_30d": vacancy,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["status"] = state
+        records.append(item)
+
+    if stage_filter:
+        records = [x for x in records if x["governance_stage"] == stage_filter]
+    if oci_filter:
+        records = [x for x in records if x["oci_risk_type"] == oci_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_POK_SEVERITY_ORDER[x["status"]], x["gov_ref"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    summary = {
+        "total_programs": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": sum(1 for x in records if x["status"] == "at_risk"),
+        "non_compliant_count": sum(1 for x in records if x["status"] == "non_compliant"),
+        "unapproved_oci_count": sum(1 for x in records if x["oci_mitigation_unapproved"]),
+        "missed_debrief_or_cica_count": sum(
+            1 for x in records if x["far15506_debrief_window_missed"] or x["cica_stay_window_missed"]),
+        "active_protest_count": sum(
+            1 for x in records if x["protest_filed"] == 1 or x["governance_stage"] == "protest_active"),
+        "unapproved_key_sub_total": sum(x["key_personnel_unapproved_subs"] for x in records),
+        "key_vacancy_over_30d_total": sum(x["key_personnel_vacancy_over_30d"] for x in records),
+        "total_contract_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_contract_value_usd": round(
+            sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "protest_oci_readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 100.0,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"governance_stage": stage_filter or None, "oci_risk_type": oci_filter or None,
+                    "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_POK_CLAUSE_REFS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-protest-oci-key-personnel-audit")
+def api_contracts_govcon_protest_oci_key_personnel_audit(request: Request):
+    tok = apiq.authenticate(request, "proposals:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_protest_oci_key_personnel_audit(
+        org_id=org_id, governance_stage=p.get("governance_stage") or "",
+        oci_risk_type=p.get("oci_risk_type") or "", status=p.get("status") or ""))

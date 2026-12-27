@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 27.7.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon bid protest, debriefing, OCI and Key Personnel governance auditor:**
+  - Added the GAO / Court of Federal Claims bid protest (FAR Subpart 33.1), FAR 15.506 post-award debriefing and 31 U.S.C. 3553 CICA stay, FAR Subpart 9.5 organizational conflict of interest mitigation, and H-Clause Key Personnel substitution auditor (GET /api/v1/contracts/govcon-protest-oci-key-personnel-audit), and wired its table into the 1,700-server / 1,800-combined posture landmark rollup.
+  - Replaced the remaining inline URL-opening suppressions in the contracts module with an https-only opener check.
+- **Static analysis hardening for server core and certificate adapters:**
+  - Removed three high-severity findings: the SSH CLI adapter now checks the pinned host key during the handshake before authentication, the F5 adapter standalone fallback verifies against system known hosts and rejects unknown keys, and PAN-OS key generation accepts a TLS verification setting.
+  - Replaced dynamically built SQL in the ServiceNow integration and scanner with fixed queries and bound parameters.
+- **Enterprise Firewall Suite FWV164A-FWV164D (Milestone 164):**
+  - Added the live zero-key FIRST EPSS v1 perimeter firewall CVE prioritization and virtual-patch auditor.
+  - Added the FreeIPA, Samba AD DC, MIT Kerberos KDC and OpenLDAP directory FW auditor; the Traefik (8080), Caddy Admin (2019) and Kong Admin (8001) API-gateway control-plane FW auditor; and the Nebula (4242), Headscale, NetBird and OpenZiti zero-trust overlay FW auditor.
+  - Registered 1,008 modules.
+
 ## 27.6.0-beta.1 (2026-12-27)
 
 ### Highlights

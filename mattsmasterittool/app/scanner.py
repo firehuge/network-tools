@@ -228,24 +228,24 @@ SAFE_TARGET = re.compile(r"^[0-9A-Za-z:.\-/]+$")
 def resolve(targets, include_demo=False):
     """-> (ranges for discovery, [asset rows] for host scans). Demo assets are skipped unless asked."""
     nets, assets = [], {}
-    dm = "" if include_demo else " AND COALESCE(demo,0)=0"
+    inc = 1 if include_demo else 0
     for s in targets.get("subnets", []):
-        rows = q("SELECT * FROM subnets WHERE 1=1" + dm) if s == "all" else q("SELECT * FROM subnets WHERE id=?", (s,))
+        rows = q("SELECT * FROM subnets WHERE (?=1 OR COALESCE(demo,0)=0)", (inc,)) if s == "all" else q("SELECT * FROM subnets WHERE id=?", (s,))
         for r in rows:
             nets.append(r["cidr"])
             try:
                 net = ipaddress.ip_network(r["cidr"], strict=False)
-                for a in q("SELECT * FROM assets WHERE ip IS NOT NULL AND ip!=''" + dm):
+                for a in q("SELECT * FROM assets WHERE ip IS NOT NULL AND ip!='' AND (?=1 OR COALESCE(demo,0)=0)", (inc,)):
                     try:
                         if ipaddress.ip_address(a["ip"]) in net: assets[a["id"]] = a
                     except ValueError: pass
             except ValueError: pass
     for a in targets.get("assets", []):
-        for r in (q("SELECT * FROM assets WHERE ip IS NOT NULL AND ip!=''" + dm) if a == "all" else q("SELECT * FROM assets WHERE id=?", (a,))): assets[r["id"]] = r
+        for r in (q("SELECT * FROM assets WHERE ip IS NOT NULL AND ip!='' AND (?=1 OR COALESCE(demo,0)=0)", (inc,)) if a == "all" else q("SELECT * FROM assets WHERE id=?", (a,))): assets[r["id"]] = r
     for g in targets.get("groups", []):
-        for r in q("SELECT * FROM assets WHERE owner_group=? AND ip IS NOT NULL" + dm, (g,)): assets[r["id"]] = r
+        for r in q("SELECT * FROM assets WHERE owner_group=? AND ip IS NOT NULL AND (?=1 OR COALESCE(demo,0)=0)", (g, inc)): assets[r["id"]] = r
     for t in targets.get("tags", []):
-        for r in q("SELECT * FROM assets WHERE (','||REPLACE(COALESCE(tags,''),' ','')||',') LIKE ?" + dm, (f"%,{t.strip()},%",)): assets[r["id"]] = r
+        for r in q("SELECT * FROM assets WHERE (','||REPLACE(COALESCE(tags,''),' ','')||',') LIKE ? AND (?=1 OR COALESCE(demo,0)=0)", (f"%,{t.strip()},%", inc)): assets[r["id"]] = r
     for rg in re.split(r"[\s,]+", targets.get("ranges", "") or ""):
         if not rg or not SAFE_TARGET.match(rg) or rg.startswith("-"): continue
         nets.append(rg)
@@ -287,9 +287,11 @@ def upsert_finding(asset_id, kind, source, ref, title, severity, job_id, port=No
               (asset_id, source, ref, title[:500], severity, cve, solution, f"job #{job_id}", now(), kind, key, now(), now(), job_id, port, evidence, remed))
 
 def auto_close(asset_id, sources, job_id):
-    ph = ",".join("?" * len(sources))
-    ex(f"""UPDATE findings SET status='Fixed', fixed_ts=?, status_note=? WHERE asset_id=? AND source IN ({ph}) AND status IN ('Open','Pending Verification') AND COALESCE(last_job,-1)!=? AND fkey IS NOT NULL""",
-       [now(), f"auto-closed / verified: not found by re-scan job #{job_id}", asset_id] + list(sources) + [job_id])
+    ts = now()
+    note = f"auto-closed / verified: not found by re-scan job #{job_id}"
+    for src in sources:
+        ex("UPDATE findings SET status='Fixed', fixed_ts=?, status_note=? WHERE asset_id=? AND source=? AND status IN ('Open','Pending Verification') AND COALESCE(last_job,-1)!=? AND fkey IS NOT NULL",
+           (ts, note, asset_id, src, job_id))
 
 def snapshot():
     d = dt.date.today().isoformat()
@@ -313,11 +315,9 @@ class Job:
         with conn() as c: c.execute("UPDATE scan_jobs SET log=substr(COALESCE(log,'')||?, -60000) WHERE id=?", (line, self.id))
     def step(self, done=None, total=None, text=None):
         if self.cancelled(): raise Cancelled()
-        sets, args = [], []
-        if done is not None: sets.append("progress=?"); args.append(done)
-        if total is not None: sets.append("total=?"); args.append(total)
-        if text: sets.append("step=?"); args.append(text)
-        if sets: ex(f"UPDATE scan_jobs SET {', '.join(sets)} WHERE id=?", args + [self.id])
+        if done is not None or total is not None or text:
+            ex("UPDATE scan_jobs SET progress=COALESCE(?, progress), total=COALESCE(?, total), step=COALESCE(?, step) WHERE id=?",
+               (done, total, text or None, self.id))
     def cancelled(self): return bool(q("SELECT cancel FROM scan_jobs WHERE id=?", (self.id,), one=True)["cancel"])
     def run(self, cmd, timeout=3600, env=None):
         """subprocess (no shell) with cancel support. Secrets go via env, never argv/log."""

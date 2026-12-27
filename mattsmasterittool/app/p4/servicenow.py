@@ -247,11 +247,13 @@ def incident_payload(c, a):
 def sync_incidents(c, cl, who="system"):
     out = {"opened": 0, "attached": 0, "noted": 0, "resolved": 0, "errors": 0}
     sevs = urgent_list(c)
-    oc, oa = _org_cond(c, "a.org_id")
+    oid = c.get("org_id")
     if sevs:
-        cand = _q(f"SELECT a.*, (SELECT name FROM assets s WHERE s.id=a.asset_id) asset_name FROM alerts a WHERE a.resolved_ts IS NULL AND {oc} "
-                  f"AND a.id>? AND lower(a.severity) IN ({','.join('?' * len(sevs))}) AND NOT EXISTS(SELECT 1 FROM sn_links l WHERE l.conn_id=? "
-                  "AND l.kind='incident' AND l.local_id=a.id) ORDER BY a.id LIMIT ?", (*oa, int(c.get("incident_watermark") or 0), *sevs, c["id"], MAX_CREATES))
+        sev_set = {x.lower() for x in sevs}
+        raw_cand = _q("SELECT a.*, (SELECT name FROM assets s WHERE s.id=a.asset_id) asset_name FROM alerts a WHERE a.resolved_ts IS NULL AND a.org_id IS ? "
+                      "AND a.id>? AND NOT EXISTS(SELECT 1 FROM sn_links l WHERE l.conn_id=? "
+                      "AND l.kind='incident' AND l.local_id=a.id) ORDER BY a.id", (oid, int(c.get("incident_watermark") or 0), c["id"]))
+        cand = [a for a in raw_cand if (a.get("severity") or "").lower() in sev_set][:MAX_CREATES]
     else: cand = []
     for a in cand:
         # same condition already has an open incident -> attach + work note (one incident per open alert condition)
@@ -357,10 +359,10 @@ def push_change(c, cl, ch, who="system"):
 
 def sync_changes(c, cl, who="system"):
     out = {"filed": 0, "errors": 0}
-    oc, oa = _org_cond(c)
-    for ch in _q(f"SELECT * FROM changes WHERE {oc} AND id>? AND COALESCE(status,'Draft') NOT IN ('Draft') AND COALESCE(demo,0)=0 "
+    oid = c.get("org_id")
+    for ch in _q("SELECT * FROM changes WHERE org_id IS ? AND id>? AND COALESCE(status,'Draft') NOT IN ('Draft') AND COALESCE(demo,0)=0 "
                  "AND id NOT IN (SELECT local_id FROM sn_links WHERE conn_id=? AND kind='change') ORDER BY id LIMIT ?",
-                 (*oa, int(c.get("change_watermark") or 0), c["id"], MAX_CREATES)):
+                 (oid, int(c.get("change_watermark") or 0), c["id"], MAX_CREATES)):
         try: push_change(c, cl, ch, who); out["filed"] += 1
         except snc.SNError as e:
             out["errors"] += 1
@@ -397,8 +399,8 @@ def ci_payload(a):
 
 
 def cmdb_plan(c, cl):
-    oc, oa = _org_cond(c)
-    assets = _q(f"SELECT id, name, type, vendor, model, serial, ip FROM assets WHERE {oc} AND COALESCE(demo,0)=0 ORDER BY name COLLATE NOCASE, id LIMIT ?", (*oa, MAX_CMDB))
+    oid = c.get("org_id")
+    assets = _q("SELECT id, name, type, vendor, model, serial, ip FROM assets WHERE org_id IS ? AND COALESCE(demo,0)=0 ORDER BY name COLLATE NOCASE, id LIMIT ?", (oid, MAX_CMDB))
     prefix = f"mmit-{install_key()}-asset-"
     have = {r.get("correlation_id"): r for r in cl.list(c.get("cmdb_class") or "cmdb_ci", query=f"correlation_idSTARTSWITH{prefix}",
                                                        fields="sys_id,correlation_id," + ",".join(CI_FIELDS), limit=200, max_records=MAX_CMDB * 2)}
@@ -573,11 +575,10 @@ def sn_save(u=Depends(user), org_id: str = Form("0"), enabled: str = Form(""), i
     chg_wm = old["change_watermark"] if (old and old.get("changes_on") and chg_on) else max_change
     vals = (1 if enabled else 0, url, auth, username, client_id, enc, inc_on, inc_wm, sevs, assignment_group.strip(), caller_id.strip(), close_code.strip() or "Solution provided",
             chg_on, chg_wm, cls, poll, now(), u["username"])
-    cols = "enabled,instance_url,auth_type,username,client_id,secret_enc,incidents_on,incident_watermark,urgent_sevs,assignment_group,caller_id,close_code,changes_on,change_watermark,cmdb_class,poll_minutes,updated,updated_by"
     if old:
-        _x(f"UPDATE sn_connections SET {', '.join(k + '=?' for k in cols.split(','))} WHERE id=?", (*vals, old["id"]))
+        _x("UPDATE sn_connections SET enabled=?, instance_url=?, auth_type=?, username=?, client_id=?, secret_enc=?, incidents_on=?, incident_watermark=?, urgent_sevs=?, assignment_group=?, caller_id=?, close_code=?, changes_on=?, change_watermark=?, cmdb_class=?, poll_minutes=?, updated=?, updated_by=? WHERE id=?", (*vals, old["id"]))
     else:
-        _x(f"INSERT INTO sn_connections(scope_key,org_id,{cols}) VALUES(?,?,{','.join('?' * len(vals))})", (scope_key(oid), oid, *vals))
+        _x("INSERT INTO sn_connections(scope_key,org_id,enabled,instance_url,auth_type,username,client_id,secret_enc,incidents_on,incident_watermark,urgent_sevs,assignment_group,caller_id,close_code,changes_on,change_watermark,cmdb_class,poll_minutes,updated,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (scope_key(oid), oid, *vals))
     _EN_CACHE[0] = 0.0
     c = get_conn(oid)
     changed = [k for k in ("enabled", "instance_url", "auth_type", "username", "client_id", "incidents_on", "urgent_sevs", "assignment_group", "caller_id",
@@ -698,10 +699,10 @@ def sn_alert_refs(rows):
     if not ids: return {}
     try:
         out = {}
-        for i in range(0, len(ids), 500):
-            ch = ids[i:i + 500]
-            for l in _q(f"SELECT l.local_id, l.sys_id, l.number, l.state, l.last_error, c.instance_url FROM sn_links l JOIN sn_connections c ON c.id=l.conn_id "
-                        f"WHERE l.kind='incident' AND l.sys_id IS NOT NULL AND l.local_id IN ({','.join('?' * len(ch))})", ch):
+        id_set = set(ids)
+        for l in _q("SELECT l.local_id, l.sys_id, l.number, l.state, l.last_error, c.instance_url FROM sn_links l JOIN sn_connections c ON c.id=l.conn_id "
+                    "WHERE l.kind='incident' AND l.sys_id IS NOT NULL"):
+            if l["local_id"] in id_set:
                 out[l["local_id"]] = {"number": l["number"], "state": INC_STATE.get(l.get("state") or "", l.get("state") or ""),
                                       "url": instance_link(l, "incident", l["sys_id"]), "error": l.get("last_error")}
         return out
@@ -735,18 +736,20 @@ def audit_servicenow_sync(org_id=None) -> dict:
     from app.db import q as _q
 
     now = datetime.now(timezone.utc)
-    params = (org_id,) if org_id is not None else ()
-    where = " WHERE org_id=?" if org_id is not None else ""
-
     def _safe(sql, p=()):
         try:
             return _q(sql, p) or []
         except Exception:
             return []
 
-    conns = _safe(f"SELECT id, scope_key, enabled, instance_url, auth_type, secret_enc FROM sn_connections{where}", params)
-    links = _safe(f"SELECT id, conn_id, kind, local_id, number, last_sync, last_error FROM sn_links{where}", params)
-    logs = _safe(f"SELECT id, ts, conn_id, action, ok, status, message FROM sn_log{where} ORDER BY id DESC LIMIT 200", params)
+    if org_id is not None:
+        conns = _safe("SELECT id, scope_key, enabled, instance_url, auth_type, secret_enc FROM sn_connections WHERE org_id=?", (org_id,))
+        links = _safe("SELECT id, conn_id, kind, local_id, number, last_sync, last_error FROM sn_links WHERE org_id=?", (org_id,))
+        logs = _safe("SELECT id, ts, conn_id, action, ok, status, message FROM sn_log WHERE org_id=? ORDER BY id DESC LIMIT 200", (org_id,))
+    else:
+        conns = _safe("SELECT id, scope_key, enabled, instance_url, auth_type, secret_enc FROM sn_connections")
+        links = _safe("SELECT id, conn_id, kind, local_id, number, last_sync, last_error FROM sn_links")
+        logs = _safe("SELECT id, ts, conn_id, action, ok, status, message FROM sn_log ORDER BY id DESC LIMIT 200")
 
     findings = []
     score = 100

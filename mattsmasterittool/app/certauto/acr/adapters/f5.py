@@ -510,8 +510,9 @@ class BigIP(Adapter):
         try:
             from ....sshpin import apply as _pin   # MMIT: pin the host key on first use, refuse a changed key
             _pin(c, self.host, 22)
-        except ImportError:   # standalone ACR (no MMIT app package): historical behaviour
-            c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        except ImportError:   # standalone ACR (no MMIT app package): verify against system known_hosts
+            c.load_system_host_keys()
+            c.set_missing_host_key_policy(paramiko.RejectPolicy())
         c.connect(self.host, port=22, username=user, password=password, timeout=20,
                   banner_timeout=30, allow_agent=False, look_for_keys=False, auth_timeout=20)
         try:

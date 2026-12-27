@@ -93,13 +93,13 @@ Note: config.xml includes IPsec pre-shared keys and password hashes; MMIT stores
    "fields": [("username", "Username", "text"), ("password", "Password", "password")]},
 }
 
-def pan_keygen(host, user, password, transport=None):
-    """PAN-OS keygen (form POST, TLS verify off for self-signed). Returns key or raises ValueError with a user-safe message.
-    The password is used only for this request: never stored or logged."""
+def pan_keygen(host, user, password, transport=None, verify=False):
+    """PAN-OS keygen (form POST, TLS verify defaults off for self-signed lab firewalls; pass verify=True or CA path to enforce).
+    Returns key or raises ValueError with a user-safe message. The password is used only for this request: never stored or logged."""
     host = (host or "").strip().removeprefix("https://").removeprefix("http://").rstrip("/")
     if not host or not user or not password: raise ValueError("Enter the firewall host, username and password.")
     try:
-        with httpx.Client(verify=False, timeout=15, transport=transport) as c:
+        with httpx.Client(verify=verify, timeout=15, transport=transport) as c:
             r = c.post(f"https://{host}/api/", params={"type": "keygen"}, data={"user": user, "password": password})
     except httpx.ConnectError as e:
         if "SSL" in str(e) or "certificate" in str(e).lower(): raise ValueError(f"TLS/certificate error talking to {host}.") from None
