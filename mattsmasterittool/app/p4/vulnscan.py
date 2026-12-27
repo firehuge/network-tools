@@ -828,3 +828,110 @@ def correlate_linux_fleet_vendor_advisories(
         "grade": grade,
         "findings": matched,
     }
+MARIADB_RELEASES_API_URL = "https://downloads.mariadb.org/rest-api/mariadb/"
+_MARIADB_MAX_BYTES = 256 * 1024
+
+
+def fetch_mariadb_official_releases(*, http_get=None, timeout: int = 12) -> dict:
+    """Fetch official MariaDB Foundation REST API major-release & LTS support metadata (zero-key, SSRF-locked, 256 KiB)."""
+    import json as _json
+
+    if http_get is not None:
+        raw = http_get(MARIADB_RELEASES_API_URL)
+        data = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            MARIADB_RELEASES_API_URL,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-MariaDBAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _MARIADB_MAX_BYTES + 1]
+        if len(body) > _MARIADB_MAX_BYTES:
+            raise ValueError("MariaDB REST API response exceeded 256 KiB safety limit")
+        data = _json.loads(body.decode("utf-8"))
+
+    by_series = {}
+    for row in (data.get("major_releases") or []):
+        if not isinstance(row, dict):
+            continue
+        rid = str(row.get("release_id") or "").strip()
+        if not rid:
+            continue
+        by_series[rid] = {
+            "release_id": rid,
+            "status": str(row.get("release_status") or ""),
+            "support_type": str(row.get("release_support_type") or ""),
+            "eol_date": str(row.get("release_eol_date") or ""),
+        }
+    lts_series = sorted(
+        (rid for rid, m in by_series.items() if m["status"] == "Stable" and "Long Term" in m["support_type"]),
+        key=lambda x: [int(p) if p.isdigit() else 0 for p in x.split(".")],
+        reverse=True,
+    )
+    return {
+        "source_url": MARIADB_RELEASES_API_URL,
+        "by_series": by_series,
+        "lts_series": lts_series,
+    }
+
+
+def audit_mariadb_server_fleet_currency(
+    mariadb_hosts: list[dict],
+    *,
+    require_lts: bool = True,
+    http_get=None,
+) -> dict:
+    """Audit enterprise MariaDB database servers against live MariaDB Foundation LTS & release-status metadata."""
+    md = fetch_mariadb_official_releases(http_get=http_get)
+    by_series = md["by_series"]
+    findings = []
+
+    for row in mariadb_hosts or []:
+        host = str(row.get("host") or "")
+        raw_ver = str(row.get("mariadb_version") or "").strip()
+        parts = raw_ver.split(".")
+        series = f"{parts[0]}.{parts[1]}" if len(parts) >= 2 else raw_ver
+        info = by_series.get(series)
+        if not info:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_or_unsupported_mariadb_series",
+                "host": host,
+                "series": series,
+                "mariadb_version": raw_ver,
+                "active_lts_series": md["lts_series"],
+            })
+            continue
+        if info["status"] in ("Preview", "RC", "Alpha", "Beta"):
+            findings.append({
+                "severity": "critical",
+                "type": "prerelease_mariadb_in_server_fleet",
+                "host": host,
+                "series": series,
+                "status": info["status"],
+            })
+        elif require_lts and "Long Term" not in info["support_type"]:
+            findings.append({
+                "severity": "high",
+                "type": "non_lts_rolling_mariadb_series",
+                "host": host,
+                "series": series,
+                "support_type": info["support_type"],
+                "active_lts_series": md["lts_series"],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    score = max(0, 100 - crit * 30 - high * 15)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.mariadb_currency.v1",
+        "lts_series": md["lts_series"],
+        "hosts_audited": len(mariadb_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

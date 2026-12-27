@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 31.3.0-beta.1 (2026-12-27)
+
+### Highlights
+- **GovCon ITSM and SLA governance:**
+  - Added the ISO/IEC 20000-1 ITSM and ITIL 4 Enterprise Service-Management and SLA Governance auditor, and registered its table in the combined landmark GovCon rollup.
+  - Added Executive Certification Pack v47 rolling up ISO/IEC 42001 AIMS / EU AI Act high-risk AI governance, MAS TRM / APRA CPS 234 / OSFI B-13 global banking cyber resilience, and ISO/IEC 20000-1 ITSM / ITIL 4 enterprise service-management and SLA governance records alongside refreshed buyer and backlog docs.
+- **Server MariaDB release currency:**
+  - Added live, keyless official MariaDB Foundation LTS and release-status currency auditing, flagging end-of-life or unsupported series, prerelease builds, and non-LTS rolling series across database server fleets.
+- **Firewall auditors:**
+  - Added FWV193A-FWV193D: live RIPE Stat BGP-state RIB origin and community, Open WebUI / LibreChat / AnythingLLM AI-chat, Semaphore / Rundeck / StackStorm runbook, and EspoCRM / Twenty / Vtiger / OrangeHRM ERP firewall auditors.
+
 ## 31.2.0-beta.1 (2026-12-27)
 
 ### Highlights

@@ -7559,6 +7559,145 @@ def v46_ccm_cis_fips_rollups(org_id=None):
     return out
 
 
+V47_MILESTONE = "31.1.0-beta.1"
+V47_FRAMEWORKS_ADDED = [
+    "ISO/IEC 42001 AI management system (AIMS) and EU AI Act high-risk AI governance programs: AIMS scope and AI policy leadership charter, AI system impact assessment and fundamental rights impact assessment (FRIA), human oversight, override and kill-switch controls, training data lineage, provenance and bias testing, serious AI incident reporting within the 15-day window, and annual AIMS internal audit and post-market drift review cadence",
+    "MAS TRM (Singapore), APRA CPS 234 (Australia) and OSFI B-13 (Canada) global banking cyber resilience programs: board cyber accountability and risk appetite charter, critical information asset classification, third-party and cloud cyber assurance with right-to-audit clauses, cyber hygiene privileged MFA and patching, supervisory cyber incident notices within the APRA 72-hour, MAS 1-hour and OSFI 24-hour windows, and annual independent control assurance and red team resilience drills",
+    "ISO/IEC 20000-1 IT service management and ITIL 4 enterprise service-management and SLA governance programs: service management system scope and published service catalog, CAB approval and emergency change review gate, CMDB configuration item baseline verification, P1 major-incident escalation and problem root-cause analysis, unresolved P1 SLA breach and service-credit tracking, and annual SMS internal audit and service continuity test cadence",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V47_TABLES = {
+    "iso42001_aims_eu_ai_act": "k_govcon_iso42001_aims_eu_ai_act_audits",
+    "mas_apra_osfi_bank_cyber": "k_govcon_mas_apra_osfi_bank_cyber_audits",
+    "iso20000_itsm_itil4_sla": "k_govcon_iso20000_itsm_itil4_sla_audits",
+}
+V47_BUILDERS = {
+    "iso42001_aims_eu_ai_act": "build_govcon_iso42001_aims_eu_ai_act_audit",
+    "mas_apra_osfi_bank_cyber": "build_govcon_mas_apra_osfi_bank_cyber_audit",
+    "iso20000_itsm_itil4_sla": "build_govcon_iso20000_itsm_itil4_sla_audit",
+}
+V47_AUDIT_ENDPOINTS = {
+    "iso42001_aims_eu_ai_act": "/api/v1/contracts/govcon-iso42001-aims-eu-ai-act-audit",
+    "mas_apra_osfi_bank_cyber": "/api/v1/contracts/govcon-mas-apra-osfi-bank-cyber-audit",
+    "iso20000_itsm_itil4_sla": "/api/v1/contracts/govcon-iso20000-itsm-itil4-sla-audit",
+}
+# (output key, summary key, kind) per register. The v3330-v3350 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V47_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V47_CONTROL_PREFIXES = {
+    "iso42001_aims_eu_ai_act": "AIMS-",
+    "mas_apra_osfi_bank_cyber": "GBC-",
+    "iso20000_itsm_itil4_sla": "ITS-",
+}
+
+
+def _v47_summary(group, org):
+    """Return the auditor summary for one v47 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V47_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3330-v3350 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V47_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v47_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v47_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v47_ai_globalbank_itsm_rollups(org_id=None):
+    """Live 31.1.0-beta.1 rollups for the caller's organization: ISO/IEC 42001 AI management system (AIMS) and EU AI Act high-risk AI governance programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; MAS TRM (Singapore), APRA CPS 234 (Australia) and OSFI B-13 (Canada) global banking cyber resilience programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and ISO/IEC 20000-1 IT service management and ITIL 4 enterprise service-management and SLA governance programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v47_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V47_MILESTONE,
+        "cert_pack_tier": "v47",
+    }
+    blocks = {}
+    for group in V47_TABLES:
+        summ = _v47_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V47_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3330-v3350 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v47_control_counts(summ, V47_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V47_TABLES[group]))
+        block["audit_endpoint"] = V47_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V47_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V47_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v47_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V47_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V47_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V47_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V47_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v47_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V47_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V47_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -7618,6 +7757,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v44 = v44_sec_naic_iso_rollups(org_id)
     v45 = v45_sovereign_cisa_cloud_rollups(org_id)
     v46 = v46_ccm_cis_fips_rollups(org_id)
+    v47 = v47_ai_globalbank_itsm_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -7700,6 +7840,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v44_milestone": V44_MILESTONE,
         "v45_milestone": V45_MILESTONE,
         "v46_milestone": V46_MILESTONE,
+        "v47_milestone": V47_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -7774,6 +7915,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v44_sec_naic_iso_rollups": v44,
         "v45_sovereign_cisa_cloud_rollups": v45,
         "v46_ccm_cis_fips_rollups": v46,
+        "v47_ai_globalbank_itsm_rollups": v47,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

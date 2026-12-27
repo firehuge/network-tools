@@ -709,6 +709,7 @@ def migrate():
         ensure_govcon_fips1403_cmvp_pki_lifecycle_audits_table()
         ensure_govcon_iso42001_aims_eu_ai_act_audits_table()
         ensure_govcon_mas_apra_osfi_bank_cyber_audits_table()
+        ensure_govcon_iso20000_itsm_itil4_sla_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -74194,5 +74195,413 @@ def api_contracts_govcon_mas_apra_osfi_bank_cyber_audit(request: Request):
             render_govcon_mas_apra_osfi_bank_cyber_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-mas-apra-osfi-bank-cyber-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v33.50 GovCon / Enterprise ISO/IEC 20000-1 ITSM and ITIL 4 service-management and SLA governance auditor ----------------
+GOVCON_ISO20000_ITSM_ITIL4_SLA_TABLE = "k_govcon_iso20000_itsm_itil4_sla_audits"
+
+
+GOVCON_ISO20000_ITSM_ITIL4_SLA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso20000_itsm_itil4_sla_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    service_desk_name TEXT,
+    business_unit TEXT,
+    service_tier TEXT,
+    itsm_service_lead TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    sms_scope_and_service_catalog_active INTEGER DEFAULT 1,
+    change_enablement_cab_gate_enforced INTEGER DEFAULT 1,
+    cmdb_configuration_baseline_verified INTEGER DEFAULT 1,
+    major_incident_and_problem_rca_enforced INTEGER DEFAULT 1,
+    breached_p1_sla_credit_events INTEGER NOT NULL DEFAULT 0,
+    last_sms_internal_audit_date TEXT,
+    last_service_continuity_test_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso20000_itsm_itil4_sla_audits_org_key
+    ON k_govcon_iso20000_itsm_itil4_sla_audits (org_id, record_code);
+"""
+
+
+GOVCON_ISO20000_ITSM_ITIL4_SLA_TIERS = (
+    "mission_critical_noc", "enterprise_managed_itsm", "federal_tier3_desk",
+    "cloud_sre_operations", "defense_c4isr_support",
+)
+
+
+GOVCON_ISO20000_ITSM_ITIL4_SLA_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO20000_ITSM_ITIL4_SLA_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO20000_ITSM_ITIL4_SLA_AUDIT_MAX_AGE_DAYS = 365
+
+
+GOVCON_ISO20000_ITSM_ITIL4_SLA_CONTINUITY_MAX_AGE_DAYS = 180
+
+
+GOVCON_ISO20000_ITSM_ITIL4_SLA_CONTROLS = (
+    ("ITS-01", "SMS Scope & Published Service Catalog Active",
+     "ISO/IEC 20000-1 Clauses 4.3 & 8.2.4"),
+    ("ITS-02", "Change Enablement CAB Approval & Emergency Change Review Gate Enforced",
+     "ISO/IEC 20000-1 Clause 8.5.1 / ITIL 4 Change Enablement"),
+    ("ITS-03", "CMDB Configuration Item Baseline & Relationship Integrity Verified",
+     "ISO/IEC 20000-1 Clause 8.2.6"),
+    ("ITS-04", "P1 Major-Incident Escalation & Problem Root-Cause Analysis Enforced",
+     "ISO/IEC 20000-1 Clauses 8.6.1 & 8.6.3"),
+    ("ITS-05", "Zero Unresolved P1 SLA Breach / Service-Credit Events",
+     "ISO/IEC 20000-1 Clause 8.3.3"),
+    ("ITS-06", "Annual SMS Internal Audit & Semi-Annual Service Continuity Exercise Cadence",
+     "ISO/IEC 20000-1 Clauses 9.2 & 8.7.2"),
+)
+
+
+GOVCON_ISO20000_ITSM_ITIL4_SLA_CLAUSE_REFS = [
+    "ISO/IEC 20000-1 Clauses 4.3 & 8.2.4",
+    "ISO/IEC 20000-1 Clause 8.5.1 / ITIL 4 Change Enablement",
+    "ISO/IEC 20000-1 Clause 8.2.6",
+    "ISO/IEC 20000-1 Clauses 8.6.1 & 8.6.3",
+    "ISO/IEC 20000-1 Clause 8.3.3",
+    "ISO/IEC 20000-1 Clause 9.2",
+    "ISO/IEC 20000-1 Clause 8.7.2",
+    "ISO/IEC 20000-1 Clauses 9.2 & 8.7.2",
+]
+
+
+def ensure_govcon_iso20000_itsm_itil4_sla_audits_table() -> None:
+    """Create k_govcon_iso20000_itsm_itil4_sla_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO20000_ITSM_ITIL4_SLA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _its3350_norm(v) -> str:
+    """Normalize spellings (Mission-Critical NOC, Federal Tier3 Desk, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _its3350_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _its3350_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _its3350_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, service_desk_name, business_unit, service_tier, "
+        "itsm_service_lead, contract_value_usd, sms_scope_and_service_catalog_active, "
+        "change_enablement_cab_gate_enforced, cmdb_configuration_baseline_verified, "
+        "major_incident_and_problem_rca_enforced, breached_p1_sla_credit_events, "
+        "last_sms_internal_audit_date, last_service_continuity_test_date, notes, updated_at "
+        "FROM k_govcon_iso20000_itsm_itil4_sla_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_iso20000_itsm_itil4_sla_audit(s, org_id, *, service_tier=None, status=None, as_of=None) -> dict:
+    """Audit GovCon and enterprise service desks across mission critical NOC,
+    enterprise managed ITSM, federal tier 3 desk, cloud SRE operations and
+    defense C4ISR support service tiers for ISO/IEC 20000-1 IT service
+    management and ITIL 4 enterprise service-management and SLA governance
+    (public framework IDs and clause references only):
+    ITS-01 SMS scope and published service catalog active;
+    ITS-02 change enablement CAB approval and emergency change review gate enforced;
+    ITS-03 CMDB configuration item baseline and relationship integrity verified;
+    ITS-04 P1 major-incident escalation and problem root-cause analysis enforced;
+    ITS-05 zero unresolved P1 SLA breach or service-credit events;
+    ITS-06 annual SMS internal audit and semi-annual service continuity exercise cadence.
+
+    Non-compliant: SMS scope and service catalog missing, change enablement CAB
+    gate missing, CMDB configuration baseline unverified, major-incident and
+    problem root-cause analysis missing, or breached P1 SLA credit events present.
+    At risk: last SMS internal audit missing or more than 365 days old, last
+    service continuity test missing or more than 180 days old, or a service tier
+    outside mission_critical_noc/enterprise_managed_itsm/federal_tier3_desk/
+    cloud_sre_operations/defense_c4isr_support.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _its3350_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _its3350_norm(service_tier)
+    if tier_filter not in GOVCON_ISO20000_ITSM_ITIL4_SLA_TIERS:
+        tier_filter = ""
+    status_filter = _its3350_norm(status)
+    if status_filter not in GOVCON_ISO20000_ITSM_ITIL4_SLA_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _its3350_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("service_desk_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _its3350_norm(r.get("service_tier"))
+        sms = _its3350_flag(r.get("sms_scope_and_service_catalog_active"), 1)
+        cab = _its3350_flag(r.get("change_enablement_cab_gate_enforced"), 1)
+        cmdb = _its3350_flag(r.get("cmdb_configuration_baseline_verified"), 1)
+        rca = _its3350_flag(r.get("major_incident_and_problem_rca_enforced"), 1)
+        breached = max(0, _ci_int(r.get("breached_p1_sla_credit_events"), 0))
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        audit_date = _lof_date(r.get("last_sms_internal_audit_date"))
+        audit_age = (today - audit_date).days if audit_date is not None else None
+        audit_stale = bool(audit_date is None
+                           or audit_age > GOVCON_ISO20000_ITSM_ITIL4_SLA_AUDIT_MAX_AGE_DAYS)
+        cont_date = _lof_date(r.get("last_service_continuity_test_date"))
+        cont_age = (today - cont_date).days if cont_date is not None else None
+        cont_stale = bool(cont_date is None
+                          or cont_age > GOVCON_ISO20000_ITSM_ITIL4_SLA_CONTINUITY_MAX_AGE_DAYS)
+
+        flags = {
+            "sms_scope_and_service_catalog_missing": bool(sms == 0),
+            "change_enablement_cab_gate_missing": bool(cab == 0),
+            "cmdb_configuration_baseline_unverified": bool(cmdb == 0),
+            "major_incident_and_problem_rca_missing": bool(rca == 0),
+            "breached_p1_sla_credit_events_present": bool(breached > 0),
+            "stale_sms_internal_audit": audit_stale,
+            "stale_service_continuity_test": cont_stale,
+            "invalid_service_tier": bool(tier not in GOVCON_ISO20000_ITSM_ITIL4_SLA_TIERS),
+        }
+        nc_keys = (
+            "sms_scope_and_service_catalog_missing", "change_enablement_cab_gate_missing",
+            "cmdb_configuration_baseline_unverified", "major_incident_and_problem_rca_missing",
+            "breached_p1_sla_credit_events_present",
+        )
+        ar_keys = ("stale_sms_internal_audit", "stale_service_continuity_test", "invalid_service_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ITS-01": "fail" if flags["sms_scope_and_service_catalog_missing"] else "pass",
+            "ITS-02": "fail" if flags["change_enablement_cab_gate_missing"] else "pass",
+            "ITS-03": "fail" if flags["cmdb_configuration_baseline_unverified"] else "pass",
+            "ITS-04": "fail" if flags["major_incident_and_problem_rca_missing"] else "pass",
+            "ITS-05": "fail" if flags["breached_p1_sla_credit_events_present"] else "pass",
+            "ITS-06": ("at_risk" if (flags["stale_sms_internal_audit"]
+                                     or flags["stale_service_continuity_test"]
+                                     or flags["invalid_service_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "service_desk_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["sms_scope_and_service_catalog_missing"]:
+            add_finding("sms_scope_and_service_catalog_missing", "high", "ITS-01",
+                        f"{label}: service management system scope or published service catalog is missing",
+                        "ISO/IEC 20000-1 Clauses 4.3 & 8.2.4",
+                        "Define the service management system scope and publish the service catalog")
+        if flags["change_enablement_cab_gate_missing"]:
+            add_finding("change_enablement_cab_gate_missing", "high", "ITS-02",
+                        f"{label}: CAB approval and emergency change review gate is missing",
+                        "ISO/IEC 20000-1 Clause 8.5.1 / ITIL 4 Change Enablement",
+                        "Enforce CAB approval and post-implementation emergency change review on every change")
+        if flags["cmdb_configuration_baseline_unverified"]:
+            add_finding("cmdb_configuration_baseline_unverified", "high", "ITS-03",
+                        f"{label}: CMDB configuration item baseline or relationship integrity is unverified",
+                        "ISO/IEC 20000-1 Clause 8.2.6",
+                        "Verify the CMDB configuration item baseline and relationship integrity and record the result")
+        if flags["major_incident_and_problem_rca_missing"]:
+            add_finding("major_incident_and_problem_rca_missing", "high", "ITS-04",
+                        f"{label}: P1 major-incident escalation or problem root-cause analysis is missing",
+                        "ISO/IEC 20000-1 Clauses 8.6.1 & 8.6.3",
+                        "Enforce P1 major-incident escalation and problem root-cause analysis for every major incident")
+        if flags["breached_p1_sla_credit_events_present"]:
+            add_finding("breached_p1_sla_credit_events_present", "high", "ITS-05",
+                        f"{label}: {breached} unresolved P1 SLA breach / service-credit event(s)",
+                        "ISO/IEC 20000-1 Clause 8.3.3",
+                        "Resolve every breached P1 SLA, settle the service credits and record the service level review")
+        if flags["stale_sms_internal_audit"]:
+            detail = "has no recorded date" if audit_age is None else f"was {audit_age} days ago"
+            add_finding("stale_sms_internal_audit", "medium", "ITS-06",
+                        f"{label}: last SMS internal audit {detail} (limit 365 days)",
+                        "ISO/IEC 20000-1 Clause 9.2",
+                        "Run and record an SMS internal audit at least every 365 days")
+        if flags["stale_service_continuity_test"]:
+            detail = "has no recorded date" if cont_age is None else f"was {cont_age} days ago"
+            add_finding("stale_service_continuity_test", "medium", "ITS-06",
+                        f"{label}: last service continuity test {detail} (limit 180 days)",
+                        "ISO/IEC 20000-1 Clause 8.7.2",
+                        "Run and record a service continuity and failover exercise at least every 180 days")
+        if flags["invalid_service_tier"]:
+            add_finding("invalid_service_tier", "medium", "ITS-06",
+                        f"{label}: service tier is missing or not a recognized ISO/IEC 20000-1 / ITIL 4 "
+                        "service tier",
+                        "ISO/IEC 20000-1 Clauses 9.2 & 8.7.2",
+                        "Set the service tier to mission_critical_noc, enterprise_managed_itsm, "
+                        "federal_tier3_desk, cloud_sre_operations or defense_c4isr_support")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "service_desk_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(),
+            "service_tier": tier,
+            "itsm_service_lead": str(r.get("itsm_service_lead") or "").strip(),
+            "contract_value_usd": value,
+            "sms_scope_and_service_catalog_active": sms,
+            "change_enablement_cab_gate_enforced": cab,
+            "cmdb_configuration_baseline_verified": cmdb,
+            "major_incident_and_problem_rca_enforced": rca,
+            "breached_p1_sla_credit_events": breached,
+            "last_sms_internal_audit_date": r.get("last_sms_internal_audit_date"),
+            "sms_internal_audit_age_days": audit_age,
+            "last_service_continuity_test_date": r.get("last_service_continuity_test_date"),
+            "service_continuity_test_age_days": cont_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["service_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_ISO20000_ITSM_ITIL4_SLA_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO20000_ITSM_ITIL4_SLA_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"service_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO20000_ITSM_ITIL4_SLA_CLAUSE_REFS),
+    }
+
+
+def render_govcon_iso20000_itsm_itil4_sla_markdown(report: dict) -> str:
+    """Render the ISO/IEC 20000-1 ITSM and ITIL 4 service-management and SLA governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 20000-1 ITSM & ITIL 4 Enterprise Service-Management & SLA Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Service desk | Service tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('service_desk_name')} | {x.get('service_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('control')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-iso20000-itsm-itil4-sla-audit")
+def api_contracts_govcon_iso20000_itsm_itil4_sla_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_iso20000_itsm_itil4_sla_audit(
+        None, org_id, service_tier=p.get("service_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_iso20000_itsm_itil4_sla_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso20000-itsm-itil4-sla-audit.md"'},
         )
     return JSONResponse(report)
