@@ -800,6 +800,8 @@ def migrate():
         ensure_nist800100_iso27004_sec_metrics_audits_table()
         ensure_nist80063a_iso29115_ial_proofing_audits_table()
         ensure_nist80063c_oidc_saml_fal_federation_audits_table()
+        ensure_nist80018_ssp_boundary_governance_audits_table()
+        ensure_nist80084_cisa_tabletop_drill_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -113615,5 +113617,976 @@ def api_kcontracts_nist80063c_oidc_saml_fal_federation_audits(request: Request):
             render_v4550_nist80063c_oidc_saml_fal_federation_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist80063c-oidc-saml-fal-federation-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v45.70 GovCon / Enterprise NIST SP 800-18 and OMB Circular A-130 system security plan (SSP) and boundary governance auditor ----------------
+NIST80018_SSP_BOUNDARY_GOVERNANCE_TABLE = "k_govcon_nist80018_ssp_boundary_governance_audits"
+
+
+NIST80018_SSP_BOUNDARY_GOVERNANCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80018_ssp_boundary_governance_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    boundary_diagram_current INTEGER DEFAULT 1,
+    hardware_software_inventory_synced INTEGER DEFAULT 1,
+    control_inheritance_crm_documented INTEGER DEFAULT 1,
+    fips199_impact_baseline_aligned INTEGER DEFAULT 1,
+    system_owner_isso_roles_assigned INTEGER DEFAULT 1,
+    significant_change_triggers_tracked INTEGER DEFAULT 1,
+    oscal_machine_readable_exported INTEGER DEFAULT 1,
+    annual_ssp_review_signed INTEGER DEFAULT 1,
+    ssp_control_count REAL NOT NULL DEFAULT 0,
+    external_interface_count REAL NOT NULL DEFAULT 0,
+    last_ssp_boundary_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist80018_ssp_boundary_governance_audits_org_key
+    ON k_govcon_nist80018_ssp_boundary_governance_audits (org_id, audit_key);
+"""
+
+
+NIST80018_SSP_BOUNDARY_GOVERNANCE_SYSTEM_TYPES = (
+    "federal_civilian_ssp", "defense_mission_ssp",
+    "enterprise_corporate_ssp", "healthcare_clinical_ssp",
+    "contractor_shared_service_ssp",
+)
+
+
+NIST80018_SSP_BOUNDARY_GOVERNANCE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST80018_SSP_BOUNDARY_GOVERNANCE_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST80018_SSP_BOUNDARY_GOVERNANCE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST80018_SSP_BOUNDARY_GOVERNANCE_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST80018_SSP_BOUNDARY_GOVERNANCE_CONTROLS = (
+    ("SSPG-R01", "Network and Data-Flow Boundary Diagram Updated Within 12 Months Showing All External Interfaces and Trust Zones",
+     "NIST SP 800-18"),
+    ("SSPG-R02", "SSP Component Inventory Synchronized with CMDB Asset List with Zero Untracked Production Hosts",
+     "NIST SP 800-18"),
+    ("SSPG-R03", "Customer Responsibility Matrix and Common Control Inheritance Fully Mapped Between Provider and Agency",
+     "OMB Circular A-130"),
+    ("SSPG-R04", "FIPS 199 Confidentiality, Integrity and Availability Baseline Matches NIST SP 800-53 Control Selection in SSP",
+     "FIPS 199"),
+    ("SSPG-R05", "Named System Owner, ISSO and Authorizing Official Roles Formally Assigned and Current",
+     "NIST SP 800-18"),
+    ("SSPG-R06", "Major Architecture, Crypto or Boundary Changes Logged and Reviewed for SSP Update Within 30 Days",
+     "NIST SP 800-37"),
+    ("SSPG-R07", "SSP Artifacts Maintained in Structured OSCAL JSON/YAML Schema for Continuous Review Readiness",
+     "OSCAL"),
+    ("SSPG-R08", "Annual SSP Review Completed and Signed by System Owner and ISSO Within 365 Days",
+     "OMB Circular A-130"),
+    ("SSPG-R09", "Quarterly System Security Plan and Boundary Governance Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-18"),
+)
+
+
+NIST80018_SSP_BOUNDARY_GOVERNANCE_CLAUSE_REFS = [
+    "NIST SP 800-18",
+    "OMB Circular A-130",
+    "FIPS 199",
+    "NIST SP 800-53",
+    "NIST SP 800-37",
+    "OSCAL",
+]
+
+
+def ensure_nist80018_ssp_boundary_governance_audits_table() -> None:
+    """Create k_govcon_nist80018_ssp_boundary_governance_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST80018_SSP_BOUNDARY_GOVERNANCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sspg4570_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Ssp, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _sspg4570_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _sspg4570_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, boundary_diagram_current, hardware_software_inventory_synced, control_inheritance_crm_documented, "
+        "fips199_impact_baseline_aligned, system_owner_isso_roles_assigned, significant_change_triggers_tracked, "
+        "oscal_machine_readable_exported, annual_ssp_review_signed, ssp_control_count, external_interface_count, "
+        "last_ssp_boundary_review_date, notes, updated_at "
+        "FROM k_govcon_nist80018_ssp_boundary_governance_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _sspg4570_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4570_nist80018_ssp_boundary_governance_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                      system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise system security plan (SSP) and boundary governance posture across
+    federal civilian SSP, defense mission SSP, enterprise corporate SSP, healthcare clinical
+    SSP and contractor shared service SSP system types for NIST SP 800-18 Rev. 1 Guide for Developing
+    Security Plans for Federal Information Systems,
+    OMB Circular A-130 Managing Information as a Strategic Resource, FIPS 199 Standards for Security
+    Categorization, NIST SP 800-53 and NIST SP 800-37 (public framework IDs and clause references only):
+    SSPG-R01 network and data-flow boundary diagram updated within 12 months showing all external interfaces and trust zones;
+    SSPG-R02 SSP component inventory synchronized with CMDB asset list with zero untracked production hosts;
+    SSPG-R03 customer responsibility matrix and common control inheritance fully mapped between provider and agency;
+    SSPG-R04 FIPS 199 confidentiality, integrity and availability baseline matches NIST SP 800-53 control selection in SSP;
+    SSPG-R05 named System Owner, ISSO and Authorizing Official roles formally assigned and current;
+    SSPG-R06 major architecture, crypto or boundary changes logged and reviewed for SSP update within 30 days;
+    SSPG-R07 SSP artifacts maintained in structured OSCAL JSON/YAML schema for continuous review readiness;
+    SSPG-R08 annual SSP review completed and signed by System Owner and ISSO within 365 days;
+    SSPG-R09 quarterly system security plan and boundary governance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of SSPG-R01 through SSPG-R08 is not current, synchronized, documented, aligned, assigned, tracked, exported or signed.
+    At risk: last quarterly system security plan and boundary governance review missing or more than
+    90 days old (ssp_boundary_review_age_days > 90), or a system type outside
+    federal_civilian_ssp/defense_mission_ssp/enterprise_corporate_ssp/
+    healthcare_clinical_ssp/contractor_shared_service_ssp.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _sspg4570_norm(system_type)
+    if type_filter not in NIST80018_SSP_BOUNDARY_GOVERNANCE_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _sspg4570_norm(status)
+    if status_filter not in NIST80018_SSP_BOUNDARY_GOVERNANCE_STATUSES:
+        status_filter = ""
+    severity_filter = _sspg4570_norm(severity)
+    if severity_filter not in NIST80018_SSP_BOUNDARY_GOVERNANCE_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _sspg4570_rows(s, org_filter)
+        if rows:
+            links = _sspg4570_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _sspg4570_norm(r.get("system_type"))
+        sc = _sspg4570_flag(r.get("boundary_diagram_current"), 1)
+        vlan = _sspg4570_flag(r.get("hardware_software_inventory_synced"), 1)
+        vendor = _sspg4570_flag(r.get("control_inheritance_crm_documented"), 1)
+        field = _sspg4570_flag(r.get("fips199_impact_baseline_aligned"), 1)
+        fw = _sspg4570_flag(r.get("system_owner_isso_roles_assigned"), 1)
+        life = _sspg4570_flag(r.get("significant_change_triggers_tracked"), 1)
+        passive = _sspg4570_flag(r.get("oscal_machine_readable_exported"), 1)
+        manual = _sspg4570_flag(r.get("annual_ssp_review_signed"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("ssp_control_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("external_interface_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_ssp_boundary_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST80018_SSP_BOUNDARY_GOVERNANCE_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "boundary_diagram_not_current": bool(sc == 0),
+            "hardware_software_inventory_not_synced": bool(vlan == 0),
+            "control_inheritance_crm_not_documented": bool(vendor == 0),
+            "fips199_impact_baseline_not_aligned": bool(field == 0),
+            "system_owner_isso_roles_not_assigned": bool(fw == 0),
+            "significant_change_triggers_not_tracked": bool(life == 0),
+            "oscal_machine_readable_not_exported": bool(passive == 0),
+            "annual_ssp_review_not_signed": bool(manual == 0),
+            "stale_ssp_boundary_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST80018_SSP_BOUNDARY_GOVERNANCE_SYSTEM_TYPES),
+        }
+        nc_keys = ("boundary_diagram_not_current", "hardware_software_inventory_not_synced",
+                   "control_inheritance_crm_not_documented", "fips199_impact_baseline_not_aligned",
+                   "system_owner_isso_roles_not_assigned", "significant_change_triggers_not_tracked",
+                   "oscal_machine_readable_not_exported", "annual_ssp_review_not_signed")
+        ar_keys = ("stale_ssp_boundary_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SSPG-R01": "fail" if flags["boundary_diagram_not_current"] else "pass",
+            "SSPG-R02": "fail" if flags["hardware_software_inventory_not_synced"] else "pass",
+            "SSPG-R03": "fail" if flags["control_inheritance_crm_not_documented"] else "pass",
+            "SSPG-R04": "fail" if flags["fips199_impact_baseline_not_aligned"] else "pass",
+            "SSPG-R05": "fail" if flags["system_owner_isso_roles_not_assigned"] else "pass",
+            "SSPG-R06": "fail" if flags["significant_change_triggers_not_tracked"] else "pass",
+            "SSPG-R07": "fail" if flags["oscal_machine_readable_not_exported"] else "pass",
+            "SSPG-R08": "fail" if flags["annual_ssp_review_not_signed"] else "pass",
+            "SSPG-R09": ("at_risk" if (flags["stale_ssp_boundary_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["boundary_diagram_not_current"]:
+            add_finding("SSPG-R01", "critical", "SSPG-R01",
+                        f"{label}: network and data-flow boundary diagram is not updated within 12 months "
+                        f"showing all external interfaces and trust zones (SSP controls {device_n}; external interfaces {site_n})",
+                        "NIST SP 800-18",
+                        "Update the network and data-flow boundary diagram within 12 months showing all external interfaces and trust zones")
+        if flags["hardware_software_inventory_not_synced"]:
+            add_finding("SSPG-R02", "high", "SSPG-R02",
+                        f"{label}: SSP component inventory is not synchronized with the CMDB asset list "
+                        f"with zero untracked production hosts",
+                        "NIST SP 800-18",
+                        "Synchronize the SSP component inventory with the CMDB asset list so there are zero untracked production hosts")
+        if flags["control_inheritance_crm_not_documented"]:
+            add_finding("SSPG-R03", "critical", "SSPG-R03",
+                        f"{label}: customer responsibility matrix and common control inheritance "
+                        f"are not fully mapped between provider and agency",
+                        "OMB Circular A-130",
+                        "Map the customer responsibility matrix and common control inheritance fully between provider and agency")
+        if flags["fips199_impact_baseline_not_aligned"]:
+            add_finding("SSPG-R04", "high", "SSPG-R04",
+                        f"{label}: FIPS 199 confidentiality, integrity and availability baseline "
+                        f"does not match NIST SP 800-53 control selection in the SSP",
+                        "FIPS 199",
+                        "Align the FIPS 199 confidentiality, integrity and availability baseline with the NIST SP 800-53 control selection in the SSP")
+        if flags["system_owner_isso_roles_not_assigned"]:
+            add_finding("SSPG-R05", "high", "SSPG-R05",
+                        f"{label}: named System Owner, ISSO and Authorizing Official roles "
+                        f"are not formally assigned and current",
+                        "NIST SP 800-18",
+                        "Formally assign and keep current the named System Owner, ISSO and Authorizing Official roles")
+        if flags["significant_change_triggers_not_tracked"]:
+            add_finding("SSPG-R06", "high", "SSPG-R06",
+                        f"{label}: major architecture, crypto or boundary changes "
+                        f"are not logged and reviewed for SSP update within 30 days",
+                        "NIST SP 800-37",
+                        "Log and review major architecture, crypto or boundary changes for SSP update within 30 days")
+        if flags["oscal_machine_readable_not_exported"]:
+            add_finding("SSPG-R07", "high", "SSPG-R07",
+                        f"{label}: SSP artifacts are not maintained in structured OSCAL JSON/YAML schema "
+                        f"for continuous review readiness",
+                        "OSCAL",
+                        "Maintain SSP artifacts in structured OSCAL JSON/YAML schema for continuous review readiness")
+        if flags["annual_ssp_review_not_signed"]:
+            add_finding("SSPG-R08", "critical", "SSPG-R08",
+                        f"{label}: annual SSP review is not completed and signed "
+                        f"by System Owner and ISSO within 365 days",
+                        "OMB Circular A-130",
+                        "Complete and sign the annual SSP review by System Owner and ISSO within 365 days")
+        if flags["stale_ssp_boundary_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("SSPG-R09", "medium", "SSPG-R09",
+                        f"{label}: last quarterly system security plan and boundary governance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-18",
+                        "Complete the quarterly system security plan and boundary governance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("SSPG-R09", "medium", "SSPG-R09",
+                        f"{label}: system type is missing or not a recognized system security plan and boundary governance system type",
+                        "NIST SP 800-18",
+                        "Set the system type to federal_civilian_ssp, defense_mission_ssp, "
+                        "enterprise_corporate_ssp, healthcare_clinical_ssp or contractor_shared_service_ssp")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "boundary_diagram_current": sc,
+            "hardware_software_inventory_synced": vlan,
+            "control_inheritance_crm_documented": vendor,
+            "fips199_impact_baseline_aligned": field,
+            "system_owner_isso_roles_assigned": fw,
+            "significant_change_triggers_tracked": life,
+            "oscal_machine_readable_exported": passive,
+            "annual_ssp_review_signed": manual,
+            "ssp_control_count": device_n,
+            "external_interface_count": site_n,
+            "last_ssp_boundary_review_date": r.get("last_ssp_boundary_review_date"),
+            "ssp_boundary_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST80018_SSP_BOUNDARY_GOVERNANCE_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST80018_SSP_BOUNDARY_GOVERNANCE_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST80018_SSP_BOUNDARY_GOVERNANCE_CLAUSE_REFS),
+    }
+
+
+def render_v4570_nist80018_ssp_boundary_governance_markdown(report: dict) -> str:
+    """Render the NIST SP 800-18 and OMB Circular A-130 system security plan and boundary governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-18 & OMB A-130 System Security Plan (SSP) & Boundary Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist80018-ssp-boundary-governance-audits")
+def api_kcontracts_nist80018_ssp_boundary_governance_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4570_nist80018_ssp_boundary_governance_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4570_nist80018_ssp_boundary_governance_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist80018-ssp-boundary-governance-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v45.80 GovCon / Enterprise NIST SP 800-84 and CISA Tabletop Exercise (TTX) and cyber drill readiness auditor ----------------
+NIST80084_CISA_TABLETOP_DRILL_TABLE = "k_govcon_nist80084_cisa_tabletop_drill_audits"
+
+
+NIST80084_CISA_TABLETOP_DRILL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80084_cisa_tabletop_drill_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    annual_tabletop_completed INTEGER DEFAULT 1,
+    functional_failover_drill_tested INTEGER DEFAULT 1,
+    cross_team_legal_comms_included INTEGER DEFAULT 1,
+    external_cisa_isp_escalation_drilled INTEGER DEFAULT 1,
+    after_action_report_published INTEGER DEFAULT 1,
+    aar_remediation_actions_tracked INTEGER DEFAULT 1,
+    out_of_band_comms_tree_verified INTEGER DEFAULT 1,
+    playbook_updates_merged INTEGER DEFAULT 1,
+    exercise_inject_count REAL NOT NULL DEFAULT 0,
+    participant_count REAL NOT NULL DEFAULT 0,
+    last_tabletop_drill_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist80084_cisa_tabletop_drill_audits_org_key
+    ON k_govcon_nist80084_cisa_tabletop_drill_audits (org_id, audit_key);
+"""
+
+
+NIST80084_CISA_TABLETOP_DRILL_SYSTEM_TYPES = (
+    "federal_civilian_tabletop_drill", "defense_mission_tabletop_drill",
+    "enterprise_corporate_tabletop_drill", "healthcare_clinical_tabletop_drill",
+    "contractor_shared_service_tabletop_drill",
+)
+
+
+NIST80084_CISA_TABLETOP_DRILL_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST80084_CISA_TABLETOP_DRILL_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST80084_CISA_TABLETOP_DRILL_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST80084_CISA_TABLETOP_DRILL_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST80084_CISA_TABLETOP_DRILL_CONTROLS = (
+    ("TTXD-R01", "Annual Executive and Technical Tabletop Exercise Completed Within 365 Days Across Ransomware, Supply-Chain or Insider Scenarios",
+     "NIST SP 800-84"),
+    ("TTXD-R02", "Live Functional Technical Drill Testing Backup Restoration, Out-of-Band Comms and Failover Within SLA",
+     "NIST SP 800-84"),
+    ("TTXD-R03", "SOC, IT Ops, Legal Counsel, Privacy, PR and Executive Leadership All Participated in Exercise Injects",
+     "CISA CTEP"),
+    ("TTXD-R04", "72-Hour CIRCIA / CISA / Law-Enforcement and Cyber-Insurer Notification Workflows Rehearsed",
+     "CIRCIA"),
+    ("TTXD-R05", "Written After-Action Report (AAR) and Improvement Plan Published Within 15 Business Days of Drill",
+     "CISA CTEP"),
+    ("TTXD-R06", "All AAR Gaps Assigned Named Owners, Due Dates and Verified Closed Prior to Next Exercise Cycle",
+     "CISA CTEP"),
+    ("TTXD-R07", "Offline Contact Trees and Alternate Encrypted Messaging Channels Live-Tested During Drill",
+     "NIST SP 800-84"),
+    ("TTXD-R08", "Incident Response and Continuity Runbooks Revised with Lessons Learned and Version-Controlled",
+     "NIST SP 800-61"),
+    ("TTXD-R09", "Quarterly Tabletop Exercise and Cyber Drill Readiness Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-84"),
+)
+
+
+NIST80084_CISA_TABLETOP_DRILL_CLAUSE_REFS = [
+    "NIST SP 800-84",
+    "CISA CTEP",
+    "CIRCIA",
+    "NIST SP 800-61",
+    "NIST SP 800-34",
+]
+
+
+def ensure_nist80084_cisa_tabletop_drill_audits_table() -> None:
+    """Create k_govcon_nist80084_cisa_tabletop_drill_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST80084_CISA_TABLETOP_DRILL_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ttxd4580_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Tabletop-Drill, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ttxd4580_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ttxd4580_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, annual_tabletop_completed, functional_failover_drill_tested, cross_team_legal_comms_included, "
+        "external_cisa_isp_escalation_drilled, after_action_report_published, aar_remediation_actions_tracked, "
+        "out_of_band_comms_tree_verified, playbook_updates_merged, exercise_inject_count, participant_count, "
+        "last_tabletop_drill_review_date, notes, updated_at "
+        "FROM k_govcon_nist80084_cisa_tabletop_drill_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _ttxd4580_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4580_nist80084_cisa_tabletop_drill_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                      system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise tabletop exercise (TTX) and cyber drill readiness posture across
+    federal civilian tabletop drill, defense mission tabletop drill, enterprise corporate tabletop drill, healthcare clinical
+    tabletop drill and contractor shared service tabletop drill system types for NIST SP 800-84 Guide to Test,
+    Training, and Exercise Programs for IT Plans and Capabilities,
+    CISA Cybersecurity Tabletop Exercise Program (CTEP), CIRCIA incident reporting, NIST SP 800-61 and
+    NIST SP 800-34 contingency planning (public framework IDs and clause references only):
+    TTXD-R01 annual executive and technical tabletop exercise completed within 365 days across ransomware, supply-chain or insider scenarios;
+    TTXD-R02 live functional technical drill testing backup restoration, out-of-band comms and failover within SLA;
+    TTXD-R03 SOC, IT ops, legal counsel, privacy, PR and executive leadership all participated in exercise injects;
+    TTXD-R04 72-hour CIRCIA / CISA / law-enforcement and cyber-insurer notification workflows rehearsed;
+    TTXD-R05 written After-Action Report (AAR) and Improvement Plan published within 15 business days of drill;
+    TTXD-R06 all AAR gaps assigned named owners, due dates and verified closed prior to next exercise cycle;
+    TTXD-R07 offline contact trees and alternate encrypted messaging channels live-tested during drill;
+    TTXD-R08 incident response and continuity runbooks revised with lessons learned and version-controlled;
+    TTXD-R09 quarterly tabletop exercise and cyber drill readiness review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of TTXD-R01 through TTXD-R08 is not completed, tested, included, drilled, published, tracked, verified or merged.
+    At risk: last quarterly tabletop exercise and cyber drill readiness review missing or more than
+    90 days old (tabletop_drill_review_age_days > 90), or a system type outside
+    federal_civilian_tabletop_drill/defense_mission_tabletop_drill/enterprise_corporate_tabletop_drill/
+    healthcare_clinical_tabletop_drill/contractor_shared_service_tabletop_drill.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _ttxd4580_norm(system_type)
+    if type_filter not in NIST80084_CISA_TABLETOP_DRILL_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _ttxd4580_norm(status)
+    if status_filter not in NIST80084_CISA_TABLETOP_DRILL_STATUSES:
+        status_filter = ""
+    severity_filter = _ttxd4580_norm(severity)
+    if severity_filter not in NIST80084_CISA_TABLETOP_DRILL_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _ttxd4580_rows(s, org_filter)
+        if rows:
+            links = _ttxd4580_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _ttxd4580_norm(r.get("system_type"))
+        sc = _ttxd4580_flag(r.get("annual_tabletop_completed"), 1)
+        vlan = _ttxd4580_flag(r.get("functional_failover_drill_tested"), 1)
+        vendor = _ttxd4580_flag(r.get("cross_team_legal_comms_included"), 1)
+        field = _ttxd4580_flag(r.get("external_cisa_isp_escalation_drilled"), 1)
+        fw = _ttxd4580_flag(r.get("after_action_report_published"), 1)
+        life = _ttxd4580_flag(r.get("aar_remediation_actions_tracked"), 1)
+        passive = _ttxd4580_flag(r.get("out_of_band_comms_tree_verified"), 1)
+        manual = _ttxd4580_flag(r.get("playbook_updates_merged"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("exercise_inject_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("participant_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_tabletop_drill_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST80084_CISA_TABLETOP_DRILL_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "annual_tabletop_not_completed": bool(sc == 0),
+            "functional_failover_drill_not_tested": bool(vlan == 0),
+            "cross_team_legal_comms_not_included": bool(vendor == 0),
+            "external_cisa_isp_escalation_not_drilled": bool(field == 0),
+            "after_action_report_not_published": bool(fw == 0),
+            "aar_remediation_actions_not_tracked": bool(life == 0),
+            "out_of_band_comms_tree_not_verified": bool(passive == 0),
+            "playbook_updates_not_merged": bool(manual == 0),
+            "stale_tabletop_drill_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST80084_CISA_TABLETOP_DRILL_SYSTEM_TYPES),
+        }
+        nc_keys = ("annual_tabletop_not_completed", "functional_failover_drill_not_tested",
+                   "cross_team_legal_comms_not_included", "external_cisa_isp_escalation_not_drilled",
+                   "after_action_report_not_published", "aar_remediation_actions_not_tracked",
+                   "out_of_band_comms_tree_not_verified", "playbook_updates_not_merged")
+        ar_keys = ("stale_tabletop_drill_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "TTXD-R01": "fail" if flags["annual_tabletop_not_completed"] else "pass",
+            "TTXD-R02": "fail" if flags["functional_failover_drill_not_tested"] else "pass",
+            "TTXD-R03": "fail" if flags["cross_team_legal_comms_not_included"] else "pass",
+            "TTXD-R04": "fail" if flags["external_cisa_isp_escalation_not_drilled"] else "pass",
+            "TTXD-R05": "fail" if flags["after_action_report_not_published"] else "pass",
+            "TTXD-R06": "fail" if flags["aar_remediation_actions_not_tracked"] else "pass",
+            "TTXD-R07": "fail" if flags["out_of_band_comms_tree_not_verified"] else "pass",
+            "TTXD-R08": "fail" if flags["playbook_updates_not_merged"] else "pass",
+            "TTXD-R09": ("at_risk" if (flags["stale_tabletop_drill_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["annual_tabletop_not_completed"]:
+            add_finding("TTXD-R01", "critical", "TTXD-R01",
+                        f"{label}: annual executive and technical tabletop exercise is not completed within 365 days "
+                        f"across ransomware, supply-chain or insider scenarios (exercise injects {device_n}; participants {site_n})",
+                        "NIST SP 800-84",
+                        "Complete the annual executive and technical tabletop exercise within 365 days across ransomware, supply-chain or insider scenarios")
+        if flags["functional_failover_drill_not_tested"]:
+            add_finding("TTXD-R02", "high", "TTXD-R02",
+                        f"{label}: live functional technical drill testing backup restoration, out-of-band comms "
+                        f"and failover within SLA is not tested",
+                        "NIST SP 800-84",
+                        "Run a live functional technical drill testing backup restoration, out-of-band comms and failover within SLA")
+        if flags["cross_team_legal_comms_not_included"]:
+            add_finding("TTXD-R03", "critical", "TTXD-R03",
+                        f"{label}: SOC, IT ops, legal counsel, privacy, PR and executive leadership "
+                        f"did not all participate in exercise injects",
+                        "CISA CTEP",
+                        "Include SOC, IT ops, legal counsel, privacy, PR and executive leadership in exercise injects")
+        if flags["external_cisa_isp_escalation_not_drilled"]:
+            add_finding("TTXD-R04", "high", "TTXD-R04",
+                        f"{label}: 72-hour CIRCIA / CISA / law-enforcement and cyber-insurer "
+                        f"notification workflows are not rehearsed",
+                        "CIRCIA",
+                        "Rehearse the 72-hour CIRCIA / CISA / law-enforcement and cyber-insurer notification workflows")
+        if flags["after_action_report_not_published"]:
+            add_finding("TTXD-R05", "high", "TTXD-R05",
+                        f"{label}: written After-Action Report (AAR) and Improvement Plan "
+                        f"are not published within 15 business days of the drill",
+                        "CISA CTEP",
+                        "Publish the written After-Action Report (AAR) and Improvement Plan within 15 business days of the drill")
+        if flags["aar_remediation_actions_not_tracked"]:
+            add_finding("TTXD-R06", "high", "TTXD-R06",
+                        f"{label}: AAR gaps are not all assigned named owners, due dates "
+                        f"and verified closed prior to the next exercise cycle",
+                        "CISA CTEP",
+                        "Assign all AAR gaps named owners and due dates and verify closure prior to the next exercise cycle")
+        if flags["out_of_band_comms_tree_not_verified"]:
+            add_finding("TTXD-R07", "high", "TTXD-R07",
+                        f"{label}: offline contact trees and alternate encrypted messaging channels "
+                        f"are not live-tested during the drill",
+                        "NIST SP 800-84",
+                        "Live-test offline contact trees and alternate encrypted messaging channels during the drill")
+        if flags["playbook_updates_not_merged"]:
+            add_finding("TTXD-R08", "critical", "TTXD-R08",
+                        f"{label}: incident response and continuity runbooks are not revised "
+                        f"with lessons learned and version-controlled",
+                        "NIST SP 800-61",
+                        "Revise incident response and continuity runbooks with lessons learned and keep them version-controlled")
+        if flags["stale_tabletop_drill_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("TTXD-R09", "medium", "TTXD-R09",
+                        f"{label}: last quarterly tabletop exercise and cyber drill readiness review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-84",
+                        "Complete the quarterly tabletop exercise and cyber drill readiness review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("TTXD-R09", "medium", "TTXD-R09",
+                        f"{label}: system type is missing or not a recognized tabletop exercise and cyber drill readiness system type",
+                        "NIST SP 800-84",
+                        "Set the system type to federal_civilian_tabletop_drill, defense_mission_tabletop_drill, "
+                        "enterprise_corporate_tabletop_drill, healthcare_clinical_tabletop_drill or contractor_shared_service_tabletop_drill")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "annual_tabletop_completed": sc,
+            "functional_failover_drill_tested": vlan,
+            "cross_team_legal_comms_included": vendor,
+            "external_cisa_isp_escalation_drilled": field,
+            "after_action_report_published": fw,
+            "aar_remediation_actions_tracked": life,
+            "out_of_band_comms_tree_verified": passive,
+            "playbook_updates_merged": manual,
+            "exercise_inject_count": device_n,
+            "participant_count": site_n,
+            "last_tabletop_drill_review_date": r.get("last_tabletop_drill_review_date"),
+            "tabletop_drill_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST80084_CISA_TABLETOP_DRILL_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST80084_CISA_TABLETOP_DRILL_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST80084_CISA_TABLETOP_DRILL_CLAUSE_REFS),
+    }
+
+
+def render_v4580_nist80084_cisa_tabletop_drill_markdown(report: dict) -> str:
+    """Render the NIST SP 800-84 and CISA tabletop exercise (TTX) and cyber drill readiness audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-84 & CISA Tabletop Exercise (TTX) & Cyber Drill Readiness Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist80084-cisa-tabletop-drill-audits")
+def api_kcontracts_nist80084_cisa_tabletop_drill_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4580_nist80084_cisa_tabletop_drill_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4580_nist80084_cisa_tabletop_drill_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist80084-cisa-tabletop-drill-audits.md"'},
         )
     return JSONResponse(report)

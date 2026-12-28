@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [37.4.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon system security plan and boundary governance auditor:**
+  - Added the NIST SP 800-18 and OMB A-130 system security plan and boundary governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon tabletop exercise and cyber drill readiness auditor:**
+  - Added the NIST SP 800-84 and CISA tabletop exercise and cyber drill readiness auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Grafana release and AWS backup, build and event posture auditing:**
+  - Added live, keyless official Grafana server release auditing, with observability server end-of-life and major, minor and patch drift scoring.
+  - Added a Moto AWS Backup vault encryption and WORM lock, CodeBuild privileged mode and CloudWatch logging, and EventBridge wildcard event-bus policy server posture auditor.
+- **Firewall auditors:**
+  - Added FWV254A-FWV254D: live Cloudflare DNS-over-HTTPS DNAME subtree redirection and DNSSEC checks, and AWS EC2 SSH key pair algorithm and governance tag, self-owned AMI public launch permission and unencrypted block device, and VPC CIDR RFC 1918 hygiene and cross-VPC overlap sandbox firewall auditors.
+
 ## [37.3.0-beta.1] - 2026-12-28
 
 ### Highlights

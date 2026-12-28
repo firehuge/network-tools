@@ -6074,3 +6074,252 @@ def audit_aws_kms_rot_cw_alarms_efs_enc_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def _graf_ver_parts(v: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", str(v or ""))[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_grafana_server_releases(
+    *,
+    timeout_s: float = 15.0,
+    max_bytes: int = 2 * 1024 * 1024,
+    transport: object = None,
+) -> dict:
+    """Fetch official zero-key Grafana Server release catalog from grafana.com."""
+    import re as _re
+    import httpx
+
+    url = "https://grafana.com/api/grafana/versions"
+    headers = {
+        "User-Agent": "MMIT-Server-Auditor/1.0",
+        "Accept": "application/json",
+    }
+    if transport is not None:
+        with httpx.Client(transport=transport, timeout=float(timeout_s), follow_redirects=False) as client:
+            resp = client.get(url, headers=headers)
+    else:
+        resp = httpx.get(url, timeout=float(timeout_s), follow_redirects=False, headers=headers)
+
+    resp.raise_for_status()
+    raw = resp.content
+    if len(raw) > int(max_bytes):
+        raise ValueError(f"Grafana versions response exceeds {max_bytes} bytes")
+    data = resp.json()
+    items = data.get("items") if isinstance(data, dict) else data
+    if not isinstance(items, list) or not items:
+        raise ValueError("unexpected Grafana versions payload")
+
+    latest_by_series: dict[str, dict] = {}
+    latest_stable = ""
+    for row in items:
+        if not isinstance(row, dict):
+            continue
+        ver = str(row.get("version") or "").strip()
+        if not _re.fullmatch(r"\d+\.\d+\.\d+", ver):
+            continue
+        maj, minor, patch = _graf_ver_parts(ver)
+        series = f"{maj}.{minor}"
+        prev = latest_by_series.get(series)
+        if prev is None or _graf_ver_parts(ver) > _graf_ver_parts(prev["version"]):
+            latest_by_series[series] = {
+                "series": series,
+                "version": ver,
+                "release_date": str(row.get("releaseDate") or ""),
+            }
+        if not latest_stable or _graf_ver_parts(ver) > _graf_ver_parts(latest_stable):
+            latest_stable = ver
+
+    return {
+        "schema": "mmit.server.grafana_releases.v1",
+        "total_items": len(items),
+        "latest_stable": latest_stable,
+        "series_count": len(latest_by_series),
+        "latest_by_series": latest_by_series,
+    }
+
+
+def audit_grafana_server_fleet_drift(
+    installed_hosts: list[dict],
+    *,
+    latest_stable: str,
+    latest_by_series: dict[str, dict],
+) -> dict:
+    """Audit Grafana observability servers against official stable major/minor/patch releases."""
+    findings: list[dict] = []
+    lat_maj, lat_min, _ = _graf_ver_parts(latest_stable)
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown")
+        installed = str(item.get("installed_version") or "").strip()
+        maj, minor, patch = _graf_ver_parts(installed)
+        series = f"{maj}.{minor}"
+        ser_info = (latest_by_series or {}).get(series)
+        if maj <= lat_maj - 2:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_grafana_major_version",
+                "host": host,
+                "installed_version": installed,
+                "latest_stable": latest_stable,
+            })
+        elif maj < lat_maj:
+            findings.append({
+                "severity": "high",
+                "type": "major_grafana_version_drift",
+                "host": host,
+                "installed_version": installed,
+                "latest_stable": latest_stable,
+            })
+        elif isinstance(ser_info, dict):
+            _, _, ser_patch = _graf_ver_parts(str(ser_info.get("version") or ""))
+            if patch < ser_patch:
+                findings.append({
+                    "severity": "high" if (ser_patch - patch) >= 3 else "medium",
+                    "type": "grafana_series_patch_drift",
+                    "host": host,
+                    "series": series,
+                    "installed_version": installed,
+                    "latest_in_series": str(ser_info.get("version") or ""),
+                })
+            elif minor < lat_min:
+                findings.append({
+                    "severity": "medium",
+                    "type": "grafana_minor_series_behind",
+                    "host": host,
+                    "series": series,
+                    "installed_version": installed,
+                    "latest_stable": latest_stable,
+                })
+        else:
+            findings.append({
+                "severity": "medium",
+                "type": "unknown_grafana_series",
+                "host": host,
+                "installed_version": installed,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.grafana_fleet_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_backup_codebuild_eventbridge_posture(
+    *,
+    backup_client: object,
+    codebuild_client: object,
+    events_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS Backup Vault WORM lock/encryption, CodeBuild privileged/logging, and EventBridge wildcard policies.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    import json as _json
+
+    findings: list[dict] = []
+    vaults_checked = 0
+    projects_checked = 0
+    buses_checked = 0
+
+    for v in (backup_client.list_backup_vaults() or {}).get("BackupVaultList") or []:
+        vaults_checked += 1
+        vname = str(v.get("BackupVaultName") or "")
+        if not v.get("EncryptionKeyArn"):
+            findings.append({
+                "severity": "high",
+                "type": "aws_backup_vault_unencrypted",
+                "region": region,
+                "resource_id": vname,
+            })
+        if not bool(v.get("Locked")):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_backup_vault_unlocked",
+                "region": region,
+                "resource_id": vname,
+            })
+
+    proj_names = (codebuild_client.list_projects() or {}).get("projects") or []
+    if proj_names:
+        projs = (codebuild_client.batch_get_projects(names=proj_names) or {}).get("projects") or []
+        for p in projs:
+            projects_checked += 1
+            pname = str(p.get("name") or "")
+            env = p.get("environment") or {}
+            if bool(env.get("privilegedMode")):
+                findings.append({
+                    "severity": "high",
+                    "type": "aws_codebuild_privileged_mode_enabled",
+                    "region": region,
+                    "resource_id": pname,
+                })
+            cw_logs = (p.get("logsConfig") or {}).get("cloudWatchLogs") or {}
+            if str(cw_logs.get("status") or "DISABLED").upper() != "ENABLED":
+                findings.append({
+                    "severity": "medium",
+                    "type": "aws_codebuild_logs_disabled",
+                    "region": region,
+                    "resource_id": pname,
+                })
+
+    for bus in (events_client.list_event_buses() or {}).get("EventBuses") or []:
+        buses_checked += 1
+        bname = str(bus.get("Name") or "")
+        pol_raw = str(bus.get("Policy") or "")
+        if not pol_raw and bname:
+            try:
+                pol_raw = str((events_client.describe_event_bus(Name=bname) or {}).get("Policy") or "")
+            except Exception:
+                pol_raw = ""
+        if not pol_raw:
+            continue
+        try:
+            pol_doc = _json.loads(pol_raw)
+        except Exception:
+            pol_doc = {}
+        stmts = pol_doc.get("Statement") if isinstance(pol_doc, dict) else []
+        if isinstance(stmts, dict):
+            stmts = [stmts]
+        for st in stmts or []:
+            if not isinstance(st, dict) or str(st.get("Effect") or "").lower() != "allow":
+                continue
+            princ = st.get("Principal")
+            is_star = princ == "*" or (isinstance(princ, dict) and ("*" in str(princ.get("AWS") or "")))
+            if is_star and not st.get("Condition"):
+                findings.append({
+                    "severity": "critical",
+                    "type": "aws_eventbridge_bus_public_wildcard_policy",
+                    "region": region,
+                    "resource_id": bname,
+                })
+                break
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_backup_cb_events_posture.v1",
+        "region": region,
+        "vaults_checked": vaults_checked,
+        "projects_checked": projects_checked,
+        "buses_checked": buses_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

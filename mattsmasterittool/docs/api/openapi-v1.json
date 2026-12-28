@@ -192881,6 +192881,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/nist80018-ssp-boundary-governance-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist80018_ssp_boundary_governance_audits records from the caller organization for NIST SP 800-18 Rev. 1 Guide for Developing Security Plans for Federal Information Systems and OMB Circular A-130 Managing Information as a Strategic Resource system security plan (SSP) and boundary governance posture across federal_civilian_ssp, defense_mission_ssp, enterprise_corporate_ssp, healthcare_clinical_ssp and contractor_shared_service_ssp system types: network and data-flow boundary diagram not updated within 12 months showing all external interfaces and trust zones (NIST SP 800-18), SSP component inventory not synchronized with CMDB asset list with zero untracked production hosts (NIST SP 800-18), customer responsibility matrix and common control inheritance not fully mapped between provider and agency (OMB Circular A-130), FIPS 199 confidentiality, integrity and availability baseline not matching NIST SP 800-53 control selection in SSP (FIPS 199), named System Owner, ISSO and Authorizing Official roles not formally assigned and current (NIST SP 800-18), major architecture, crypto or boundary changes not logged and reviewed for SSP update within 30 days (NIST SP 800-37), SSP artifacts not maintained in structured OSCAL JSON/YAML schema for continuous review readiness (OSCAL), or annual SSP review not completed and signed by System Owner and ISSO within 365 days (OMB Circular A-130) are non-compliant; last quarterly system security plan and boundary governance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-18). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist80018SspBoundaryGovernanceAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-18 & OMB A-130 System Security Plan (SSP) & Boundary Governance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/kcontracts/nist800183-mfd-camera-peripheral-audits": {
       "get": {
         "description": "Audits k_govcon_nist800183_mfd_camera_peripheral_audits records from the caller organization for NIST SP 800-183 Networks of Things, CIS Controls guidance for network printers and peripherals, NDAA Section 889 prohibited telecommunications and video surveillance equipment restrictions and FIPS 140-3 cryptographic module requirements enterprise printer, MFD, IP camera and edge peripheral hardening posture across federal_civilian_print_fleet, defense_installation_peripheral, enterprise_campus_mfd_fleet, healthcare_clinical_camera_fleet and datacenter_edge_peripheral system types: all MFDs, IP cameras and NVR/edge peripherals not verified free of NDAA Sec 889 prohibited OEMs (NDAA Sec 889), printers, MFDs and cameras not isolated on dedicated peripheral VLANs with 802.1X/MAB enforcement (CIS Controls), Telnet, HTTP, FTP, SNMPv1/v2c or raw JetDirect 9100 not disabled in favor of HTTPS/IPP-TLS/SNMPv3 only (CIS Controls), factory default admin logins or web-UI PINs not rotated to unique vault-managed secrets (CIS Controls), vendor-signed firmware not current within the 90-day security patch SLA across the fleet (NIST SP 800-183), MFD internal SSD/HDD not encrypted with FIPS 140-3 AES-256 or immediate post-job overwrite not enabled (FIPS 140-3), badge/PIN pull-print release not required for all sensitive/CUI multifunction printers (CIS Controls), or IP camera RTSP/ONVIF streams not encrypted via TLS/SRTP with syslog/audit events forwarded to SIEM (NIST SP 800-183) are non-compliant; last quarterly enterprise printer, MFD, IP camera and edge peripheral hardening review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-183). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -193284,6 +193352,74 @@
           }
         ],
         "summary": "NIST SP 800-79-2 & FIPS 201-3 PIV Card Issuer (PCI) & PKI Registration Authority (RA) Reliability Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist80084-cisa-tabletop-drill-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist80084_cisa_tabletop_drill_audits records from the caller organization for NIST SP 800-84 Guide to Test, Training, and Exercise Programs for IT Plans and Capabilities and CISA Cybersecurity Tabletop Exercise Program (CTEP) tabletop exercise (TTX) and cyber drill readiness posture across federal_civilian_tabletop_drill, defense_mission_tabletop_drill, enterprise_corporate_tabletop_drill, healthcare_clinical_tabletop_drill and contractor_shared_service_tabletop_drill system types: annual executive and technical tabletop exercise not completed within 365 days across ransomware, supply-chain or insider scenarios (NIST SP 800-84), live functional technical drill testing backup restoration, out-of-band comms and failover within SLA not tested (NIST SP 800-84), SOC, IT ops, legal counsel, privacy, PR and executive leadership not all participating in exercise injects (CISA CTEP), 72-hour CIRCIA / CISA / law-enforcement and cyber-insurer notification workflows not rehearsed (CIRCIA), written After-Action Report (AAR) and Improvement Plan not published within 15 business days of drill (CISA CTEP), AAR gaps not all assigned named owners, due dates and verified closed prior to next exercise cycle (CISA CTEP), offline contact trees and alternate encrypted messaging channels not live-tested during drill (NIST SP 800-84), or incident response and continuity runbooks not revised with lessons learned and version-controlled (NIST SP 800-61) are non-compliant; last quarterly tabletop exercise and cyber drill readiness review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-84). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist80084CisaTabletopDrillAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-84 & CISA Tabletop Exercise (TTX) & Cyber Drill Readiness Auditor",
         "tags": [
           "Contracts"
         ]
@@ -203970,6 +204106,123 @@
         ]
       }
     },
+    "/api/v1/network/aws-ec2-ami-public-share-sim/audit": {
+      "post": {
+        "operationId": "auditAwsEc2AmiPublicShareSim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "exposed_ami_ids": {
+                      "description": "AMI IDs with public or unencrypted findings",
+                      "type": "array"
+                    },
+                    "findings": {
+                      "description": "Actionable EC2 AMI findings",
+                      "type": "array"
+                    },
+                    "posture_score": {
+                      "description": "EC2 AMI exposure posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "public_amis": {
+                      "description": "Self-owned AMIs with Public=True launch permission",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Highest finding severity",
+                      "type": "string"
+                    },
+                    "total_self_amis": {
+                      "description": "Total self-owned EC2 AMIs inspected",
+                      "type": "integer"
+                    },
+                    "unencrypted_ebs_amis": {
+                      "description": "Self-owned AMIs with unencrypted EBS block device mappings",
+                      "type": "integer"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier label (sandbox)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Moto sandbox AWS EC2 self-owned AMIs for public launch and unencrypted EBS",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-ec2-cgw-bgp-auth-sim/audit": {
       "post": {
         "operationId": "auditAwsEc2CgwBgpAuthSim",
@@ -204620,6 +204873,119 @@
         ]
       }
     },
+    "/api/v1/network/aws-ec2-keypair-ed25519-sim/audit": {
+      "post": {
+        "operationId": "auditAwsEc2KeypairEd25519Sim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Actionable EC2 key pair findings",
+                      "type": "array"
+                    },
+                    "legacy_rsa_keypairs": {
+                      "description": "Key pairs using legacy RSA instead of Ed25519",
+                      "type": "integer"
+                    },
+                    "posture_score": {
+                      "description": "EC2 SSH key pair posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Highest finding severity",
+                      "type": "string"
+                    },
+                    "total_keypairs": {
+                      "description": "Total EC2 SSH key pairs inspected",
+                      "type": "integer"
+                    },
+                    "untagged_keypairs": {
+                      "description": "Key pairs missing ownership or governance tags",
+                      "type": "integer"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier label (sandbox)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Moto sandbox AWS EC2 SSH key pair algorithms and governance tags",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-ec2-nat-gw-ha/audit": {
       "post": {
         "operationId": "auditAwsEc2NatGwHa",
@@ -205039,6 +205405,123 @@
           }
         ],
         "summary": "Audit AWS EC2 Elastic IPs for unassociated orphan allocations",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-ec2-vpc-cidr-rfc1918-sim/audit": {
+      "post": {
+        "operationId": "auditAwsEc2VpcCidrRfc1918Sim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "default_vpcs": {
+                      "description": "Number of default VPCs present",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Actionable VPC CIDR findings",
+                      "type": "array"
+                    },
+                    "non_rfc1918_vpcs": {
+                      "description": "VPCs using non-RFC-1918 address space",
+                      "type": "integer"
+                    },
+                    "overlapping_cidr_pairs": {
+                      "description": "Count of cross-VPC overlapping CIDR pairs",
+                      "type": "integer"
+                    },
+                    "posture_score": {
+                      "description": "VPC CIDR hygiene posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Highest finding severity",
+                      "type": "string"
+                    },
+                    "total_vpcs": {
+                      "description": "Total EC2 VPCs inspected",
+                      "type": "integer"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier label (sandbox)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Moto sandbox AWS EC2 VPC CIDRs for RFC 1918 hygiene and overlaps",
         "tags": [
           "Firewall"
         ]
@@ -220701,6 +221184,135 @@
           }
         ],
         "summary": "Audit Cloudflare DoH CNAME Dangling Subdomain Takeover and Chain Depth",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-dname/audit": {
+      "post": {
+        "operationId": "auditCfDohDname",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dname_record_count": {
+                      "description": "Number of RFC 6672 DNAME records returned",
+                      "type": "integer"
+                    },
+                    "dname_targets": {
+                      "description": "Subtree alias targets from DNAME records",
+                      "type": "array"
+                    },
+                    "dns_status": {
+                      "description": "DNS RCODE status",
+                      "type": "integer"
+                    },
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data flag",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Queried domain name",
+                      "type": "string"
+                    },
+                    "external_subtree_redirect": {
+                      "description": "True when a DNAME target points outside the parent zone",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Actionable DNAME security findings",
+                      "type": "array"
+                    },
+                    "http_status": {
+                      "description": "Cloudflare DoH HTTP status code",
+                      "type": "integer"
+                    },
+                    "latency_ms": {
+                      "description": "Live DoH query latency in milliseconds",
+                      "type": "integer"
+                    },
+                    "posture_score": {
+                      "description": "DNS DNAME redirection posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Highest finding severity",
+                      "type": "string"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier label",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit live Cloudflare DoH RFC 6672 DNAME subtree redirection and DNSSEC",
         "tags": [
           "Firewall"
         ]
