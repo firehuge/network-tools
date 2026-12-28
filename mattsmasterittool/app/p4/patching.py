@@ -3738,3 +3738,230 @@ def audit_aws_secrets_ssm_dynamodb_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3400: Live zero-key endoflife.date v1 universal server OS & runtime lifecycle auditor
+#          + AWS CloudWatch Logs / SNS / EFS server telemetry/messaging/storage posture (Moto-verified) ─
+_EOL_PRODUCT_PAT = r"^[a-z0-9][a-z0-9._-]{0,47}$"
+
+
+def fetch_endoflife_product_cycles(
+    product: str,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official endoflife.date v1 release lifecycle cycles for any server OS or middleware.
+
+    Zero-key public endpoint: https://endoflife.date/api/{product}.json
+    SSRF-locked, follow_redirects=False, 512 KiB bounded.
+    """
+    import re as _re
+    import httpx
+
+    clean = (product or "").strip().lower()
+    if not _re.match(_EOL_PRODUCT_PAT, clean) or ".." in clean:
+        raise ValueError(f"Invalid endoflife.date product slug: {product!r}")
+
+    url = f"https://endoflife.date/api/{clean}.json"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-EOL-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"endoflife.date API returned HTTP {resp.status_code} for {clean}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("endoflife.date response exceeded 512 KiB cap")
+
+    raw_cycles = resp.json()
+    if not isinstance(raw_cycles, list):
+        raise ValueError("Unexpected endoflife.date payload shape")
+
+    cycles: dict[str, dict] = {}
+    for entry in raw_cycles:
+        cyc = str(entry.get("cycle") or "").strip()
+        if not cyc:
+            continue
+        cycles[cyc] = {
+            "cycle": cyc,
+            "lts": bool(entry.get("lts", False)),
+            "eol": entry.get("eol"),
+            "latest": str(entry.get("latest") or ""),
+            "release_date": str(entry.get("releaseDate") or ""),
+            "extended_support": entry.get("extendedSupport"),
+        }
+
+    return {
+        "schema": "mmit.server.endoflife_cycles.v1",
+        "source": url,
+        "product": clean,
+        "cycle_count": len(cycles),
+        "cycles": cycles,
+    }
+
+
+def audit_server_os_runtime_eol_posture(
+    deployed_assets: list[dict],
+    upstream_products: dict[str, dict],
+    *,
+    as_of_date: str = "2026-12-28",
+    warn_within_days: int = 180,
+) -> dict:
+    """Audit enterprise server OS & middleware cycles against endoflife.date EOL windows."""
+    from datetime import date as _date
+
+    ref_date = _date.fromisoformat(as_of_date)
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_products or {}).items()}
+
+    for item in deployed_assets or []:
+        host = str(item.get("host") or "unknown-server")
+        prod = str(item.get("product") or "").strip().lower()
+        cyc = str(item.get("cycle") or "").strip()
+
+        snap = norm_up.get(prod)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "eol_product_metadata_missing",
+                "host": host,
+                "product": prod,
+                "cycle": cyc,
+            })
+            continue
+
+        info = (snap.get("cycles") or {}).get(cyc)
+        if not info:
+            findings.append({
+                "severity": "high",
+                "type": "eol_cycle_unknown",
+                "host": host,
+                "product": prod,
+                "cycle": cyc,
+            })
+            continue
+
+        eol_val = info.get("eol")
+        if eol_val is True:
+            findings.append({
+                "severity": "critical",
+                "type": "server_os_or_runtime_eol_reached",
+                "host": host,
+                "product": prod,
+                "cycle": cyc,
+            })
+        elif isinstance(eol_val, str) and len(eol_val) >= 10:
+            try:
+                eol_d = _date.fromisoformat(eol_val[:10])
+                days_left = (eol_d - ref_date).days
+                if days_left < 0:
+                    findings.append({
+                        "severity": "critical",
+                        "type": "server_os_or_runtime_eol_reached",
+                        "host": host,
+                        "product": prod,
+                        "cycle": cyc,
+                        "eol_date": eol_val[:10],
+                        "days_overdue": -days_left,
+                    })
+                elif days_left <= int(warn_within_days):
+                    findings.append({
+                        "severity": "medium",
+                        "type": "server_os_or_runtime_eol_approaching",
+                        "host": host,
+                        "product": prod,
+                        "cycle": cyc,
+                        "eol_date": eol_val[:10],
+                        "days_remaining": days_left,
+                    })
+            except ValueError:
+                pass
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.endoflife_posture.v1",
+        "as_of_date": as_of_date,
+        "assets_audited": len(deployed_assets or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_logs_sns_efs_server_posture(
+    *,
+    logs_client: object,
+    sns_client: object,
+    efs_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS CloudWatch Logs retention/KMS, SNS topic KMS encryption, and EFS encryption-at-rest.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    log_groups_checked = 0
+    topics_checked = 0
+    efs_checked = 0
+
+    for lg in (logs_client.describe_log_groups() or {}).get("logGroups") or []:
+        log_groups_checked += 1
+        lg_name = str(lg.get("logGroupName") or "")
+        if not lg.get("retentionInDays"):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_cwlogs_retention_unset",
+                "region": region,
+                "resource_id": lg_name,
+            })
+        if not lg.get("kmsKeyId"):
+            findings.append({
+                "severity": "high",
+                "type": "aws_cwlogs_kms_unencrypted",
+                "region": region,
+                "resource_id": lg_name,
+            })
+
+    for t in (sns_client.list_topics() or {}).get("Topics") or []:
+        topics_checked += 1
+        arn = str(t.get("TopicArn") or "")
+        attrs = (sns_client.get_topic_attributes(TopicArn=arn) or {}).get("Attributes") or {}
+        if not attrs.get("KmsMasterKeyId"):
+            findings.append({
+                "severity": "high",
+                "type": "aws_sns_topic_unencrypted",
+                "region": region,
+                "resource_id": arn.rsplit(":", 1)[-1],
+            })
+
+    for fs in (efs_client.describe_file_systems() or {}).get("FileSystems") or []:
+        efs_checked += 1
+        fs_id = str(fs.get("FileSystemId") or "")
+        if not bool(fs.get("Encrypted", False)):
+            findings.append({
+                "severity": "high",
+                "type": "aws_efs_filesystem_unencrypted",
+                "region": region,
+                "resource_id": fs_id,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_logs_sns_efs_posture.v1",
+        "region": region,
+        "log_groups_checked": log_groups_checked,
+        "topics_checked": topics_checked,
+        "efs_checked": efs_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

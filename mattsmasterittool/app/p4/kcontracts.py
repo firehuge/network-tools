@@ -767,6 +767,8 @@ def migrate():
         ensure_govcon_nist80053_iso27001_tprm_vendor_audits_table()
         ensure_govcon_nist800184_cisa_cyber_restoration_audits_table()
         ensure_govcon_nist80053_cis_database_hardening_audits_table()
+        ensure_govcon_nist80095_owasp_api_gateway_audits_table()
+        ensure_govcon_nist800210_cisa_cloud_iam_abac_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -99581,5 +99583,811 @@ def api_contracts_govcon_nist80053_cis_database_hardening_audit(request: Request
             render_govcon_nist80053_cis_database_hardening_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80053-cis-database-hardening-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+
+# ---------------- v41.30 GovCon / Enterprise NIST SP 800-95 and OWASP API Top 10 enterprise API gateway security, BOLA/BFLA enforcement, schema checking and rate-limit hygiene auditor ----------------
+GOVCON_NIST80095_OWASP_API_GATEWAY_TABLE = "k_govcon_nist80095_owasp_api_gateway_audits"
+
+
+GOVCON_NIST80095_OWASP_API_GATEWAY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80095_owasp_api_gateway_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    api_gateway_program_name TEXT,
+    gateway_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    bola_bfla_enforced INTEGER DEFAULT 1,
+    schema_check_enforced INTEGER DEFAULT 1,
+    rate_limit_enforced INTEGER DEFAULT 1,
+    token_mtls_enforced INTEGER DEFAULT 1,
+    waf_pii_redaction_enforced INTEGER DEFAULT 1,
+    api_route_count REAL NOT NULL DEFAULT 0,
+    open_api_finding_count REAL NOT NULL DEFAULT 0,
+    last_inventory_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80095_owasp_api_gateway_audits_org_key
+    ON k_govcon_nist80095_owasp_api_gateway_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST80095_OWASP_API_GATEWAY_TIERS = (
+    "federal_external_api_gateway", "defense_cui_api_gateway",
+    "enterprise_partner_api_gateway", "internal_microservice_gateway",
+    "public_developer_portal_gateway",
+)
+
+
+GOVCON_NIST80095_OWASP_API_GATEWAY_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80095_OWASP_API_GATEWAY_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80095_OWASP_API_GATEWAY_INVENTORY_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80095_OWASP_API_GATEWAY_CONTROLS = (
+    ("APG-R01", "BOLA/BFLA Object-Level and Function-Level Access Checks Enforced on Every Route",
+     "OWASP API Security Top 10 API1:2023"),
+    ("APG-R02", "Strict OpenAPI/JSON Schema Checking and Mass-Assignment Blocking Enabled",
+     "OWASP API Security Top 10 API3:2023"),
+    ("APG-R03", "Per-Tenant Rate-Limit, Burst-Quota and Payload-Size Cap Enforced",
+     "OWASP API Security Top 10 API4:2023"),
+    ("APG-R04", "Mutual TLS or Signed OAuth2/JWT Token Verification with Short TTL",
+     "NIST SP 800-95"),
+    ("APG-R05", "Shadow/Zombie API Inventory and Deprecation Review Within 90 Days and Gateway Tier Checks",
+     "OWASP API Security Top 10 API9:2023"),
+    ("APG-R06", "WAF/API Anomaly Telemetry and PII Response-Redaction Enabled",
+     "OWASP API Security Top 10 API8:2023"),
+)
+
+GOVCON_NIST80095_OWASP_API_GATEWAY_CLAUSE_REFS = [
+    "OWASP API Security Top 10 API1:2023",
+    "OWASP API Security Top 10 API3:2023",
+    "OWASP API Security Top 10 API4:2023",
+    "NIST SP 800-95",
+    "OWASP API Security Top 10 API9:2023",
+    "OWASP API Security Top 10 API8:2023",
+]
+
+
+def ensure_govcon_nist80095_owasp_api_gateway_audits_table() -> None:
+    """Create k_govcon_nist80095_owasp_api_gateway_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80095_OWASP_API_GATEWAY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _apg4130_norm(v) -> str:
+    """Normalize spellings (Federal-External-API-Gateway, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _apg4130_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _apg4130_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _apg4130_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, api_gateway_program_name, gateway_tier, "
+        "contract_value_usd, bola_bfla_enforced, schema_check_enforced, rate_limit_enforced, "
+        "token_mtls_enforced, waf_pii_redaction_enforced, api_route_count, open_api_finding_count, "
+        "last_inventory_review_date, notes, updated_at "
+        "FROM k_govcon_nist80095_owasp_api_gateway_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80095_owasp_api_gateway_audit(s, org_id, *, status=None, gateway_tier=None,
+                                                   program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise API gateway security, BOLA/BFLA enforcement, schema checking and
+    rate-limit hygiene across federal external API gateway, defense CUI API gateway, enterprise partner
+    API gateway, internal microservice gateway and public developer portal gateway tiers for
+    NIST SP 800-95 and the OWASP API Security Top 10 (public framework IDs and clause references only):
+    APG-R01 BOLA/BFLA object-level and function-level access checks enforced on every route;
+    APG-R02 strict OpenAPI/JSON schema checking and mass-assignment blocking enabled;
+    APG-R03 per-tenant rate-limit, burst-quota and payload-size cap enforced;
+    APG-R04 mutual TLS or signed OAuth2/JWT token verification with short TTL;
+    APG-R05 shadow/zombie API inventory and deprecation review within 90 days and gateway tier checks;
+    APG-R06 WAF/API anomaly telemetry and PII response-redaction enabled.
+
+    Non-compliant: BOLA/BFLA object-level and function-level access checks not enforced,
+    strict OpenAPI/JSON schema checking and mass-assignment blocking not enabled,
+    per-tenant rate-limit, burst-quota and payload-size cap not enforced,
+    mutual TLS or signed OAuth2/JWT token verification with short TTL not enforced,
+    or WAF/API anomaly telemetry and PII response-redaction not enabled.
+    At risk: last shadow/zombie API inventory and deprecation review missing or more than 90 days old,
+    or a gateway tier outside federal_external_api_gateway/defense_cui_api_gateway/
+    enterprise_partner_api_gateway/internal_microservice_gateway/public_developer_portal_gateway.
+    Optional status, gateway_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _apg4130_norm(gateway_tier)
+    if tier_filter not in GOVCON_NIST80095_OWASP_API_GATEWAY_TIERS:
+        tier_filter = ""
+    status_filter = _apg4130_norm(status)
+    if status_filter not in GOVCON_NIST80095_OWASP_API_GATEWAY_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _apg4130_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _apg4130_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("api_gateway_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _apg4130_norm(r.get("gateway_tier"))
+        bola = _apg4130_flag(r.get("bola_bfla_enforced"), 1)
+        schema = _apg4130_flag(r.get("schema_check_enforced"), 1)
+        rate = _apg4130_flag(r.get("rate_limit_enforced"), 1)
+        token = _apg4130_flag(r.get("token_mtls_enforced"), 1)
+        waf = _apg4130_flag(r.get("waf_pii_redaction_enforced"), 1)
+        routes = round(max(0.0, _lof_float(r.get("api_route_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_api_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_inventory_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80095_OWASP_API_GATEWAY_INVENTORY_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "bola_bfla_not_enforced": bool(bola == 0),
+            "schema_check_not_enforced": bool(schema == 0),
+            "rate_limit_not_enforced": bool(rate == 0),
+            "token_mtls_not_enforced": bool(token == 0),
+            "waf_pii_redaction_not_enforced": bool(waf == 0),
+            "stale_inventory_review": review_stale,
+            "invalid_gateway_tier": bool(tier not in GOVCON_NIST80095_OWASP_API_GATEWAY_TIERS),
+        }
+        nc_keys = ("bola_bfla_not_enforced", "schema_check_not_enforced", "rate_limit_not_enforced",
+                   "token_mtls_not_enforced", "waf_pii_redaction_not_enforced")
+        ar_keys = ("stale_inventory_review", "invalid_gateway_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "APG-R01": "fail" if flags["bola_bfla_not_enforced"] else "pass",
+            "APG-R02": "fail" if flags["schema_check_not_enforced"] else "pass",
+            "APG-R03": "fail" if flags["rate_limit_not_enforced"] else "pass",
+            "APG-R04": "fail" if flags["token_mtls_not_enforced"] else "pass",
+            "APG-R05": ("at_risk" if (flags["stale_inventory_review"] or flags["invalid_gateway_tier"]) else "pass"),
+            "APG-R06": "fail" if flags["waf_pii_redaction_not_enforced"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "api_gateway_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["bola_bfla_not_enforced"]:
+            add_finding("APG-R01", "critical", "APG-R01",
+                        f"{label}: BOLA/BFLA object-level and function-level access checks "
+                        f"are not enforced on every route (API routes {routes}; open API findings {gaps})",
+                        "OWASP API Security Top 10 API1:2023",
+                        "Enforce object-level and function-level access checks on every API route")
+        if flags["schema_check_not_enforced"]:
+            add_finding("APG-R02", "high", "APG-R02",
+                        f"{label}: strict OpenAPI/JSON schema checking and mass-assignment blocking "
+                        f"is not enabled",
+                        "OWASP API Security Top 10 API3:2023",
+                        "Enable strict OpenAPI/JSON schema checking and block mass assignment")
+        if flags["rate_limit_not_enforced"]:
+            add_finding("APG-R03", "high", "APG-R03",
+                        f"{label}: per-tenant rate-limit, burst-quota and payload-size cap "
+                        f"is not enforced",
+                        "OWASP API Security Top 10 API4:2023",
+                        "Enforce per-tenant rate limits, burst quotas and payload-size caps")
+        if flags["token_mtls_not_enforced"]:
+            add_finding("APG-R04", "high", "APG-R04",
+                        f"{label}: mutual TLS or signed OAuth2/JWT token verification with short TTL "
+                        f"is not enforced",
+                        "NIST SP 800-95",
+                        "Enforce mutual TLS or signed OAuth2/JWT token verification with a short TTL")
+        if flags["stale_inventory_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("APG-R05", "medium", "APG-R05",
+                        f"{label}: last shadow/zombie API inventory and deprecation review {detail} "
+                        f"(limit 90 days)",
+                        "OWASP API Security Top 10 API9:2023",
+                        "Review the shadow/zombie API inventory and deprecations at least every 90 days")
+        if flags["invalid_gateway_tier"]:
+            add_finding("APG-R05", "medium", "APG-R05",
+                        f"{label}: gateway tier is missing or not a recognized gateway tier",
+                        "OWASP API Security Top 10 API9:2023",
+                        "Set the gateway tier to federal_external_api_gateway, defense_cui_api_gateway, "
+                        "enterprise_partner_api_gateway, internal_microservice_gateway or "
+                        "public_developer_portal_gateway")
+        if flags["waf_pii_redaction_not_enforced"]:
+            add_finding("APG-R06", "high", "APG-R06",
+                        f"{label}: WAF/API anomaly telemetry and PII response-redaction "
+                        f"is not enabled",
+                        "OWASP API Security Top 10 API8:2023",
+                        "Enable WAF/API anomaly telemetry and PII response redaction")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "api_gateway_program_name": name,
+            "gateway_tier": tier,
+            "contract_value_usd": value,
+            "bola_bfla_enforced": bola,
+            "schema_check_enforced": schema,
+            "rate_limit_enforced": rate,
+            "token_mtls_enforced": token,
+            "waf_pii_redaction_enforced": waf,
+            "api_route_count": routes,
+            "open_api_finding_count": gaps,
+            "last_inventory_review_date": r.get("last_inventory_review_date"),
+            "inventory_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["gateway_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80095_OWASP_API_GATEWAY_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80095_OWASP_API_GATEWAY_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"gateway_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80095_OWASP_API_GATEWAY_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80095_owasp_api_gateway_markdown(report: dict) -> str:
+    """Render the NIST SP 800-95 and OWASP API Top 10 enterprise API gateway security, BOLA/BFLA enforcement, schema checking and rate-limit hygiene audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-95 & OWASP API Top 10 Enterprise API Gateway Security, BOLA/BFLA Enforcement, Schema Checking & Rate-Limit Hygiene Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | API gateway program | Gateway tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('api_gateway_program_name')} | {x.get('gateway_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80095-owasp-api-gateway-audit")
+def api_contracts_govcon_nist80095_owasp_api_gateway_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80095_owasp_api_gateway_audit(
+        None, org_id, status=p.get("status") or None, gateway_tier=p.get("gateway_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80095_owasp_api_gateway_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80095-owasp-api-gateway-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+
+# ---------------- v41.40 GovCon / Enterprise NIST SP 800-210 and CISA multi-tenant cloud IAM boundaries, cross-account trust policy and ABAC policy-as-code auditor ----------------
+GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_TABLE = "k_govcon_nist800210_cisa_cloud_iam_abac_audits"
+
+
+GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800210_cisa_cloud_iam_abac_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    cloud_iam_program_name TEXT,
+    cloud_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    permission_boundary_enforced INTEGER DEFAULT 1,
+    abac_policy_as_code_enforced INTEGER DEFAULT 1,
+    cross_account_trust_locked INTEGER DEFAULT 1,
+    ephemeral_federation_enforced INTEGER DEFAULT 1,
+    breakglass_mfa_alert_enforced INTEGER DEFAULT 1,
+    iam_role_count REAL NOT NULL DEFAULT 0,
+    open_iam_finding_count REAL NOT NULL DEFAULT 0,
+    last_iam_drift_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800210_cisa_cloud_iam_abac_audits_org_key
+    ON k_govcon_nist800210_cisa_cloud_iam_abac_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_TIERS = (
+    "federal_multi_tenant_cloud_iam", "defense_cui_cloud_iam",
+    "enterprise_saas_tenant_iam", "cross_account_shared_services_iam",
+    "public_cloud_workload_iam",
+)
+
+
+GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_DRIFT_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_CONTROLS = (
+    ("CAB-R01", "Organization SCP / Tenant Permission Boundary Guardrails Enforced",
+     "NIST SP 800-210"),
+    ("CAB-R02", "Attribute-Based Access Control (ABAC) Tag-Policy-as-Code Enforced",
+     "NIST SP 800-162"),
+    ("CAB-R03", "Cross-Account Trust Policies Locked with ExternalId and Explicit Principal Allowlist",
+     "CISA"),
+    ("CAB-R04", "Short-Lived Workload Federation (OIDC/STS) Replaces Static Long-Lived IAM Keys",
+     "NIST SP 800-210"),
+    ("CAB-R05", "Unused IAM Role and Wildcard-Privilege Drift Review Within 90 Days and Cloud Tier Checks",
+     "CISA"),
+    ("CAB-R06", "Break-Glass and Root Account Hardware MFA with Real-Time Alert Enabled",
+     "CISA"),
+)
+
+GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_CLAUSE_REFS = [
+    "NIST SP 800-210",
+    "NIST SP 800-162",
+    "CISA",
+]
+
+
+def ensure_govcon_nist800210_cisa_cloud_iam_abac_audits_table() -> None:
+    """Create k_govcon_nist800210_cisa_cloud_iam_abac_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cab4140_norm(v) -> str:
+    """Normalize spellings (Federal-Multi-Tenant-Cloud-IAM, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _cab4140_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _cab4140_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _cab4140_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, cloud_iam_program_name, cloud_tier, "
+        "contract_value_usd, permission_boundary_enforced, abac_policy_as_code_enforced, cross_account_trust_locked, "
+        "ephemeral_federation_enforced, breakglass_mfa_alert_enforced, iam_role_count, open_iam_finding_count, "
+        "last_iam_drift_review_date, notes, updated_at "
+        "FROM k_govcon_nist800210_cisa_cloud_iam_abac_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800210_cisa_cloud_iam_abac_audit(s, org_id, *, status=None, cloud_tier=None,
+                                                     program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise multi-tenant cloud IAM boundaries, cross-account trust policies and
+    ABAC policy-as-code across federal multi-tenant cloud IAM, defense CUI cloud IAM, enterprise SaaS
+    tenant IAM, cross-account shared services IAM and public cloud workload IAM tiers for
+    NIST SP 800-210 and CISA (public framework IDs and clause references only):
+    CAB-R01 organization SCP / tenant permission boundary guardrails enforced;
+    CAB-R02 attribute-based access control (ABAC) tag-policy-as-code enforced;
+    CAB-R03 cross-account trust policies locked with ExternalId and explicit principal allowlist;
+    CAB-R04 short-lived workload federation (OIDC/STS) replaces static long-lived IAM keys;
+    CAB-R05 unused IAM role and wildcard-privilege drift review within 90 days and cloud tier checks;
+    CAB-R06 break-glass and root account hardware MFA with real-time alert enabled.
+
+    Non-compliant: organization SCP / tenant permission boundary guardrails not enforced,
+    attribute-based access control (ABAC) tag-policy-as-code not enforced,
+    cross-account trust policies not locked with ExternalId and explicit principal allowlist,
+    short-lived workload federation (OIDC/STS) not replacing static long-lived IAM keys,
+    or break-glass and root account hardware MFA with real-time alert not enabled.
+    At risk: last unused IAM role and wildcard-privilege drift review missing or more than 90 days old,
+    or a cloud tier outside federal_multi_tenant_cloud_iam/defense_cui_cloud_iam/
+    enterprise_saas_tenant_iam/cross_account_shared_services_iam/public_cloud_workload_iam.
+    Optional status, cloud_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _cab4140_norm(cloud_tier)
+    if tier_filter not in GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_TIERS:
+        tier_filter = ""
+    status_filter = _cab4140_norm(status)
+    if status_filter not in GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _cab4140_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _cab4140_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("cloud_iam_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _cab4140_norm(r.get("cloud_tier"))
+        boundary = _cab4140_flag(r.get("permission_boundary_enforced"), 1)
+        abac = _cab4140_flag(r.get("abac_policy_as_code_enforced"), 1)
+        trust = _cab4140_flag(r.get("cross_account_trust_locked"), 1)
+        federation = _cab4140_flag(r.get("ephemeral_federation_enforced"), 1)
+        breakglass = _cab4140_flag(r.get("breakglass_mfa_alert_enforced"), 1)
+        roles = round(max(0.0, _lof_float(r.get("iam_role_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_iam_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_iam_drift_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_DRIFT_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "permission_boundary_not_enforced": bool(boundary == 0),
+            "abac_policy_as_code_not_enforced": bool(abac == 0),
+            "cross_account_trust_not_locked": bool(trust == 0),
+            "ephemeral_federation_not_enforced": bool(federation == 0),
+            "breakglass_mfa_alert_not_enforced": bool(breakglass == 0),
+            "stale_iam_drift_review": review_stale,
+            "invalid_cloud_tier": bool(tier not in GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_TIERS),
+        }
+        nc_keys = ("permission_boundary_not_enforced", "abac_policy_as_code_not_enforced",
+                   "cross_account_trust_not_locked", "ephemeral_federation_not_enforced",
+                   "breakglass_mfa_alert_not_enforced")
+        ar_keys = ("stale_iam_drift_review", "invalid_cloud_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CAB-R01": "fail" if flags["permission_boundary_not_enforced"] else "pass",
+            "CAB-R02": "fail" if flags["abac_policy_as_code_not_enforced"] else "pass",
+            "CAB-R03": "fail" if flags["cross_account_trust_not_locked"] else "pass",
+            "CAB-R04": "fail" if flags["ephemeral_federation_not_enforced"] else "pass",
+            "CAB-R05": ("at_risk" if (flags["stale_iam_drift_review"] or flags["invalid_cloud_tier"]) else "pass"),
+            "CAB-R06": "fail" if flags["breakglass_mfa_alert_not_enforced"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "cloud_iam_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["permission_boundary_not_enforced"]:
+            add_finding("CAB-R01", "critical", "CAB-R01",
+                        f"{label}: organization SCP / tenant permission boundary guardrails "
+                        f"are not enforced (IAM roles {roles}; open IAM findings {gaps})",
+                        "NIST SP 800-210",
+                        "Enforce organization SCP and tenant permission boundary guardrails")
+        if flags["abac_policy_as_code_not_enforced"]:
+            add_finding("CAB-R02", "high", "CAB-R02",
+                        f"{label}: attribute-based access control (ABAC) tag-policy-as-code "
+                        f"is not enforced",
+                        "NIST SP 800-162",
+                        "Enforce attribute-based access control (ABAC) tag policies as code")
+        if flags["cross_account_trust_not_locked"]:
+            add_finding("CAB-R03", "high", "CAB-R03",
+                        f"{label}: cross-account trust policies are not locked with ExternalId "
+                        f"and an explicit principal allowlist",
+                        "CISA",
+                        "Lock cross-account trust policies with ExternalId and an explicit principal allowlist")
+        if flags["ephemeral_federation_not_enforced"]:
+            add_finding("CAB-R04", "high", "CAB-R04",
+                        f"{label}: short-lived workload federation (OIDC/STS) does not replace "
+                        f"static long-lived IAM keys",
+                        "NIST SP 800-210",
+                        "Replace static long-lived IAM keys with short-lived workload federation (OIDC/STS)")
+        if flags["stale_iam_drift_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("CAB-R05", "medium", "CAB-R05",
+                        f"{label}: last unused IAM role and wildcard-privilege drift review {detail} "
+                        f"(limit 90 days)",
+                        "CISA",
+                        "Review unused IAM roles and wildcard-privilege drift at least every 90 days")
+        if flags["invalid_cloud_tier"]:
+            add_finding("CAB-R05", "medium", "CAB-R05",
+                        f"{label}: cloud tier is missing or not a recognized cloud tier",
+                        "CISA",
+                        "Set the cloud tier to federal_multi_tenant_cloud_iam, defense_cui_cloud_iam, "
+                        "enterprise_saas_tenant_iam, cross_account_shared_services_iam or "
+                        "public_cloud_workload_iam")
+        if flags["breakglass_mfa_alert_not_enforced"]:
+            add_finding("CAB-R06", "high", "CAB-R06",
+                        f"{label}: break-glass and root account hardware MFA with real-time alert "
+                        f"is not enabled",
+                        "CISA",
+                        "Enable break-glass and root account hardware MFA with real-time alerting")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "cloud_iam_program_name": name,
+            "cloud_tier": tier,
+            "contract_value_usd": value,
+            "permission_boundary_enforced": boundary,
+            "abac_policy_as_code_enforced": abac,
+            "cross_account_trust_locked": trust,
+            "ephemeral_federation_enforced": federation,
+            "breakglass_mfa_alert_enforced": breakglass,
+            "iam_role_count": roles,
+            "open_iam_finding_count": gaps,
+            "last_iam_drift_review_date": r.get("last_iam_drift_review_date"),
+            "iam_drift_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["cloud_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"cloud_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800210_CISA_CLOUD_IAM_ABAC_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800210_cisa_cloud_iam_abac_markdown(report: dict) -> str:
+    """Render the NIST SP 800-210 and CISA multi-tenant cloud IAM boundaries, cross-account trust policy and ABAC policy-as-code audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-210 & CISA Multi-Tenant Cloud IAM Boundaries, Cross-Account Trust Policy & ABAC Policy-as-Code Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Cloud IAM program | Cloud tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('cloud_iam_program_name')} | {x.get('cloud_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800210-cisa-cloud-iam-abac-audit")
+def api_contracts_govcon_nist800210_cisa_cloud_iam_abac_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800210_cisa_cloud_iam_abac_audit(
+        None, org_id, status=p.get("status") or None, cloud_tier=p.get("cloud_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800210_cisa_cloud_iam_abac_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800210-cisa-cloud-iam-abac-audit.md"'},
         )
     return JSONResponse(report)

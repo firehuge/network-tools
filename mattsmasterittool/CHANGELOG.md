@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [35.2.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon API gateway auditor:**
+  - Added the NIST SP 800-95 and OWASP API Security Top 10 enterprise API gateway security, BOLA/BFLA enforcement, schema checking and rate-limit hygiene auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon cloud IAM auditor:**
+  - Added the NIST SP 800-210 and CISA multi-tenant cloud IAM boundaries, cross-account trust policy and ABAC policy-as-code auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server lifecycle auditing:**
+  - Added live, keyless official endoflife.date OS and runtime lifecycle auditing, flagging cycles that have reached end of life, cycles approaching end of life, unknown cycles, and missing product metadata.
+  - Added a Moto AWS CloudWatch Logs, SNS and EFS server telemetry, messaging and storage posture auditor that checks log retention and KMS encryption, SNS topic KMS encryption, and EFS encryption at rest.
+- **Firewall auditors:**
+  - Added FWV232A-FWV232D: live Cloudflare DNS-over-HTTPS TLSA DANE checks, and AWS VPC endpoint PrivateLink, network ACL stateless egress and Site-to-Site VPN IPsec sandbox firewall auditors.
+
 ## [35.1.0-beta.1] - 2026-12-28
 
 ### Highlights
