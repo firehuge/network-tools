@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [37.9.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon energy utility and smart-grid security auditor:**
+  - Added the ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v80:**
+  - Added Certification Pack v80 rollups for cryptographic key management lifecycle, IPv6 dual-stack and neighbor security, and energy utility process-control and smart-grid AMI/DER security.
+- **Server Ruby lifecycle and AWS data warehouse, stream delivery and load balancer posture auditing:**
+  - Added live, keyless official Ruby releases auditing, with server fleet Ruby end-of-life, prerelease and patch-drift scoring.
+  - Added a Moto AWS Redshift encryption, public access and snapshot retention, Kinesis Firehose encryption, and load balancer deletion protection, access logs and invalid header dropping posture auditor.
+- **Firewall auditors:**
+  - Added FWV259A-FWV259D: live Cloudflare DNS-over-HTTPS RFC 7043 EUI48 checks, and AWS security group unrestricted admin-port ingress, IAM user MFA, access key and inline policy hygiene, and Route 53 hosted zone private address leak and wildcard record sandbox firewall auditors.
+
 ## [37.8.0-beta.1] - 2026-12-28
 
 ### Highlights

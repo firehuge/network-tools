@@ -11994,6 +11994,145 @@ def v78_ssp_ttx_hipaa_rollups(org_id=None):
     return out
 
 
+V80_MILESTONE = "36.7.0-beta.1"
+V80_FRAMEWORKS_ADDED = [
+    "NIST SP 800-152 and OASIS KMIP 2.1 enterprise cryptographic key management system (CKMS) lifecycle programs: written CKMS security policy and key-lifecycle profile approved by enterprise crypto governance board, all KMIP 2.1 client-server key transport enforces mutual TLS 1.3 with short-lived client certs and zero plaintext key export, M-of-N dual control and split knowledge enforced for root KEK activation, backup and escrow unlock, all key material seeded from FIPS 140-3 HSM hardware entropy and SP 800-90A DRBG with zero software-only root keys, NIST SP 800-57 / KMIP key states pre-active, active, deactivated, compromised and destroyed enforced strictly, key-compromise revocation, re-keying and dependent-workload rotation drill tested within 4-hour SLA, encrypted key escrow and long-term archive backups verified quarterly with tamper-evident hashes, all KMIP key create/get/rotate/revoke/destroy events signed and streamed immutably to enterprise SIEM, and quarterly NIST SP 800-152 and OASIS KMIP 2.1 enterprise CKMS lifecycle review completed within 90 days and system type checks",
+    "NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security programs: L2 switch first-hop security RA Guard, DHCPv6 Guard and SAVI source-address binding enforced on all access ports, perimeter firewalls and edge routers drop RH0, isolated fragments and malformed IPv6 extension-header chains, explicit ICMPv6 allow-list permits essential PMTU and NDP types while rate-limiting and blocking untrusted redirect and multicast probes, IPv6 ACLs, NGFW security profiles and IPS inspection maintain 100% policy parity with IPv4 rulesets, unmanaged transition tunnels 6to4, Teredo, ISATAP and protocol-41 encapsulation blocked at network edge, RFC 7217 opaque IIDs or RFC 8981 temporary privacy addresses enforced and MAC-leaking EUI-64 disabled on client subnets, router NDP neighbor-cache limits, DAD throttling and /64 anti-scan rate limits active against neighbor-table exhaustion, IPv6 NetFlow/IPFIX, DHCPv6 lease-to-MAC bindings and AAAA DNS query logs ingested into central SIEM, and quarterly NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security review completed within 90 days and system type checks",
+    "ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security programs: process-control, DMS and EMS networks isolated from corporate IT and the AMI head-end, AMI head-end and smart-meter collectors enforce mutual TLS and PKI, DER and IEEE 2030.5 inverter dispatch commands cryptographically signed, substation IEC 61850 GOOSE/SV and IEC 62351 message authentication enabled, field RTU/IED physical enclosure tamper seals and port locks verified, legacy energy-control assets unable to patch protected by documented compensating controls, maintenance and vendor field laptops scanned in quarantine before substation connection, black-start and grid-restoration out-of-band voice and telemetry comms tested annually, and quarterly ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security review completed within 90 days and system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V80_TABLES = {
+    "nist800152_kmip_ckms_lifecycle": "k_govcon_nist800152_kmip_ckms_lifecycle_audits",
+    "nist800119_rfc9099_ipv6_sec": "k_govcon_nist800119_rfc9099_ipv6_sec_audits",
+    "iso27019_energy_ami_der": "k_govcon_iso27019_energy_ami_der_audits",
+}
+V80_BUILDERS = {
+    "nist800152_kmip_ckms_lifecycle": "build_v4650_nist800152_kmip_ckms_lifecycle_audits",
+    "nist800119_rfc9099_ipv6_sec": "build_v4660_nist800119_rfc9099_ipv6_sec_audits",
+    "iso27019_energy_ami_der": "build_v4670_iso27019_energy_ami_der_audits",
+}
+V80_AUDIT_ENDPOINTS = {
+    "nist800152_kmip_ckms_lifecycle": "/api/v1/kcontracts/nist800152-kmip-ckms-lifecycle-audits",
+    "nist800119_rfc9099_ipv6_sec": "/api/v1/kcontracts/nist800119-rfc9099-ipv6-sec-audits",
+    "iso27019_energy_ami_der": "/api/v1/kcontracts/iso27019-energy-ami-der-audits",
+}
+# (output key, summary key, kind) per register. The v4650-v4670 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V80_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V80_CONTROL_PREFIXES = {
+    "nist800152_kmip_ckms_lifecycle": "CKMS-",
+    "nist800119_rfc9099_ipv6_sec": "IPV6-",
+    "iso27019_energy_ami_der": "ENRGY-",
+}
+
+
+def _v80_summary(group, org):
+    """Return the auditor summary for one v80 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V80_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4650-v4670 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V80_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v80_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v80_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v80_ckms_ipv6_energy_rollups(org_id=None):
+    """Live 36.7.0-beta.1 rollups for the caller organization: NIST SP 800-152 and OASIS KMIP 2.1 enterprise cryptographic key management system (CKMS) lifecycle programs; NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security programs; and ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v80_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V80_MILESTONE,
+        "cert_pack_tier": "v80",
+    }
+    blocks = {}
+    for group in V80_TABLES:
+        summ = _v80_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V80_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4650-v4670 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v80_control_counts(summ, V80_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V80_TABLES[group]))
+        block["audit_endpoint"] = V80_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V80_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V80_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v80_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V80_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V80_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V80_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V80_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v80_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V80_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V80_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 V79_MILESTONE = "36.6.0-beta.1"
 V79_FRAMEWORKS_ADDED = [
     "NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance programs: all production cryptographic modules carry active NIST CMVP FIPS 140-3 certificates in FIPS-approved mode, AES-256-GCM / XTS symmetric encryption and SHA-256/SHA-384/SHA-3 hashing enforced with zero MD5/SHA-1/3DES, digital signatures use FIPS 186-5 RSA-3072+/ECDSA P-384/Ed25519 or FIPS 204 ML-DSA with verified timestamping, CA roots, code-signing keys and KEKs generated and held inside FIPS 140-3 Level 3 HSMs with M-of-N quorum, NIST SP 800-57 cryptoperiods enforced for symmetric, signing and TLS leaf keys with zero expired keys in use, strict cryptographic key separation between encryption, signing, MAC and KEK roles across dev/test/prod, crypto bill of materials (CBOM) tracks quantum-vulnerable algorithms against CNSA 2.0 / NIST IR 8547 targets, decommissioned HSMs, key material and retired certs zeroized per FIPS 140-3 with signed destruction logs, and quarterly NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance review completed within 90 days with system type checks",
@@ -12225,6 +12364,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v77 = v77_metrics_ial_fal_rollups(org_id)
     v78 = v78_ssp_ttx_hipaa_rollups(org_id)
     v79 = v79_crypto_cloud_windows_rollups(org_id)
+    v80 = v80_ckms_ipv6_energy_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -12340,6 +12480,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v77_milestone": V77_MILESTONE,
         "v78_milestone": V78_MILESTONE,
         "v79_milestone": V79_MILESTONE,
+        "v80_milestone": V80_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -12447,6 +12588,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v77_metrics_ial_fal_rollups": v77,
         "v78_ssp_ttx_hipaa_rollups": v78,
         "v79_crypto_cloud_windows_rollups": v79,
+        "v80_ckms_ipv6_energy_rollups": v80,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -13122,7 +13264,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78 and v79 rollups in the Markdown export (v79 follows v78).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79 and v80 rollups in the Markdown export (v80 follows v79).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -13284,6 +13426,11 @@ def render_certification_pack_markdown(rep):
          (("nist800175b_fips140_crypto_sig", "NIST SP 800-175B & FIPS 140-3 cryptographic module and digital signature assurance"),
           ("nist800144_cloud_shared_resp", "NIST SP 800-144 & OMB Cloud Smart public cloud shared-responsibility governance"),
           ("nist80068_stig_windows_gpo", "NIST SP 800-68 & DISA STIG Windows enterprise workstation and AD GPO hardening"))),
+        ("v80", "v80_ckms_ipv6_energy_rollups",
+         "NIST SP 800-152 & OASIS KMIP 2.1 Enterprise Cryptographic Key Management System (CKMS) Lifecycle, NIST SP 800-119 & RFC 9099 Enterprise IPv6 Dual-Stack & Neighbor Security & ISO/IEC 27019:2024 Energy Utility Process-Control & Smart-Grid AMI/DER Security Rollup",
+         (("nist800152_kmip_ckms_lifecycle", "NIST SP 800-152 & OASIS KMIP 2.1 enterprise cryptographic key management system (CKMS) lifecycle"),
+          ("nist800119_rfc9099_ipv6_sec", "NIST SP 800-119 & RFC 9099 enterprise IPv6 dual-stack and neighbor security"),
+          ("iso27019_energy_ami_der", "ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

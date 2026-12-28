@@ -808,6 +808,7 @@ def migrate():
         ensure_nist80068_stig_windows_gpo_audits_table()
         ensure_nist800152_kmip_ckms_lifecycle_audits_table()
         ensure_nist800119_rfc9099_ipv6_sec_audits_table()
+        ensure_iso27019_energy_ami_der_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -117502,5 +117503,491 @@ def api_kcontracts_nist800119_rfc9099_ipv6_sec_audits(request: Request):
             render_v4660_nist800119_rfc9099_ipv6_sec_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800119-rfc9099-ipv6-sec-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v46.70 GovCon / Enterprise ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security auditor ----------------
+ISO27019_ENERGY_AMI_DER_TABLE = "k_govcon_iso27019_energy_ami_der_audits"
+
+
+ISO27019_ENERGY_AMI_DER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27019_energy_ami_der_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    scada_dms_zone_isolated INTEGER DEFAULT 1,
+    ami_headend_mutual_tls_enforced INTEGER DEFAULT 1,
+    der_inverter_ieee2030_signed_cmds INTEGER DEFAULT 1,
+    substation_iec61850_goose_auth INTEGER DEFAULT 1,
+    field_rtu_tamper_seals_verified INTEGER DEFAULT 1,
+    legacy_ot_compensating_controls INTEGER DEFAULT 1,
+    vendor_field_laptop_quarantine_scanned INTEGER DEFAULT 1,
+    blackstart_comms_out_of_band_tested INTEGER DEFAULT 1,
+    ami_meter_count REAL NOT NULL DEFAULT 0,
+    der_inverter_count REAL NOT NULL DEFAULT 0,
+    last_energy_ami_der_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso27019_energy_ami_der_audits_org_key
+    ON k_govcon_iso27019_energy_ami_der_audits (org_id, audit_key);
+"""
+
+
+ISO27019_ENERGY_AMI_DER_SYSTEM_TYPES = (
+    "federal_civilian_energy_ami_der", "defense_mission_energy_ami_der",
+    "enterprise_corporate_energy_ami_der", "healthcare_clinical_energy_ami_der",
+    "contractor_shared_service_energy_ami_der",
+)
+
+
+ISO27019_ENERGY_AMI_DER_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO27019_ENERGY_AMI_DER_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO27019_ENERGY_AMI_DER_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO27019_ENERGY_AMI_DER_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO27019_ENERGY_AMI_DER_CONTROLS = (
+    ("ENRGY-R01", "Process-Control, DMS and EMS Networks Isolated from Corporate IT and the AMI Head-End",
+     "ISO-27019-5.15"),
+    ("ENRGY-R02", "AMI Head-End and Smart-Meter Collectors Enforce Mutual TLS and PKI",
+     "ISO-27019-8.20"),
+    ("ENRGY-R03", "DER and IEEE 2030.5 Inverter Dispatch Commands Cryptographically Signed",
+     "IEEE-2030.5"),
+    ("ENRGY-R04", "Substation IEC 61850 GOOSE/SV and IEC 62351 Message Authentication Enabled",
+     "IEC-62351-6"),
+    ("ENRGY-R05", "Field RTU/IED Physical Enclosure Tamper Seals and Port Locks Verified",
+     "ISO-27019-7.4"),
+    ("ENRGY-R06", "Legacy Energy-Control Assets Unable to Patch Protected by Documented Compensating Controls",
+     "ISO-27019-8.8"),
+    ("ENRGY-R07", "Maintenance and Vendor Field Laptops Scanned in Quarantine Before Substation Connection",
+     "ISO-27019-8.24"),
+    ("ENRGY-R08", "Black-Start and Grid-Restoration Out-of-Band Voice and Telemetry Comms Tested Annually",
+     "ISO-27019-5.30"),
+    ("ENRGY-R09", "Quarterly ISO/IEC 27019:2024 Energy Utility Process-Control and Smart-Grid AMI/DER Security Review Completed Within 90 Days and System Type Checks",
+     "ISO-27019-5.15"),
+)
+
+
+ISO27019_ENERGY_AMI_DER_CLAUSE_REFS = [
+    "ISO-27019-5.15",
+    "ISO-27019-8.20",
+    "IEEE-2030.5",
+    "IEC-62351-6",
+    "ISO-27019-7.4",
+    "ISO-27019-8.8",
+    "ISO-27019-8.24",
+    "ISO-27019-5.30",
+]
+
+
+def ensure_iso27019_energy_ami_der_audits_table() -> None:
+    """Create k_govcon_iso27019_energy_ami_der_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO27019_ENERGY_AMI_DER_SCHEMA)
+    except Exception:
+        pass
+
+
+def _enrgy4670_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Energy-AMI-DER, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _enrgy4670_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _enrgy4670_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, scada_dms_zone_isolated, ami_headend_mutual_tls_enforced, der_inverter_ieee2030_signed_cmds, "
+        "substation_iec61850_goose_auth, field_rtu_tamper_seals_verified, legacy_ot_compensating_controls, "
+        "vendor_field_laptop_quarantine_scanned, blackstart_comms_out_of_band_tested, ami_meter_count, der_inverter_count, "
+        "last_energy_ami_der_review_date, notes, updated_at "
+        "FROM k_govcon_iso27019_energy_ami_der_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _enrgy4670_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4670_iso27019_energy_ami_der_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security posture across
+    federal civilian energy_ami_der, defense mission energy_ami_der, enterprise corporate energy_ami_der, healthcare clinical
+    energy_ami_der and contractor shared service energy_ami_der system types for ISO/IEC 27019:2024 information security controls
+    for the energy utility industry, with IEEE 2030.5 and IEC 62351-6 (public framework IDs and clause references only):
+    ENRGY-R01 process-control, DMS and EMS networks isolated from corporate IT and the AMI head-end (ISO-27019-5.15);
+    ENRGY-R02 AMI head-end and smart-meter collectors enforce mutual TLS and PKI (ISO-27019-8.20);
+    ENRGY-R03 DER and IEEE 2030.5 inverter dispatch commands cryptographically signed (IEEE-2030.5);
+    ENRGY-R04 substation IEC 61850 GOOSE/SV and IEC 62351 message authentication enabled (IEC-62351-6);
+    ENRGY-R05 field RTU/IED physical enclosure tamper seals and port locks verified (ISO-27019-7.4);
+    ENRGY-R06 legacy energy-control assets unable to patch protected by documented compensating controls (ISO-27019-8.8);
+    ENRGY-R07 maintenance and vendor field laptops scanned in quarantine before substation connection (ISO-27019-8.24);
+    ENRGY-R08 black-start and grid-restoration out-of-band voice and telemetry comms tested annually (ISO-27019-5.30);
+    ENRGY-R09 quarterly ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of ENRGY-R01 through ENRGY-R08 is not isolated, enforced, signed, enabled, verified, protected, scanned, or tested.
+    At risk: last quarterly ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security review missing or more than
+    90 days old (energy_ami_der_review_age_days > 90), or a system type outside
+    federal_civilian_energy_ami_der/defense_mission_energy_ami_der/enterprise_corporate_energy_ami_der/
+    healthcare_clinical_energy_ami_der/contractor_shared_service_energy_ami_der.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _enrgy4670_norm(system_type)
+    if type_filter not in ISO27019_ENERGY_AMI_DER_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _enrgy4670_norm(status)
+    if status_filter not in ISO27019_ENERGY_AMI_DER_STATUSES:
+        status_filter = ""
+    severity_filter = _enrgy4670_norm(severity)
+    if severity_filter not in ISO27019_ENERGY_AMI_DER_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _enrgy4670_rows(s, org_filter)
+        if rows:
+            links = _enrgy4670_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _enrgy4670_norm(r.get("system_type"))
+        sc = _enrgy4670_flag(r.get("scada_dms_zone_isolated"), 1)
+        vlan = _enrgy4670_flag(r.get("ami_headend_mutual_tls_enforced"), 1)
+        vendor = _enrgy4670_flag(r.get("der_inverter_ieee2030_signed_cmds"), 1)
+        field = _enrgy4670_flag(r.get("substation_iec61850_goose_auth"), 1)
+        fw = _enrgy4670_flag(r.get("field_rtu_tamper_seals_verified"), 1)
+        life = _enrgy4670_flag(r.get("legacy_ot_compensating_controls"), 1)
+        passive = _enrgy4670_flag(r.get("vendor_field_laptop_quarantine_scanned"), 1)
+        manual = _enrgy4670_flag(r.get("blackstart_comms_out_of_band_tested"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("ami_meter_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("der_inverter_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_energy_ami_der_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO27019_ENERGY_AMI_DER_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "scada_dms_zone_not_isolated": bool(sc == 0),
+            "ami_headend_mutual_tls_not_enforced": bool(vlan == 0),
+            "der_inverter_ieee2030_cmds_not_signed": bool(vendor == 0),
+            "substation_iec61850_goose_auth_not_enabled": bool(field == 0),
+            "field_rtu_tamper_seals_not_verified": bool(fw == 0),
+            "legacy_ot_compensating_controls_missing": bool(life == 0),
+            "vendor_field_laptop_quarantine_not_scanned": bool(passive == 0),
+            "blackstart_comms_out_of_band_not_tested": bool(manual == 0),
+            "stale_energy_ami_der_review": review_stale,
+            "invalid_system_type": bool(stype not in ISO27019_ENERGY_AMI_DER_SYSTEM_TYPES),
+        }
+        nc_keys = ("scada_dms_zone_not_isolated", "ami_headend_mutual_tls_not_enforced",
+                   "der_inverter_ieee2030_cmds_not_signed", "substation_iec61850_goose_auth_not_enabled",
+                   "field_rtu_tamper_seals_not_verified", "legacy_ot_compensating_controls_missing",
+                   "vendor_field_laptop_quarantine_not_scanned", "blackstart_comms_out_of_band_not_tested")
+        ar_keys = ("stale_energy_ami_der_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ENRGY-R01": "fail" if flags["scada_dms_zone_not_isolated"] else "pass",
+            "ENRGY-R02": "fail" if flags["ami_headend_mutual_tls_not_enforced"] else "pass",
+            "ENRGY-R03": "fail" if flags["der_inverter_ieee2030_cmds_not_signed"] else "pass",
+            "ENRGY-R04": "fail" if flags["substation_iec61850_goose_auth_not_enabled"] else "pass",
+            "ENRGY-R05": "fail" if flags["field_rtu_tamper_seals_not_verified"] else "pass",
+            "ENRGY-R06": "fail" if flags["legacy_ot_compensating_controls_missing"] else "pass",
+            "ENRGY-R07": "fail" if flags["vendor_field_laptop_quarantine_not_scanned"] else "pass",
+            "ENRGY-R08": "fail" if flags["blackstart_comms_out_of_band_not_tested"] else "pass",
+            "ENRGY-R09": ("at_risk" if (flags["stale_energy_ami_der_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["scada_dms_zone_not_isolated"]:
+            add_finding("ENRGY-R01", "critical", "ENRGY-R01",
+                        f"{label}: process-control, DMS and EMS networks are not isolated from corporate IT "
+                        f"and the AMI head-end (ISO-27019-5.15) (AMI meters {device_n}; DER inverters {site_n})",
+                        "ISO-27019-5.15",
+                        "Isolate process-control, DMS and EMS networks from corporate IT and the AMI head-end")
+        if flags["ami_headend_mutual_tls_not_enforced"]:
+            add_finding("ENRGY-R02", "high", "ENRGY-R02",
+                        f"{label}: AMI head-end and smart-meter collectors do not enforce mutual TLS "
+                        f"and PKI (ISO-27019-8.20)",
+                        "ISO-27019-8.20",
+                        "Enforce mutual TLS and PKI between the AMI head-end and smart-meter collectors")
+        if flags["der_inverter_ieee2030_cmds_not_signed"]:
+            add_finding("ENRGY-R03", "critical", "ENRGY-R03",
+                        f"{label}: DER and IEEE 2030.5 inverter dispatch commands are not cryptographically "
+                        f"signed (IEEE-2030.5)",
+                        "IEEE-2030.5",
+                        "Cryptographically sign DER and IEEE 2030.5 inverter dispatch commands")
+        if flags["substation_iec61850_goose_auth_not_enabled"]:
+            add_finding("ENRGY-R04", "high", "ENRGY-R04",
+                        f"{label}: substation IEC 61850 GOOSE/SV and IEC 62351 message authentication "
+                        f"is not enabled (IEC-62351-6)",
+                        "IEC-62351-6",
+                        "Enable substation IEC 61850 GOOSE/SV and IEC 62351 message authentication")
+        if flags["field_rtu_tamper_seals_not_verified"]:
+            add_finding("ENRGY-R05", "high", "ENRGY-R05",
+                        f"{label}: field RTU/IED physical enclosure tamper seals and port locks "
+                        f"are not verified (ISO-27019-7.4)",
+                        "ISO-27019-7.4",
+                        "Verify field RTU/IED physical enclosure tamper seals and port locks")
+        if flags["legacy_ot_compensating_controls_missing"]:
+            add_finding("ENRGY-R06", "high", "ENRGY-R06",
+                        f"{label}: legacy energy-control assets unable to patch are not protected "
+                        f"by documented compensating controls (ISO-27019-8.8)",
+                        "ISO-27019-8.8",
+                        "Protect legacy energy-control assets unable to patch with documented compensating controls")
+        if flags["vendor_field_laptop_quarantine_not_scanned"]:
+            add_finding("ENRGY-R07", "high", "ENRGY-R07",
+                        f"{label}: maintenance and vendor field laptops are not scanned in quarantine "
+                        f"before substation connection (ISO-27019-8.24)",
+                        "ISO-27019-8.24",
+                        "Scan maintenance and vendor field laptops in quarantine before substation connection")
+        if flags["blackstart_comms_out_of_band_not_tested"]:
+            add_finding("ENRGY-R08", "critical", "ENRGY-R08",
+                        f"{label}: black-start and grid-restoration out-of-band voice and telemetry comms "
+                        f"are not tested annually (ISO-27019-5.30)",
+                        "ISO-27019-5.30",
+                        "Test black-start and grid-restoration out-of-band voice and telemetry comms annually")
+        if flags["stale_energy_ami_der_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("ENRGY-R09", "medium", "ENRGY-R09",
+                        f"{label}: last quarterly ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security review "
+                        f"{detail} (limit 90 days)",
+                        "ISO-27019-5.15",
+                        "Complete the quarterly ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("ENRGY-R09", "medium", "ENRGY-R09",
+                        f"{label}: system type is missing or not a recognized ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security system type",
+                        "ISO-27019-5.15",
+                        "Set the system type to federal_civilian_energy_ami_der, defense_mission_energy_ami_der, "
+                        "enterprise_corporate_energy_ami_der, healthcare_clinical_energy_ami_der or contractor_shared_service_energy_ami_der")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "scada_dms_zone_isolated": sc,
+            "ami_headend_mutual_tls_enforced": vlan,
+            "der_inverter_ieee2030_signed_cmds": vendor,
+            "substation_iec61850_goose_auth": field,
+            "field_rtu_tamper_seals_verified": fw,
+            "legacy_ot_compensating_controls": life,
+            "vendor_field_laptop_quarantine_scanned": passive,
+            "blackstart_comms_out_of_band_tested": manual,
+            "ami_meter_count": device_n,
+            "der_inverter_count": site_n,
+            "last_energy_ami_der_review_date": r.get("last_energy_ami_der_review_date"),
+            "energy_ami_der_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO27019_ENERGY_AMI_DER_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO27019_ENERGY_AMI_DER_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO27019_ENERGY_AMI_DER_CLAUSE_REFS),
+    }
+
+
+def render_v4670_iso27019_energy_ami_der_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27019:2024 Energy Utility Process-Control & Smart-Grid AMI/DER Security Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso27019-energy-ami-der-audits")
+def api_kcontracts_iso27019_energy_ami_der_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4670_iso27019_energy_ami_der_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4670_iso27019_energy_ami_der_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27019-energy-ami-der-audits.md"'},
         )
     return JSONResponse(report)

@@ -10701,3 +10701,234 @@ def audit_aws_cloudtrail_s3lc_iam_inline_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_ruby_official_releases(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Official Ruby Releases YAML manifest (ruby-lang.org)."""
+    import re as _re
+    import httpx
+    import yaml
+
+    url = "https://raw.githubusercontent.com/ruby/www.ruby-lang.org/master/_data/releases.yml"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 2_000_000:
+        raise ValueError("ruby_releases_response_too_large")
+    raw = yaml.safe_load(resp.text)
+    if not isinstance(raw, list):
+        raise ValueError("ruby_releases_unexpected_payload")
+
+    stable_by_minor: dict[str, dict] = {}
+    prereleases: list[str] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        ver = str(item.get("version") or "").strip()
+        if not ver:
+            continue
+        is_pre = bool(_re.search(r"(preview|rc|alpha|beta)", ver, _re.IGNORECASE))
+        if is_pre:
+            prereleases.append(ver)
+            continue
+        m = _re.match(r"^(\d+\.\d+)", ver)
+        if not m:
+            continue
+        minor = m.group(1)
+        if minor not in stable_by_minor:
+            sha256_map = item.get("sha256") if isinstance(item.get("sha256"), dict) else {}
+            stable_by_minor[minor] = {
+                "minor": minor,
+                "latest_version": ver,
+                "release_date": str(item.get("date") or ""),
+                "sha256_gz": str(sha256_map.get("gz") or ""),
+            }
+
+    sorted_minors = sorted(
+        stable_by_minor.keys(),
+        key=lambda s: tuple(int(p) for p in s.split(".")),
+        reverse=True,
+    )
+    return {
+        "schema": "mmit.server.ruby_official_releases.v1",
+        "source_url": url,
+        "total_releases": len(raw),
+        "latest_stable": stable_by_minor[sorted_minors[0]]["latest_version"] if sorted_minors else "",
+        "active_minors": sorted_minors[:4],
+        "by_minor": stable_by_minor,
+        "prerelease_count": len(prereleases),
+    }
+
+
+def _parse_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re as _re
+
+    nums = _re.findall(r"\d+", str(ver or ""))
+    return tuple(int(x) for x in nums[:3]) if nums else (0, 0, 0)
+
+
+def audit_ruby_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    release_info: dict | None = None,
+) -> dict:
+    """Audit server fleet Ruby runtimes against live official ruby-lang.org release metadata."""
+    import re as _re
+
+    info = release_info if isinstance(release_info, dict) else fetch_ruby_official_releases()
+    by_minor = info.get("by_minor") if isinstance(info.get("by_minor"), dict) else {}
+    active_minors = set(info.get("active_minors") or [])
+
+    findings: list[dict] = []
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        if _re.search(r"(preview|rc|alpha|beta)", ver, _re.IGNORECASE):
+            findings.append({
+                "severity": "high",
+                "type": "ruby_prerelease_in_production",
+                "host": host,
+                "installed_version": ver,
+            })
+            continue
+        m = _re.match(r"^(\d+\.\d+)", ver)
+        minor = m.group(1) if m else ""
+        if not minor or minor not in active_minors:
+            findings.append({
+                "severity": "critical",
+                "type": "ruby_eol_or_unsupported_minor",
+                "host": host,
+                "installed_version": ver,
+                "minor": minor,
+            })
+            continue
+        latest = str((by_minor.get(minor) or {}).get("latest_version") or "")
+        if latest and _parse_ver_tuple(ver) < _parse_ver_tuple(latest):
+            findings.append({
+                "severity": "medium",
+                "type": "ruby_patch_drift",
+                "host": host,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.ruby_fleet_lifecycle.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "latest_stable": str(info.get("latest_stable") or ""),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_redshift_firehose_alb_posture(
+    *,
+    redshift_client: object,
+    firehose_client: object,
+    elbv2_client: object,
+    region: str = "us-east-1",
+    min_snapshot_retention_days: int = 7,
+) -> dict:
+    """Audit AWS Redshift encryption/public/snapshots, Firehose encryption, and ALB hardening.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    clusters_checked = 0
+    streams_checked = 0
+    albs_checked = 0
+
+    for cl in (redshift_client.describe_clusters() or {}).get("Clusters") or []:
+        clusters_checked += 1
+        cid = str(cl.get("ClusterIdentifier") or "")
+        if not bool(cl.get("Encrypted")):
+            findings.append({
+                "severity": "high",
+                "type": "aws_redshift_not_encrypted",
+                "region": region,
+                "resource_id": cid,
+            })
+        if bool(cl.get("PubliclyAccessible")):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_redshift_publicly_accessible",
+                "region": region,
+                "resource_id": cid,
+            })
+        ret = int(cl.get("AutomatedSnapshotRetentionPeriod") or 0)
+        if ret < int(min_snapshot_retention_days):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_redshift_short_snapshot_retention",
+                "region": region,
+                "resource_id": cid,
+                "retention_days": ret,
+            })
+
+    for sname in (firehose_client.list_delivery_streams() or {}).get("DeliveryStreamNames") or []:
+        streams_checked += 1
+        desc = (firehose_client.describe_delivery_stream(DeliveryStreamName=sname) or {}).get("DeliveryStreamDescription") or {}
+        enc = desc.get("DeliveryStreamEncryptionConfiguration")
+        enc_ok = isinstance(enc, dict) and (
+            str(enc.get("Status") or "ENABLED").upper() == "ENABLED"
+            and bool(enc.get("KeyType") or enc.get("KeyARN"))
+        )
+        if not enc_ok:
+            findings.append({
+                "severity": "high",
+                "type": "aws_firehose_stream_not_encrypted",
+                "region": region,
+                "resource_id": str(sname),
+            })
+
+    for lb in (elbv2_client.describe_load_balancers() or {}).get("LoadBalancers") or []:
+        albs_checked += 1
+        arn = str(lb.get("LoadBalancerArn") or "")
+        lb_name = str(lb.get("LoadBalancerName") or arn)
+        lb_type = str(lb.get("Type") or "").lower()
+        attrs = {
+            str(a.get("Key") or ""): str(a.get("Value") or "").lower()
+            for a in ((elbv2_client.describe_load_balancer_attributes(LoadBalancerArn=arn) or {}).get("Attributes") or [])
+        }
+        if attrs.get("deletion_protection.enabled") != "true":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_elb_deletion_protection_disabled",
+                "region": region,
+                "resource_id": lb_name,
+            })
+        if attrs.get("access_logs.s3.enabled") != "true":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_elb_access_logs_disabled",
+                "region": region,
+                "resource_id": lb_name,
+            })
+        if lb_type == "application" and attrs.get("routing.http.drop_invalid_header_fields.enabled") != "true":
+            findings.append({
+                "severity": "high",
+                "type": "aws_alb_invalid_headers_not_dropped",
+                "region": region,
+                "resource_id": lb_name,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_redshift_firehose_alb_posture.v1",
+        "region": region,
+        "clusters_checked": clusters_checked,
+        "streams_checked": streams_checked,
+        "albs_checked": albs_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
