@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [37.6.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon cryptographic module and digital signature assurance auditor:**
+  - Added the NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon public cloud shared-responsibility governance auditor:**
+  - Added the NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server MariaDB lifecycle and AWS threat detection, configuration and container registry posture auditing:**
+  - Added live, keyless official MariaDB Foundation release auditing, with database-server end-of-life, prerelease and rolling-versus-LTS lifecycle scoring.
+  - Added a Moto AWS GuardDuty detector and publishing frequency, AWS Config configuration recorder status, and ECR repository lifecycle-policy server posture auditor.
+- **Firewall auditors:**
+  - Added FWV256A-FWV256D: live Cloudflare DNS-over-HTTPS RFC 2230 KX legacy key-exchanger DNS exposure checks, and AWS EC2 EBS snapshot public share and encryption, VPC DNS support and PrivateLink hostnames, and EC2 instance IAM profile, IMDSv2 and direct public IPv4 sandbox firewall auditors.
+
 ## [37.5.0-beta.1] - 2026-12-28
 
 ### Highlights

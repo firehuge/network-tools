@@ -6323,3 +6323,234 @@ def audit_aws_backup_codebuild_eventbridge_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_mariadb_major_releases(
+    *,
+    timeout_s: float = 12.0,
+    max_bytes: int = 128 * 1024,
+    transport: object = None,
+) -> dict:
+    """Fetch official zero-key MariaDB Foundation major release status, LTS type, and EOL dates."""
+    import httpx
+
+    url = "https://downloads.mariadb.org/rest-api/mariadb/"
+    headers = {
+        "User-Agent": "MMIT-Server-Auditor/1.0",
+        "Accept": "application/json",
+    }
+    if transport is not None:
+        with httpx.Client(transport=transport, timeout=float(timeout_s), follow_redirects=False) as client:
+            resp = client.get(url, headers=headers)
+    else:
+        resp = httpx.get(url, timeout=float(timeout_s), follow_redirects=False, headers=headers)
+
+    resp.raise_for_status()
+    raw = resp.content
+    if len(raw) > int(max_bytes):
+        raise ValueError(f"MariaDB REST API response exceeds {max_bytes} bytes")
+    data = resp.json()
+    rels = data.get("major_releases") if isinstance(data, dict) else None
+    if not isinstance(rels, list) or not rels:
+        raise ValueError("unexpected MariaDB REST API payload")
+
+    by_series: dict[str, dict] = {}
+    lts_series: list[str] = []
+    for row in rels:
+        if not isinstance(row, dict) or not row.get("release_id"):
+            continue
+        rid = str(row.get("release_id") or "").strip()
+        status = str(row.get("release_status") or "").strip()
+        stype = str(row.get("release_support_type") or "").strip()
+        eol = str(row.get("release_eol_date") or "").strip()
+        by_series[rid] = {
+            "release_id": rid,
+            "release_status": status,
+            "release_support_type": stype,
+            "release_eol_date": eol,
+        }
+        if "long term" in stype.lower() and status.lower() == "stable":
+            lts_series.append(rid)
+
+    return {
+        "schema": "mmit.server.mariadb_major_releases.v1",
+        "release_count": len(by_series),
+        "lts_series": lts_series,
+        "by_series": by_series,
+    }
+
+
+def audit_mariadb_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_series: dict[str, dict],
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit MariaDB database servers against official Stable/LTS/Rolling/Preview and EOL status."""
+    import re as _re
+
+    findings: list[dict] = []
+    today = str(as_of_date or "2026-12-28")[:10]
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown")
+        installed = str(item.get("installed_version") or "").strip()
+        nums = _re.findall(r"\d+", installed)
+        ser = f"{nums[0]}.{nums[1]}" if len(nums) >= 2 else ""
+        info = (by_series or {}).get(ser)
+        if not isinstance(info, dict):
+            findings.append({
+                "severity": "critical",
+                "type": "eol_or_unsupported_mariadb_series",
+                "host": host,
+                "series": ser,
+                "installed_version": installed,
+            })
+            continue
+
+        status = str(info.get("release_status") or "").lower()
+        stype = str(info.get("release_support_type") or "").lower()
+        eol = str(info.get("release_eol_date") or "")
+        if eol and today > eol:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_mariadb_series",
+                "host": host,
+                "series": ser,
+                "installed_version": installed,
+                "eol_date": eol,
+            })
+        elif status in ("preview", "rc", "alpha", "beta"):
+            findings.append({
+                "severity": "high",
+                "type": "prerelease_mariadb_in_production",
+                "host": host,
+                "series": ser,
+                "installed_version": installed,
+                "release_status": status,
+            })
+        elif "long term" not in stype:
+            findings.append({
+                "severity": "medium",
+                "type": "non_lts_rolling_mariadb_series",
+                "host": host,
+                "series": ser,
+                "installed_version": installed,
+                "support_type": str(info.get("release_support_type") or ""),
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.mariadb_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_guardduty_config_ecr_lifecycle_posture(
+    *,
+    guardduty_client: object,
+    config_client: object,
+    ecr_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS GuardDuty detector/frequency, AWS Config recorder status, and ECR lifecycle policies.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    detectors_checked = 0
+    recorders_checked = 0
+    repos_checked = 0
+
+    det_ids = (guardduty_client.list_detectors() or {}).get("DetectorIds") or []
+    if not det_ids:
+        findings.append({
+            "severity": "critical",
+            "type": "aws_guardduty_not_enabled",
+            "region": region,
+            "resource_id": "guardduty",
+        })
+    else:
+        for did in det_ids:
+            detectors_checked += 1
+            det = guardduty_client.get_detector(DetectorId=did) or {}
+            if str(det.get("Status") or "").upper() != "ENABLED":
+                findings.append({
+                    "severity": "high",
+                    "type": "aws_guardduty_detector_disabled",
+                    "region": region,
+                    "resource_id": str(did),
+                })
+            freq = str(det.get("FindingPublishingFrequency") or "").upper()
+            if freq == "SIX_HOURS":
+                findings.append({
+                    "severity": "medium",
+                    "type": "aws_guardduty_slow_publishing",
+                    "region": region,
+                    "resource_id": str(did),
+                    "frequency": freq,
+                })
+
+    recs = (config_client.describe_configuration_recorders() or {}).get("ConfigurationRecorders") or []
+    if not recs:
+        findings.append({
+            "severity": "high",
+            "type": "aws_config_recorder_missing",
+            "region": region,
+            "resource_id": "aws-config",
+        })
+    else:
+        statuses = {
+            str(s.get("name") or ""): bool(s.get("recording"))
+            for s in ((config_client.describe_configuration_recorder_status() or {}).get("ConfigurationRecordersStatus") or [])
+        }
+        for r in recs:
+            recorders_checked += 1
+            rname = str(r.get("name") or "")
+            if not statuses.get(rname, False):
+                findings.append({
+                    "severity": "high",
+                    "type": "aws_config_recorder_stopped",
+                    "region": region,
+                    "resource_id": rname,
+                })
+
+    for repo in (ecr_client.describe_repositories() or {}).get("repositories") or []:
+        repos_checked += 1
+        rname = str(repo.get("repositoryName") or "")
+        try:
+            lp = ecr_client.get_lifecycle_policy(repositoryName=rname) or {}
+            has_lp = bool(lp.get("lifecyclePolicyText"))
+        except Exception:
+            has_lp = False
+        if not has_lp:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_ecr_repo_missing_lifecycle_policy",
+                "region": region,
+                "resource_id": rname,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_guardduty_config_ecr_lp_posture.v1",
+        "region": region,
+        "detectors_checked": detectors_checked,
+        "recorders_checked": recorders_checked,
+        "repos_checked": repos_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

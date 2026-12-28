@@ -803,6 +803,8 @@ def migrate():
         ensure_nist80018_ssp_boundary_governance_audits_table()
         ensure_nist80084_cisa_tabletop_drill_audits_table()
         ensure_nist80066_ocr_hipaa_safeguards_audits_table()
+        ensure_nist800175b_fips140_crypto_sig_audits_table()
+        ensure_nist800144_cloud_shared_resp_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -115075,5 +115077,976 @@ def api_kcontracts_nist80066_ocr_hipaa_safeguards_audits(request: Request):
             render_v4590_nist80066_ocr_hipaa_safeguards_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist80066-ocr-hipaa-safeguards-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v46.10 GovCon / Enterprise NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance auditor ----------------
+NIST800175B_FIPS140_CRYPTO_SIG_TABLE = "k_govcon_nist800175b_fips140_crypto_sig_audits"
+
+
+NIST800175B_FIPS140_CRYPTO_SIG_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800175b_fips140_crypto_sig_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    cmvp_fips140_3_modules_active INTEGER DEFAULT 1,
+    aes256_gcm_sha384_enforced INTEGER DEFAULT 1,
+    approved_sig_ecdsa_ed25519_mldsa INTEGER DEFAULT 1,
+    hsm_level3_root_key_protection INTEGER DEFAULT 1,
+    cryptoperiod_rotation_enforced INTEGER DEFAULT 1,
+    key_separation_zero_reuse_verified INTEGER DEFAULT 1,
+    cnsa2_pqc_migration_inventory_tracked INTEGER DEFAULT 1,
+    crypto_zeroization_destruction_logged INTEGER DEFAULT 1,
+    crypto_module_count REAL NOT NULL DEFAULT 0,
+    signing_key_count REAL NOT NULL DEFAULT 0,
+    last_crypto_sig_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800175b_fips140_crypto_sig_audits_org_key
+    ON k_govcon_nist800175b_fips140_crypto_sig_audits (org_id, audit_key);
+"""
+
+
+NIST800175B_FIPS140_CRYPTO_SIG_SYSTEM_TYPES = (
+    "federal_civilian_crypto_sig", "defense_mission_crypto_sig",
+    "enterprise_corporate_crypto_sig", "healthcare_clinical_crypto_sig",
+    "contractor_shared_service_crypto_sig",
+)
+
+
+NIST800175B_FIPS140_CRYPTO_SIG_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800175B_FIPS140_CRYPTO_SIG_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800175B_FIPS140_CRYPTO_SIG_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800175B_FIPS140_CRYPTO_SIG_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800175B_FIPS140_CRYPTO_SIG_CONTROLS = (
+    ("CRYP-R01", "All Production Cryptographic Modules Carry Active NIST CMVP FIPS 140-3 Certificates in FIPS-Approved Mode",
+     "FIPS 140-3"),
+    ("CRYP-R02", "AES-256-GCM / XTS Symmetric Encryption and SHA-256/SHA-384/SHA-3 Hashing Enforced with Zero MD5/SHA-1/3DES",
+     "NIST SP 800-175B Rev 1"),
+    ("CRYP-R03", "Digital Signatures Use FIPS 186-5 RSA-3072+/ECDSA P-384/Ed25519 or FIPS 204 ML-DSA with Verified Timestamping",
+     "FIPS 186-5"),
+    ("CRYP-R04", "CA Roots, Code-Signing Keys and KEKs Generated and Held Inside FIPS 140-3 Level 3 HSMs with M-of-N Quorum",
+     "FIPS 140-3"),
+    ("CRYP-R05", "NIST SP 800-57 Cryptoperiods Enforced for Symmetric, Signing and TLS Leaf Keys with Zero Expired Keys in Use",
+     "NIST SP 800-57 Part 1 Rev 5"),
+    ("CRYP-R06", "Strict Cryptographic Key Separation Between Encryption, Signing, MAC and KEK Roles Across Dev/Test/Prod",
+     "NIST SP 800-57 Part 1 Rev 5"),
+    ("CRYP-R07", "Crypto Bill of Materials / CBOM Tracks Quantum-Vulnerable Algorithms Against CNSA 2.0 / NIST IR 8547 Targets",
+     "CNSA 2.0"),
+    ("CRYP-R08", "Decommissioned HSMs, Key Material and Retired Certs Zeroized per FIPS 140-3 with Signed Destruction Logs",
+     "FIPS 140-3"),
+    ("CRYP-R09", "Quarterly NIST SP 800-175B and FIPS 140-3 Cryptographic Module and Digital Signature Assurance Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-175B Rev 1"),
+)
+
+
+NIST800175B_FIPS140_CRYPTO_SIG_CLAUSE_REFS = [
+    "NIST SP 800-175B Rev 1",
+    "FIPS 140-3",
+    "FIPS 186-5",
+    "FIPS 204",
+    "NIST SP 800-57 Part 1 Rev 5",
+    "CNSA 2.0",
+    "NIST IR 8547",
+]
+
+
+def ensure_nist800175b_fips140_crypto_sig_audits_table() -> None:
+    """Create k_govcon_nist800175b_fips140_crypto_sig_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800175B_FIPS140_CRYPTO_SIG_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cryp4610_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Crypto-Sig, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _cryp4610_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _cryp4610_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, cmvp_fips140_3_modules_active, aes256_gcm_sha384_enforced, approved_sig_ecdsa_ed25519_mldsa, "
+        "hsm_level3_root_key_protection, cryptoperiod_rotation_enforced, key_separation_zero_reuse_verified, "
+        "cnsa2_pqc_migration_inventory_tracked, crypto_zeroization_destruction_logged, crypto_module_count, signing_key_count, "
+        "last_crypto_sig_review_date, notes, updated_at "
+        "FROM k_govcon_nist800175b_fips140_crypto_sig_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _cryp4610_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4610_nist800175b_fips140_crypto_sig_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                      system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance posture across
+    federal civilian crypto sig, defense mission crypto sig, enterprise corporate crypto sig, healthcare clinical
+    crypto sig and contractor shared service crypto sig system types for NIST SP 800-175B Rev. 1 Guideline for Using
+    Cryptographic Standards in the Federal Government: Cryptographic Mechanisms and FIPS 140-3 Security Requirements for
+    Cryptographic Modules, with FIPS 186-5, FIPS 204, NIST SP 800-57 Part 1 Rev. 5, CNSA 2.0 and
+    NIST IR 8547 (public framework IDs and clause references only):
+    CRYP-R01 all production cryptographic modules carry active NIST CMVP FIPS 140-3 certificates running in FIPS-approved mode (FIPS 140-3);
+    CRYP-R02 symmetric encryption enforces AES-256-GCM / XTS and hashing enforces SHA-256/SHA-384/SHA-3 with zero MD5/SHA-1/3DES (NIST SP 800-175B Rev. 1);
+    CRYP-R03 digital signatures use FIPS 186-5 RSA-3072+/ECDSA P-384/Ed25519 or FIPS 204 ML-DSA with verified timestamping (FIPS 186-5, FIPS 204);
+    CRYP-R04 CA roots, code-signing keys and KEKs generated and held inside FIPS 140-3 Level 3 HSMs with M-of-N quorum (FIPS 140-3);
+    CRYP-R05 NIST SP 800-57 cryptoperiods enforced for symmetric, signing and TLS leaf keys with zero expired keys in use (NIST SP 800-57 Part 1 Rev. 5);
+    CRYP-R06 strict cryptographic key separation between encryption, signing, MAC and KEK roles across dev/test/prod (NIST SP 800-57 Part 1 Rev. 5);
+    CRYP-R07 crypto bill of materials / CBOM tracks quantum-vulnerable algorithms against CNSA 2.0 / NIST IR 8547 targets (CNSA 2.0, NIST IR 8547);
+    CRYP-R08 decommissioned HSMs, key material and retired certs zeroized per FIPS 140-3 with signed destruction logs (FIPS 140-3);
+    CRYP-R09 quarterly NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of CRYP-R01 through CRYP-R08 is not active, enforced, used, protected, verified, tracked or logged.
+    At risk: last quarterly NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance review missing or more than
+    90 days old (crypto_sig_review_age_days > 90), or a system type outside
+    federal_civilian_crypto_sig/defense_mission_crypto_sig/enterprise_corporate_crypto_sig/
+    healthcare_clinical_crypto_sig/contractor_shared_service_crypto_sig.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _cryp4610_norm(system_type)
+    if type_filter not in NIST800175B_FIPS140_CRYPTO_SIG_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _cryp4610_norm(status)
+    if status_filter not in NIST800175B_FIPS140_CRYPTO_SIG_STATUSES:
+        status_filter = ""
+    severity_filter = _cryp4610_norm(severity)
+    if severity_filter not in NIST800175B_FIPS140_CRYPTO_SIG_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _cryp4610_rows(s, org_filter)
+        if rows:
+            links = _cryp4610_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _cryp4610_norm(r.get("system_type"))
+        sc = _cryp4610_flag(r.get("cmvp_fips140_3_modules_active"), 1)
+        vlan = _cryp4610_flag(r.get("aes256_gcm_sha384_enforced"), 1)
+        vendor = _cryp4610_flag(r.get("approved_sig_ecdsa_ed25519_mldsa"), 1)
+        field = _cryp4610_flag(r.get("hsm_level3_root_key_protection"), 1)
+        fw = _cryp4610_flag(r.get("cryptoperiod_rotation_enforced"), 1)
+        life = _cryp4610_flag(r.get("key_separation_zero_reuse_verified"), 1)
+        passive = _cryp4610_flag(r.get("cnsa2_pqc_migration_inventory_tracked"), 1)
+        manual = _cryp4610_flag(r.get("crypto_zeroization_destruction_logged"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("crypto_module_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("signing_key_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_crypto_sig_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800175B_FIPS140_CRYPTO_SIG_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "cmvp_fips140_3_modules_not_active": bool(sc == 0),
+            "aes256_gcm_sha384_not_enforced": bool(vlan == 0),
+            "approved_sig_ecdsa_ed25519_mldsa_not_used": bool(vendor == 0),
+            "hsm_level3_root_key_protection_missing": bool(field == 0),
+            "cryptoperiod_rotation_not_enforced": bool(fw == 0),
+            "key_separation_zero_reuse_not_verified": bool(life == 0),
+            "cnsa2_pqc_migration_inventory_not_tracked": bool(passive == 0),
+            "crypto_zeroization_destruction_not_logged": bool(manual == 0),
+            "stale_crypto_sig_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800175B_FIPS140_CRYPTO_SIG_SYSTEM_TYPES),
+        }
+        nc_keys = ("cmvp_fips140_3_modules_not_active", "aes256_gcm_sha384_not_enforced",
+                   "approved_sig_ecdsa_ed25519_mldsa_not_used", "hsm_level3_root_key_protection_missing",
+                   "cryptoperiod_rotation_not_enforced", "key_separation_zero_reuse_not_verified",
+                   "cnsa2_pqc_migration_inventory_not_tracked", "crypto_zeroization_destruction_not_logged")
+        ar_keys = ("stale_crypto_sig_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CRYP-R01": "fail" if flags["cmvp_fips140_3_modules_not_active"] else "pass",
+            "CRYP-R02": "fail" if flags["aes256_gcm_sha384_not_enforced"] else "pass",
+            "CRYP-R03": "fail" if flags["approved_sig_ecdsa_ed25519_mldsa_not_used"] else "pass",
+            "CRYP-R04": "fail" if flags["hsm_level3_root_key_protection_missing"] else "pass",
+            "CRYP-R05": "fail" if flags["cryptoperiod_rotation_not_enforced"] else "pass",
+            "CRYP-R06": "fail" if flags["key_separation_zero_reuse_not_verified"] else "pass",
+            "CRYP-R07": "fail" if flags["cnsa2_pqc_migration_inventory_not_tracked"] else "pass",
+            "CRYP-R08": "fail" if flags["crypto_zeroization_destruction_not_logged"] else "pass",
+            "CRYP-R09": ("at_risk" if (flags["stale_crypto_sig_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["cmvp_fips140_3_modules_not_active"]:
+            add_finding("CRYP-R01", "critical", "CRYP-R01",
+                        f"{label}: production cryptographic modules do not all carry active NIST CMVP FIPS 140-3 certificates "
+                        f"running in FIPS-approved mode (FIPS 140-3) (crypto modules {device_n}; signing keys {site_n})",
+                        "FIPS 140-3",
+                        "Move every production cryptographic module to an active NIST CMVP FIPS 140-3 certificate running in FIPS-approved mode")
+        if flags["aes256_gcm_sha384_not_enforced"]:
+            add_finding("CRYP-R02", "high", "CRYP-R02",
+                        f"{label}: symmetric encryption does not enforce AES-256-GCM / XTS and hashing does not enforce "
+                        f"SHA-256/SHA-384/SHA-3, or MD5/SHA-1/3DES is still in use (NIST SP 800-175B Rev. 1)",
+                        "NIST SP 800-175B Rev 1",
+                        "Enforce AES-256-GCM / XTS and SHA-256/SHA-384/SHA-3 and retire MD5, SHA-1 and 3DES")
+        if flags["approved_sig_ecdsa_ed25519_mldsa_not_used"]:
+            add_finding("CRYP-R03", "critical", "CRYP-R03",
+                        f"{label}: digital signatures do not use FIPS 186-5 RSA-3072+/ECDSA P-384/Ed25519 or "
+                        f"FIPS 204 ML-DSA with verified timestamping (FIPS 186-5, FIPS 204)",
+                        "FIPS 186-5",
+                        "Use FIPS 186-5 RSA-3072+/ECDSA P-384/Ed25519 or FIPS 204 ML-DSA signatures with verified timestamping")
+        if flags["hsm_level3_root_key_protection_missing"]:
+            add_finding("CRYP-R04", "high", "CRYP-R04",
+                        f"{label}: CA roots, code-signing keys and KEKs are not generated and held inside "
+                        f"FIPS 140-3 Level 3 HSMs with M-of-N quorum (FIPS 140-3)",
+                        "FIPS 140-3",
+                        "Generate and hold CA roots, code-signing keys and KEKs inside FIPS 140-3 Level 3 HSMs with M-of-N quorum")
+        if flags["cryptoperiod_rotation_not_enforced"]:
+            add_finding("CRYP-R05", "high", "CRYP-R05",
+                        f"{label}: NIST SP 800-57 cryptoperiods are not enforced for symmetric, signing and TLS leaf keys "
+                        f"or expired keys remain in use (NIST SP 800-57 Part 1 Rev. 5)",
+                        "NIST SP 800-57 Part 1 Rev 5",
+                        "Enforce NIST SP 800-57 cryptoperiods for symmetric, signing and TLS leaf keys and retire expired keys")
+        if flags["key_separation_zero_reuse_not_verified"]:
+            add_finding("CRYP-R06", "high", "CRYP-R06",
+                        f"{label}: strict cryptographic key separation between encryption, signing, MAC and KEK roles "
+                        f"across dev/test/prod is not verified (NIST SP 800-57 Part 1 Rev. 5)",
+                        "NIST SP 800-57 Part 1 Rev 5",
+                        "Verify strict cryptographic key separation between encryption, signing, MAC and KEK roles across dev/test/prod")
+        if flags["cnsa2_pqc_migration_inventory_not_tracked"]:
+            add_finding("CRYP-R07", "high", "CRYP-R07",
+                        f"{label}: crypto bill of materials / CBOM does not track quantum-vulnerable algorithms "
+                        f"against CNSA 2.0 / NIST IR 8547 targets (CNSA 2.0, NIST IR 8547)",
+                        "CNSA 2.0",
+                        "Track quantum-vulnerable algorithms in the crypto bill of materials / CBOM against CNSA 2.0 / NIST IR 8547 targets")
+        if flags["crypto_zeroization_destruction_not_logged"]:
+            add_finding("CRYP-R08", "critical", "CRYP-R08",
+                        f"{label}: decommissioned HSMs, key material and retired certs are not zeroized per FIPS 140-3 "
+                        f"with signed destruction logs (FIPS 140-3)",
+                        "FIPS 140-3",
+                        "Zeroize decommissioned HSMs, key material and retired certs per FIPS 140-3 and keep signed destruction logs")
+        if flags["stale_crypto_sig_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("CRYP-R09", "medium", "CRYP-R09",
+                        f"{label}: last quarterly NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-175B Rev 1",
+                        "Complete the quarterly NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("CRYP-R09", "medium", "CRYP-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance system type",
+                        "NIST SP 800-175B Rev 1",
+                        "Set the system type to federal_civilian_crypto_sig, defense_mission_crypto_sig, "
+                        "enterprise_corporate_crypto_sig, healthcare_clinical_crypto_sig or contractor_shared_service_crypto_sig")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "cmvp_fips140_3_modules_active": sc,
+            "aes256_gcm_sha384_enforced": vlan,
+            "approved_sig_ecdsa_ed25519_mldsa": vendor,
+            "hsm_level3_root_key_protection": field,
+            "cryptoperiod_rotation_enforced": fw,
+            "key_separation_zero_reuse_verified": life,
+            "cnsa2_pqc_migration_inventory_tracked": passive,
+            "crypto_zeroization_destruction_logged": manual,
+            "crypto_module_count": device_n,
+            "signing_key_count": site_n,
+            "last_crypto_sig_review_date": r.get("last_crypto_sig_review_date"),
+            "crypto_sig_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800175B_FIPS140_CRYPTO_SIG_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800175B_FIPS140_CRYPTO_SIG_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800175B_FIPS140_CRYPTO_SIG_CLAUSE_REFS),
+    }
+
+
+def render_v4610_nist800175b_fips140_crypto_sig_markdown(report: dict) -> str:
+    """Render the NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-175B & FIPS 140-3 Cryptographic Module & Digital Signature Assurance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800175b-fips140-crypto-sig-audits")
+def api_kcontracts_nist800175b_fips140_crypto_sig_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4610_nist800175b_fips140_crypto_sig_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4610_nist800175b_fips140_crypto_sig_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800175b-fips140-crypto-sig-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v46.20 GovCon / Enterprise NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance auditor ----------------
+NIST800144_CLOUD_SHARED_RESP_TABLE = "k_govcon_nist800144_cloud_shared_resp_audits"
+
+
+NIST800144_CLOUD_SHARED_RESP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800144_cloud_shared_resp_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    shared_resp_matrix_signed INTEGER DEFAULT 1,
+    tenant_isolation_boundary_verified INTEGER DEFAULT 1,
+    data_residency_sovereignty_enforced INTEGER DEFAULT 1,
+    byok_cmk_customer_managed_keys INTEGER DEFAULT 1,
+    csp_audit_right_sla_contracted INTEGER DEFAULT 1,
+    cloud_audit_log_siem_streamed INTEGER DEFAULT 1,
+    iam_least_privilege_scp_enforced INTEGER DEFAULT 1,
+    portability_exit_escrow_tested INTEGER DEFAULT 1,
+    cloud_workload_count REAL NOT NULL DEFAULT 0,
+    csp_account_count REAL NOT NULL DEFAULT 0,
+    last_cloud_shared_resp_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800144_cloud_shared_resp_audits_org_key
+    ON k_govcon_nist800144_cloud_shared_resp_audits (org_id, audit_key);
+"""
+
+
+NIST800144_CLOUD_SHARED_RESP_SYSTEM_TYPES = (
+    "federal_civilian_cloud_shared_resp", "defense_mission_cloud_shared_resp",
+    "enterprise_corporate_cloud_shared_resp", "healthcare_clinical_cloud_shared_resp",
+    "contractor_shared_service_cloud_shared_resp",
+)
+
+
+NIST800144_CLOUD_SHARED_RESP_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800144_CLOUD_SHARED_RESP_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800144_CLOUD_SHARED_RESP_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800144_CLOUD_SHARED_RESP_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800144_CLOUD_SHARED_RESP_CONTROLS = (
+    ("CSRG-R01", "IaaS/PaaS/SaaS Shared-Responsibility Matrix Formally Signed with Each Cloud Service Provider and Mapped to Internal Owners",
+     "NIST SP 800-144"),
+    ("CSRG-R02", "Multi-Tenant Compute, Network and Storage Isolation Controls Verified with Dedicated VPC/VNet and Zero Cross-Tenant Leaks",
+     "NIST SP 800-144"),
+    ("CSRG-R03", "Geographic Region-Pinning Policy Enforced via Cloud Org Guardrails Keeping Federal/Enterprise Data Inside Approved US Regions",
+     "OMB Cloud Smart"),
+    ("CSRG-R04", "Customer-Managed Encryption Keys (CMK/BYOK) with Customer-Controlled Revocation Enforced on All Cloud Storage and DB Tiers",
+     "NIST SP 800-144"),
+    ("CSRG-R05", "Cloud SLA Specifies Uptime, Breach-Notification Windows, Forensic Log Access and Independent Audit Attestation Rights",
+     "NIST SP 800-144"),
+    ("CSRG-R06", "Control-Plane API Logs and Flow Logs Streamed Tamper-Evidently into Customer-Owned SIEM with 1-Year Retention",
+     "NIST SP 800-144"),
+    ("CSRG-R07", "Root Accounts Locked with Hardware MFA, Organization Service Control Policies Active and Zero Wildcard *:* Policies",
+     "OMB Cloud Smart"),
+    ("CSRG-R08", "Annual Data-Egress and Multi-Cloud/On-Prem Portability Drill Tested to Prevent CSP Lock-In",
+     "OMB Cloud Smart"),
+    ("CSRG-R09", "Quarterly NIST SP 800-144 and OMB Cloud Smart Public Cloud Shared-Responsibility Governance Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-144"),
+)
+
+
+NIST800144_CLOUD_SHARED_RESP_CLAUSE_REFS = [
+    "NIST SP 800-144",
+    "OMB Cloud Smart",
+    "NIST SP 800-145",
+    "FedRAMP Rev 5",
+    "NIST SP 800-53 Rev 5",
+]
+
+
+def ensure_nist800144_cloud_shared_resp_audits_table() -> None:
+    """Create k_govcon_nist800144_cloud_shared_resp_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800144_CLOUD_SHARED_RESP_SCHEMA)
+    except Exception:
+        pass
+
+
+def _csrg4620_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Cloud-Shared-Resp, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _csrg4620_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _csrg4620_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, shared_resp_matrix_signed, tenant_isolation_boundary_verified, data_residency_sovereignty_enforced, "
+        "byok_cmk_customer_managed_keys, csp_audit_right_sla_contracted, cloud_audit_log_siem_streamed, "
+        "iam_least_privilege_scp_enforced, portability_exit_escrow_tested, cloud_workload_count, csp_account_count, "
+        "last_cloud_shared_resp_review_date, notes, updated_at "
+        "FROM k_govcon_nist800144_cloud_shared_resp_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _csrg4620_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4620_nist800144_cloud_shared_resp_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                      system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance posture across
+    federal civilian cloud shared resp, defense mission cloud shared resp, enterprise corporate cloud shared resp, healthcare clinical
+    cloud shared resp and contractor shared service cloud shared resp system types for NIST SP 800-144 Guidelines on Security and
+    Privacy in Public Cloud Computing and the OMB Cloud Smart strategy, with NIST SP 800-145, FedRAMP Rev. 5 and
+    NIST SP 800-53 Rev. 5 (public framework IDs and clause references only):
+    CSRG-R01 IaaS/PaaS/SaaS shared-responsibility matrix formally signed with each cloud service provider and mapped to internal owners (NIST SP 800-144);
+    CSRG-R02 multi-tenant compute, network and storage isolation controls verified with dedicated VPC/VNet and zero cross-tenant leaks (NIST SP 800-144);
+    CSRG-R03 geographic region-pinning policy enforced via cloud org guardrails keeping federal/enterprise data inside approved US regions (OMB Cloud Smart);
+    CSRG-R04 customer-managed encryption keys (CMK/BYOK) with customer-controlled revocation enforced on all cloud storage and DB tiers (NIST SP 800-144);
+    CSRG-R05 cloud SLA specifies uptime, breach-notification windows, forensic log access and independent audit attestation rights (NIST SP 800-144);
+    CSRG-R06 control-plane API logs and flow logs streamed tamper-evidently into customer-owned SIEM with 1-year retention (NIST SP 800-144);
+    CSRG-R07 root accounts locked with hardware MFA, organization Service Control Policies active and zero wildcard *:* policies (OMB Cloud Smart);
+    CSRG-R08 annual data-egress and multi-cloud/on-prem portability drill tested to prevent CSP lock-in (OMB Cloud Smart);
+    CSRG-R09 quarterly NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of CSRG-R01 through CSRG-R08 is not signed, verified, enforced, contracted, streamed or tested.
+    At risk: last quarterly NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance review missing or more than
+    90 days old (cloud_shared_resp_review_age_days > 90), or a system type outside
+    federal_civilian_cloud_shared_resp/defense_mission_cloud_shared_resp/enterprise_corporate_cloud_shared_resp/
+    healthcare_clinical_cloud_shared_resp/contractor_shared_service_cloud_shared_resp.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _csrg4620_norm(system_type)
+    if type_filter not in NIST800144_CLOUD_SHARED_RESP_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _csrg4620_norm(status)
+    if status_filter not in NIST800144_CLOUD_SHARED_RESP_STATUSES:
+        status_filter = ""
+    severity_filter = _csrg4620_norm(severity)
+    if severity_filter not in NIST800144_CLOUD_SHARED_RESP_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _csrg4620_rows(s, org_filter)
+        if rows:
+            links = _csrg4620_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _csrg4620_norm(r.get("system_type"))
+        sc = _csrg4620_flag(r.get("shared_resp_matrix_signed"), 1)
+        vlan = _csrg4620_flag(r.get("tenant_isolation_boundary_verified"), 1)
+        vendor = _csrg4620_flag(r.get("data_residency_sovereignty_enforced"), 1)
+        field = _csrg4620_flag(r.get("byok_cmk_customer_managed_keys"), 1)
+        fw = _csrg4620_flag(r.get("csp_audit_right_sla_contracted"), 1)
+        life = _csrg4620_flag(r.get("cloud_audit_log_siem_streamed"), 1)
+        passive = _csrg4620_flag(r.get("iam_least_privilege_scp_enforced"), 1)
+        manual = _csrg4620_flag(r.get("portability_exit_escrow_tested"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("cloud_workload_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("csp_account_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_cloud_shared_resp_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800144_CLOUD_SHARED_RESP_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "shared_resp_matrix_not_signed": bool(sc == 0),
+            "tenant_isolation_boundary_not_verified": bool(vlan == 0),
+            "data_residency_sovereignty_not_enforced": bool(vendor == 0),
+            "byok_cmk_customer_managed_keys_missing": bool(field == 0),
+            "csp_audit_right_sla_not_contracted": bool(fw == 0),
+            "cloud_audit_log_siem_not_streamed": bool(life == 0),
+            "iam_least_privilege_scp_not_enforced": bool(passive == 0),
+            "portability_exit_escrow_not_tested": bool(manual == 0),
+            "stale_cloud_shared_resp_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800144_CLOUD_SHARED_RESP_SYSTEM_TYPES),
+        }
+        nc_keys = ("shared_resp_matrix_not_signed", "tenant_isolation_boundary_not_verified",
+                   "data_residency_sovereignty_not_enforced", "byok_cmk_customer_managed_keys_missing",
+                   "csp_audit_right_sla_not_contracted", "cloud_audit_log_siem_not_streamed",
+                   "iam_least_privilege_scp_not_enforced", "portability_exit_escrow_not_tested")
+        ar_keys = ("stale_cloud_shared_resp_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CSRG-R01": "fail" if flags["shared_resp_matrix_not_signed"] else "pass",
+            "CSRG-R02": "fail" if flags["tenant_isolation_boundary_not_verified"] else "pass",
+            "CSRG-R03": "fail" if flags["data_residency_sovereignty_not_enforced"] else "pass",
+            "CSRG-R04": "fail" if flags["byok_cmk_customer_managed_keys_missing"] else "pass",
+            "CSRG-R05": "fail" if flags["csp_audit_right_sla_not_contracted"] else "pass",
+            "CSRG-R06": "fail" if flags["cloud_audit_log_siem_not_streamed"] else "pass",
+            "CSRG-R07": "fail" if flags["iam_least_privilege_scp_not_enforced"] else "pass",
+            "CSRG-R08": "fail" if flags["portability_exit_escrow_not_tested"] else "pass",
+            "CSRG-R09": ("at_risk" if (flags["stale_cloud_shared_resp_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["shared_resp_matrix_not_signed"]:
+            add_finding("CSRG-R01", "critical", "CSRG-R01",
+                        f"{label}: IaaS/PaaS/SaaS shared-responsibility matrix is not formally signed with each cloud service provider "
+                        f"or not mapped to internal owners (NIST SP 800-144) (cloud workloads {device_n}; CSP accounts {site_n})",
+                        "NIST SP 800-144",
+                        "Formally sign the IaaS/PaaS/SaaS shared-responsibility matrix with each cloud service provider and map it to internal owners")
+        if flags["tenant_isolation_boundary_not_verified"]:
+            add_finding("CSRG-R02", "high", "CSRG-R02",
+                        f"{label}: multi-tenant compute, network and storage isolation controls are not verified with "
+                        f"dedicated VPC/VNet and zero cross-tenant leaks (NIST SP 800-144)",
+                        "NIST SP 800-144",
+                        "Verify multi-tenant compute, network and storage isolation controls with dedicated VPC/VNet and zero cross-tenant leaks")
+        if flags["data_residency_sovereignty_not_enforced"]:
+            add_finding("CSRG-R03", "critical", "CSRG-R03",
+                        f"{label}: geographic region-pinning policy is not enforced via cloud org guardrails keeping "
+                        f"federal/enterprise data inside approved US regions (OMB Cloud Smart)",
+                        "OMB Cloud Smart",
+                        "Enforce the geographic region-pinning policy via cloud org guardrails keeping federal/enterprise data inside approved US regions")
+        if flags["byok_cmk_customer_managed_keys_missing"]:
+            add_finding("CSRG-R04", "high", "CSRG-R04",
+                        f"{label}: customer-managed encryption keys (CMK/BYOK) with customer-controlled revocation are not "
+                        f"enforced on all cloud storage and DB tiers (NIST SP 800-144)",
+                        "NIST SP 800-144",
+                        "Enforce customer-managed encryption keys (CMK/BYOK) with customer-controlled revocation on all cloud storage and DB tiers")
+        if flags["csp_audit_right_sla_not_contracted"]:
+            add_finding("CSRG-R05", "high", "CSRG-R05",
+                        f"{label}: cloud SLA does not specify uptime, breach-notification windows, forensic log access "
+                        f"and independent audit attestation rights (NIST SP 800-144)",
+                        "NIST SP 800-144",
+                        "Contract a cloud SLA that specifies uptime, breach-notification windows, forensic log access and independent audit attestation rights")
+        if flags["cloud_audit_log_siem_not_streamed"]:
+            add_finding("CSRG-R06", "high", "CSRG-R06",
+                        f"{label}: control-plane API logs and flow logs are not streamed tamper-evidently into a "
+                        f"customer-owned SIEM with 1-year retention (NIST SP 800-144)",
+                        "NIST SP 800-144",
+                        "Stream control-plane API logs and flow logs tamper-evidently into a customer-owned SIEM with 1-year retention")
+        if flags["iam_least_privilege_scp_not_enforced"]:
+            add_finding("CSRG-R07", "high", "CSRG-R07",
+                        f"{label}: root accounts are not locked with hardware MFA, organization Service Control Policies "
+                        f"are not active, or wildcard *:* policies remain (OMB Cloud Smart)",
+                        "OMB Cloud Smart",
+                        "Lock root accounts with hardware MFA, activate organization Service Control Policies and remove wildcard *:* policies")
+        if flags["portability_exit_escrow_not_tested"]:
+            add_finding("CSRG-R08", "critical", "CSRG-R08",
+                        f"{label}: annual data-egress and multi-cloud/on-prem portability drill is not tested "
+                        f"to prevent CSP lock-in (OMB Cloud Smart)",
+                        "OMB Cloud Smart",
+                        "Test the annual data-egress and multi-cloud/on-prem portability drill to prevent CSP lock-in")
+        if flags["stale_cloud_shared_resp_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("CSRG-R09", "medium", "CSRG-R09",
+                        f"{label}: last quarterly NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-144",
+                        "Complete the quarterly NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("CSRG-R09", "medium", "CSRG-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance system type",
+                        "NIST SP 800-144",
+                        "Set the system type to federal_civilian_cloud_shared_resp, defense_mission_cloud_shared_resp, "
+                        "enterprise_corporate_cloud_shared_resp, healthcare_clinical_cloud_shared_resp or contractor_shared_service_cloud_shared_resp")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "shared_resp_matrix_signed": sc,
+            "tenant_isolation_boundary_verified": vlan,
+            "data_residency_sovereignty_enforced": vendor,
+            "byok_cmk_customer_managed_keys": field,
+            "csp_audit_right_sla_contracted": fw,
+            "cloud_audit_log_siem_streamed": life,
+            "iam_least_privilege_scp_enforced": passive,
+            "portability_exit_escrow_tested": manual,
+            "cloud_workload_count": device_n,
+            "csp_account_count": site_n,
+            "last_cloud_shared_resp_review_date": r.get("last_cloud_shared_resp_review_date"),
+            "cloud_shared_resp_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800144_CLOUD_SHARED_RESP_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800144_CLOUD_SHARED_RESP_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800144_CLOUD_SHARED_RESP_CLAUSE_REFS),
+    }
+
+
+def render_v4620_nist800144_cloud_shared_resp_markdown(report: dict) -> str:
+    """Render the NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-144 & OMB Cloud Smart Public Cloud Shared-Responsibility Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800144-cloud-shared-resp-audits")
+def api_kcontracts_nist800144_cloud_shared_resp_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4620_nist800144_cloud_shared_resp_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4620_nist800144_cloud_shared_resp_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800144-cloud-shared-resp-audits.md"'},
         )
     return JSONResponse(report)
