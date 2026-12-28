@@ -12828,6 +12828,145 @@ def v79_crypto_cloud_windows_rollups(org_id=None):
     return out
 
 
+V85_MILESTONE = "37.5.0-beta.1"
+V85_FRAMEWORKS_ADDED = [
+    "NIST SP 800-98 Guidelines for Securing Radio Frequency Identification (RFID) Systems & Defense Asset-Tracking programs: RF shielding, directional antennas and power-level tuning bound reader interrogation zones, cryptographic tag-to-reader challenge-response authentication and Gen2v2 anti-cloning enabled on sensitive assets, RFID tags carry opaque EPC/UID identifiers only with zero plaintext PII, CUI or item descriptions, RFID readers and edge middleware communicate over mutually authenticated TLS on segmented VLANs, permanent tag kill/lock and password-protected write-lock verified at asset transfer or disposal, spectrum monitoring detects unauthorized RFID readers, relay attacks and RF jamming in depot and warehouse zones, RFID reader firmware cryptographically signed and patched within enterprise vulnerability SLA, tag read/write anomalies, lock changes and reader authentication events streamed to SIEM with NTP sync, and quarterly NIST SP 800-98 Guidelines for Securing RFID Systems and defense asset-tracking review completed within 90 days and system type checks",
+    "ISO/IEC 27050 Electronic Evidence Preservation & Legal-Hold Governance programs: ESI data map and custodian inventory current for mail, chat, cloud drives and backup custodians, written legal-hold notices issued with tracked custodian acknowledgements and scheduled reminder escalations, auto-purge and lifecycle deletion jobs suspended across mailbox, chat and cloud storage under active hold, ESI collected with SHA-256 hash manifests, metadata preservation and repeatable extraction logs, attorney-client privilege, CUI and PII redactions pass dual-reviewer quality checks before production, production sets exported with Bates numbering, native/TIFF integrity checks and standard load files, cross-border ESI transfers verified against GDPR and data-localization rules before export, post-matter hold release and defensible disposition logged with counsel sign-off and audit trail, and quarterly ISO/IEC 27050 electronic evidence preservation and legal-hold governance review completed within 90 days and system type checks",
+    "NIST SP 800-192 Verification & Test Methods for Access Control Policies programs: access control policy requirements formally modeled in machine-checkable RBAC/ABAC/PBAC rules per NIST SP 800-192, static conflict, rule-shadowing and dead-rule analysis run across every policy bundle before release, separation-of-duty and privilege-escalation graph proofs run against least-privilege invariants, pairwise and boundary-condition policy test suites executed against the live PDP decision engine, policy fault-injection tests verify the test suite detects injected rule-flip and permit-all defects, policy enforcement points verified for fail-closed behavior and exact parity with policy decision point verdicts, every policy pull request runs deterministic regression tests and blocks merge on unauthorized permit drift, production PDP allow/deny audit logs periodically reconciled against expected policy matrices, and NIST SP 800-192 verification and test methods for access control policies review completed within 90 days and system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V85_TABLES = {
+    "nist80098_rfid_supply_chain": "k_govcon_nist80098_rfid_supply_chain_audits",
+    "iso27050_legal_hold_esi": "k_govcon_iso27050_legal_hold_esi_audits",
+    "nist800192_access_policy_test": "k_govcon_nist800192_access_policy_test_audits",
+}
+V85_BUILDERS = {
+    "nist80098_rfid_supply_chain": "build_v4850_nist80098_rfid_supply_chain_audits",
+    "iso27050_legal_hold_esi": "build_v4860_iso27050_legal_hold_esi_audits",
+    "nist800192_access_policy_test": "build_v4870_nist800192_access_policy_test_audits",
+}
+V85_AUDIT_ENDPOINTS = {
+    "nist80098_rfid_supply_chain": "/api/v1/kcontracts/nist80098-rfid-supply-chain-audits",
+    "iso27050_legal_hold_esi": "/api/v1/kcontracts/iso27050-legal-hold-esi-audits",
+    "nist800192_access_policy_test": "/api/v1/kcontracts/nist800192-access-policy-test-audits",
+}
+# (output key, summary key, kind) per register. The v4850-v4870 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V85_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V85_CONTROL_PREFIXES = {
+    "nist80098_rfid_supply_chain": "RFD-",
+    "iso27050_legal_hold_esi": "ESI-",
+    "nist800192_access_policy_test": "ACP-",
+}
+
+
+def _v85_summary(group, org):
+    """Return the auditor summary for one v85 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V85_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4850-v4870 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V85_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v85_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v85_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v85_rfid_esi_policy_rollups(org_id=None):
+    """Live 37.5.0-beta.1 rollups for the caller organization: NIST SP 800-98 Guidelines for Securing Radio Frequency Identification (RFID) Systems & Defense Asset-Tracking programs; ISO/IEC 27050 Electronic Evidence Preservation & Legal-Hold Governance programs; and NIST SP 800-192 Verification & Test Methods for Access Control Policies programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v85_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V85_MILESTONE,
+        "cert_pack_tier": "v85",
+    }
+    blocks = {}
+    for group in V85_TABLES:
+        summ = _v85_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V85_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4850-v4870 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v85_control_counts(summ, V85_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V85_TABLES[group]))
+        block["audit_endpoint"] = V85_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V85_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V85_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v85_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V85_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V85_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V85_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V85_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v85_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V85_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V85_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -12925,6 +13064,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v82 = v82_abac_erm_privacy_rollups(org_id)
     v83 = v83_hpc_pqc_incident_rollups(org_id)
     v84 = v84_idps_senl_macos_rollups(org_id)
+    v85 = v85_rfid_esi_policy_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -13045,6 +13185,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v82_milestone": V82_MILESTONE,
         "v83_milestone": V83_MILESTONE,
         "v84_milestone": V84_MILESTONE,
+        "v85_milestone": V85_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -13157,6 +13298,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v82_abac_erm_privacy_rollups": v82,
         "v83_hpc_pqc_incident_rollups": v83,
         "v84_idps_senl_macos_rollups": v84,
+        "v85_rfid_esi_policy_rollups": v85,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -13832,7 +13974,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83 and v84 rollups in the Markdown export (v84 follows v83).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84 and v85 rollups in the Markdown export (v85 follows v84).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -14019,6 +14161,11 @@ def render_certification_pack_markdown(rep):
          (("iso27039_idps_tuning", "ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning"),
           ("nist800215_senl_net_arch", "NIST SP 800-215 guide to a secure enterprise network landscape (SENL)"),
           ("nist800179_macos_endpoint_sec", "NIST SP 800-179 Rev 1 guide to securing Apple macOS enterprise endpoints"))),
+        ("v85", "v85_rfid_esi_policy_rollups",
+         "NIST SP 800-98 Guidelines for Securing Radio Frequency Identification (RFID) Systems & Defense Asset-Tracking, ISO/IEC 27050 Electronic Evidence Preservation & Legal-Hold Governance & NIST SP 800-192 Verification & Test Methods for Access Control Policies Rollup",
+         (("nist80098_rfid_supply_chain", "NIST SP 800-98 guidelines for securing radio frequency identification (RFID) systems and defense asset-tracking"),
+          ("iso27050_legal_hold_esi", "ISO/IEC 27050 electronic evidence preservation and legal-hold governance"),
+          ("nist800192_access_policy_test", "NIST SP 800-192 verification and test methods for access control policies"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

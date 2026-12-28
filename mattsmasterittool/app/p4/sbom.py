@@ -11799,3 +11799,154 @@ def audit_aws_sg_s3ver_iam_pwpolicy_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_tomcat_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Apache Tomcat release lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/tomcat.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("tomcat_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("tomcat_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+        }
+
+    return {
+        "schema": "mmit.server.tomcat_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_tomcat_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit Apache Tomcat application-server fleet against live release lifecycle data."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_tomcat_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        nums = _re.findall(r"\d+", ver)
+        info = None
+        cycle = ""
+        if len(nums) >= 2 and f"{nums[0]}.{nums[1]}" in cycles:
+            cycle = f"{nums[0]}.{nums[1]}"
+        elif nums and nums[0] in cycles:
+            cycle = nums[0]
+        info = cycles.get(cycle) if cycle else None
+        if not info:
+            findings.append({"severity": "critical", "type": "tomcat_eol_or_unknown_cycle",
+                             "host": host, "installed_version": ver})
+            continue
+        eol_str = str(info.get("eol") or "")
+        if bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today):
+            findings.append({"severity": "critical", "type": "tomcat_eol_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle, "eol_date": eol_str})
+            continue
+        latest = str(info.get("latest") or "")
+        if latest:
+            v_nums = tuple(int(x) for x in nums[:3])
+            l_nums = tuple(int(x) for x in _re.findall(r"\d+", latest)[:3])
+            if v_nums < l_nums:
+                findings.append({"severity": "medium", "type": "tomcat_patch_drift",
+                                 "host": host, "installed_version": ver, "latest_version": latest})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.tomcat_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ebsvol_snappub_iammfa_posture(
+    *,
+    ec2_client: object,
+    iam_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS EBS volume encryption, publicly shared EBS snapshots, and IAM console users without MFA.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    volumes_checked = 0
+    snapshots_checked = 0
+    users_checked = 0
+
+    for v in (ec2_client.describe_volumes() or {}).get("Volumes") or []:
+        volumes_checked += 1
+        if not bool(v.get("Encrypted")):
+            findings.append({"severity": "high", "type": "aws_ebs_volume_unencrypted",
+                             "region": region, "resource_id": str(v.get("VolumeId") or "")})
+
+    for s in (ec2_client.describe_snapshots(OwnerIds=["self"]) or {}).get("Snapshots") or []:
+        snapshots_checked += 1
+        sid = str(s.get("SnapshotId") or "")
+        attr = ec2_client.describe_snapshot_attribute(SnapshotId=sid, Attribute="createVolumePermission") or {}
+        if any(str(p.get("Group") or "") == "all" for p in (attr.get("CreateVolumePermissions") or [])):
+            findings.append({"severity": "critical", "type": "aws_ebs_snapshot_public",
+                             "region": region, "resource_id": sid})
+
+    for u in (iam_client.list_users() or {}).get("Users") or []:
+        name = str(u.get("UserName") or "")
+        try:
+            iam_client.get_login_profile(UserName=name)
+        except Exception:
+            continue
+        users_checked += 1
+        mfa = (iam_client.list_mfa_devices(UserName=name) or {}).get("MFADevices") or []
+        if not mfa:
+            findings.append({"severity": "high", "type": "aws_iam_console_user_without_mfa",
+                             "region": "global", "resource_id": name})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ebsvol_snappub_iammfa_posture.v1",
+        "region": region,
+        "volumes_checked": volumes_checked,
+        "snapshots_checked": snapshots_checked,
+        "console_users_checked": users_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

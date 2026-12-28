@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [38.9.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon access control policy verification auditor:**
+  - Added the NIST SP 800-192 verification and test methods for access control policies auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v85:**
+  - Added Enterprise Certification Pack v85, rolling up the NIST SP 800-98 RFID supply chain security, ISO/IEC 27050 electronic evidence preservation and ESI legal hold, and NIST SP 800-192 access control policy verification programs.
+- **Server Apache Tomcat lifecycle and AWS EBS volume, snapshot and IAM console MFA posture auditing:**
+  - Added live, keyless Apache Tomcat release lifecycle auditing, with application-server fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS EBS volume encryption, publicly shared EBS snapshot, and IAM console user MFA posture auditor.
+- **Firewall auditors:**
+  - Added FWV269A-FWV269D: live Cloudflare DNS-over-HTTPS RFC 1183 ISDN legacy record checks, and AWS Amazon MQ broker public access and audit logging, Amazon MSK cluster in-transit TLS and enhanced monitoring, and AWS Batch job definition privileged container and root filesystem sandbox firewall auditors.
+
 ## [38.8.0-beta.1] - 2026-12-28
 
 ### Highlights
