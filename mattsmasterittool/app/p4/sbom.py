@@ -11153,3 +11153,209 @@ def audit_aws_ddb_pitr_cloudfront_sagemaker_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_debian_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Debian release & LTS lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/debian.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("debian_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("debian_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "codename": str(item.get("codename") or ""),
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+        }
+
+    return {
+        "schema": "mmit.server.debian_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_debian_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit Debian server fleet against live Debian release & EOL lifecycle data."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_debian_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        m = _re.match(r"^(\d+)", ver)
+        cycle = m.group(1) if m else ""
+        info = cycles.get(cycle) if cycle else None
+        if not info:
+            findings.append({
+                "severity": "critical",
+                "type": "debian_eol_or_unknown_cycle",
+                "host": host,
+                "installed_version": ver,
+                "cycle": cycle,
+            })
+            continue
+        eol_str = str(info.get("eol") or "")
+        is_eol = bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today)
+        if is_eol:
+            findings.append({
+                "severity": "critical",
+                "type": "debian_eol_release",
+                "host": host,
+                "installed_version": ver,
+                "cycle": cycle,
+                "eol_date": eol_str,
+            })
+            continue
+        latest = str(info.get("latest") or "")
+        if latest and _parse_ver_tuple(ver) < _parse_ver_tuple(latest):
+            findings.append({
+                "severity": "medium",
+                "type": "debian_point_release_drift",
+                "host": host,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.debian_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_dms_ssmdoc_fsx_posture(
+    *,
+    dms_client: object,
+    ssm_client: object,
+    fsx_client: object,
+    region: str = "us-east-1",
+    min_fsx_backup_days: int = 7,
+) -> dict:
+    """Audit AWS DMS replication instances, SSM document public sharing, and FSx backups/KMS.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    dms_checked = 0
+    docs_checked = 0
+    fsx_checked = 0
+
+    for ri in (dms_client.describe_replication_instances() or {}).get("ReplicationInstances") or []:
+        dms_checked += 1
+        rid = str(ri.get("ReplicationInstanceIdentifier") or "")
+        if bool(ri.get("PubliclyAccessible")):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_dms_instance_publicly_accessible",
+                "region": region,
+                "resource_id": rid,
+            })
+        if not bool(ri.get("AutoMinorVersionUpgrade")):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_dms_auto_minor_upgrade_disabled",
+                "region": region,
+                "resource_id": rid,
+            })
+        if not bool(ri.get("MultiAZ")):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_dms_not_multi_az",
+                "region": region,
+                "resource_id": rid,
+            })
+
+    docs = (ssm_client.list_documents(Filters=[{"Key": "Owner", "Values": ["Self"]}]) or {}).get("DocumentIdentifiers") or []
+    for d in docs:
+        dname = str(d.get("Name") or "")
+        if not dname:
+            continue
+        docs_checked += 1
+        perm = ssm_client.describe_document_permission(Name=dname, PermissionType="Share") or {}
+        acct_ids = [str(a).lower() for a in (perm.get("AccountIds") or [])]
+        if "all" in acct_ids:
+            findings.append({
+                "severity": "critical",
+                "type": "aws_ssm_document_shared_publicly",
+                "region": region,
+                "resource_id": dname,
+            })
+
+    for fs in (fsx_client.describe_file_systems() or {}).get("FileSystems") or []:
+        fsx_checked += 1
+        fid = str(fs.get("FileSystemId") or "")
+        if not fs.get("KmsKeyId"):
+            findings.append({
+                "severity": "high",
+                "type": "aws_fsx_no_kms_key",
+                "region": region,
+                "resource_id": fid,
+            })
+        wcfg = fs.get("WindowsConfiguration") or fs.get("LustreConfiguration") or {}
+        ret = int(wcfg.get("AutomaticBackupRetentionDays") or 0)
+        if ret < int(min_fsx_backup_days):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_fsx_short_backup_retention",
+                "region": region,
+                "resource_id": fid,
+                "retention_days": ret,
+            })
+        if "CopyTagsToBackups" in wcfg and not bool(wcfg.get("CopyTagsToBackups")):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_fsx_copy_tags_to_backups_disabled",
+                "region": region,
+                "resource_id": fid,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_dms_ssmdoc_fsx_posture.v1",
+        "region": region,
+        "dms_instances_checked": dms_checked,
+        "ssm_docs_checked": docs_checked,
+        "fsx_filesystems_checked": fsx_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

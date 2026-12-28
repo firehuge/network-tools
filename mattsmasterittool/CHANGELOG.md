@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [38.3.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon differential privacy guarantees auditor:**
+  - Added the NIST SP 800-226 guidelines for evaluating differential privacy guarantees auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v82:**
+  - Added Enterprise Certification Pack v82, rolling up the NIST SP 800-162 attribute-based access control policy engine, NIST SP 800-221 ICT enterprise risk management and NIST SP 800-226 differential privacy guarantees auditors.
+- **Server Debian lifecycle and AWS DMS, SSM document and FSx posture auditing:**
+  - Added live, keyless Debian release lifecycle auditing, with server fleet Debian end-of-life and point-release drift scoring.
+  - Added a Moto AWS DMS replication-instance public access, automatic minor version upgrade and Multi-AZ, SSM document public sharing, and FSx KMS encryption, backup retention and tag-copy posture auditor.
+- **Firewall auditors:**
+  - Added FWV263A-FWV263D: live Cloudflare DNS-over-HTTPS RFC 6742 L64 checks, and AWS EC2 EBS volume encryption-at-rest and orphan hygiene, S3 wildcard CORS and cleartext static website drift, and ELBv2 target group backend transport and health check sandbox firewall auditors.
+
 ## [38.2.0-beta.1] - 2026-12-28
 
 ### Highlights

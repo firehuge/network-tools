@@ -814,6 +814,7 @@ def migrate():
         ensure_iso27042_digital_evidence_lab_audits_table()
         ensure_nist800162_abac_policy_engine_audits_table()
         ensure_nist800221_ict_erm_risk_audits_table()
+        ensure_nist800226_diff_privacy_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -120421,5 +120422,490 @@ def api_kcontracts_nist800221_ict_erm_risk_audits(request: Request):
             render_v4740_nist800221_ict_erm_risk_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800221-ict-erm-risk-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v47.50 GovCon / Enterprise NIST SP 800-226 Guidelines for Evaluating Differential Privacy Guarantees Auditor ----------------
+NIST800226_DIFF_PRIVACY_TABLE = "k_govcon_nist800226_diff_privacy_audits"
+
+
+NIST800226_DIFF_PRIVACY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800226_diff_privacy_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    privacy_unit_scope_documented INTEGER DEFAULT 1,
+    epsilon_delta_budget_enforced INTEGER DEFAULT 1,
+    sensitivity_bounds_clamped INTEGER DEFAULT 1,
+    csprng_noise_mechanism_verified INTEGER DEFAULT 1,
+    composition_accounting_tracked INTEGER DEFAULT 1,
+    side_channel_timing_hardened INTEGER DEFAULT 1,
+    utility_accuracy_tradeoff_reviewed INTEGER DEFAULT 1,
+    empirical_privacy_audit_run INTEGER DEFAULT 1,
+    query_count REAL NOT NULL DEFAULT 0,
+    release_count REAL NOT NULL DEFAULT 0,
+    last_diff_privacy_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800226_diff_privacy_audits_org_key
+    ON k_govcon_nist800226_diff_privacy_audits (org_id, audit_key);
+"""
+
+
+NIST800226_DIFF_PRIVACY_SYSTEM_TYPES = (
+    "federal_civilian_diff_privacy", "defense_mission_diff_privacy",
+    "enterprise_corporate_diff_privacy", "healthcare_clinical_diff_privacy",
+    "contractor_shared_service_diff_privacy",
+)
+
+
+NIST800226_DIFF_PRIVACY_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800226_DIFF_PRIVACY_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800226_DIFF_PRIVACY_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800226_DIFF_PRIVACY_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800226_DIFF_PRIVACY_CONTROLS = (
+    ("DPRIV-R01", "Privacy Unit Scope (User-Level, Event-Level or Bounded Contribution) Formally Documented",
+     "NIST-800-226-2"),
+    ("DPRIV-R02", "Cumulative Privacy Loss Budget Epsilon and Delta Enforced with Hard Query-Exhaustion Cap",
+     "NIST-800-226-3.1"),
+    ("DPRIV-R03", "Global Sensitivity and Per-Record Input Bounds Clamped Prior to Noise Addition",
+     "NIST-800-226-3.2"),
+    ("DPRIV-R04", "Laplace, Gaussian or Discrete Noise Sampled from FIPS-Vetted CSPRNG Without Floating-Point Leakage",
+     "NIST-800-226-4.1"),
+    ("DPRIV-R05", "Sequential, Parallel and Renyi/zCDP Composition Accounting Tracked Across Releases",
+     "NIST-800-226-4.2"),
+    ("DPRIV-R06", "Query Runtime, Memory and Empty-Bin Side Channels Hardened Against Membership Inference",
+     "NIST-800-226-5"),
+    ("DPRIV-R07", "Statistical Utility Versus Privacy-Loss Tradeoff Reviewed and Signed Off Before Release",
+     "NIST-800-226-6"),
+    ("DPRIV-R08", "Empirical Membership-Inference and Canary Privacy Tests Run on Release Pipelines",
+     "OMB-M-21-04"),
+    ("DPRIV-R09", "Quarterly NIST SP 800-226 Guidelines for Evaluating Differential Privacy Guarantees Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-226-6"),
+)
+
+
+NIST800226_DIFF_PRIVACY_CLAUSE_REFS = [
+    "NIST-800-226-2",
+    "NIST-800-226-3.1",
+    "NIST-800-226-3.2",
+    "NIST-800-226-4.1",
+    "NIST-800-226-4.2",
+    "NIST-800-226-5",
+    "NIST-800-226-6",
+    "OMB-M-21-04",
+]
+
+
+def ensure_nist800226_diff_privacy_audits_table() -> None:
+    """Create k_govcon_nist800226_diff_privacy_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800226_DIFF_PRIVACY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dp4750_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Diff-Privacy, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _dp4750_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _dp4750_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, privacy_unit_scope_documented, epsilon_delta_budget_enforced, sensitivity_bounds_clamped, "
+        "csprng_noise_mechanism_verified, composition_accounting_tracked, side_channel_timing_hardened, "
+        "utility_accuracy_tradeoff_reviewed, empirical_privacy_audit_run, query_count, release_count, "
+        "last_diff_privacy_review_date, notes, updated_at "
+        "FROM k_govcon_nist800226_diff_privacy_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _dp4750_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4750_nist800226_diff_privacy_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-226 guidelines for evaluating differential privacy guarantees posture across
+    federal civilian diff privacy, defense mission diff privacy, enterprise corporate diff privacy, healthcare clinical
+    diff privacy and contractor shared service diff privacy system types for differential privacy guarantee
+    evaluation (public framework IDs and clause references only):
+    DPRIV-R01 Privacy unit scope (user-level, event-level or bounded contribution) formally documented (NIST-800-226-2);
+    DPRIV-R02 Cumulative privacy loss budget epsilon and delta enforced with hard query-exhaustion cap (NIST-800-226-3.1);
+    DPRIV-R03 Global sensitivity and per-record input bounds clamped prior to noise addition (NIST-800-226-3.2);
+    DPRIV-R04 Laplace, Gaussian or discrete noise sampled from FIPS-vetted CSPRNG without floating-point leakage (NIST-800-226-4.1);
+    DPRIV-R05 Sequential, parallel and Renyi/zCDP composition accounting tracked across releases (NIST-800-226-4.2);
+    DPRIV-R06 Query runtime, memory and empty-bin side channels hardened against membership inference (NIST-800-226-5);
+    DPRIV-R07 Statistical utility versus privacy-loss tradeoff reviewed and signed off before release (NIST-800-226-6);
+    DPRIV-R08 Empirical membership-inference and canary privacy tests run on release pipelines (OMB-M-21-04);
+    DPRIV-R09 quarterly NIST SP 800-226 guidelines for evaluating differential privacy guarantees review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of DPRIV-R01 through DPRIV-R08 is not documented, enforced, clamped, verified, tracked, hardened, reviewed, or run.
+    At risk: last quarterly NIST SP 800-226 guidelines for evaluating differential privacy guarantees review missing or more than
+    90 days old (diff_privacy_review_age_days > 90), or a system type outside
+    federal_civilian_diff_privacy/defense_mission_diff_privacy/enterprise_corporate_diff_privacy/
+    healthcare_clinical_diff_privacy/contractor_shared_service_diff_privacy.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _dp4750_norm(system_type)
+    if type_filter not in NIST800226_DIFF_PRIVACY_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _dp4750_norm(status)
+    if status_filter not in NIST800226_DIFF_PRIVACY_STATUSES:
+        status_filter = ""
+    severity_filter = _dp4750_norm(severity)
+    if severity_filter not in NIST800226_DIFF_PRIVACY_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _dp4750_rows(s, org_filter)
+        if rows:
+            links = _dp4750_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _dp4750_norm(r.get("system_type"))
+        pdp = _dp4750_flag(r.get("privacy_unit_scope_documented"), 1)
+        pip = _dp4750_flag(r.get("epsilon_delta_budget_enforced"), 1)
+        pap = _dp4750_flag(r.get("sensitivity_bounds_clamped"), 1)
+        deny = _dp4750_flag(r.get("csprng_noise_mechanism_verified"), 1)
+        fresh = _dp4750_flag(r.get("composition_accounting_tracked"), 1)
+        unit = _dp4750_flag(r.get("side_channel_timing_hardened"), 1)
+        log = _dp4750_flag(r.get("utility_accuracy_tradeoff_reviewed"), 1)
+        sod = _dp4750_flag(r.get("empirical_privacy_audit_run"), 1)
+        query_n = round(max(0.0, _lof_float(r.get("query_count"))), 2)
+        release_n = round(max(0.0, _lof_float(r.get("release_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_diff_privacy_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800226_DIFF_PRIVACY_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "privacy_unit_scope_not_documented": bool(pdp == 0),
+            "epsilon_delta_budget_not_enforced": bool(pip == 0),
+            "sensitivity_bounds_not_clamped": bool(pap == 0),
+            "csprng_noise_mechanism_not_verified": bool(deny == 0),
+            "composition_accounting_not_tracked": bool(fresh == 0),
+            "side_channel_timing_not_hardened": bool(unit == 0),
+            "utility_accuracy_tradeoff_not_reviewed": bool(log == 0),
+            "empirical_privacy_audit_not_run": bool(sod == 0),
+            "stale_diff_privacy_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800226_DIFF_PRIVACY_SYSTEM_TYPES),
+        }
+        nc_keys = ("privacy_unit_scope_not_documented", "epsilon_delta_budget_not_enforced",
+                   "sensitivity_bounds_not_clamped", "csprng_noise_mechanism_not_verified",
+                   "composition_accounting_not_tracked", "side_channel_timing_not_hardened",
+                   "utility_accuracy_tradeoff_not_reviewed", "empirical_privacy_audit_not_run")
+        ar_keys = ("stale_diff_privacy_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "DPRIV-R01": "fail" if flags["privacy_unit_scope_not_documented"] else "pass",
+            "DPRIV-R02": "fail" if flags["epsilon_delta_budget_not_enforced"] else "pass",
+            "DPRIV-R03": "fail" if flags["sensitivity_bounds_not_clamped"] else "pass",
+            "DPRIV-R04": "fail" if flags["csprng_noise_mechanism_not_verified"] else "pass",
+            "DPRIV-R05": "fail" if flags["composition_accounting_not_tracked"] else "pass",
+            "DPRIV-R06": "fail" if flags["side_channel_timing_not_hardened"] else "pass",
+            "DPRIV-R07": "fail" if flags["utility_accuracy_tradeoff_not_reviewed"] else "pass",
+            "DPRIV-R08": "fail" if flags["empirical_privacy_audit_not_run"] else "pass",
+            "DPRIV-R09": ("at_risk" if (flags["stale_diff_privacy_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["privacy_unit_scope_not_documented"]:
+            add_finding("DPRIV-R01", "critical", "DPRIV-R01",
+                        f"{label}: privacy unit scope (user-level, event-level or bounded contribution) is not formally documented (NIST-800-226-2) (queries {query_n}; releases {release_n})",
+                        "NIST-800-226-2",
+                        "Formally document the privacy unit scope (user-level, event-level or bounded contribution)")
+        if flags["epsilon_delta_budget_not_enforced"]:
+            add_finding("DPRIV-R02", "high", "DPRIV-R02",
+                        f"{label}: cumulative privacy loss budget epsilon and delta "
+                        f"is not enforced with a hard query-exhaustion cap (NIST-800-226-3.1)",
+                        "NIST-800-226-3.1",
+                        "Enforce the cumulative privacy loss budget epsilon and delta with a hard query-exhaustion cap")
+        if flags["sensitivity_bounds_not_clamped"]:
+            add_finding("DPRIV-R03", "critical", "DPRIV-R03",
+                        f"{label}: global sensitivity and per-record input bounds are "
+                        f"not clamped prior to noise addition (NIST-800-226-3.2)",
+                        "NIST-800-226-3.2",
+                        "Clamp global sensitivity and per-record input bounds prior to noise addition")
+        if flags["csprng_noise_mechanism_not_verified"]:
+            add_finding("DPRIV-R04", "high", "DPRIV-R04",
+                        f"{label}: Laplace, Gaussian or discrete noise is not "
+                        f"sampled from a FIPS-vetted CSPRNG without floating-point leakage (NIST-800-226-4.1)",
+                        "NIST-800-226-4.1",
+                        "Sample Laplace, Gaussian or discrete noise from a FIPS-vetted CSPRNG without floating-point leakage")
+        if flags["composition_accounting_not_tracked"]:
+            add_finding("DPRIV-R05", "high", "DPRIV-R05",
+                        f"{label}: sequential, parallel and Renyi/zCDP composition "
+                        f"accounting is not tracked across releases (NIST-800-226-4.2)",
+                        "NIST-800-226-4.2",
+                        "Track sequential, parallel and Renyi/zCDP composition accounting across releases")
+        if flags["side_channel_timing_not_hardened"]:
+            add_finding("DPRIV-R06", "high", "DPRIV-R06",
+                        f"{label}: query runtime, memory and empty-bin side channels are not "
+                        f"hardened against membership inference (NIST-800-226-5)",
+                        "NIST-800-226-5",
+                        "Harden query runtime, memory and empty-bin side channels against membership inference")
+        if flags["utility_accuracy_tradeoff_not_reviewed"]:
+            add_finding("DPRIV-R07", "high", "DPRIV-R07",
+                        f"{label}: statistical utility versus privacy-loss tradeoff is not "
+                        f"reviewed and signed off before release (NIST-800-226-6)",
+                        "NIST-800-226-6",
+                        "Review and sign off the statistical utility versus privacy-loss tradeoff before release")
+        if flags["empirical_privacy_audit_not_run"]:
+            add_finding("DPRIV-R08", "critical", "DPRIV-R08",
+                        f"{label}: empirical membership-inference and canary privacy tests are "
+                        f"not run on release pipelines (OMB-M-21-04)",
+                        "OMB-M-21-04",
+                        "Run empirical membership-inference and canary privacy tests on release pipelines")
+        if flags["stale_diff_privacy_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("DPRIV-R09", "medium", "DPRIV-R09",
+                        f"{label}: last quarterly NIST SP 800-226 guidelines for evaluating differential privacy guarantees review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-226-6",
+                        "Complete the quarterly NIST SP 800-226 guidelines for evaluating differential privacy guarantees review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("DPRIV-R09", "medium", "DPRIV-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-226 guidelines for evaluating differential privacy guarantees system type",
+                        "NIST-800-226-6",
+                        "Set the system type to federal_civilian_diff_privacy, defense_mission_diff_privacy, "
+                        "enterprise_corporate_diff_privacy, healthcare_clinical_diff_privacy or contractor_shared_service_diff_privacy")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "privacy_unit_scope_documented": pdp,
+            "epsilon_delta_budget_enforced": pip,
+            "sensitivity_bounds_clamped": pap,
+            "csprng_noise_mechanism_verified": deny,
+            "composition_accounting_tracked": fresh,
+            "side_channel_timing_hardened": unit,
+            "utility_accuracy_tradeoff_reviewed": log,
+            "empirical_privacy_audit_run": sod,
+            "query_count": query_n,
+            "release_count": release_n,
+            "last_diff_privacy_review_date": r.get("last_diff_privacy_review_date"),
+            "diff_privacy_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800226_DIFF_PRIVACY_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800226_DIFF_PRIVACY_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800226_DIFF_PRIVACY_CLAUSE_REFS),
+    }
+
+
+def render_v4750_nist800226_diff_privacy_markdown(report: dict) -> str:
+    """Render the NIST SP 800-226 guidelines for evaluating differential privacy guarantees audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-226 Guidelines for Evaluating Differential Privacy Guarantees Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800226-diff-privacy-audits")
+def api_kcontracts_nist800226_diff_privacy_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4750_nist800226_diff_privacy_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4750_nist800226_diff_privacy_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800226-diff-privacy-audits.md"'},
         )
     return JSONResponse(report)
