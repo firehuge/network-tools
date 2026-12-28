@@ -769,6 +769,7 @@ def migrate():
         ensure_govcon_nist80053_cis_database_hardening_audits_table()
         ensure_govcon_nist80095_owasp_api_gateway_audits_table()
         ensure_govcon_nist800210_cisa_cloud_iam_abac_audits_table()
+        ensure_govcon_nist800160_cisa_cyber_resilience_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -100389,5 +100390,406 @@ def api_contracts_govcon_nist800210_cisa_cloud_iam_abac_audit(request: Request):
             render_govcon_nist800210_cisa_cloud_iam_abac_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800210-cisa-cloud-iam-abac-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v41.50 GovCon / Enterprise NIST SP 800-160 Vol 2 Rev 1 and CISA enterprise cyber-resilient architecture, adaptive segmentation and mission-essential failover auditor ----------------
+GOVCON_NIST800160_CISA_CYBER_RESILIENCE_TABLE = "k_govcon_nist800160_cisa_cyber_resilience_audits"
+
+
+GOVCON_NIST800160_CISA_CYBER_RESILIENCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800160_cisa_cyber_resilience_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    cyber_resilience_program_name TEXT,
+    resilience_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    adaptive_segmentation_enforced INTEGER DEFAULT 1,
+    graceful_degradation_verified INTEGER DEFAULT 1,
+    architectural_diversity_enforced INTEGER DEFAULT 1,
+    non_persistence_refresh_enforced INTEGER DEFAULT 1,
+    deception_tripwire_enforced INTEGER DEFAULT 1,
+    protected_workload_count REAL NOT NULL DEFAULT 0,
+    open_resilience_finding_count REAL NOT NULL DEFAULT 0,
+    last_resilience_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800160_cisa_cyber_resilience_audits_org_key
+    ON k_govcon_nist800160_cisa_cyber_resilience_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST800160_CISA_CYBER_RESILIENCE_TIERS = (
+    "federal_mission_essential_resilience", "defense_cui_cyber_resilience",
+    "enterprise_cloud_resilience", "multi_region_failover_resilience",
+    "critical_infrastructure_resilience",
+)
+
+
+GOVCON_NIST800160_CISA_CYBER_RESILIENCE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800160_CISA_CYBER_RESILIENCE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800160_CISA_CYBER_RESILIENCE_DRILL_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800160_CISA_CYBER_RESILIENCE_CONTROLS = (
+    ("CRA-R01", "Adaptive Micro-Segmentation and Blast-Radius Containment Zones Enforced",
+     "NIST SP 800-160 Vol 2 Rev 1"),
+    ("CRA-R02", "Mission-Essential Function Graceful-Degradation and Island-Mode Playbook Verified",
+     "NIST SP 800-160 Vol 2 Rev 1"),
+    ("CRA-R03", "Architectural Diversity and Multi-Zone/Multi-Region Active Failover Enforced",
+     "NIST SP 800-160 Vol 2 Rev 1"),
+    ("CRA-R04", "Non-Persistence and Immutable Golden-Image Workload Refresh Cycle Enforced",
+     "NIST SP 800-160 Vol 2 Rev 1"),
+    ("CRA-R05", "Chaos/Fault-Injection Resilience Drill and Dependency Map Review Within 90 Days and Resilience Tier Checks",
+     "CISA"),
+    ("CRA-R06", "Active Deception/Honeytoken Tripwire and Lateral-Movement Telemetry Enabled",
+     "CISA"),
+)
+
+GOVCON_NIST800160_CISA_CYBER_RESILIENCE_CLAUSE_REFS = [
+    "NIST SP 800-160 Vol 2 Rev 1",
+    "CISA",
+]
+
+
+def ensure_govcon_nist800160_cisa_cyber_resilience_audits_table() -> None:
+    """Create k_govcon_nist800160_cisa_cyber_resilience_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800160_CISA_CYBER_RESILIENCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cra4150_norm(v) -> str:
+    """Normalize spellings (Federal-Mission-Essential-Resilience, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _cra4150_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _cra4150_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _cra4150_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, cyber_resilience_program_name, resilience_tier, "
+        "contract_value_usd, adaptive_segmentation_enforced, graceful_degradation_verified, architectural_diversity_enforced, "
+        "non_persistence_refresh_enforced, deception_tripwire_enforced, protected_workload_count, open_resilience_finding_count, "
+        "last_resilience_drill_date, notes, updated_at "
+        "FROM k_govcon_nist800160_cisa_cyber_resilience_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800160_cisa_cyber_resilience_audit(s, org_id, *, status=None, resilience_tier=None,
+                                                       program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise cyber-resilient architecture, adaptive segmentation and
+    mission-essential failover across federal mission-essential resilience, defense CUI cyber
+    resilience, enterprise cloud resilience, multi-region failover resilience and critical
+    infrastructure resilience tiers for NIST SP 800-160 Vol 2 Rev 1 and CISA
+    (public framework IDs and clause references only):
+    CRA-R01 adaptive micro-segmentation and blast-radius containment zones enforced;
+    CRA-R02 mission-essential function graceful-degradation and island-mode playbook verified;
+    CRA-R03 architectural diversity and multi-zone/multi-region active failover enforced;
+    CRA-R04 non-persistence and immutable golden-image workload refresh cycle enforced;
+    CRA-R05 chaos/fault-injection resilience drill and dependency map review within 90 days and resilience tier checks;
+    CRA-R06 active deception/honeytoken tripwire and lateral-movement telemetry enabled.
+
+    Non-compliant: adaptive micro-segmentation and blast-radius containment zones not enforced,
+    mission-essential function graceful-degradation and island-mode playbook not verified,
+    architectural diversity and multi-zone/multi-region active failover not enforced,
+    non-persistence and immutable golden-image workload refresh cycle not enforced,
+    or active deception/honeytoken tripwire and lateral-movement telemetry not enabled.
+    At risk: last chaos/fault-injection resilience drill and dependency map review missing or more than 90 days old,
+    or a resilience tier outside federal_mission_essential_resilience/defense_cui_cyber_resilience/
+    enterprise_cloud_resilience/multi_region_failover_resilience/critical_infrastructure_resilience.
+    Optional status, resilience_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _cra4150_norm(resilience_tier)
+    if tier_filter not in GOVCON_NIST800160_CISA_CYBER_RESILIENCE_TIERS:
+        tier_filter = ""
+    status_filter = _cra4150_norm(status)
+    if status_filter not in GOVCON_NIST800160_CISA_CYBER_RESILIENCE_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _cra4150_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _cra4150_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("cyber_resilience_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _cra4150_norm(r.get("resilience_tier"))
+        segmentation = _cra4150_flag(r.get("adaptive_segmentation_enforced"), 1)
+        degradation = _cra4150_flag(r.get("graceful_degradation_verified"), 1)
+        diversity = _cra4150_flag(r.get("architectural_diversity_enforced"), 1)
+        refresh = _cra4150_flag(r.get("non_persistence_refresh_enforced"), 1)
+        deception = _cra4150_flag(r.get("deception_tripwire_enforced"), 1)
+        workloads = round(max(0.0, _lof_float(r.get("protected_workload_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_resilience_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        drill_date = _lof_date(r.get("last_resilience_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_NIST800160_CISA_CYBER_RESILIENCE_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "adaptive_segmentation_not_enforced": bool(segmentation == 0),
+            "graceful_degradation_not_verified": bool(degradation == 0),
+            "architectural_diversity_not_enforced": bool(diversity == 0),
+            "non_persistence_refresh_not_enforced": bool(refresh == 0),
+            "deception_tripwire_not_enforced": bool(deception == 0),
+            "stale_resilience_drill": drill_stale,
+            "invalid_resilience_tier": bool(tier not in GOVCON_NIST800160_CISA_CYBER_RESILIENCE_TIERS),
+        }
+        nc_keys = ("adaptive_segmentation_not_enforced", "graceful_degradation_not_verified",
+                   "architectural_diversity_not_enforced", "non_persistence_refresh_not_enforced",
+                   "deception_tripwire_not_enforced")
+        ar_keys = ("stale_resilience_drill", "invalid_resilience_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CRA-R01": "fail" if flags["adaptive_segmentation_not_enforced"] else "pass",
+            "CRA-R02": "fail" if flags["graceful_degradation_not_verified"] else "pass",
+            "CRA-R03": "fail" if flags["architectural_diversity_not_enforced"] else "pass",
+            "CRA-R04": "fail" if flags["non_persistence_refresh_not_enforced"] else "pass",
+            "CRA-R05": ("at_risk" if (flags["stale_resilience_drill"] or flags["invalid_resilience_tier"]) else "pass"),
+            "CRA-R06": "fail" if flags["deception_tripwire_not_enforced"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "cyber_resilience_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["adaptive_segmentation_not_enforced"]:
+            add_finding("CRA-R01", "critical", "CRA-R01",
+                        f"{label}: adaptive micro-segmentation and blast-radius containment zones "
+                        f"are not enforced (protected workloads {workloads}; open resilience findings {gaps})",
+                        "NIST SP 800-160 Vol 2 Rev 1",
+                        "Enforce adaptive micro-segmentation and blast-radius containment zones")
+        if flags["graceful_degradation_not_verified"]:
+            add_finding("CRA-R02", "high", "CRA-R02",
+                        f"{label}: mission-essential function graceful-degradation and island-mode playbook "
+                        f"is not verified",
+                        "NIST SP 800-160 Vol 2 Rev 1",
+                        "Verify the mission-essential function graceful-degradation and island-mode playbook")
+        if flags["architectural_diversity_not_enforced"]:
+            add_finding("CRA-R03", "high", "CRA-R03",
+                        f"{label}: architectural diversity and multi-zone/multi-region active failover "
+                        f"are not enforced",
+                        "NIST SP 800-160 Vol 2 Rev 1",
+                        "Enforce architectural diversity and multi-zone/multi-region active failover")
+        if flags["non_persistence_refresh_not_enforced"]:
+            add_finding("CRA-R04", "high", "CRA-R04",
+                        f"{label}: non-persistence and immutable golden-image workload refresh cycle "
+                        f"is not enforced",
+                        "NIST SP 800-160 Vol 2 Rev 1",
+                        "Enforce non-persistence and an immutable golden-image workload refresh cycle")
+        if flags["stale_resilience_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("CRA-R05", "medium", "CRA-R05",
+                        f"{label}: last chaos/fault-injection resilience drill and dependency map review {detail} "
+                        f"(limit 90 days)",
+                        "CISA",
+                        "Run a chaos/fault-injection resilience drill and review the dependency map at least every 90 days")
+        if flags["invalid_resilience_tier"]:
+            add_finding("CRA-R05", "medium", "CRA-R05",
+                        f"{label}: resilience tier is missing or not a recognized resilience tier",
+                        "CISA",
+                        "Set the resilience tier to federal_mission_essential_resilience, defense_cui_cyber_resilience, "
+                        "enterprise_cloud_resilience, multi_region_failover_resilience or "
+                        "critical_infrastructure_resilience")
+        if flags["deception_tripwire_not_enforced"]:
+            add_finding("CRA-R06", "high", "CRA-R06",
+                        f"{label}: active deception/honeytoken tripwire and lateral-movement telemetry "
+                        f"is not enabled",
+                        "CISA",
+                        "Enable active deception/honeytoken tripwires and lateral-movement telemetry")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "cyber_resilience_program_name": name,
+            "resilience_tier": tier,
+            "contract_value_usd": value,
+            "adaptive_segmentation_enforced": segmentation,
+            "graceful_degradation_verified": degradation,
+            "architectural_diversity_enforced": diversity,
+            "non_persistence_refresh_enforced": refresh,
+            "deception_tripwire_enforced": deception,
+            "protected_workload_count": workloads,
+            "open_resilience_finding_count": gaps,
+            "last_resilience_drill_date": r.get("last_resilience_drill_date"),
+            "resilience_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["resilience_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800160_CISA_CYBER_RESILIENCE_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800160_CISA_CYBER_RESILIENCE_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"resilience_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800160_CISA_CYBER_RESILIENCE_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800160_cisa_cyber_resilience_markdown(report: dict) -> str:
+    """Render the NIST SP 800-160 Vol 2 Rev 1 and CISA enterprise cyber-resilient architecture, adaptive segmentation and mission-essential failover audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-160 Vol 2 Rev 1 & CISA Enterprise Cyber-Resilient Architecture, Adaptive Segmentation & Mission-Essential Failover Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Cyber resilience program | Resilience tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('cyber_resilience_program_name')} | {x.get('resilience_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800160-cisa-cyber-resilience-audit")
+def api_contracts_govcon_nist800160_cisa_cyber_resilience_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800160_cisa_cyber_resilience_audit(
+        None, org_id, status=p.get("status") or None, resilience_tier=p.get("resilience_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800160_cisa_cyber_resilience_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800160-cisa-cyber-resilience-audit.md"'},
         )
     return JSONResponse(report)

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [35.3.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon cyber resilience auditor:**
+  - Added the NIST SP 800-160 Vol 2 Rev 1 and CISA enterprise cyber-resilient architecture, adaptive segmentation and mission-essential failover auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v67:**
+  - Added Certification Pack v67 rollups for the NIST SP 800-95 and OWASP API Security Top 10 enterprise API gateway security auditor, the NIST SP 800-210 and CISA multi-tenant cloud IAM boundaries and ABAC policy-as-code auditor, and the NIST SP 800-160 Vol 2 Rev 1 and CISA enterprise cyber-resilient architecture auditor, with refreshed backlog and buyer docs.
+- **Server dependency auditing:**
+  - Added live, keyless official CocoaPods Trunk v1 macOS and iOS build-server dependency auditing, flagging prerelease pins, missing metadata, and major, minor or patch version drift.
+  - Added a Moto AWS ECS, Kinesis and AWS Backup server orchestration, streaming and vault posture auditor that checks ECS Container Insights, Kinesis stream KMS encryption, and AWS Backup vault lock immutability.
+- **Firewall auditors:**
+  - Added FWV233A-FWV233D: live Cloudflare DNS-over-HTTPS BIMI and VMC mail trust checks, and AWS route table internet and NAT egress, EC2 IMDSv2 public IP ENI and Classic Load Balancer TLS cipher sandbox firewall auditors.
+
+
 ## [35.2.0-beta.1] - 2026-12-28
 
 ### Highlights

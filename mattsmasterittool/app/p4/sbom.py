@@ -7839,3 +7839,200 @@ def audit_aws_lambda_ecr_sqs_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3410: Live zero-key CocoaPods Trunk v1 macOS/iOS build-server dependency auditor
+#          + AWS ECS / Kinesis / Backup server orchestration/stream/vault posture (Moto-verified) ─
+_COCOAPODS_NAME_PAT = r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
+
+
+def fetch_cocoapods_pod_metadata(
+    pod_name: str,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official CocoaPods Trunk v1 release metadata for a macOS/iOS CI build-server pod.
+
+    Zero-key public endpoint: https://trunk.cocoapods.org/api/v1/pods/{pod_name}
+    SSRF-locked, follow_redirects=False, 512 KiB bounded.
+    """
+    import re as _re
+    import httpx
+
+    clean = (pod_name or "").strip()
+    if not _re.match(_COCOAPODS_NAME_PAT, clean) or ".." in clean:
+        raise ValueError(f"Invalid CocoaPods pod name: {pod_name!r}")
+
+    url = f"https://trunk.cocoapods.org/api/v1/pods/{clean}"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-CocoaPods-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"CocoaPods Trunk API returned HTTP {resp.status_code} for {clean}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("CocoaPods Trunk response exceeded 512 KiB cap")
+
+    payload = resp.json()
+    versions = [str(v.get("name") or "") for v in (payload.get("versions") or []) if v.get("name")]
+    stable_versions = [v for v in versions if "-" not in v]
+    latest_version = stable_versions[-1] if stable_versions else (versions[-1] if versions else "")
+    owners = [str(o.get("name") or "") for o in (payload.get("owners") or []) if o.get("name")]
+
+    return {
+        "schema": "mmit.server.cocoapods_metadata.v1",
+        "source": url,
+        "pod_name": clean,
+        "latest_version": latest_version,
+        "version_count": len(versions),
+        "owner_count": len(owners),
+    }
+
+
+def _cocoapods_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_cocoapods_drift(
+    installed_pods: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit macOS/iOS CI build-server CocoaPods dependencies for prerelease pinning and drift."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_pods or []:
+        host = str(item.get("host") or "unknown-server")
+        pod = str(item.get("pod") or "").strip()
+        installed = str(item.get("version") or "").strip()
+
+        if any(tag in installed.lower() for tag in ("-alpha", "-beta", "-rc")):
+            findings.append({
+                "severity": "medium",
+                "type": "cocoapods_prerelease_pinned",
+                "host": host,
+                "pod": pod,
+                "installed_version": installed,
+            })
+
+        snap = norm_up.get(pod.lower())
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "cocoapods_metadata_missing",
+                "host": host,
+                "pod": pod,
+            })
+            continue
+
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _cocoapods_ver_tuple(installed)
+        lat_t = _cocoapods_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_cocoapods_drift",
+                "host": host,
+                "pod": pod,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_cocoapods_drift",
+                "host": host,
+                "pod": pod,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.cocoapods_drift.v1",
+        "pods_audited": len(installed_pods or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ecs_kinesis_backup_server_posture(
+    *,
+    ecs_client: object,
+    kinesis_client: object,
+    backup_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS ECS Container Insights, Kinesis stream KMS encryption, and AWS Backup vault encryption/lock.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    clusters_checked = 0
+    streams_checked = 0
+    vaults_checked = 0
+
+    cluster_arns = (ecs_client.list_clusters() or {}).get("clusterArns") or []
+    if cluster_arns:
+        for cl in (ecs_client.describe_clusters(clusters=cluster_arns, include=["SETTINGS"]) or {}).get("clusters") or []:
+            clusters_checked += 1
+            cname = str(cl.get("clusterName") or "")
+            settings = {s.get("name"): s.get("value") for s in (cl.get("settings") or [])}
+            if str(settings.get("containerInsights") or "").lower() != "enabled":
+                findings.append({
+                    "severity": "medium",
+                    "type": "aws_ecs_container_insights_disabled",
+                    "region": region,
+                    "resource_id": cname,
+                })
+
+    for sname in (kinesis_client.list_streams() or {}).get("StreamNames") or []:
+        streams_checked += 1
+        desc = (kinesis_client.describe_stream_summary(StreamName=sname) or {}).get("StreamDescriptionSummary") or {}
+        if str(desc.get("EncryptionType") or "NONE").upper() != "KMS":
+            findings.append({
+                "severity": "high",
+                "type": "aws_kinesis_stream_unencrypted",
+                "region": region,
+                "resource_id": sname,
+            })
+
+    for v in (backup_client.list_backup_vaults() or {}).get("BackupVaultList") or []:
+        vaults_checked += 1
+        vname = str(v.get("BackupVaultName") or "")
+        if not bool(v.get("Locked", False)):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_backup_vault_lock_disabled",
+                "region": region,
+                "resource_id": vname,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ecs_kinesis_backup_posture.v1",
+        "region": region,
+        "clusters_checked": clusters_checked,
+        "streams_checked": streams_checked,
+        "vaults_checked": vaults_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

@@ -10326,6 +10326,145 @@ def v66_tprm_restoration_db_rollups(org_id=None):
     return out
 
 
+V67_MILESTONE = "34.6.0-beta.1"
+V67_FRAMEWORKS_ADDED = [
+    "NIST SP 800-95 and OWASP API Security Top 10 enterprise API gateway security, BOLA/BFLA enforcement, schema checking and rate-limit hygiene programs: BOLA/BFLA object-level and function-level access checks enforced on every route across federal external API gateway, defense CUI API gateway, enterprise partner API gateway, internal microservice gateway and public developer portal gateway, strict OpenAPI/JSON schema checking and mass-assignment blocking enabled, per-tenant rate-limit, burst-quota and payload-size cap enforced, mutual TLS or signed OAuth2/JWT token verification with short TTL enforced, shadow/zombie API inventory and deprecation review within 90 days, and WAF/API anomaly telemetry and PII response-redaction enabled with gateway tier checks",
+    "NIST SP 800-210 and CISA multi-tenant cloud IAM boundaries, cross-account trust policy and ABAC policy-as-code programs: organization SCP / tenant permission boundary guardrails enforced across defense CUI cloud tenant, federal cloud enclave, enterprise multi-account landing zone, SaaS control plane and partner shared-services account, attribute-based access control (ABAC) tag-policy-as-code enforced, cross-account trust policies locked with ExternalId and explicit principal allowlist, short-lived workload federation (OIDC/STS) replacing static long-lived IAM keys, unused IAM role and wildcard-privilege drift review within 90 days, and break-glass and root account hardware MFA with real-time alert enabled with cloud tier checks",
+    "NIST SP 800-160 Vol 2 Rev 1 and CISA enterprise cyber-resilient architecture, adaptive segmentation and mission-essential failover programs: adaptive micro-segmentation and blast-radius containment zones enforced across defense mission-essential enclave, federal continuity platform, enterprise core ERP tier, cloud multi-region workload and OT control-system zone, mission-essential function graceful-degradation and island-mode playbook verified, architectural diversity and multi-zone/multi-region active failover enforced, non-persistence and immutable golden-image workload refresh cycle enforced, chaos/fault-injection resilience drill and dependency map review within 90 days, and active deception/honeytoken tripwire and lateral-movement telemetry enabled with resilience tier checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V67_TABLES = {
+    "nist80095_owasp_api_gateway": "k_govcon_nist80095_owasp_api_gateway_audits",
+    "nist800210_cisa_cloud_iam_abac": "k_govcon_nist800210_cisa_cloud_iam_abac_audits",
+    "nist800160_cisa_cyber_resilience": "k_govcon_nist800160_cisa_cyber_resilience_audits",
+}
+V67_BUILDERS = {
+    "nist80095_owasp_api_gateway": "build_govcon_nist80095_owasp_api_gateway_audit",
+    "nist800210_cisa_cloud_iam_abac": "build_govcon_nist800210_cisa_cloud_iam_abac_audit",
+    "nist800160_cisa_cyber_resilience": "build_govcon_nist800160_cisa_cyber_resilience_audit",
+}
+V67_AUDIT_ENDPOINTS = {
+    "nist80095_owasp_api_gateway": "/api/v1/contracts/govcon-nist80095-owasp-api-gateway-audit",
+    "nist800210_cisa_cloud_iam_abac": "/api/v1/contracts/govcon-nist800210-cisa-cloud-iam-abac-audit",
+    "nist800160_cisa_cyber_resilience": "/api/v1/contracts/govcon-nist800160-cisa-cyber-resilience-audit",
+}
+# (output key, summary key, kind) per register. The v4130-v4150 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V67_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V67_CONTROL_PREFIXES = {
+    "nist80095_owasp_api_gateway": "APG-",
+    "nist800210_cisa_cloud_iam_abac": "CAB-",
+    "nist800160_cisa_cyber_resilience": "CRA-",
+}
+
+
+def _v67_summary(group, org):
+    """Return the auditor summary for one v67 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V67_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V67_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v67_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v67_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v67_apigw_cloudiam_resilience_rollups(org_id=None):
+    """Live 34.6.0-beta.1 rollups for the caller's organization: NIST SP 800-95 and OWASP API Security Top 10 enterprise API gateway security, BOLA/BFLA enforcement, schema checking and rate-limit hygiene programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-210 and CISA multi-tenant cloud IAM boundaries, cross-account trust policy and ABAC policy-as-code programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-160 Vol 2 Rev 1 and CISA enterprise cyber-resilient architecture, adaptive segmentation and mission-essential failover programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v67_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V67_MILESTONE,
+        "cert_pack_tier": "v67",
+    }
+    blocks = {}
+    for group in V67_TABLES:
+        summ = _v67_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V67_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4130-v4150 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v67_control_counts(summ, V67_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V67_TABLES[group]))
+        block["audit_endpoint"] = V67_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V67_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V67_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v67_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V67_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V67_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V67_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V67_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v67_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V67_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V67_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -10405,6 +10544,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v64 = v64_ir_virt_edr_rollups(org_id)
     v65 = v65_training_dlp_telework_rollups(org_id)
     v66 = v66_tprm_restoration_db_rollups(org_id)
+    v67 = v67_apigw_cloudiam_resilience_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -10507,6 +10647,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v64_milestone": V64_MILESTONE,
         "v65_milestone": V65_MILESTONE,
         "v66_milestone": V66_MILESTONE,
+        "v67_milestone": V67_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -10601,6 +10742,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v64_ir_virt_edr_rollups": v64,
         "v65_training_dlp_telework_rollups": v65,
         "v66_tprm_restoration_db_rollups": v66,
+        "v67_apigw_cloudiam_resilience_rollups": v67,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -11276,7 +11418,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65 and v66 rollups in the Markdown export (v66 follows v65).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66 and v67 rollups in the Markdown export (v67 follows v66).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -11373,6 +11515,11 @@ def render_certification_pack_markdown(rep):
          (("nist80053_iso27001_tprm_vendor", "NIST SP 800-53 Rev 5 / ISO/IEC 27001 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene"),
           ("nist800184_cisa_cyber_restoration", "NIST SP 800-184 / CISA enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness"),
           ("nist80053_cis_database_hardening", "NIST SP 800-53 Rev 5 / CIS enterprise database hardening, TDE encryption, row-level isolation and audit-log hygiene"))),
+        ("v67", "v67_apigw_cloudiam_resilience_rollups",
+         "NIST SP 800-95 / OWASP API Security Top 10 Enterprise API Gateway Security, BOLA/BFLA Enforcement, Schema Checking & Rate-Limit Hygiene, NIST SP 800-210 / CISA Multi-Tenant Cloud IAM Boundaries, Cross-Account Trust Policy & ABAC Policy-as-Code & NIST SP 800-160 Vol 2 Rev 1 / CISA Enterprise Cyber-Resilient Architecture, Adaptive Segmentation & Mission-Essential Failover Rollup",
+         (("nist80095_owasp_api_gateway", "NIST SP 800-95 / OWASP API Security Top 10 enterprise API gateway security, BOLA/BFLA enforcement, schema checking and rate-limit hygiene"),
+          ("nist800210_cisa_cloud_iam_abac", "NIST SP 800-210 / CISA multi-tenant cloud IAM boundaries, cross-account trust policy and ABAC policy-as-code"),
+          ("nist800160_cisa_cyber_resilience", "NIST SP 800-160 Vol 2 Rev 1 / CISA enterprise cyber-resilient architecture, adaptive segmentation and mission-essential failover"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:
