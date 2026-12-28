@@ -10032,3 +10032,209 @@ def audit_aws_ddb_kms_sm_rot_ebs_snap_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_nodejs_release_schedule(
+    *,
+    timeout_s: float = 12.0,
+    max_bytes: int = 128 * 1024,
+    transport: object = None,
+) -> dict:
+    """Fetch official zero-key Node.js Release & LTS lifecycle schedule JSON."""
+    import httpx
+
+    url = "https://raw.githubusercontent.com/nodejs/Release/main/schedule.json"
+    headers = {
+        "User-Agent": "MMIT-Server-Auditor/1.0",
+        "Accept": "application/json",
+    }
+    if transport is not None:
+        with httpx.Client(transport=transport, timeout=float(timeout_s), follow_redirects=False) as client:
+            resp = client.get(url, headers=headers)
+    else:
+        resp = httpx.get(url, timeout=float(timeout_s), follow_redirects=False, headers=headers)
+
+    resp.raise_for_status()
+    raw = resp.content
+    if len(raw) > int(max_bytes):
+        raise ValueError(f"Node.js release schedule exceeds {max_bytes} bytes")
+    data = resp.json()
+    if not isinstance(data, dict) or not data:
+        raise ValueError("unexpected Node.js release schedule payload")
+
+    lines: dict[str, dict] = {}
+    for k, info in data.items():
+        if not isinstance(info, dict):
+            continue
+        key = str(k).strip().lower()
+        lines[key] = {
+            "line": key,
+            "start": str(info.get("start") or ""),
+            "lts": str(info.get("lts") or ""),
+            "maintenance": str(info.get("maintenance") or ""),
+            "end": str(info.get("end") or ""),
+            "codename": str(info.get("codename") or ""),
+        }
+
+    return {
+        "schema": "mmit.server.nodejs_release_schedule.v1",
+        "line_count": len(lines),
+        "lines": lines,
+    }
+
+
+def audit_nodejs_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    schedule_lines: dict[str, dict],
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit Node.js server runtimes against official Active LTS, Maintenance LTS, and EOL dates."""
+    import re as _re
+
+    findings: list[dict] = []
+    today = str(as_of_date or "2026-12-28")[:10]
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown")
+        installed = str(item.get("installed_version") or "").strip()
+        m = _re.search(r"(\d+)", installed)
+        line_key = f"v{m.group(1)}" if m else ""
+        info = (schedule_lines or {}).get(line_key)
+        if not isinstance(info, dict):
+            findings.append({
+                "severity": "medium",
+                "type": "unknown_nodejs_release_line",
+                "host": host,
+                "installed_version": installed,
+            })
+            continue
+
+        end_d = str(info.get("end") or "")
+        lts_d = str(info.get("lts") or "")
+        maint_d = str(info.get("maintenance") or "")
+        if end_d and today > end_d:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_nodejs_release_line",
+                "host": host,
+                "line": line_key,
+                "installed_version": installed,
+                "eol_date": end_d,
+            })
+        elif not lts_d:
+            findings.append({
+                "severity": "medium",
+                "type": "non_lts_nodejs_release_line",
+                "host": host,
+                "line": line_key,
+                "installed_version": installed,
+                "eol_date": end_d,
+            })
+        elif maint_d and today >= maint_d:
+            findings.append({
+                "severity": "medium",
+                "type": "maintenance_lts_nodejs_release_line",
+                "host": host,
+                "line": line_key,
+                "installed_version": installed,
+                "eol_date": end_d,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.nodejs_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ecs_sfn_kinesis_server_posture(
+    *,
+    ecs_client: object,
+    sfn_client: object,
+    kinesis_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS ECS Container Insights, Step Functions logging/X-Ray, and Kinesis KMS encryption.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    clusters_checked = 0
+    state_machines_checked = 0
+    streams_checked = 0
+
+    cluster_arns = (ecs_client.list_clusters() or {}).get("clusterArns") or []
+    if cluster_arns:
+        desc = (ecs_client.describe_clusters(clusters=cluster_arns, include=["SETTINGS"]) or {}).get("clusters") or []
+        for cl in desc:
+            clusters_checked += 1
+            cname = str(cl.get("clusterName") or cl.get("clusterArn") or "")
+            insights_on = any(
+                str(s.get("name") or "") == "containerInsights" and str(s.get("value") or "").lower() == "enabled"
+                for s in (cl.get("settings") or [])
+            )
+            if not insights_on:
+                findings.append({
+                    "severity": "medium",
+                    "type": "aws_ecs_cluster_container_insights_disabled",
+                    "region": region,
+                    "resource_id": cname,
+                })
+
+    for sm in (sfn_client.list_state_machines() or {}).get("stateMachines") or []:
+        sm_arn = str(sm.get("stateMachineArn") or "")
+        if not sm_arn:
+            continue
+        state_machines_checked += 1
+        d = sfn_client.describe_state_machine(stateMachineArn=sm_arn) or {}
+        log_lvl = str((d.get("loggingConfiguration") or {}).get("level") or "OFF").upper()
+        if log_lvl == "OFF":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_sfn_logging_disabled",
+                "region": region,
+                "resource_id": str(d.get("name") or sm_arn),
+            })
+        if not bool((d.get("tracingConfiguration") or {}).get("enabled")):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_sfn_xray_tracing_disabled",
+                "region": region,
+                "resource_id": str(d.get("name") or sm_arn),
+            })
+
+    for sname in (kinesis_client.list_streams() or {}).get("StreamNames") or []:
+        streams_checked += 1
+        summ = (kinesis_client.describe_stream_summary(StreamName=sname) or {}).get("StreamDescriptionSummary") or {}
+        if str(summ.get("EncryptionType") or "NONE").upper() != "KMS":
+            findings.append({
+                "severity": "high",
+                "type": "aws_kinesis_stream_unencrypted",
+                "region": region,
+                "resource_id": str(sname),
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ecs_sfn_kinesis_posture.v1",
+        "region": region,
+        "clusters_checked": clusters_checked,
+        "state_machines_checked": state_machines_checked,
+        "streams_checked": streams_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

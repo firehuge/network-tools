@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [37.3.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon OIDC/SAML federation and FAL2/FAL3 assertion assurance auditor:**
+  - Added the NIST SP 800-63C and OIDC/SAML federation and FAL2/FAL3 assertion assurance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v77:**
+  - Refreshed the Enterprise Certification Pack to v77, rolling up the NIST SP 800-100 and ISO/IEC 27004 information security governance, metrics and measurement, NIST SP 800-63A and ISO/IEC 29115 identity proofing, enrollment and IAL2/IAL3 assurance, and NIST SP 800-63C and OIDC/SAML federation and FAL2/FAL3 assertion assurance auditors.
+- **Server Node.js release and AWS container, workflow and stream posture auditing:**
+  - Added live, keyless official Node.js release and LTS schedule auditing, with fleet Active LTS, Maintenance LTS and end-of-life lifecycle scoring.
+  - Added a Moto AWS ECS cluster Container Insights, Step Functions logging and X-Ray tracing, and Kinesis Data Stream KMS encryption server posture auditor.
+- **Firewall auditors:**
+  - Added FWV253A-FWV253D: live Cloudflare DNS-over-HTTPS NSEC zone-walking exposure checks, and AWS EC2 customer gateway BGP ASN and certificate authentication, EBS default encryption and unencrypted volume, and subnet auto-assign public IPv4/IPv6 exposure sandbox firewall auditors.
+
 ## [37.2.0-beta.1] - 2026-12-28
 
 ### Highlights

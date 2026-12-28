@@ -11716,6 +11716,145 @@ def v76_piv_ra_facility_peripheral_rollups(org_id=None):
     return out
 
 
+V77_MILESTONE = "36.3.0-beta.1"
+V77_FRAMEWORKS_ADDED = [
+    "NIST SP 800-100 and ISO/IEC 27004 information security governance, metrics and measurement programs: enterprise information security program charter, CISO authority and annual strategy signed by executive leadership, ISO/IEC 27004 KPI/KRI catalog with formulas, targets, thresholds and NIST SP 800-53 control mappings, metric source feeds verified for completeness, timestamp integrity and tamper-evident collection, MTTD, MTTR and KEV/critical vulnerability remediation SLA metrics tracked monthly per business unit, quarterly executive risk committee and board cyber scorecard briefings delivered with trend history, cybersecurity budget, CPIC/FinOps spend and risk-reduction ROI aligned to enterprise investment planning, open audit findings, POA&M aging and overdue corrective action burn-down tracked against SLA targets, independent annual review of metric relevance, threshold calibration and false-positive drift completed, and quarterly information security governance, metrics and measurement program review completed within 90 days with system type checks",
+    "NIST SP 800-63A and ISO/IEC 29115 identity proofing, enrollment and IAL2/IAL3 assurance programs: IAL2/IAL3 superior or strong government-issued photo ID evidence cryptographically or physically verified, issuing-source or trusted record corroboration completed without relying on knowledge-based questions, ISO/IEC 30107 presentation attack detection liveness check and portrait-to-ID biometric match enforced, IAL3 enrollment performed in person or via supervised remote session with trained proofing agent, out-of-band postal or verified-channel enrollment code confirmation logged for remote IAL2 proofing, accessible non-biometric fallback, redress and fraud-dispute resolution workflow active, proofing PII minimized, encrypted at rest with FIPS 140-3 and purged post-verification per retention policy, immutable enrollment decision log capturing evidence type, proofing channel, timestamp and agent ID, and quarterly identity proofing, enrollment and IAL2/IAL3 assurance review completed within 90 days with system type checks",
+    "NIST SP 800-63C and OIDC/SAML federation and FAL2/FAL3 assertion assurance programs: FAL2 signed and encrypted SAML 2.0 XML or OIDC JWE assertions enforced with FIPS 140-3 algorithms and zero unsigned tokens, FAL3 holder-of-key binding via mTLS client cert or DPoP proof-of-possession preventing bearer-token replay, OAuth 2.1 and OIDC authorization code with PKCE S256, cryptographic state and single-use nonce enforced with implicit flow disabled, strict iss, aud, exp, nbf and jti or AssertionID single-use replay cache verified at every relying party, pairwise pseudonymous subject identifiers (PPID) enforced across relying parties to prevent cross-RP tracking, OIDC back-channel logout, SAML SLO or shared signals framework CAEP session revocation active, IdP signing keys rotated on a 90-day schedule via signed metadata or JWKS with dual-key overlap and zero static secrets, written federation trust agreement, metadata pinning and annual RP and IdP compliance review logged, and quarterly OIDC and SAML federation and FAL2/FAL3 assertion assurance review completed within 90 days with system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V77_TABLES = {
+    "nist800100_iso27004_sec_metrics": "k_govcon_nist800100_iso27004_sec_metrics_audits",
+    "nist80063a_iso29115_ial_proofing": "k_govcon_nist80063a_iso29115_ial_proofing_audits",
+    "nist80063c_oidc_saml_fal_federation": "k_govcon_nist80063c_oidc_saml_fal_federation_audits",
+}
+V77_BUILDERS = {
+    "nist800100_iso27004_sec_metrics": "build_v4530_nist800100_iso27004_sec_metrics_audits",
+    "nist80063a_iso29115_ial_proofing": "build_v4540_nist80063a_iso29115_ial_proofing_audits",
+    "nist80063c_oidc_saml_fal_federation": "build_v4550_nist80063c_oidc_saml_fal_federation_audits",
+}
+V77_AUDIT_ENDPOINTS = {
+    "nist800100_iso27004_sec_metrics": "/api/v1/kcontracts/nist800100-iso27004-sec-metrics-audits",
+    "nist80063a_iso29115_ial_proofing": "/api/v1/kcontracts/nist80063a-iso29115-ial-proofing-audits",
+    "nist80063c_oidc_saml_fal_federation": "/api/v1/kcontracts/nist80063c-oidc-saml-fal-federation-audits",
+}
+# (output key, summary key, kind) per register. The v4530-v4550 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V77_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V77_CONTROL_PREFIXES = {
+    "nist800100_iso27004_sec_metrics": "SMET-",
+    "nist80063a_iso29115_ial_proofing": "IALP-",
+    "nist80063c_oidc_saml_fal_federation": "FALA-",
+}
+
+
+def _v77_summary(group, org):
+    """Return the auditor summary for one v77 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V77_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4530-v4550 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V77_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v77_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v77_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v77_metrics_ial_fal_rollups(org_id=None):
+    """Live 36.3.0-beta.1 rollups for the caller's organization: NIST SP 800-100 and ISO/IEC 27004 information security governance, metrics and measurement programs; NIST SP 800-63A and ISO/IEC 29115 identity proofing, enrollment and IAL2/IAL3 assurance programs; and NIST SP 800-63C and OIDC/SAML federation and FAL2/FAL3 assertion assurance programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v77_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V77_MILESTONE,
+        "cert_pack_tier": "v77",
+    }
+    blocks = {}
+    for group in V77_TABLES:
+        summ = _v77_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V77_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4530-v4550 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v77_control_counts(summ, V77_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V77_TABLES[group]))
+        block["audit_endpoint"] = V77_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V77_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V77_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v77_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V77_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V77_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V77_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V77_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v77_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V77_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V77_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -11805,6 +11944,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v74 = v74_ztna_waf_redaction_rollups(org_id)
     v75 = v75_voip_pacs_forensics_rollups(org_id)
     v76 = v76_piv_ra_facility_peripheral_rollups(org_id)
+    v77 = v77_metrics_ial_fal_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -11917,6 +12057,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v74_milestone": V74_MILESTONE,
         "v75_milestone": V75_MILESTONE,
         "v76_milestone": V76_MILESTONE,
+        "v77_milestone": V77_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -12021,6 +12162,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v74_ztna_waf_redaction_rollups": v74,
         "v75_voip_pacs_forensics_rollups": v75,
         "v76_piv_ra_facility_peripheral_rollups": v76,
+        "v77_metrics_ial_fal_rollups": v77,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -12696,7 +12838,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75 and v76 rollups in the Markdown export (v76 follows v75).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76 and v77 rollups in the Markdown export (v77 follows v76).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -12843,6 +12985,11 @@ def render_certification_pack_markdown(rep):
          (("nist80079_piv_issuer_ra", "NIST SP 800-79-2 / FIPS 201-3 PIV Card Issuer and PKI Registration Authority reliability"),
           ("nist800202_bacnet_hvac_facility", "NIST SP 800-202 / ANSI/ISA-62443 building control, BACnet/HVAC and smart facility OT security"),
           ("nist800183_mfd_camera_peripheral", "NIST SP 800-183 / CIS enterprise printer, MFD, IP camera and edge peripheral hardening"))),
+        ("v77", "v77_metrics_ial_fal_rollups",
+         "NIST SP 800-100 / ISO/IEC 27004 Information Security Governance, Metrics & Measurement, NIST SP 800-63A / ISO/IEC 29115 Identity Proofing, Enrollment & IAL2/IAL3 Assurance & NIST SP 800-63C / OIDC/SAML Federation & FAL2/FAL3 Assertion Assurance Rollup",
+         (("nist800100_iso27004_sec_metrics", "NIST SP 800-100 / ISO/IEC 27004 information security governance, metrics and measurement"),
+          ("nist80063a_iso29115_ial_proofing", "NIST SP 800-63A / ISO/IEC 29115 identity proofing, enrollment and IAL2/IAL3 assurance"),
+          ("nist80063c_oidc_saml_fal_federation", "NIST SP 800-63C / OIDC/SAML federation and FAL2/FAL3 assertion assurance"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:
