@@ -10743,6 +10743,145 @@ def v69_risk_hva_sdlc_rollups(org_id=None):
     return out
 
 
+V70_MILESTONE = "35.1.0-beta.1"
+V70_FRAMEWORKS_ADDED = [
+    "NIST SP 800-37 Rev 2 and OMB Circular A-130 enterprise RMF lifecycle, ongoing authorization and POA&M governance programs: system security plan (SSP) and boundary diagram current and signed by the authorizing official across federal civilian RMF, defense mission RMF, enterprise IT RMF, cloud service RMF and critical infrastructure RMF, independent security assessment report (SAR) and ongoing-authorization decision active without lapse, plan of action and milestones (POA&M) tracks zero overdue High/Critical findings past SLA, significant-change impact review enforced before architecture or boundary modifications, ongoing RMF status and executive authorization package review within 90 days, and common-control inheritance agreements and decommission authorization records maintained with RMF tier checks",
+    "NIST SP 800-53A Rev 5 and ISO/IEC 19011 enterprise security control assessment, independent testing and evidence-sampling programs: security assessment plan (SAP) defines examine, interview and test methods for every scoped control across federal civilian assessment, defense mission assessment, enterprise IT assessment, cloud service assessment and critical infrastructure assessment, independent assessor impartiality and conflict-of-interest attestation recorded, statistical evidence-sampling thresholds and hash-verified artifact chain-of-custody enforced, rules of engagement (RoE) and non-disruptive test-window authorization signed before execution, assessment finding validation and control-effectiveness retest completed within 90 days, and executive security assessment report (SAR) and corrective-action verification matrix archived with assessment tier checks",
+    "NIST SP 800-47 Rev 1 and OMB M-22-09 enterprise system interconnection security agreement (ISA), MOU and cross-domain data-exchange programs: executed interconnection security agreement (ISA) and memorandum of understanding (MOU) active and non-expired across federal civilian interconnection, defense mission interconnection, enterprise IT interconnection, cloud service interconnection and critical infrastructure interconnection, mutual TLS or IPsec FIPS-validated encryption and boundary firewall allowlists enforced on the data-exchange link, data-classification, schema-minimization and cross-domain transfer guard rules documented, mutual security-incident notification SLA and emergency-disconnect kill-switch procedure tested, joint interconnection risk review and link-security recertification completed within 90 days, and continuous telemetry logging and formal link-termination and decommission runbook maintained with link tier checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V70_TABLES = {
+    "nist80037_omb_a130_rmf_poam": "k_govcon_nist80037_omb_a130_rmf_poam_audits",
+    "nist80053a_iso19011_control_assessment": "k_govcon_nist80053a_iso19011_control_assessment_audits",
+    "nist80047_isa_mou_interconnection": "k_govcon_nist80047_isa_mou_interconnection_audits",
+}
+V70_BUILDERS = {
+    "nist80037_omb_a130_rmf_poam": "build_govcon_nist80037_omb_a130_rmf_poam_audit",
+    "nist80053a_iso19011_control_assessment": "build_govcon_nist80053a_iso19011_control_assessment_audit",
+    "nist80047_isa_mou_interconnection": "build_govcon_nist80047_isa_mou_interconnection_audit",
+}
+V70_AUDIT_ENDPOINTS = {
+    "nist80037_omb_a130_rmf_poam": "/api/v1/contracts/govcon-nist80037-omb-a130-rmf-poam-audit",
+    "nist80053a_iso19011_control_assessment": "/api/v1/contracts/govcon-nist80053a-iso19011-control-assessment-audit",
+    "nist80047_isa_mou_interconnection": "/api/v1/contracts/govcon-nist80047-isa-mou-interconnection-audit",
+}
+# (output key, summary key, kind) per register. The v4250-v4270 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V70_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V70_CONTROL_PREFIXES = {
+    "nist80037_omb_a130_rmf_poam": "RMF-",
+    "nist80053a_iso19011_control_assessment": "SCA-",
+    "nist80047_isa_mou_interconnection": "ISA-",
+}
+
+
+def _v70_summary(group, org):
+    """Return the auditor summary for one v70 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V70_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V70_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v70_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v70_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v70_rmf_assessment_isa_rollups(org_id=None):
+    """Live 35.1.0-beta.1 rollups for the caller's organization: NIST SP 800-37 Rev 2 and OMB Circular A-130 enterprise RMF lifecycle, ongoing authorization and POA&M governance programs; NIST SP 800-53A Rev 5 and ISO/IEC 19011 enterprise security control assessment, independent testing and evidence-sampling programs; and NIST SP 800-47 Rev 1 and OMB M-22-09 enterprise system interconnection security agreement (ISA), MOU and cross-domain data-exchange programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v70_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V70_MILESTONE,
+        "cert_pack_tier": "v70",
+    }
+    blocks = {}
+    for group in V70_TABLES:
+        summ = _v70_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V70_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4250-v4270 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v70_control_counts(summ, V70_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V70_TABLES[group]))
+        block["audit_endpoint"] = V70_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V70_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V70_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v70_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V70_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V70_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V70_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V70_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v70_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V70_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V70_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -10825,6 +10964,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v67 = v67_apigw_cloudiam_resilience_rollups(org_id)
     v68 = v68_crypto_pii_scap_rollups(org_id)
     v69 = v69_risk_hva_sdlc_rollups(org_id)
+    v70 = v70_rmf_assessment_isa_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -10930,6 +11070,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v67_milestone": V67_MILESTONE,
         "v68_milestone": V68_MILESTONE,
         "v69_milestone": V69_MILESTONE,
+        "v70_milestone": V70_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -11027,6 +11168,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v67_apigw_cloudiam_resilience_rollups": v67,
         "v68_crypto_pii_scap_rollups": v68,
         "v69_risk_hva_sdlc_rollups": v69,
+        "v70_rmf_assessment_isa_rollups": v70,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -11702,7 +11844,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68 and v69 rollups in the Markdown export (v69 follows v68).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69 and v70 rollups in the Markdown export (v70 follows v69).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -11814,6 +11956,11 @@ def render_certification_pack_markdown(rep):
          (("nist80030_iso27005_risk_assessment", "NIST SP 800-30 Rev 1 / ISO/IEC 27005 enterprise threat-modeling, risk-register scoring and residual-risk acceptance"),
           ("nist80060_fips199_hva_categorization", "NIST SP 800-60 Vol 1 / FIPS 199 enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary"),
           ("nist80064_owasp_samm_sdlc", "NIST SP 800-64 Rev 2 / OWASP SAMM enterprise secure SDLC gate, threat-design review and release-security sign-off"))),
+        ("v70", "v70_rmf_assessment_isa_rollups",
+         "NIST SP 800-37 Rev 2 / OMB Circular A-130 Enterprise RMF Lifecycle, Ongoing Authorization & POA&M Governance, NIST SP 800-53A Rev 5 / ISO/IEC 19011 Enterprise Security Control Assessment, Independent Testing & Evidence-Sampling & NIST SP 800-47 Rev 1 / OMB M-22-09 Enterprise System Interconnection Security Agreement (ISA), MOU & Cross-Domain Data-Exchange Rollup",
+         (("nist80037_omb_a130_rmf_poam", "NIST SP 800-37 Rev 2 / OMB Circular A-130 enterprise RMF lifecycle, ongoing authorization and POA&M governance"),
+          ("nist80053a_iso19011_control_assessment", "NIST SP 800-53A Rev 5 / ISO/IEC 19011 enterprise security control assessment, independent testing and evidence-sampling"),
+          ("nist80047_isa_mou_interconnection", "NIST SP 800-47 Rev 1 / OMB M-22-09 enterprise system interconnection security agreement (ISA), MOU and cross-domain data-exchange"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

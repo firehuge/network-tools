@@ -8479,3 +8479,215 @@ def audit_aws_s3_iam_kms_server_hardening(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3470: Live zero-key Official Red Hat Ecosystem Catalog container freshness/grade auditor
+#          + AWS S3 Public Access Block, Bucket Policy SSL-Only & CloudTrail posture (Moto-verified) ─
+_RH_SEG_PAT = r"^[a-z0-9][a-z0-9._-]{0,63}$"
+
+
+def fetch_redhat_catalog_container_grade(
+    namespace: str,
+    repository: str,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Red Hat Ecosystem Catalog container health & freshness grade.
+
+    Zero-key public endpoint:
+      https://catalog.redhat.com/api/containers/v1/repositories/registry/registry.access.redhat.com/repository/{ns}/{repo}/images?page_size=1
+    SSRF-locked, follow_redirects=False, 512 KiB bounded.
+    """
+    import re as _re
+    import httpx
+
+    ns = (namespace or "").strip().lower()
+    repo = (repository or "").strip().lower()
+    if not _re.match(_RH_SEG_PAT, ns) or not _re.match(_RH_SEG_PAT, repo):
+        raise ValueError(f"Invalid Red Hat catalog repository: {namespace!r}/{repository!r}")
+
+    url = (
+        "https://catalog.redhat.com/api/containers/v1/repositories/registry/"
+        f"registry.access.redhat.com/repository/{ns}/{repo}/images?page_size=1"
+    )
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-RedHat-Catalog-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Red Hat Ecosystem Catalog returned HTTP {resp.status_code} for {ns}/{repo}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("Red Hat Ecosystem Catalog response exceeded 512 KiB cap")
+
+    payload = resp.json()
+    items = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or not items:
+        raise ValueError(f"No container images returned by Red Hat Catalog for {ns}/{repo}")
+
+    img = items[0] if isinstance(items[0], dict) else {}
+    grades = img.get("freshness_grades") if isinstance(img.get("freshness_grades"), list) else []
+    current_grade = str((grades[0] or {}).get("grade") or "").upper() if grades else ""
+    cg = img.get("container_grades") if isinstance(img.get("container_grades"), dict) else {}
+    return {
+        "schema": "mmit.server.redhat_catalog_container.v1",
+        "source": url,
+        "repository": f"{ns}/{repo}",
+        "architecture": str(img.get("architecture") or ""),
+        "image_id": str(img.get("image_id") or ""),
+        "certified": bool(img.get("certified", False)),
+        "freshness_grade": current_grade,
+        "grade_status": str(cg.get("status") or ""),
+    }
+
+
+def audit_server_redhat_container_grades(
+    deployed_images: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit deployed RHEL/UBI server container images against Red Hat Ecosystem Catalog freshness grades."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in deployed_images or []:
+        host = str(item.get("host") or "unknown-container-host")
+        repo = str(item.get("repository") or "").strip().lower()
+        snap = norm_up.get(repo)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "redhat_catalog_metadata_missing",
+                "host": host,
+                "repository": repo,
+            })
+            continue
+
+        grade = str(snap.get("freshness_grade") or "").strip().upper()
+        if grade in ("D", "E", "F"):
+            findings.append({
+                "severity": "critical" if grade == "F" else "high",
+                "type": "redhat_container_degraded_freshness_grade",
+                "host": host,
+                "repository": repo,
+                "freshness_grade": grade,
+            })
+        elif grade == "C":
+            findings.append({
+                "severity": "medium",
+                "type": "redhat_container_aging_freshness_grade",
+                "host": host,
+                "repository": repo,
+                "freshness_grade": grade,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    overall = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.redhat_container_grades.v1",
+        "images_audited": len(deployed_images or []),
+        "score": score,
+        "grade": overall,
+        "findings": findings,
+    }
+
+
+def audit_aws_s3_pab_ssl_and_cloudtrail_server_posture(
+    *,
+    s3_client: object,
+    cloudtrail_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS S3 Public Access Block, S3 TLS-only bucket policy (aws:SecureTransport), and CloudTrail validation.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    import json as _json
+
+    findings: list[dict] = []
+    buckets_checked = 0
+    trails_checked = 0
+
+    for b in (s3_client.list_buckets() or {}).get("Buckets") or []:
+        bname = str(b.get("Name") or "")
+        if not bname:
+            continue
+        buckets_checked += 1
+
+        try:
+            pab = (s3_client.get_public_access_block(Bucket=bname) or {}).get("PublicAccessBlockConfiguration") or {}
+        except Exception:
+            pab = {}
+        if not all(
+            bool(pab.get(k, False))
+            for k in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")
+        ):
+            findings.append({
+                "severity": "high",
+                "type": "aws_s3_public_access_block_incomplete",
+                "region": region,
+                "resource_id": bname,
+            })
+
+        has_ssl_deny = False
+        try:
+            pol_raw = (s3_client.get_bucket_policy(Bucket=bname) or {}).get("Policy") or ""
+            pol = _json.loads(pol_raw) if pol_raw else {}
+            stmts = pol.get("Statement") or []
+            if isinstance(stmts, dict):
+                stmts = [stmts]
+            for st in stmts:
+                if str(st.get("Effect") or "").lower() != "deny":
+                    continue
+                cond = st.get("Condition") or {}
+                bcond = cond.get("Bool") or {}
+                st_val = bcond.get("aws:SecureTransport")
+                if st_val is False or str(st_val).lower() == "false":
+                    has_ssl_deny = True
+                    break
+        except Exception:
+            has_ssl_deny = False
+        if not has_ssl_deny:
+            findings.append({
+                "severity": "high",
+                "type": "aws_s3_bucket_policy_missing_ssl_only_deny",
+                "region": region,
+                "resource_id": bname,
+            })
+
+    trails = (cloudtrail_client.describe_trails(includeShadowTrails=False) or {}).get("trailList") or []
+    for tr in trails:
+        trails_checked += 1
+        tname = str(tr.get("Name") or "")
+        if not bool(tr.get("IsMultiRegionTrail", False)):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_cloudtrail_not_multi_region",
+                "region": region,
+                "resource_id": tname,
+            })
+        if not bool(tr.get("LogFileValidationEnabled", False)):
+            findings.append({
+                "severity": "high",
+                "type": "aws_cloudtrail_log_validation_disabled",
+                "region": region,
+                "resource_id": tname,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_s3_pab_ssl_cloudtrail_posture.v1",
+        "region": region,
+        "buckets_checked": buckets_checked,
+        "trails_checked": trails_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

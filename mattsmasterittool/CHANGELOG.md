@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [35.9.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon system interconnection auditor:**
+  - Added the NIST SP 800-47 Rev 1 and OMB M-22-09 enterprise system interconnection security agreement (ISA), MOU and cross-domain data-exchange auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v70:**
+  - Added Certification Pack v70, which rolls up the GovCon RMF lifecycle, security control assessment and system interconnection auditors, and refreshed the backlog and buyer go-to-market docs.
+- **Server container and AWS posture auditing:**
+  - Added live, keyless official Red Hat Ecosystem Catalog container freshness and security grade auditing, with grade scoring for deployed RHEL and UBI containers.
+  - Added a Moto AWS S3 Public Access Block, S3 TLS-only bucket policy, and CloudTrail multi-region and log file validation server posture auditor.
+- **Firewall auditors:**
+  - Added FWV239A-FWV239D: live Cloudflare DNS-over-HTTPS TXT SaaS verification and shadow IT checks, and AWS OpenSearch VPC, HTTPS and TLS, CloudTrail network audit and KMS, and KMS key policy and rotation sandbox firewall auditors.
+
 ## [35.8.0-beta.1] - 2026-12-28
 
 ### Highlights
