@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [34.3.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon federal IoT edge device baseline auditor:**
+  - Added the NIST SP 800-213 and EO 14028 federal IoT edge device cybersecurity baseline, SBOM and signed OTA firmware auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v62:**
+  - Added Certification Pack v62 rollups for the NIST SP 800-153 and IEEE 802.1X enterprise wireless (WPA3-Enterprise / EAP-TLS), rogue-AP and wired NAC port-security auditor, the NIST SP 800-41 Rev 1 and DISA STIG enterprise firewall rulebase hygiene, shadow-rule and egress filtering auditor, and the NIST SP 800-213 and EO 14028 federal IoT edge device cybersecurity baseline, SBOM and signed OTA firmware auditor, and refreshed the backlog and buyer go-to-market documents.
+- **Server WordPress plugin drift auditing:**
+  - Added live, keyless WordPress.org Plugins (api.wordpress.org) web-server plugin auditing, flagging missing upstream metadata, major, minor or patch version drift, and missing license metadata.
+- **Firewall auditors:**
+  - Added FWV223A-FWV223D: live AFRINIC RDAP ASN allocation and egress, Netskope / Cato / ZPA connector, ThousandEyes / Catchpoint / Kentik telemetry, and Cloudflare Tunnel / Akamai EAA connector firewall auditors.
+
 ## [34.2.0-beta.1] - 2026-12-27
 
 ### Highlights

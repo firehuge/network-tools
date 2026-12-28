@@ -9635,6 +9635,144 @@ def v61_vpn_ipsec_entropy_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V62_MILESTONE = "34.1.0-beta.1"
+V62_FRAMEWORKS_ADDED = [
+    "NIST SP 800-153 and IEEE 802.1X enterprise wireless (WPA3-Enterprise / EAP-TLS), rogue-AP and wired NAC port-security programs: WPA3-Enterprise 192-bit CNSA mode with EAP-TLS mutual X.509 certificate authentication and WEP, TKIP, WPA2-PSK, LEAP and PEAP-MSCHAPv2 disabled across campus, cleared-facility, branch, warehouse RF IoT and guest WLAN tiers, IEEE 802.1X-2020 wired switch-port enforcement with MAC authentication bypass strictly scoped to isolated VLANs and MACsec on uplinks, protected management frames required with WIDS/WIPS rogue-AP and evil-twin auto-containment active, RADIUS-over-TLS between access points, switch enforcers and NAC policy servers, dynamic VLAN and quarantine-sinkhole assignment with SIEM telemetry on 802.1X failures, and periodic wireless RF sweep and NAC policy-rule review current",
+    "NIST SP 800-41 Rev 1 and DISA STIG enterprise firewall rulebase hygiene, shadow-rule and egress filtering programs: default-deny implicit cleanup rule at the bottom of every zone policy with zero any-any-permit rules across internet edge, DMZ perimeter, datacenter east-west, cloud transit hub and OT enclave boundary firewall tiers, RFC 2827 / BCP 38 anti-spoofing and outbound egress allow-listing blocking C2, SMB, RDP, Telnet and unapproved DNS egress, zero shadowed, redundant or stale zero-hit rules with ticket-linked rule expiration and change-control ownership, dedicated out-of-band management plane with TLS 1.3 / SSHv2 FIPS access and MFA and zero internet-exposed management interfaces, full deny-and-permit session logging forwarded over TLS syslog to the SIEM with HA state-sync and config-drift alerting, and periodic rulebase recertification and DISA STIG compliance sweep current",
+    "NIST SP 800-213 and EO 14028 federal IoT edge device cybersecurity baseline, SBOM and signed OTA firmware programs: unique hardware-backed device identity with factory-default passwords and built-in SSH/Telnet logins eliminated across facility BMS/HVAC, badge/CCTV, fleet telematics, clinical IoMT and smart-grid metering IoT tiers, cryptographically signed OTA firmware updates verified before flash with anti-rollback counters and verified CycloneDX/SPDX firmware SBOM on file, strict VLAN/micro-segmentation isolating IoT devices from corporate IT, TLS 1.3 / DTLS 1.3 encrypted telemetry with mutual certificate authentication and tamper-evident debug ports locked, automated asset inventory and SIEM anomaly telemetry for unexpected outbound destinations or firmware hash drift, and periodic IoT firmware CVE sweep and NISTIR 8259A baseline recertification current",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V62_TABLES = {
+    "nist800153_8021x_wpa3_nac": "k_govcon_nist800153_8021x_wpa3_nac_audits",
+    "nist80041_stig_firewall_rulebase": "k_govcon_nist80041_stig_firewall_rulebase_audits",
+    "nist800213_eo14028_iot_baseline": "k_govcon_nist800213_eo14028_iot_baseline_audits",
+}
+V62_BUILDERS = {
+    "nist800153_8021x_wpa3_nac": "build_govcon_nist800153_8021x_wpa3_nac_audit",
+    "nist80041_stig_firewall_rulebase": "build_govcon_nist80041_stig_firewall_rulebase_audit",
+    "nist800213_eo14028_iot_baseline": "build_govcon_nist800213_eo14028_iot_baseline_audit",
+}
+V62_AUDIT_ENDPOINTS = {
+    "nist800153_8021x_wpa3_nac": "/api/v1/contracts/govcon-nist800153-8021x-wpa3-nac-audit",
+    "nist80041_stig_firewall_rulebase": "/api/v1/contracts/govcon-nist80041-stig-firewall-rulebase-audit",
+    "nist800213_eo14028_iot_baseline": "/api/v1/contracts/govcon-nist800213-eo14028-iot-baseline-audit",
+}
+# (output key, summary key, kind) per register. The v3930-v3950 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V62_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V62_CONTROL_PREFIXES = {
+    "nist800153_8021x_wpa3_nac": "NAC-",
+    "nist80041_stig_firewall_rulebase": "FWR-",
+    "nist800213_eo14028_iot_baseline": "IOT-",
+}
+
+
+def _v62_summary(group, org):
+    """Return the auditor summary for one v62 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V62_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V62_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v62_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v62_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v62_nac_fw_iot_rollups(org_id=None):
+    """Live 34.1.0-beta.1 rollups for the caller's organization: NIST SP 800-153 and IEEE 802.1X enterprise wireless (WPA3-Enterprise / EAP-TLS), rogue-AP and wired NAC port-security programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-41 Rev 1 and DISA STIG enterprise firewall rulebase hygiene, shadow-rule and egress filtering programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-213 and EO 14028 federal IoT edge device cybersecurity baseline, SBOM and signed OTA firmware programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v62_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V62_MILESTONE,
+        "cert_pack_tier": "v62",
+    }
+    blocks = {}
+    for group in V62_TABLES:
+        summ = _v62_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V62_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3930-v3950 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v62_control_counts(summ, V62_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V62_TABLES[group]))
+        block["audit_endpoint"] = V62_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V62_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V62_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v62_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V62_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V62_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V62_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V62_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v62_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V62_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V62_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -9709,6 +9847,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v59 = v59_sanitization_fde_config_rollups(org_id)
     v60 = v60_ndr_pam_slsa_rollups(org_id)
     v61 = v61_vpn_ipsec_entropy_rollups(org_id)
+    v62 = v62_nac_fw_iot_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -9806,6 +9945,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v59_milestone": V59_MILESTONE,
         "v60_milestone": V60_MILESTONE,
         "v61_milestone": V61_MILESTONE,
+        "v62_milestone": V62_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -9895,6 +10035,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v59_sanitization_fde_config_rollups": v59,
         "v60_ndr_pam_slsa_rollups": v60,
         "v61_vpn_ipsec_entropy_rollups": v61,
+        "v62_nac_fw_iot_rollups": v62,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -10570,7 +10711,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60 and v61 rollups in the Markdown export (v61 follows v60).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61 and v62 rollups in the Markdown export (v62 follows v61).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -10642,6 +10783,11 @@ def render_certification_pack_markdown(rep):
          (("nist80046_cisa_remote_access_vdi", "NIST SP 800-46 Rev 2 / CISA enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement"),
           ("nist80077_rfc9370_ipsec_ikev2_pqc", "NIST SP 800-77 Rev 1 / RFC 9370 post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography"),
           ("nist80090_fips186_entropy_drbg_sig", "NIST SP 800-90A/B/C / FIPS 186-5 enterprise hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene"))),
+        ("v62", "v62_nac_fw_iot_rollups",
+         "NIST SP 800-153 / IEEE 802.1X Enterprise Wireless (WPA3-Enterprise / EAP-TLS), Rogue-AP & Wired NAC Port-Security, NIST SP 800-41 Rev 1 / DISA STIG Enterprise Firewall Rulebase Hygiene, Shadow-Rule & Egress Filtering & NIST SP 800-213 / EO 14028 Federal IoT Edge Device Cybersecurity Baseline, SBOM & Signed OTA Firmware Rollup",
+         (("nist800153_8021x_wpa3_nac", "NIST SP 800-153 / IEEE 802.1X enterprise wireless (WPA3-Enterprise / EAP-TLS), rogue-AP and wired NAC port-security"),
+          ("nist80041_stig_firewall_rulebase", "NIST SP 800-41 Rev 1 / DISA STIG enterprise firewall rulebase hygiene, shadow-rule and egress filtering"),
+          ("nist800213_eo14028_iot_baseline", "NIST SP 800-213 / EO 14028 federal IoT edge device cybersecurity baseline, SBOM and signed OTA firmware"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

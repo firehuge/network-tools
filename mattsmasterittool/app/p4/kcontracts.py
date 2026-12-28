@@ -754,6 +754,7 @@ def migrate():
         ensure_govcon_nist80090_fips186_entropy_drbg_sig_audits_table()
         ensure_govcon_nist800153_8021x_wpa3_nac_audits_table()
         ensure_govcon_nist80041_stig_firewall_rulebase_audits_table()
+        ensure_govcon_nist800213_eo14028_iot_baseline_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -93114,5 +93115,502 @@ def api_contracts_govcon_nist80041_stig_firewall_rulebase_audit(request: Request
             render_govcon_nist80041_stig_firewall_rulebase_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80041-stig-firewall-rulebase-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v39.50 GovCon / Enterprise NIST SP 800-213 and EO 14028 federal IoT edge device cybersecurity baseline, SBOM and signed OTA firmware auditor ----------------
+GOVCON_NIST800213_EO14028_IOT_BASELINE_TABLE = "k_govcon_nist800213_eo14028_iot_baseline_audits"
+
+
+GOVCON_NIST800213_EO14028_IOT_BASELINE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800213_eo14028_iot_baseline_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    iot_program_name TEXT,
+    iot_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    hw_backed_idevid_8021ar_identity_enforced INTEGER DEFAULT 1,
+    factory_default_builtin_ssh_telnet_logins_absent_enforced INTEGER DEFAULT 1,
+    signed_ota_ecdsa_ed25519_anti_rollback_enforced INTEGER DEFAULT 1,
+    verified_cyclonedx_spdx_firmware_sbom_on_file_enforced INTEGER DEFAULT 1,
+    vlan_microsegmentation_iot_isolated_from_corporate_it_enforced INTEGER DEFAULT 1,
+    upnp_mdns_telnet_unencrypted_mqtt_absent_enforced INTEGER DEFAULT 1,
+    tls13_dtls13_telemetry_mutual_cert_auth_enforced INTEGER DEFAULT 1,
+    tamper_evident_debug_jtag_uart_ports_locked_enforced INTEGER DEFAULT 1,
+    automated_asset_inventory_siem_anomaly_telemetry_enforced INTEGER DEFAULT 1,
+    firmware_hash_drift_unexpected_outbound_alerting_enforced INTEGER DEFAULT 1,
+    iot_device_count REAL NOT NULL DEFAULT 0,
+    open_iot_gap_count REAL NOT NULL DEFAULT 0,
+    last_iot_firmware_cve_sweep_date TEXT,
+    last_nistir8259a_baseline_recertification_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800213_eo14028_iot_baseline_audits_org_key
+    ON k_govcon_nist800213_eo14028_iot_baseline_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800213_EO14028_IOT_BASELINE_TIERS = (
+    "facility_bms_hvac_iot", "physical_badge_cctv_iot",
+    "fleet_telematics_edge_iot", "medical_clinical_iomt_edge",
+    "smart_grid_metering_iot",
+)
+
+
+GOVCON_NIST800213_EO14028_IOT_BASELINE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800213_EO14028_IOT_BASELINE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800213_EO14028_IOT_BASELINE_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800213_EO14028_IOT_BASELINE_RECERT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800213_EO14028_IOT_BASELINE_CONTROLS = (
+    ("IOT-01", "Unique Hardware-Backed Device Identity (X.509 IDevID / IEEE 802.1AR) with Factory-Default Passwords and Built-In SSH/Telnet Logins Eliminated Across Facility BMS/HVAC IoT, Physical Badge/CCTV IoT, Fleet Telematics Edge IoT, Medical Clinical IoMT Edge and Smart Grid Metering IoT Tiers",
+     "NISTIR 8259A"),
+    ("IOT-02", "Cryptographically Signed OTA Firmware Updates (ECDSA/Ed25519 Verified Before Flash) with Anti-Rollback Counters and Verified CycloneDX/SPDX Firmware SBOM on File",
+     "EO 14028"),
+    ("IOT-03", "Strict VLAN/Micro-Segmentation Isolating IoT Devices from Corporate IT and Internet-Facing Management Ports with Zero UPnP/mDNS/Telnet/Unencrypted MQTT",
+     "NIST SP 800-213"),
+    ("IOT-04", "TLS 1.3 / DTLS 1.3 Encrypted Telemetry-in-Transit with Mutual Cert Auth and Tamper-Evident Debug/JTAG/UART Ports Locked",
+     "NIST SP 800-213"),
+    ("IOT-05", "Automated Asset Inventory and SIEM Anomaly Telemetry for Unexpected Outbound Destinations or Firmware Hash Drift",
+     "NIST SP 800-53 CM-8"),
+    ("IOT-06", "Periodic IoT Firmware CVE Sweep and NISTIR 8259A Baseline Recertification Currency",
+     "NIST SP 800-53 SI-7"),
+)
+
+GOVCON_NIST800213_EO14028_IOT_BASELINE_CLAUSE_REFS = [
+    "NIST SP 800-213",
+    "NISTIR 8259A",
+    "EO 14028",
+    "NIST SP 800-53 CM-8",
+    "NIST SP 800-53 SI-7",
+]
+
+
+def ensure_govcon_nist800213_eo14028_iot_baseline_audits_table() -> None:
+    """Create k_govcon_nist800213_eo14028_iot_baseline_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800213_EO14028_IOT_BASELINE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _iot3950_norm(v) -> str:
+    """Normalize spellings (Facility-BMS-HVAC-IoT, Smart Grid Metering IoT, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _iot3950_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _iot3950_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _iot3950_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, iot_program_name, iot_tier, "
+        "contract_value_usd, hw_backed_idevid_8021ar_identity_enforced, "
+        "factory_default_builtin_ssh_telnet_logins_absent_enforced, "
+        "signed_ota_ecdsa_ed25519_anti_rollback_enforced, verified_cyclonedx_spdx_firmware_sbom_on_file_enforced, "
+        "vlan_microsegmentation_iot_isolated_from_corporate_it_enforced, upnp_mdns_telnet_unencrypted_mqtt_absent_enforced, "
+        "tls13_dtls13_telemetry_mutual_cert_auth_enforced, tamper_evident_debug_jtag_uart_ports_locked_enforced, "
+        "automated_asset_inventory_siem_anomaly_telemetry_enforced, firmware_hash_drift_unexpected_outbound_alerting_enforced, "
+        "iot_device_count, open_iot_gap_count, "
+        "last_iot_firmware_cve_sweep_date, last_nistir8259a_baseline_recertification_date, notes, updated_at "
+        "FROM k_govcon_nist800213_eo14028_iot_baseline_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800213_eo14028_iot_baseline_audit(s, org_id, *, iot_tier=None, status=None,
+                                                      as_of=None) -> dict:
+    """Audit GovCon and enterprise federal IoT edge device fleets
+    across facility BMS/HVAC IoT, physical badge/CCTV IoT, fleet telematics edge IoT,
+    medical clinical IoMT edge and smart grid metering IoT tiers for NIST SP 800-213
+    IoT device cybersecurity guidance, the NISTIR 8259A core device cybersecurity
+    capability baseline, EO 14028 Section 4 and the IoT Cybersecurity Improvement Act of 2020,
+    and NIST SP 800-53 CM-8 system component inventory and SI-7 software and information integrity
+    (public framework IDs and clause references only):
+    IOT-01 unique hardware-backed device identity (X.509 IDevID / IEEE 802.1AR) with factory-default passwords and built-in SSH/Telnet logins eliminated;
+    IOT-02 cryptographically signed OTA firmware updates (ECDSA/Ed25519 verified before flash) with anti-rollback counters and verified CycloneDX/SPDX firmware SBOM on file;
+    IOT-03 strict VLAN/micro-segmentation isolating IoT devices from corporate IT and internet-facing management ports with zero UPnP/mDNS/Telnet/unencrypted MQTT;
+    IOT-04 TLS 1.3 / DTLS 1.3 encrypted telemetry-in-transit with mutual cert auth and tamper-evident debug/JTAG/UART ports locked;
+    IOT-05 automated asset inventory and SIEM anomaly telemetry for unexpected outbound destinations or firmware hash drift;
+    IOT-06 periodic IoT firmware CVE sweep and NISTIR 8259A baseline recertification currency.
+
+    Non-compliant: unique hardware-backed device identity (X.509 IDevID / IEEE 802.1AR) not enforced,
+    factory-default passwords or built-in SSH/Telnet logins present,
+    cryptographically signed OTA firmware updates with anti-rollback counters not enforced,
+    verified CycloneDX/SPDX firmware SBOM not on file,
+    strict VLAN/micro-segmentation isolating IoT devices from corporate IT not enforced,
+    UPnP, mDNS, Telnet or unencrypted MQTT exposed,
+    TLS 1.3 / DTLS 1.3 encrypted telemetry-in-transit with mutual cert auth not enforced,
+    tamper-evident debug/JTAG/UART ports not locked,
+    automated asset inventory and SIEM anomaly telemetry not enforced,
+    or firmware hash drift and unexpected outbound destination alerting not enforced.
+    At risk: last IoT firmware CVE sweep missing or more than 30 days old,
+    last NISTIR 8259A baseline recertification missing or more than 90 days old,
+    or an IoT tier outside facility_bms_hvac_iot/physical_badge_cctv_iot/
+    fleet_telematics_edge_iot/medical_clinical_iomt_edge/smart_grid_metering_iot.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _iot3950_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _iot3950_norm(iot_tier)
+    if tier_filter not in GOVCON_NIST800213_EO14028_IOT_BASELINE_TIERS:
+        tier_filter = ""
+    status_filter = _iot3950_norm(status)
+    if status_filter not in GOVCON_NIST800213_EO14028_IOT_BASELINE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _iot3950_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("iot_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _iot3950_norm(r.get("iot_tier"))
+        idevid = _iot3950_flag(r.get("hw_backed_idevid_8021ar_identity_enforced"), 1)
+        creds_absent = _iot3950_flag(r.get("factory_default_builtin_ssh_telnet_logins_absent_enforced"), 1)
+        signed_ota = _iot3950_flag(r.get("signed_ota_ecdsa_ed25519_anti_rollback_enforced"), 1)
+        sbom = _iot3950_flag(r.get("verified_cyclonedx_spdx_firmware_sbom_on_file_enforced"), 1)
+        segmented = _iot3950_flag(r.get("vlan_microsegmentation_iot_isolated_from_corporate_it_enforced"), 1)
+        legacy_absent = _iot3950_flag(r.get("upnp_mdns_telnet_unencrypted_mqtt_absent_enforced"), 1)
+        tls_mtls = _iot3950_flag(r.get("tls13_dtls13_telemetry_mutual_cert_auth_enforced"), 1)
+        debug_locked = _iot3950_flag(r.get("tamper_evident_debug_jtag_uart_ports_locked_enforced"), 1)
+        inventory = _iot3950_flag(r.get("automated_asset_inventory_siem_anomaly_telemetry_enforced"), 1)
+        drift_alert = _iot3950_flag(r.get("firmware_hash_drift_unexpected_outbound_alerting_enforced"), 1)
+        devices = round(max(0.0, _lof_float(r.get("iot_device_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_iot_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_iot_firmware_cve_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST800213_EO14028_IOT_BASELINE_SWEEP_MAX_AGE_DAYS)
+        recert_date = _lof_date(r.get("last_nistir8259a_baseline_recertification_date"))
+        recert_age = (today - recert_date).days if recert_date is not None else None
+        recert_stale = bool(recert_date is None
+                            or recert_age > GOVCON_NIST800213_EO14028_IOT_BASELINE_RECERT_MAX_AGE_DAYS)
+
+        flags = {
+            "hw_backed_idevid_8021ar_identity_not_enforced": bool(idevid == 0),
+            "factory_default_builtin_ssh_telnet_logins_absent_not_enforced": bool(creds_absent == 0),
+            "signed_ota_ecdsa_ed25519_anti_rollback_not_enforced": bool(signed_ota == 0),
+            "verified_cyclonedx_spdx_firmware_sbom_on_file_not_enforced": bool(sbom == 0),
+            "vlan_microsegmentation_iot_isolated_from_corporate_it_not_enforced": bool(segmented == 0),
+            "upnp_mdns_telnet_unencrypted_mqtt_absent_not_enforced": bool(legacy_absent == 0),
+            "tls13_dtls13_telemetry_mutual_cert_auth_not_enforced": bool(tls_mtls == 0),
+            "tamper_evident_debug_jtag_uart_ports_locked_not_enforced": bool(debug_locked == 0),
+            "automated_asset_inventory_siem_anomaly_telemetry_not_enforced": bool(inventory == 0),
+            "firmware_hash_drift_unexpected_outbound_alerting_not_enforced": bool(drift_alert == 0),
+            "stale_iot_firmware_cve_sweep": sweep_stale,
+            "stale_nistir8259a_baseline_recertification": recert_stale,
+            "invalid_iot_tier": bool(tier not in GOVCON_NIST800213_EO14028_IOT_BASELINE_TIERS),
+        }
+        nc_keys = (
+            "hw_backed_idevid_8021ar_identity_not_enforced",
+            "factory_default_builtin_ssh_telnet_logins_absent_not_enforced",
+            "signed_ota_ecdsa_ed25519_anti_rollback_not_enforced",
+            "verified_cyclonedx_spdx_firmware_sbom_on_file_not_enforced",
+            "vlan_microsegmentation_iot_isolated_from_corporate_it_not_enforced",
+            "upnp_mdns_telnet_unencrypted_mqtt_absent_not_enforced",
+            "tls13_dtls13_telemetry_mutual_cert_auth_not_enforced",
+            "tamper_evident_debug_jtag_uart_ports_locked_not_enforced",
+            "automated_asset_inventory_siem_anomaly_telemetry_not_enforced",
+            "firmware_hash_drift_unexpected_outbound_alerting_not_enforced",
+        )
+        ar_keys = ("stale_iot_firmware_cve_sweep",
+                   "stale_nistir8259a_baseline_recertification",
+                   "invalid_iot_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "IOT-01": ("fail" if (flags["hw_backed_idevid_8021ar_identity_not_enforced"]
+                                  or flags["factory_default_builtin_ssh_telnet_logins_absent_not_enforced"]) else "pass"),
+            "IOT-02": ("fail" if (flags["signed_ota_ecdsa_ed25519_anti_rollback_not_enforced"]
+                                  or flags["verified_cyclonedx_spdx_firmware_sbom_on_file_not_enforced"]) else "pass"),
+            "IOT-03": ("fail" if (flags["vlan_microsegmentation_iot_isolated_from_corporate_it_not_enforced"]
+                                  or flags["upnp_mdns_telnet_unencrypted_mqtt_absent_not_enforced"]) else "pass"),
+            "IOT-04": ("fail" if (flags["tls13_dtls13_telemetry_mutual_cert_auth_not_enforced"]
+                                  or flags["tamper_evident_debug_jtag_uart_ports_locked_not_enforced"]) else "pass"),
+            "IOT-05": ("fail" if (flags["automated_asset_inventory_siem_anomaly_telemetry_not_enforced"]
+                                  or flags["firmware_hash_drift_unexpected_outbound_alerting_not_enforced"]) else "pass"),
+            "IOT-06": ("at_risk" if (flags["stale_iot_firmware_cve_sweep"]
+                                     or flags["stale_nistir8259a_baseline_recertification"]
+                                     or flags["invalid_iot_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "iot_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["hw_backed_idevid_8021ar_identity_not_enforced"]:
+            add_finding("IOT-01", "critical", "IOT-01",
+                        f"{label}: unique hardware-backed device identity (X.509 IDevID / IEEE 802.1AR) across "
+                        f"facility BMS/HVAC IoT, physical badge/CCTV IoT, fleet telematics edge IoT, medical clinical "
+                        f"IoMT edge and smart grid metering IoT tiers is not enforced (IoT devices {devices}; open IoT gaps {gaps})",
+                        "NISTIR 8259A",
+                        "Provision every IoT edge device with a unique hardware-backed X.509 IDevID "
+                        "(IEEE 802.1AR) bound to a secure element or TPM")
+        if flags["factory_default_builtin_ssh_telnet_logins_absent_not_enforced"]:
+            add_finding("IOT-01", "high", "IOT-01",
+                        f"{label}: elimination of factory-default passwords and built-in SSH/Telnet logins "
+                        f"is not enforced",
+                        "NISTIR 8259A",
+                        "Replace factory-default passwords with unique per-device logins and remove every "
+                        "built-in SSH or Telnet login from device firmware")
+        if flags["signed_ota_ecdsa_ed25519_anti_rollback_not_enforced"]:
+            add_finding("IOT-02", "high", "IOT-02",
+                        f"{label}: cryptographically signed OTA firmware updates (ECDSA/Ed25519 verified before flash) "
+                        f"with anti-rollback counters is not enforced",
+                        "EO 14028",
+                        "Require ECDSA or Ed25519 signature verification of every OTA firmware image before flash "
+                        "and enforce monotonic anti-rollback counters")
+        if flags["verified_cyclonedx_spdx_firmware_sbom_on_file_not_enforced"]:
+            add_finding("IOT-02", "high", "IOT-02",
+                        f"{label}: verified CycloneDX/SPDX firmware SBOM on file "
+                        f"is not enforced",
+                        "EO 14028",
+                        "Keep a verified CycloneDX or SPDX firmware SBOM on file for every deployed firmware release")
+        if flags["vlan_microsegmentation_iot_isolated_from_corporate_it_not_enforced"]:
+            add_finding("IOT-03", "high", "IOT-03",
+                        f"{label}: strict VLAN/micro-segmentation isolating IoT devices from corporate IT and "
+                        f"internet-facing management ports is not enforced (IoT devices {devices}; open IoT gaps {gaps})",
+                        "NIST SP 800-213",
+                        "Place IoT devices on dedicated VLANs or micro-segments isolated from corporate IT and "
+                        "block internet-facing management ports")
+        if flags["upnp_mdns_telnet_unencrypted_mqtt_absent_not_enforced"]:
+            add_finding("IOT-03", "high", "IOT-03",
+                        f"{label}: zero UPnP/mDNS/Telnet/unencrypted MQTT exposure "
+                        f"is not enforced",
+                        "NIST SP 800-213",
+                        "Disable UPnP, mDNS, Telnet and unencrypted MQTT on every IoT device and its network segment")
+        if flags["tls13_dtls13_telemetry_mutual_cert_auth_not_enforced"]:
+            add_finding("IOT-04", "high", "IOT-04",
+                        f"{label}: TLS 1.3 / DTLS 1.3 encrypted telemetry-in-transit with mutual cert auth "
+                        f"is not enforced",
+                        "NIST SP 800-213",
+                        "Encrypt all IoT telemetry in transit with TLS 1.3 or DTLS 1.3 and require mutual "
+                        "certificate authentication")
+        if flags["tamper_evident_debug_jtag_uart_ports_locked_not_enforced"]:
+            add_finding("IOT-04", "high", "IOT-04",
+                        f"{label}: tamper-evident debug/JTAG/UART ports locked "
+                        f"is not enforced",
+                        "NISTIR 8259A",
+                        "Lock debug, JTAG and UART ports in production firmware and fit tamper-evident seals")
+        if flags["automated_asset_inventory_siem_anomaly_telemetry_not_enforced"]:
+            add_finding("IOT-05", "high", "IOT-05",
+                        f"{label}: automated asset inventory and SIEM anomaly telemetry "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-8",
+                        "Maintain an automated IoT asset inventory and forward device anomaly telemetry to the SIEM")
+        if flags["firmware_hash_drift_unexpected_outbound_alerting_not_enforced"]:
+            add_finding("IOT-05", "high", "IOT-05",
+                        f"{label}: alerting on unexpected outbound destinations or firmware hash drift "
+                        f"is not enforced",
+                        "NIST SP 800-53 SI-7",
+                        "Alert on unexpected outbound destinations and on firmware hash drift from the approved baseline")
+        if flags["stale_iot_firmware_cve_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("IOT-06", "medium", "IOT-06",
+                        f"{label}: last IoT firmware CVE sweep {detail} (limit 30 days)",
+                        "NIST SP 800-53 SI-7",
+                        "Run and record an IoT firmware CVE sweep at least every 30 days")
+        if flags["stale_nistir8259a_baseline_recertification"]:
+            detail = "has no recorded date" if recert_age is None else f"was {recert_age} days ago"
+            add_finding("IOT-06", "medium", "IOT-06",
+                        f"{label}: last NISTIR 8259A baseline recertification {detail} "
+                        f"(limit 90 days)",
+                        "NISTIR 8259A",
+                        "Recertify and record the NISTIR 8259A IoT device baseline at least every 90 days")
+        if flags["invalid_iot_tier"]:
+            add_finding("IOT-06", "medium", "IOT-06",
+                        f"{label}: IoT tier is missing or not a recognized IoT tier",
+                        "NIST SP 800-213",
+                        "Set the IoT tier to facility_bms_hvac_iot, physical_badge_cctv_iot, "
+                        "fleet_telematics_edge_iot, medical_clinical_iomt_edge or "
+                        "smart_grid_metering_iot")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "iot_program_name": name,
+            "iot_tier": tier,
+            "contract_value_usd": value,
+            "hw_backed_idevid_8021ar_identity_enforced": idevid,
+            "factory_default_builtin_ssh_telnet_logins_absent_enforced": creds_absent,
+            "signed_ota_ecdsa_ed25519_anti_rollback_enforced": signed_ota,
+            "verified_cyclonedx_spdx_firmware_sbom_on_file_enforced": sbom,
+            "vlan_microsegmentation_iot_isolated_from_corporate_it_enforced": segmented,
+            "upnp_mdns_telnet_unencrypted_mqtt_absent_enforced": legacy_absent,
+            "tls13_dtls13_telemetry_mutual_cert_auth_enforced": tls_mtls,
+            "tamper_evident_debug_jtag_uart_ports_locked_enforced": debug_locked,
+            "automated_asset_inventory_siem_anomaly_telemetry_enforced": inventory,
+            "firmware_hash_drift_unexpected_outbound_alerting_enforced": drift_alert,
+            "iot_device_count": devices,
+            "open_iot_gap_count": gaps,
+            "last_iot_firmware_cve_sweep_date": r.get("last_iot_firmware_cve_sweep_date"),
+            "iot_firmware_cve_sweep_age_days": sweep_age,
+            "last_nistir8259a_baseline_recertification_date": r.get("last_nistir8259a_baseline_recertification_date"),
+            "nistir8259a_baseline_recertification_age_days": recert_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["iot_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800213_EO14028_IOT_BASELINE_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800213_EO14028_IOT_BASELINE_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"iot_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800213_EO14028_IOT_BASELINE_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800213_eo14028_iot_baseline_markdown(report: dict) -> str:
+    """Render the NIST SP 800-213 and EO 14028 federal IoT edge device cybersecurity baseline, SBOM and signed OTA firmware audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-213 & EO 14028 Federal IoT Edge Device Cybersecurity Baseline, SBOM & Signed OTA Firmware Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | IoT program | IoT tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('iot_program_name')} | {x.get('iot_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800213-eo14028-iot-baseline-audit")
+def api_contracts_govcon_nist800213_eo14028_iot_baseline_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800213_eo14028_iot_baseline_audit(
+        None, org_id, iot_tier=p.get("iot_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800213_eo14028_iot_baseline_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800213-eo14028-iot-baseline-audit.md"'},
         )
     return JSONResponse(report)
