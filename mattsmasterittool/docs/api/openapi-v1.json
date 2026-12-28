@@ -192813,6 +192813,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/nist800202-bacnet-hvac-facility-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist800202_bacnet_hvac_facility_audits records from the caller organization for NIST SP 800-202 cybersecurity guidance for smart buildings, ANSI/ISA-62443 industrial automation and control systems security, ASHRAE 135 BACnet and NIST SP 800-82 Rev 3 Guide to OT Security building control, BACnet/HVAC and smart facility OT security posture across federal_civilian_facility_bms, defense_installation_bms, enterprise_campus_hvac_ot, healthcare_hospital_facility_ot and datacenter_facility_bms system types: BACnet/SC TLS 1.3 mutual-certificate transport not enforced instead of cleartext BACnet/IP UDP 47808 (ASHRAE 135), building management VLAN not isolated from corporate IT via an ISA-62443 conduit firewall with zero internet exposure (ANSI/ISA-62443), HVAC and BMS vendor maintenance not restricted to a time-boxed MFA bastion with session recording (NIST SP 800-82 Rev 3), DDC, PLC, chiller or lighting field controllers not moved off factory default logins to unique vault secrets (ANSI/ISA-62443), controller and supervisory gateway firmware not cryptographically verified under change control (NIST SP 800-202), fire alarm, smoke-control and lift life-safety buses not physically or logically segmented from HVAC (NIST SP 800-202), passive SPAN/TAP BACnet and Modbus anomaly monitoring forwarded to SIEM without active polling disruption not enabled (NIST SP 800-82 Rev 3), or manual local HVAC, chiller and UPS failover drill not tested and documented within the 180-day window (NIST SP 800-202) are non-compliant; last quarterly building control, BACnet/HVAC and smart facility OT review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-202). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist800202BacnetHvacFacilityAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-202 & ANSI/ISA-62443 Building Control, BACnet/HVAC & Smart Facility OT Security Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/kcontracts/nist80058-voip-sip-uc-audits": {
       "get": {
         "description": "Audits k_govcon_nist80058_voip_sip_uc_audits records from the caller organization for NIST SP 800-58 Security Considerations for Voice Over IP Systems, RFC 3261 SIP, RFC 3711 SRTP, RFC 5630 SIPS and STIR/SHAKEN enterprise VoIP, SIP trunk and unified communications security posture across federal_civilian_voip, defense_mission_sip_trunk, enterprise_uc_platform, contact_center_sip and healthcare_clinical_uc system types: SIPS / TLS 1.2+ not enforced on SIP signaling trunks and endpoints (RFC 5630), SRTP media encryption via SDES or DTLS-SRTP key exchange not enforced (RFC 3711), dedicated Voice VLAN with 802.1X and QoS trust boundary separation from the data VLAN not in place (NIST SP 800-58), Session Border Controller topology hiding, rate limiting and B2BUA ingress filtering not hardened (NIST SP 800-58), toll fraud controls with international and premium call blocking, simultaneous call caps and after-hours alerting not in place (NIST SP 800-58), STIR/SHAKEN caller attestation and SIP trunk mutual-TLS or digest authentication not enforced (RFC 3261), UC portal MFA, voicemail PIN policy and encrypted archival retention not enforced (NIST SP 800-58), or Kari's Law direct 911 dialing and RAY BAUM'S Act dispatchable location not verified (NIST SP 800-58) are non-compliant; last quarterly VoIP, SIP trunk and UC security review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-58). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -192876,6 +192944,74 @@
           }
         ],
         "summary": "NIST SP 800-58 & RFC 3261/3711 Enterprise VoIP, SIP Trunk & Unified Communications Security Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist80079-piv-issuer-ra-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist80079_piv_issuer_ra_audits records from the caller organization for NIST SP 800-79-2 Guidelines for the Authorization of Personal Identity Verification Card Issuers (PCI) and Derived PIV Card Issuers, FIPS 201-3 Personal Identity Verification (PIV) of Federal Employees and Contractors and the Federal PKI (FPKI) policy PIV Card Issuer and PKI Registration Authority (RA) reliability posture across federal_civilian_piv_issuer, defense_mission_piv_issuer, enterprise_pki_registration_authority, contractor_shared_service_piv_issuer and healthcare_clinical_piv_issuer system types: in-person IAL3 identity proofing with two unexpired federal or state IDs and biometric capture not verified (FIPS 201-3), strict separation of duties between Sponsor, Registrar and Card Issuer officers not enforced (NIST SP 800-79-2), NACI or Tier-1+ background vetting and FBI fingerprint check not cleared prior to issuance (FIPS 201-3), blank smart-card stock and HSM signing keys not held in a dual-custody physical vault with an inventory ledger (NIST SP 800-79-2), FIPS 140-3 Level 3 HSM key ceremonies, m-of-n quorum control and signed audit logs not audited (FIPS 201-3), NIST SP 800-79-2 issuer reliability assessment and annual FPKI compliance audit not current (NIST SP 800-79-2), compromised, lost or terminated PIV card PKI certificate not revoked and published to CRL/OCSP within the 18h SLA (FIPS 201-3), or dedicated air-gapped or VLAN-isolated issuance stations with mutual TLS and immutable issuance logs not hardened (NIST SP 800-79-2) are non-compliant; last quarterly PIV Card Issuer and PKI Registration Authority reliability review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-79-2). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist80079PivIssuerRaAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-79-2 & FIPS 201-3 PIV Card Issuer (PCI) & PKI Registration Authority (RA) Reliability Auditor",
         "tags": [
           "Contracts"
         ]
@@ -203662,6 +203798,313 @@
           }
         ],
         "summary": "Audit AWS EC2 IMDSv2 Hop-Limit, Public-IP and Multi-ENI via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-ec2-sg-ipv6-unrestricted/audit": {
+      "post": {
+        "operationId": "auditAwsEc2SgIpv6Unrestricted",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "ipv6_open_admin_sgs": {
+                      "description": "Security Groups allowing ::/0 on admin/DB or all ports",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "security_groups_audited": {
+                      "description": "Total Security Groups inspected",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS EC2 Security Groups for unrestricted ::/0 IPv6 administrative ingress",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-ec2-vpc-peering-cross-acct/audit": {
+      "post": {
+        "operationId": "auditAwsEc2VpcPeeringCrossAcct",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cross_account_peerings": {
+                      "description": "VPC peerings spanning different AWS accounts",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "peerings_audited": {
+                      "description": "Total VPC peering connections inspected",
+                      "type": "integer"
+                    },
+                    "pending_peerings": {
+                      "description": "VPC peerings in pending-acceptance state",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS EC2 VPC peering connections for cross-account links and pending requests",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-ec2-vpce-wildcard-policy/audit": {
+      "post": {
+        "operationId": "auditAwsEc2VpceWildcardPolicy",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "endpoints_audited": {
+                      "description": "Total VPC endpoints inspected",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "wildcard_policy_endpoints": {
+                      "description": "VPC endpoints with unconditioned wildcard Allow policy",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS EC2 VPC endpoints for unconditioned wildcard Principal/Action policies",
         "tags": [
           "Firewall"
         ]
@@ -219803,6 +220246,111 @@
           }
         ],
         "summary": "Audit domain RFC 9276 NSEC3PARAM iterations and salt via live Cloudflare DoH",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-openpgpkey-email/audit": {
+      "post": {
+        "operationId": "auditCfDohOpenpgpkeyEmail",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data (AD) flag (mandatory for RFC 7929)",
+                      "type": "boolean"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "malformed_records": {
+                      "description": "OPENPGPKEY records with invalid base64 payload",
+                      "type": "integer"
+                    },
+                    "openpgpkey_count": {
+                      "description": "Number of OPENPGPKEY answer records returned",
+                      "type": "integer"
+                    },
+                    "qname": {
+                      "description": "Audited OPENPGPKEY query name or domain",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RFC 7929 OPENPGPKEY DANE-for-OpenPGP records and DNSSEC AD via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]

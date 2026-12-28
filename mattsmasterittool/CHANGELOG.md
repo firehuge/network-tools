@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [37.0.0-beta.1] - 2026-12-28
+
+### Highlights
+- **Ed25519-signed landmark prerelease:**
+  - Published the `mmit-v37.0.0-beta.1` Ed25519-signed GitHub prerelease bundle with signed `SHA256SUMS` and CycloneDX SBOM files.
+- **GovCon PIV card issuer and PKI registration authority reliability auditor:**
+  - Added the NIST SP 800-79-2 and FIPS 201-3 PIV card issuer and PKI registration authority reliability auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon building control, BACnet/HVAC and smart facility OT security auditor:**
+  - Added the NIST SP 800-202, ANSI/ISA-62443 and ASHRAE 135 BACnet/SC building control, HVAC and smart facility OT security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server database lifecycle and AWS serverless, queue and bucket versioning posture auditing:**
+  - Added live, keyless official PostgreSQL release and EOL lifecycle auditing, with fleet EOL and minor-patch drift scoring.
+  - Added a Moto AWS Lambda deprecated runtime and wildcard policy, SQS queue encryption, and S3 bucket versioning server posture auditor.
+- **Firewall auditors:**
+  - Added FWV250A-FWV250D: live Cloudflare DNS-over-HTTPS OPENPGPKEY record checks, and AWS EC2 VPC peering cross-account, IPv6 security group unrestricted ingress and VPC endpoint wildcard policy sandbox firewall auditors.
+
 ## [36.9.0-beta.1] - 2026-12-28
 
 ### Highlights

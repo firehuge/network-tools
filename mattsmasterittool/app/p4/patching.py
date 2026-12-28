@@ -5625,3 +5625,243 @@ def audit_aws_s3_sse_rds_multiaz_sns_kms_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_postgresql_versions_lifecycle(
+    *,
+    timeout_s: float = 12.0,
+    max_bytes: int = 256 * 1024,
+    transport: object = None,
+) -> dict:
+    """Fetch official zero-key PostgreSQL server major/minor release & EOL lifecycle JSON."""
+    import httpx
+
+    url = "https://www.postgresql.org/versions.json"
+    headers = {
+        "User-Agent": "MMIT-Server-Auditor/1.0",
+        "Accept": "application/json",
+    }
+    if transport is not None:
+        with httpx.Client(transport=transport, timeout=float(timeout_s), follow_redirects=False) as client:
+            resp = client.get(url, headers=headers)
+    else:
+        resp = httpx.get(url, timeout=float(timeout_s), follow_redirects=False, headers=headers)
+
+    resp.raise_for_status()
+    raw = resp.content
+    if len(raw) > int(max_bytes):
+        raise ValueError(f"PostgreSQL versions response exceeds {max_bytes} bytes")
+    rows = resp.json()
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("unexpected PostgreSQL versions payload")
+
+    by_major: dict[str, dict] = {}
+    supported_majors: list[str] = []
+    current_major = ""
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("major"):
+            continue
+        maj = str(row.get("major") or "").strip()
+        latest_minor = str(row.get("latestMinor") or "0").strip()
+        supported = bool(row.get("supported"))
+        current = bool(row.get("current"))
+        entry = {
+            "major": maj,
+            "latest_minor": latest_minor,
+            "latest_version": f"{maj}.{latest_minor}",
+            "supported": supported,
+            "current": current,
+            "eol_date": str(row.get("eolDate") or ""),
+            "release_date": str(row.get("relDate") or ""),
+        }
+        by_major[maj] = entry
+        if supported:
+            supported_majors.append(maj)
+        if current:
+            current_major = maj
+
+    return {
+        "schema": "mmit.server.postgresql_versions_lifecycle.v1",
+        "total_majors": len(by_major),
+        "current_major": current_major,
+        "supported_majors": supported_majors,
+        "by_major": by_major,
+    }
+
+
+def _pg_int(s: str) -> int:
+    import re as _re
+    m = _re.search(r"\d+", str(s or ""))
+    return int(m.group(0)) if m else 0
+
+
+def audit_postgresql_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    lifecycle_by_major: dict[str, dict],
+) -> dict:
+    """Audit PostgreSQL database servers against official supported major branches and minor patch levels."""
+    findings: list[dict] = []
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown")
+        installed = str(item.get("installed_version") or "").strip()
+        parts = installed.split(".")
+        if len(parts) >= 2 and _pg_int(parts[0]) < 10:
+            maj = f"{parts[0]}.{parts[1]}"
+            inst_minor = _pg_int(parts[2]) if len(parts) >= 3 else 0
+        else:
+            maj = parts[0] if parts else ""
+            inst_minor = _pg_int(parts[1]) if len(parts) >= 2 else 0
+
+        info = (lifecycle_by_major or {}).get(maj)
+        if not isinstance(info, dict):
+            findings.append({
+                "severity": "medium",
+                "type": "unknown_postgresql_major_branch",
+                "host": host,
+                "installed_version": installed,
+            })
+            continue
+
+        latest_ver = str(info.get("latest_version") or "")
+        lat_minor = _pg_int(str(info.get("latest_minor") or "0"))
+        if not bool(info.get("supported")):
+            findings.append({
+                "severity": "critical",
+                "type": "eol_postgresql_major_branch",
+                "host": host,
+                "major": maj,
+                "installed_version": installed,
+                "eol_date": str(info.get("eol_date") or ""),
+            })
+        elif inst_minor < lat_minor:
+            gap = lat_minor - inst_minor
+            findings.append({
+                "severity": "high" if gap >= 3 else "medium",
+                "type": "postgresql_minor_patch_drift",
+                "host": host,
+                "major": maj,
+                "installed_version": installed,
+                "latest_version": latest_ver,
+                "minor_gap": gap,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.postgresql_fleet_lifecycle.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+_DEPRECATED_AWS_LAMBDA_RUNTIMES = {
+    "python3.6", "python3.7", "python3.8", "python3.9",
+    "nodejs12.x", "nodejs14.x", "nodejs16.x", "nodejs18.x",
+    "dotnetcore3.1", "dotnet6", "ruby2.7", "java8", "go1.x",
+}
+
+
+def audit_aws_lambda_sqs_s3_versioning_posture(
+    *,
+    lambda_client: object,
+    sqs_client: object,
+    s3_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS Lambda EOL runtimes & public policies, SQS encryption, and S3 bucket versioning.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    import json as _json
+
+    findings: list[dict] = []
+    functions_checked = 0
+    queues_checked = 0
+    buckets_checked = 0
+
+    for fn in (lambda_client.list_functions() or {}).get("Functions") or []:
+        functions_checked += 1
+        fname = str(fn.get("FunctionName") or "")
+        runtime = str(fn.get("Runtime") or "").strip().lower()
+        if runtime in _DEPRECATED_AWS_LAMBDA_RUNTIMES:
+            findings.append({
+                "severity": "high",
+                "type": "aws_lambda_runtime_eol",
+                "region": region,
+                "resource_id": fname,
+                "runtime": runtime,
+            })
+        try:
+            pol_raw = str((lambda_client.get_policy(FunctionName=fname) or {}).get("Policy") or "")
+            pol_doc = _json.loads(pol_raw) if pol_raw else {}
+        except Exception:
+            pol_doc = {}
+        stmts = pol_doc.get("Statement") if isinstance(pol_doc, dict) else []
+        if isinstance(stmts, dict):
+            stmts = [stmts]
+        for st in stmts or []:
+            if not isinstance(st, dict) or str(st.get("Effect") or "").lower() != "allow":
+                continue
+            princ = st.get("Principal")
+            is_star = princ == "*" or (isinstance(princ, dict) and str(princ.get("AWS") or "") == "*")
+            if is_star and not st.get("Condition"):
+                findings.append({
+                    "severity": "critical",
+                    "type": "aws_lambda_policy_public_wildcard",
+                    "region": region,
+                    "resource_id": fname,
+                })
+                break
+
+    for qurl in (sqs_client.list_queues() or {}).get("QueueUrls") or []:
+        queues_checked += 1
+        attrs = (sqs_client.get_queue_attributes(QueueUrl=qurl, AttributeNames=["All"]) or {}).get("Attributes") or {}
+        has_kms = bool(attrs.get("KmsMasterKeyId"))
+        has_sse = str(attrs.get("SqsManagedSseEnabled") or "").lower() == "true"
+        if not (has_kms or has_sse):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_sqs_queue_unencrypted",
+                "region": region,
+                "resource_id": str(qurl),
+            })
+
+    for b in (s3_client.list_buckets() or {}).get("Buckets") or []:
+        bname = str(b.get("Name") or "")
+        if not bname:
+            continue
+        buckets_checked += 1
+        try:
+            ver = s3_client.get_bucket_versioning(Bucket=bname) or {}
+            status = str(ver.get("Status") or "")
+        except Exception:
+            status = ""
+        if status != "Enabled":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_s3_bucket_versioning_disabled",
+                "region": region,
+                "resource_id": bname,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_lambda_sqs_s3_ver_posture.v1",
+        "region": region,
+        "functions_checked": functions_checked,
+        "queues_checked": queues_checked,
+        "buckets_checked": buckets_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

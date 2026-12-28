@@ -794,6 +794,8 @@ def migrate():
         ensure_nist80058_voip_sip_uc_audits_table()
         ensure_nist800116_piv_pacs_badge_audits_table()
         ensure_nist800101_mobile_forensics_extraction_audits_table()
+        ensure_nist80079_piv_issuer_ra_audits_table()
+        ensure_nist800202_bacnet_hvac_facility_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -110696,5 +110698,974 @@ def api_kcontracts_nist800101_mobile_forensics_extraction_audits(request: Reques
             render_v4470_nist800101_mobile_forensics_extraction_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800101-mobile-forensics-extraction-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v44.90 GovCon / Enterprise NIST SP 800-79-2 and FIPS 201-3 PIV Card Issuer (PCI) and PKI Registration Authority (RA) reliability auditor ----------------
+NIST80079_PIV_ISSUER_RA_TABLE = "k_govcon_nist80079_piv_issuer_ra_audits"
+
+
+NIST80079_PIV_ISSUER_RA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80079_piv_issuer_ra_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    identity_proofing_two_docs_verified INTEGER DEFAULT 1,
+    sponsor_registrar_separation_of_duties INTEGER DEFAULT 1,
+    background_vetting_nac_fbi_cleared INTEGER DEFAULT 1,
+    card_stock_dual_custody_vaulted INTEGER DEFAULT 1,
+    fips140_hsm_key_ceremony_audited INTEGER DEFAULT 1,
+    pci_ra_reaccreditation_current INTEGER DEFAULT 1,
+    card_revocation_18h_sla_enforced INTEGER DEFAULT 1,
+    issuance_workstation_tamper_hardened INTEGER DEFAULT 1,
+    issued_card_count REAL NOT NULL DEFAULT 0,
+    registration_case_count REAL NOT NULL DEFAULT 0,
+    last_piv_issuer_ra_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist80079_piv_issuer_ra_audits_org_key
+    ON k_govcon_nist80079_piv_issuer_ra_audits (org_id, audit_key);
+"""
+
+
+NIST80079_PIV_ISSUER_RA_SYSTEM_TYPES = (
+    "federal_civilian_piv_issuer", "defense_mission_piv_issuer",
+    "enterprise_pki_registration_authority", "contractor_shared_service_piv_issuer",
+    "healthcare_clinical_piv_issuer",
+)
+
+
+NIST80079_PIV_ISSUER_RA_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST80079_PIV_ISSUER_RA_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST80079_PIV_ISSUER_RA_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST80079_PIV_ISSUER_RA_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST80079_PIV_ISSUER_RA_CONTROLS = (
+    ("PCIR-R01", "In-Person IAL3 Identity Proofing with Two Unexpired Federal or State IDs and Biometric Capture",
+     "FIPS 201-3"),
+    ("PCIR-R02", "Strict Separation of Duties Between Sponsor, Registrar and Card Issuer Officers",
+     "NIST SP 800-79-2"),
+    ("PCIR-R03", "NACI or Tier-1+ Background Vetting and FBI Fingerprint Check Cleared Prior to Issuance",
+     "FIPS 201-3"),
+    ("PCIR-R04", "Blank Smart-Card Stock and HSM Signing Keys Held in Dual-Custody Physical Vault with Inventory Ledger",
+     "NIST SP 800-79-2"),
+    ("PCIR-R05", "FIPS 140-3 Level 3 HSM Key Ceremonies, m-of-n Quorum Control and Signed Audit Logs",
+     "FIPS 201-3"),
+    ("PCIR-R06", "NIST SP 800-79-2 Issuer Reliability Assessment and Annual FPKI Compliance Audit Current",
+     "NIST SP 800-79-2"),
+    ("PCIR-R07", "Compromised, Lost or Terminated PIV Card PKI Certificate Revoked and Published to CRL/OCSP Within 18h SLA",
+     "FIPS 201-3"),
+    ("PCIR-R08", "Dedicated Air-Gapped or VLAN-Isolated Issuance Stations with Mutual TLS and Immutable Issuance Logs",
+     "NIST SP 800-79-2"),
+    ("PCIR-R09", "Quarterly PIV Card Issuer and PKI Registration Authority Reliability Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-79-2"),
+)
+
+
+NIST80079_PIV_ISSUER_RA_CLAUSE_REFS = [
+    "NIST SP 800-79-2",
+    "FIPS 201-3",
+    "FPKI",
+]
+
+
+def ensure_nist80079_piv_issuer_ra_audits_table() -> None:
+    """Create k_govcon_nist80079_piv_issuer_ra_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST80079_PIV_ISSUER_RA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pcir4490_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Piv-Issuer, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pcir4490_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pcir4490_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, identity_proofing_two_docs_verified, sponsor_registrar_separation_of_duties, background_vetting_nac_fbi_cleared, "
+        "card_stock_dual_custody_vaulted, fips140_hsm_key_ceremony_audited, pci_ra_reaccreditation_current, "
+        "card_revocation_18h_sla_enforced, issuance_workstation_tamper_hardened, issued_card_count, registration_case_count, "
+        "last_piv_issuer_ra_review_date, notes, updated_at "
+        "FROM k_govcon_nist80079_piv_issuer_ra_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _pcir4490_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4490_nist80079_piv_issuer_ra_audits(s, org_id, *, status=None, severity=None,
+                                                              contract_code=None, system_type=None,
+                                                              search=None) -> dict:
+    """Audit GovCon and enterprise PIV Card Issuer (PCI) and PKI Registration Authority (RA) reliability posture across
+    federal civilian PIV issuer, defense mission PIV issuer, enterprise PKI registration authority,
+    contractor shared service PIV issuer and healthcare clinical PIV issuer system types for NIST SP 800-79-2
+    Guidelines for the Authorization of PIV Card Issuers and Derived PIV Card Issuers, FIPS 201-3 Personal
+    Identity Verification and the Federal PKI (FPKI) policy (public framework IDs and clause references only):
+    PCIR-R01 in-person IAL3 identity proofing with two unexpired federal or state IDs and biometric capture;
+    PCIR-R02 strict separation of duties between Sponsor, Registrar and Card Issuer officers;
+    PCIR-R03 NACI or Tier-1+ background vetting and FBI fingerprint check cleared prior to issuance;
+    PCIR-R04 blank smart-card stock and HSM signing keys held in dual-custody physical vault with inventory ledger;
+    PCIR-R05 FIPS 140-3 Level 3 HSM key ceremonies, m-of-n quorum control and signed audit logs;
+    PCIR-R06 NIST SP 800-79-2 issuer reliability assessment and annual FPKI compliance audit current;
+    PCIR-R07 compromised, lost or terminated PIV card PKI certificate revoked and published to CRL/OCSP within 18h SLA;
+    PCIR-R08 dedicated air-gapped or VLAN-isolated issuance stations with mutual TLS and immutable issuance logs;
+    PCIR-R09 quarterly PIV Card Issuer and PKI Registration Authority reliability review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of PCIR-R01 through PCIR-R08 is not verified, enforced, cleared, vaulted, audited, current or hardened.
+    At risk: last quarterly PIV Card Issuer and PKI Registration Authority reliability review missing or more than
+    90 days old (piv_issuer_ra_review_age_days > 90), or a system type outside
+    federal_civilian_piv_issuer/defense_mission_piv_issuer/enterprise_pki_registration_authority/
+    contractor_shared_service_piv_issuer/healthcare_clinical_piv_issuer.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _pcir4490_norm(system_type)
+    if type_filter not in NIST80079_PIV_ISSUER_RA_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _pcir4490_norm(status)
+    if status_filter not in NIST80079_PIV_ISSUER_RA_STATUSES:
+        status_filter = ""
+    severity_filter = _pcir4490_norm(severity)
+    if severity_filter not in NIST80079_PIV_ISSUER_RA_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _pcir4490_rows(s, org_filter)
+        if rows:
+            links = _pcir4490_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _pcir4490_norm(r.get("system_type"))
+        faraday = _pcir4490_flag(r.get("identity_proofing_two_docs_verified"), 1)
+        blocker = _pcir4490_flag(r.get("sponsor_registrar_separation_of_duties"), 1)
+        hashed = _pcir4490_flag(r.get("background_vetting_nac_fbi_cleared"), 1)
+        custody = _pcir4490_flag(r.get("card_stock_dual_custody_vaulted"), 1)
+        cftt = _pcir4490_flag(r.get("fips140_hsm_key_ceremony_audited"), 1)
+        sim = _pcir4490_flag(r.get("pci_ra_reaccreditation_current"), 1)
+        vault = _pcir4490_flag(r.get("card_revocation_18h_sla_enforced"), 1)
+        hold = _pcir4490_flag(r.get("issuance_workstation_tamper_hardened"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("issued_card_count"))), 2)
+        case_n = round(max(0.0, _lof_float(r.get("registration_case_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_piv_issuer_ra_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST80079_PIV_ISSUER_RA_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "identity_proofing_two_docs_not_verified": bool(faraday == 0),
+            "sponsor_registrar_separation_of_duties_not_enforced": bool(blocker == 0),
+            "background_vetting_nac_fbi_not_cleared": bool(hashed == 0),
+            "card_stock_dual_custody_not_vaulted": bool(custody == 0),
+            "fips140_hsm_key_ceremony_not_audited": bool(cftt == 0),
+            "pci_ra_reaccreditation_not_current": bool(sim == 0),
+            "card_revocation_18h_sla_not_enforced": bool(vault == 0),
+            "issuance_workstation_tamper_not_hardened": bool(hold == 0),
+            "stale_piv_issuer_ra_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST80079_PIV_ISSUER_RA_SYSTEM_TYPES),
+        }
+        nc_keys = ("identity_proofing_two_docs_not_verified", "sponsor_registrar_separation_of_duties_not_enforced",
+                   "background_vetting_nac_fbi_not_cleared", "card_stock_dual_custody_not_vaulted",
+                   "fips140_hsm_key_ceremony_not_audited", "pci_ra_reaccreditation_not_current",
+                   "card_revocation_18h_sla_not_enforced", "issuance_workstation_tamper_not_hardened")
+        ar_keys = ("stale_piv_issuer_ra_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PCIR-R01": "fail" if flags["identity_proofing_two_docs_not_verified"] else "pass",
+            "PCIR-R02": "fail" if flags["sponsor_registrar_separation_of_duties_not_enforced"] else "pass",
+            "PCIR-R03": "fail" if flags["background_vetting_nac_fbi_not_cleared"] else "pass",
+            "PCIR-R04": "fail" if flags["card_stock_dual_custody_not_vaulted"] else "pass",
+            "PCIR-R05": "fail" if flags["fips140_hsm_key_ceremony_not_audited"] else "pass",
+            "PCIR-R06": "fail" if flags["pci_ra_reaccreditation_not_current"] else "pass",
+            "PCIR-R07": "fail" if flags["card_revocation_18h_sla_not_enforced"] else "pass",
+            "PCIR-R08": "fail" if flags["issuance_workstation_tamper_not_hardened"] else "pass",
+            "PCIR-R09": ("at_risk" if (flags["stale_piv_issuer_ra_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["identity_proofing_two_docs_not_verified"]:
+            add_finding("PCIR-R01", "critical", "PCIR-R01",
+                        f"{label}: in-person IAL3 identity proofing with two unexpired federal or state IDs and "
+                        f"biometric capture is not verified (issued cards {device_n}; registration cases {case_n})",
+                        "FIPS 201-3",
+                        "Perform in-person IAL3 identity proofing with two unexpired federal or state IDs and biometric capture before enrollment")
+        if flags["sponsor_registrar_separation_of_duties_not_enforced"]:
+            add_finding("PCIR-R02", "high", "PCIR-R02",
+                        f"{label}: strict separation of duties between Sponsor, Registrar and Card Issuer "
+                        f"officers is not enforced",
+                        "NIST SP 800-79-2",
+                        "Enforce strict separation of duties between Sponsor, Registrar and Card Issuer officers")
+        if flags["background_vetting_nac_fbi_not_cleared"]:
+            add_finding("PCIR-R03", "critical", "PCIR-R03",
+                        f"{label}: NACI or Tier-1+ background vetting and FBI fingerprint check is not "
+                        f"cleared prior to issuance",
+                        "FIPS 201-3",
+                        "Clear NACI or Tier-1+ background vetting and the FBI fingerprint check prior to PIV card issuance")
+        if flags["card_stock_dual_custody_not_vaulted"]:
+            add_finding("PCIR-R04", "critical", "PCIR-R04",
+                        f"{label}: blank smart-card stock and HSM signing keys are not held in a dual-custody "
+                        f"physical vault with an inventory ledger",
+                        "NIST SP 800-79-2",
+                        "Hold blank smart-card stock and HSM signing keys in a dual-custody physical vault with an inventory ledger")
+        if flags["fips140_hsm_key_ceremony_not_audited"]:
+            add_finding("PCIR-R05", "high", "PCIR-R05",
+                        f"{label}: FIPS 140-3 Level 3 HSM key ceremonies, m-of-n quorum control and signed "
+                        f"audit logs are not audited",
+                        "FIPS 201-3",
+                        "Audit FIPS 140-3 Level 3 HSM key ceremonies, m-of-n quorum control and signed audit logs")
+        if flags["pci_ra_reaccreditation_not_current"]:
+            add_finding("PCIR-R06", "high", "PCIR-R06",
+                        f"{label}: NIST SP 800-79-2 issuer reliability assessment and annual FPKI compliance "
+                        f"audit is not current",
+                        "NIST SP 800-79-2",
+                        "Complete the NIST SP 800-79-2 issuer reliability assessment and the annual FPKI compliance audit")
+        if flags["card_revocation_18h_sla_not_enforced"]:
+            add_finding("PCIR-R07", "high", "PCIR-R07",
+                        f"{label}: compromised, lost or terminated PIV card PKI certificate is not revoked and "
+                        f"published to CRL/OCSP within the 18h SLA",
+                        "FIPS 201-3",
+                        "Revoke compromised, lost or terminated PIV card PKI certificates and publish to CRL/OCSP within the 18h SLA")
+        if flags["issuance_workstation_tamper_not_hardened"]:
+            add_finding("PCIR-R08", "high", "PCIR-R08",
+                        f"{label}: dedicated air-gapped or VLAN-isolated issuance stations with mutual TLS and "
+                        f"immutable issuance logs are not hardened",
+                        "NIST SP 800-79-2",
+                        "Harden dedicated air-gapped or VLAN-isolated issuance stations with mutual TLS and immutable issuance logs")
+        if flags["stale_piv_issuer_ra_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PCIR-R09", "medium", "PCIR-R09",
+                        f"{label}: last quarterly PIV Card Issuer and PKI Registration Authority reliability review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-79-2",
+                        "Complete the quarterly PIV Card Issuer and PKI Registration Authority reliability review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("PCIR-R09", "medium", "PCIR-R09",
+                        f"{label}: system type is missing or not a recognized PIV Card Issuer or PKI Registration Authority system type",
+                        "NIST SP 800-79-2",
+                        "Set the system type to federal_civilian_piv_issuer, defense_mission_piv_issuer, "
+                        "enterprise_pki_registration_authority, contractor_shared_service_piv_issuer or healthcare_clinical_piv_issuer")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "identity_proofing_two_docs_verified": faraday,
+            "sponsor_registrar_separation_of_duties": blocker,
+            "background_vetting_nac_fbi_cleared": hashed,
+            "card_stock_dual_custody_vaulted": custody,
+            "fips140_hsm_key_ceremony_audited": cftt,
+            "pci_ra_reaccreditation_current": sim,
+            "card_revocation_18h_sla_enforced": vault,
+            "issuance_workstation_tamper_hardened": hold,
+            "issued_card_count": device_n,
+            "registration_case_count": case_n,
+            "last_piv_issuer_ra_review_date": r.get("last_piv_issuer_ra_review_date"),
+            "piv_issuer_ra_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST80079_PIV_ISSUER_RA_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST80079_PIV_ISSUER_RA_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST80079_PIV_ISSUER_RA_CLAUSE_REFS),
+    }
+
+
+def render_v4490_nist80079_piv_issuer_ra_markdown(report: dict) -> str:
+    """Render the NIST SP 800-79-2 and FIPS 201-3 PIV Card Issuer (PCI) and PKI Registration Authority (RA) reliability audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-79-2 & FIPS 201-3 PIV Card Issuer (PCI) & PKI Registration Authority (RA) Reliability Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist80079-piv-issuer-ra-audits")
+def api_kcontracts_nist80079_piv_issuer_ra_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4490_nist80079_piv_issuer_ra_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4490_nist80079_piv_issuer_ra_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist80079-piv-issuer-ra-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v45.00 GovCon / Enterprise NIST SP 800-202, ANSI/ISA-62443 and ASHRAE 135 BACnet/SC building control, HVAC and smart facility OT security auditor ----------------
+NIST800202_BACNET_HVAC_FACILITY_TABLE = "k_govcon_nist800202_bacnet_hvac_facility_audits"
+
+
+NIST800202_BACNET_HVAC_FACILITY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800202_bacnet_hvac_facility_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    bacnet_sc_tls_enforced INTEGER DEFAULT 1,
+    ot_bms_vlan_dmz_isolated INTEGER DEFAULT 1,
+    vendor_remote_access_mfa_brokered INTEGER DEFAULT 1,
+    field_controller_default_pw_rotated INTEGER DEFAULT 1,
+    firmware_signed_change_controlled INTEGER DEFAULT 1,
+    life_safety_fire_lift_segmented INTEGER DEFAULT 1,
+    passive_ot_anomaly_telemetry_enabled INTEGER DEFAULT 1,
+    manual_override_continuity_tested INTEGER DEFAULT 1,
+    bacnet_device_count REAL NOT NULL DEFAULT 0,
+    facility_site_count REAL NOT NULL DEFAULT 0,
+    last_facility_ot_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800202_bacnet_hvac_facility_audits_org_key
+    ON k_govcon_nist800202_bacnet_hvac_facility_audits (org_id, audit_key);
+"""
+
+
+NIST800202_BACNET_HVAC_FACILITY_SYSTEM_TYPES = (
+    "federal_civilian_facility_bms", "defense_installation_bms",
+    "enterprise_campus_hvac_ot", "healthcare_hospital_facility_ot",
+    "datacenter_facility_bms",
+)
+
+
+NIST800202_BACNET_HVAC_FACILITY_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800202_BACNET_HVAC_FACILITY_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800202_BACNET_HVAC_FACILITY_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800202_BACNET_HVAC_FACILITY_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800202_BACNET_HVAC_FACILITY_CONTROLS = (
+    ("BFOT-R01", "BACnet/SC TLS 1.3 Mutual-Certificate Transport Enforced Instead of Cleartext BACnet/IP UDP 47808",
+     "ASHRAE 135"),
+    ("BFOT-R02", "Building Management VLAN Isolated from Corporate IT via ISA-62443 Conduit Firewall with Zero Internet Exposure",
+     "ANSI/ISA-62443"),
+    ("BFOT-R03", "HVAC and BMS Vendor Maintenance Restricted to a Time-Boxed MFA Bastion with Session Recording",
+     "NIST SP 800-82 Rev 3"),
+    ("BFOT-R04", "All DDC, PLC, Chiller and Lighting Field Controllers Off Factory Default Logins with Unique Vault Secrets",
+     "ANSI/ISA-62443"),
+    ("BFOT-R05", "Controller and Supervisory Gateway Firmware Cryptographically Verified Under Change Control",
+     "NIST SP 800-202"),
+    ("BFOT-R06", "Fire Alarm, Smoke-Control and Lift Life-Safety Buses Physically or Logically Segmented from HVAC",
+     "NIST SP 800-202"),
+    ("BFOT-R07", "Passive SPAN/TAP BACnet and Modbus Anomaly Monitoring Forwarded to SIEM Without Active Polling Disruption",
+     "NIST SP 800-82 Rev 3"),
+    ("BFOT-R08", "Manual Local HVAC, Chiller and UPS Failover Drill Tested and Documented Within 180-Day Window",
+     "NIST SP 800-202"),
+    ("BFOT-R09", "Quarterly Building Control, BACnet/HVAC and Smart Facility OT Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-202"),
+)
+
+
+NIST800202_BACNET_HVAC_FACILITY_CLAUSE_REFS = [
+    "NIST SP 800-202",
+    "ANSI/ISA-62443",
+    "ASHRAE 135",
+    "NIST SP 800-82 Rev 3",
+]
+
+
+def ensure_nist800202_bacnet_hvac_facility_audits_table() -> None:
+    """Create k_govcon_nist800202_bacnet_hvac_facility_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800202_BACNET_HVAC_FACILITY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _bfot4500_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Facility-BMS, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _bfot4500_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _bfot4500_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, bacnet_sc_tls_enforced, ot_bms_vlan_dmz_isolated, vendor_remote_access_mfa_brokered, "
+        "field_controller_default_pw_rotated, firmware_signed_change_controlled, life_safety_fire_lift_segmented, "
+        "passive_ot_anomaly_telemetry_enabled, manual_override_continuity_tested, bacnet_device_count, facility_site_count, "
+        "last_facility_ot_review_date, notes, updated_at "
+        "FROM k_govcon_nist800202_bacnet_hvac_facility_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _bfot4500_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4500_nist800202_bacnet_hvac_facility_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                      system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise building control, BACnet/HVAC and smart facility OT security posture across
+    federal civilian facility BMS, defense installation BMS, enterprise campus HVAC OT, healthcare hospital
+    facility OT and datacenter facility BMS system types for NIST SP 800-202 cybersecurity guidance for smart
+    buildings, ANSI/ISA-62443 industrial automation and control systems security, ASHRAE 135 BACnet and
+    NIST SP 800-82 Rev 3 Guide to OT Security (public framework IDs and clause references only):
+    BFOT-R01 BACnet/SC TLS 1.3 mutual-certificate transport enforced instead of cleartext BACnet/IP UDP 47808;
+    BFOT-R02 building management VLAN isolated from corporate IT via ISA-62443 conduit firewall with zero internet exposure;
+    BFOT-R03 HVAC and BMS vendor maintenance restricted to a time-boxed MFA bastion with session recording;
+    BFOT-R04 all DDC, PLC, chiller and lighting field controllers off factory default logins with unique vault secrets;
+    BFOT-R05 controller and supervisory gateway firmware cryptographically verified under change control;
+    BFOT-R06 fire alarm, smoke-control and lift life-safety buses physically or logically segmented from HVAC;
+    BFOT-R07 passive SPAN/TAP BACnet and Modbus anomaly monitoring forwarded to SIEM without active polling disruption;
+    BFOT-R08 manual local HVAC, chiller and UPS failover drill tested and documented within 180-day window;
+    BFOT-R09 quarterly building control, BACnet/HVAC and smart facility OT review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of BFOT-R01 through BFOT-R08 is not enforced, isolated, brokered, rotated, controlled,
+    segmented, enabled or tested.
+    At risk: last quarterly building control, BACnet/HVAC and smart facility OT review missing or more than
+    90 days old (facility_ot_review_age_days > 90), or a system type outside
+    federal_civilian_facility_bms/defense_installation_bms/enterprise_campus_hvac_ot/
+    healthcare_hospital_facility_ot/datacenter_facility_bms.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _bfot4500_norm(system_type)
+    if type_filter not in NIST800202_BACNET_HVAC_FACILITY_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _bfot4500_norm(status)
+    if status_filter not in NIST800202_BACNET_HVAC_FACILITY_STATUSES:
+        status_filter = ""
+    severity_filter = _bfot4500_norm(severity)
+    if severity_filter not in NIST800202_BACNET_HVAC_FACILITY_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _bfot4500_rows(s, org_filter)
+        if rows:
+            links = _bfot4500_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _bfot4500_norm(r.get("system_type"))
+        sc = _bfot4500_flag(r.get("bacnet_sc_tls_enforced"), 1)
+        vlan = _bfot4500_flag(r.get("ot_bms_vlan_dmz_isolated"), 1)
+        vendor = _bfot4500_flag(r.get("vendor_remote_access_mfa_brokered"), 1)
+        field = _bfot4500_flag(r.get("field_controller_default_pw_rotated"), 1)
+        fw = _bfot4500_flag(r.get("firmware_signed_change_controlled"), 1)
+        life = _bfot4500_flag(r.get("life_safety_fire_lift_segmented"), 1)
+        passive = _bfot4500_flag(r.get("passive_ot_anomaly_telemetry_enabled"), 1)
+        manual = _bfot4500_flag(r.get("manual_override_continuity_tested"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("bacnet_device_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("facility_site_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_facility_ot_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800202_BACNET_HVAC_FACILITY_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "bacnet_sc_tls_not_enforced": bool(sc == 0),
+            "ot_bms_vlan_dmz_not_isolated": bool(vlan == 0),
+            "vendor_remote_access_mfa_not_brokered": bool(vendor == 0),
+            "field_controller_default_pw_not_rotated": bool(field == 0),
+            "firmware_signed_change_not_controlled": bool(fw == 0),
+            "life_safety_fire_lift_not_segmented": bool(life == 0),
+            "passive_ot_anomaly_telemetry_not_enabled": bool(passive == 0),
+            "manual_override_continuity_not_tested": bool(manual == 0),
+            "stale_facility_ot_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800202_BACNET_HVAC_FACILITY_SYSTEM_TYPES),
+        }
+        nc_keys = ("bacnet_sc_tls_not_enforced", "ot_bms_vlan_dmz_not_isolated",
+                   "vendor_remote_access_mfa_not_brokered", "field_controller_default_pw_not_rotated",
+                   "firmware_signed_change_not_controlled", "life_safety_fire_lift_not_segmented",
+                   "passive_ot_anomaly_telemetry_not_enabled", "manual_override_continuity_not_tested")
+        ar_keys = ("stale_facility_ot_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "BFOT-R01": "fail" if flags["bacnet_sc_tls_not_enforced"] else "pass",
+            "BFOT-R02": "fail" if flags["ot_bms_vlan_dmz_not_isolated"] else "pass",
+            "BFOT-R03": "fail" if flags["vendor_remote_access_mfa_not_brokered"] else "pass",
+            "BFOT-R04": "fail" if flags["field_controller_default_pw_not_rotated"] else "pass",
+            "BFOT-R05": "fail" if flags["firmware_signed_change_not_controlled"] else "pass",
+            "BFOT-R06": "fail" if flags["life_safety_fire_lift_not_segmented"] else "pass",
+            "BFOT-R07": "fail" if flags["passive_ot_anomaly_telemetry_not_enabled"] else "pass",
+            "BFOT-R08": "fail" if flags["manual_override_continuity_not_tested"] else "pass",
+            "BFOT-R09": ("at_risk" if (flags["stale_facility_ot_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["bacnet_sc_tls_not_enforced"]:
+            add_finding("BFOT-R01", "critical", "BFOT-R01",
+                        f"{label}: BACnet/SC TLS 1.3 mutual-certificate transport is not enforced; cleartext "
+                        f"BACnet/IP UDP 47808 traffic remains (BACnet devices {device_n}; facility sites {site_n})",
+                        "ASHRAE 135",
+                        "Move BACnet traffic to BACnet/SC TLS 1.3 mutual-certificate transport and retire cleartext BACnet/IP UDP 47808")
+        if flags["ot_bms_vlan_dmz_not_isolated"]:
+            add_finding("BFOT-R02", "high", "BFOT-R02",
+                        f"{label}: building management VLAN is not isolated from corporate IT via an ISA-62443 "
+                        f"conduit firewall, or internet exposure remains",
+                        "ANSI/ISA-62443",
+                        "Isolate the building management VLAN from corporate IT through an ISA-62443 conduit firewall and remove internet exposure")
+        if flags["vendor_remote_access_mfa_not_brokered"]:
+            add_finding("BFOT-R03", "critical", "BFOT-R03",
+                        f"{label}: HVAC and BMS vendor maintenance is not restricted to a time-boxed MFA bastion "
+                        f"with session recording",
+                        "NIST SP 800-82 Rev 3",
+                        "Restrict HVAC and BMS vendor maintenance to a time-boxed MFA bastion with session recording")
+        if flags["field_controller_default_pw_not_rotated"]:
+            add_finding("BFOT-R04", "high", "BFOT-R04",
+                        f"{label}: DDC, PLC, chiller or lighting field controllers still use factory default "
+                        f"logins or shared secrets",
+                        "ANSI/ISA-62443",
+                        "Rotate factory default logins on all DDC, PLC, chiller and lighting field controllers to unique vault secrets")
+        if flags["firmware_signed_change_not_controlled"]:
+            add_finding("BFOT-R05", "high", "BFOT-R05",
+                        f"{label}: controller and supervisory gateway firmware is not cryptographically "
+                        f"verified under change control",
+                        "NIST SP 800-202",
+                        "Verify controller and supervisory gateway firmware signatures and place firmware updates under change control")
+        if flags["life_safety_fire_lift_not_segmented"]:
+            add_finding("BFOT-R06", "high", "BFOT-R06",
+                        f"{label}: fire alarm, smoke-control and lift life-safety buses are not physically "
+                        f"or logically segmented from HVAC",
+                        "NIST SP 800-202",
+                        "Segment fire alarm, smoke-control and lift life-safety buses physically or logically from HVAC")
+        if flags["passive_ot_anomaly_telemetry_not_enabled"]:
+            add_finding("BFOT-R07", "high", "BFOT-R07",
+                        f"{label}: passive SPAN/TAP BACnet and Modbus anomaly monitoring forwarded to SIEM "
+                        f"without active polling disruption is not enabled",
+                        "NIST SP 800-82 Rev 3",
+                        "Enable passive SPAN/TAP BACnet and Modbus anomaly monitoring forwarded to SIEM without active polling disruption")
+        if flags["manual_override_continuity_not_tested"]:
+            add_finding("BFOT-R08", "critical", "BFOT-R08",
+                        f"{label}: manual local HVAC, chiller and UPS failover drill is not tested and "
+                        f"documented within the 180-day window",
+                        "NIST SP 800-202",
+                        "Test and document the manual local HVAC, chiller and UPS failover drill within the 180-day window")
+        if flags["stale_facility_ot_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("BFOT-R09", "medium", "BFOT-R09",
+                        f"{label}: last quarterly building control, BACnet/HVAC and smart facility OT review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-202",
+                        "Complete the quarterly building control, BACnet/HVAC and smart facility OT review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("BFOT-R09", "medium", "BFOT-R09",
+                        f"{label}: system type is missing or not a recognized building control or smart facility OT system type",
+                        "NIST SP 800-202",
+                        "Set the system type to federal_civilian_facility_bms, defense_installation_bms, "
+                        "enterprise_campus_hvac_ot, healthcare_hospital_facility_ot or datacenter_facility_bms")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "bacnet_sc_tls_enforced": sc,
+            "ot_bms_vlan_dmz_isolated": vlan,
+            "vendor_remote_access_mfa_brokered": vendor,
+            "field_controller_default_pw_rotated": field,
+            "firmware_signed_change_controlled": fw,
+            "life_safety_fire_lift_segmented": life,
+            "passive_ot_anomaly_telemetry_enabled": passive,
+            "manual_override_continuity_tested": manual,
+            "bacnet_device_count": device_n,
+            "facility_site_count": site_n,
+            "last_facility_ot_review_date": r.get("last_facility_ot_review_date"),
+            "facility_ot_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800202_BACNET_HVAC_FACILITY_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800202_BACNET_HVAC_FACILITY_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800202_BACNET_HVAC_FACILITY_CLAUSE_REFS),
+    }
+
+
+def render_v4500_nist800202_bacnet_hvac_facility_markdown(report: dict) -> str:
+    """Render the NIST SP 800-202 and ANSI/ISA-62443 building control, BACnet/HVAC and smart facility OT security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-202 & ANSI/ISA-62443 Building Control, BACnet/HVAC & Smart Facility OT Security Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800202-bacnet-hvac-facility-audits")
+def api_kcontracts_nist800202_bacnet_hvac_facility_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4500_nist800202_bacnet_hvac_facility_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4500_nist800202_bacnet_hvac_facility_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800202-bacnet-hvac-facility-audits.md"'},
         )
     return JSONResponse(report)
