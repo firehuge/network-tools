@@ -10932,3 +10932,224 @@ def audit_aws_redshift_firehose_alb_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_dotnet_releases_index(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Official Microsoft .NET Releases Index JSON."""
+    import httpx
+
+    url = "https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("dotnet_releases_index_response_too_large")
+    raw = resp.json()
+    items = raw.get("releases-index") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("dotnet_releases_index_unexpected_payload")
+
+    by_channel: dict[str, dict] = {}
+    active_lts: list[str] = []
+    active_sts: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        ch = str(item.get("channel-version") or "").strip()
+        if not ch:
+            continue
+        rtype = str(item.get("release-type") or "").lower()
+        phase = str(item.get("support-phase") or "").lower()
+        by_channel[ch] = {
+            "channel": ch,
+            "release_type": rtype,
+            "support_phase": phase,
+            "latest_release": str(item.get("latest-release") or ""),
+            "latest_runtime": str(item.get("latest-runtime") or ""),
+            "eol_date": str(item.get("eol-date") or ""),
+        }
+        if phase in ("active", "maintenance"):
+            if rtype == "lts":
+                active_lts.append(ch)
+            else:
+                active_sts.append(ch)
+
+    return {
+        "schema": "mmit.server.dotnet_releases_index.v1",
+        "source_url": url,
+        "channel_count": len(by_channel),
+        "active_lts_channels": active_lts,
+        "active_sts_channels": active_sts,
+        "by_channel": by_channel,
+    }
+
+
+def audit_dotnet_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_channel: dict | None = None,
+) -> dict:
+    """Audit server fleet .NET runtimes against live Microsoft .NET release-metadata."""
+    import re as _re
+
+    ch_map = by_channel if isinstance(by_channel, dict) else fetch_dotnet_releases_index()["by_channel"]
+    findings: list[dict] = []
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        m = _re.match(r"^(\d+\.\d+)", ver)
+        ch = m.group(1) if m else ""
+        info = ch_map.get(ch) if ch else None
+        if not info:
+            findings.append({
+                "severity": "critical",
+                "type": "dotnet_eol_or_unknown_channel",
+                "host": host,
+                "installed_version": ver,
+                "channel": ch,
+            })
+            continue
+        phase = str(info.get("support_phase") or "").lower()
+        latest = str(info.get("latest_release") or "")
+        if phase == "eol":
+            findings.append({
+                "severity": "critical",
+                "type": "dotnet_eol_channel",
+                "host": host,
+                "installed_version": ver,
+                "channel": ch,
+                "eol_date": str(info.get("eol_date") or ""),
+            })
+        elif phase in ("preview", "go-live"):
+            findings.append({
+                "severity": "high",
+                "type": "dotnet_preview_in_production",
+                "host": host,
+                "installed_version": ver,
+                "channel": ch,
+            })
+        elif latest and _parse_ver_tuple(ver) < _parse_ver_tuple(latest):
+            findings.append({
+                "severity": "medium",
+                "type": "dotnet_patch_drift",
+                "host": host,
+                "installed_version": ver,
+                "latest_release": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.dotnet_fleet_lifecycle.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ddb_pitr_cloudfront_sagemaker_posture(
+    *,
+    dynamodb_client: object,
+    cloudfront_client: object,
+    sagemaker_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS DynamoDB PITR/deletion-protection, CloudFront HTTPS/logging, and SageMaker notebooks.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    tables_checked = 0
+    distributions_checked = 0
+    notebooks_checked = 0
+
+    for tname in (dynamodb_client.list_tables() or {}).get("TableNames") or []:
+        tables_checked += 1
+        cb = ((dynamodb_client.describe_continuous_backups(TableName=tname) or {}).get("ContinuousBackupsDescription") or {})
+        pitr = str((cb.get("PointInTimeRecoveryDescription") or {}).get("PointInTimeRecoveryStatus") or "").upper()
+        if pitr != "ENABLED":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_dynamodb_pitr_disabled",
+                "region": region,
+                "resource_id": str(tname),
+            })
+        tbl = (dynamodb_client.describe_table(TableName=tname) or {}).get("Table") or {}
+        if not bool(tbl.get("DeletionProtectionEnabled")):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_dynamodb_deletion_protection_disabled",
+                "region": region,
+                "resource_id": str(tname),
+            })
+
+    dist_list = ((cloudfront_client.list_distributions() or {}).get("DistributionList") or {}).get("Items") or []
+    for item in dist_list:
+        did = str(item.get("Id") or "")
+        if not did:
+            continue
+        distributions_checked += 1
+        cfg = ((cloudfront_client.get_distribution(Id=did) or {}).get("Distribution") or {}).get("DistributionConfig") or {}
+        vpp = str((cfg.get("DefaultCacheBehavior") or {}).get("ViewerProtocolPolicy") or "").lower()
+        if vpp not in ("redirect-to-https", "https-only"):
+            findings.append({
+                "severity": "high",
+                "type": "aws_cloudfront_allows_http",
+                "region": "global",
+                "resource_id": did,
+                "viewer_protocol_policy": vpp,
+            })
+        if not bool((cfg.get("Logging") or {}).get("Enabled")):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_cloudfront_logging_disabled",
+                "region": "global",
+                "resource_id": did,
+            })
+
+    for nb in (sagemaker_client.list_notebook_instances() or {}).get("NotebookInstances") or []:
+        nname = str(nb.get("NotebookInstanceName") or "")
+        if not nname:
+            continue
+        notebooks_checked += 1
+        det = sagemaker_client.describe_notebook_instance(NotebookInstanceName=nname) or {}
+        if str(det.get("DirectInternetAccess") or "").lower() != "disabled":
+            findings.append({
+                "severity": "high",
+                "type": "aws_sagemaker_direct_internet_enabled",
+                "region": region,
+                "resource_id": nname,
+            })
+        if str(det.get("RootAccess") or "").lower() != "disabled":
+            findings.append({
+                "severity": "high",
+                "type": "aws_sagemaker_root_access_enabled",
+                "region": region,
+                "resource_id": nname,
+            })
+        if not det.get("KmsKeyId"):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_sagemaker_no_kms_encryption",
+                "region": region,
+                "resource_id": nname,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ddb_pitr_cf_sagemaker_posture.v1",
+        "region": region,
+        "tables_checked": tables_checked,
+        "distributions_checked": distributions_checked,
+        "notebooks_checked": notebooks_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

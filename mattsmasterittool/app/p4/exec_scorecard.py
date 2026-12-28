@@ -11994,6 +11994,145 @@ def v78_ssp_ttx_hipaa_rollups(org_id=None):
     return out
 
 
+V81_MILESTONE = "36.9.0-beta.1"
+V81_FRAMEWORKS_ADDED = [
+    "NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security programs: SPF DNS record published with -all hard-fail and lookup depth at most 10, DKIM 2048-bit RSA or Ed25519 signing keys rotated on schedule, DMARC p=reject with pct=100 and RUA/RUF telemetry ingestion active, SMTP STARTTLS enforces TLS 1.2/1.3 with strong ciphers and no SSLv3/TLS 1.0/1.1, RFC 8461 MTA-STS mode enforce policy and RFC 8460 TLS-RPT DNS record published, RFC 7672 DANE TLSA records published for MX hosts on DNSSEC-signed zones, S/MIME end-to-end or gateway message signing and certificate chain checks enabled, inbound mail gateway quarantines DMARC/DKIM/SPF failures and blocks lookalike domains, and quarterly NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security review completed within 90 days and system type checks",
+    "NIST SP 800-208 stateful hash-based signatures (LMS/XMSS) and PQC firmware code-signing programs: only NIST SP 800-208 approved LMS/HSS or XMSS/XMSS^MT SHA-256/SHAKE256 parameter sets used, one-time leaf state index incremented and persisted inside HSM prior to releasing any signature, private key state backup, export, VM snapshot and cloning strictly prohibited per SP 800-208, signing keys reside inside FIPS 140-3 Level 3+ hardware security modules with physical tamper response, multi-party air-gapped root HSS/XMSS^MT key ceremony witnessed and logged, remaining Merkle-tree leaf signing budget tracked with proactive key rollover alerts, firmware and bootloader images verify LMS/XMSS signatures prior to execution, dual classical + stateful hash-based signature transition policy enforced for legacy fleets, and quarterly NIST SP 800-208 stateful hash-based signature and PQC firmware code-signing review completed within 90 days and system type checks",
+    "ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation programs: hardware write-blockers verified before every forensic imaging intake, dual SHA-256 and SHA-512 intake hashes computed and logged against working copies, forensic imaging and parsing tools validated against NIST CFTT test assertions, forensic examiners pass annual external proficiency and competency tests, digital evidence analysis workstations isolated from internet and corporate LAN, step-by-step repeatable examination notes independently peer-reviewed, physical and digital exhibit vault access logged with tamper-evident seals, examination reports meet ISO/IEC 27042 and FRE 901 / Daubert admissibility criteria, and quarterly ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation review completed within 90 days and system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V81_TABLES = {
+    "nist800177_bod1801_email_sec": "k_govcon_nist800177_bod1801_email_sec_audits",
+    "nist800208_lms_xmss_pqc_sig": "k_govcon_nist800208_lms_xmss_pqc_sig_audits",
+    "iso27042_digital_evidence_lab": "k_govcon_iso27042_digital_evidence_lab_audits",
+}
+V81_BUILDERS = {
+    "nist800177_bod1801_email_sec": "build_v4690_nist800177_bod1801_email_sec_audits",
+    "nist800208_lms_xmss_pqc_sig": "build_v4700_nist800208_lms_xmss_pqc_sig_audits",
+    "iso27042_digital_evidence_lab": "build_v4710_iso27042_digital_evidence_lab_audits",
+}
+V81_AUDIT_ENDPOINTS = {
+    "nist800177_bod1801_email_sec": "/api/v1/kcontracts/nist800177-bod1801-email-sec-audits",
+    "nist800208_lms_xmss_pqc_sig": "/api/v1/kcontracts/nist800208-lms-xmss-pqc-sig-audits",
+    "iso27042_digital_evidence_lab": "/api/v1/kcontracts/iso27042-digital-evidence-lab-audits",
+}
+# (output key, summary key, kind) per register. The v4690-v4710 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V81_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V81_CONTROL_PREFIXES = {
+    "nist800177_bod1801_email_sec": "MAIL-",
+    "nist800208_lms_xmss_pqc_sig": "PQCSIG-",
+    "iso27042_digital_evidence_lab": "EVID-",
+}
+
+
+def _v81_summary(group, org):
+    """Return the auditor summary for one v81 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V81_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4690-v4710 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V81_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v81_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v81_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v81_email_pqc_evidence_rollups(org_id=None):
+    """Live 36.9.0-beta.1 rollups for the caller organization: NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security programs; NIST SP 800-208 stateful hash-based signatures (LMS/XMSS) and PQC firmware code-signing programs; and ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v81_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V81_MILESTONE,
+        "cert_pack_tier": "v81",
+    }
+    blocks = {}
+    for group in V81_TABLES:
+        summ = _v81_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V81_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4690-v4710 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v81_control_counts(summ, V81_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V81_TABLES[group]))
+        block["audit_endpoint"] = V81_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V81_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V81_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v81_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V81_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V81_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V81_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V81_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v81_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V81_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V81_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 V80_MILESTONE = "36.7.0-beta.1"
 V80_FRAMEWORKS_ADDED = [
     "NIST SP 800-152 and OASIS KMIP 2.1 enterprise cryptographic key management system (CKMS) lifecycle programs: written CKMS security policy and key-lifecycle profile approved by enterprise crypto governance board, all KMIP 2.1 client-server key transport enforces mutual TLS 1.3 with short-lived client certs and zero plaintext key export, M-of-N dual control and split knowledge enforced for root KEK activation, backup and escrow unlock, all key material seeded from FIPS 140-3 HSM hardware entropy and SP 800-90A DRBG with zero software-only root keys, NIST SP 800-57 / KMIP key states pre-active, active, deactivated, compromised and destroyed enforced strictly, key-compromise revocation, re-keying and dependent-workload rotation drill tested within 4-hour SLA, encrypted key escrow and long-term archive backups verified quarterly with tamper-evident hashes, all KMIP key create/get/rotate/revoke/destroy events signed and streamed immutably to enterprise SIEM, and quarterly NIST SP 800-152 and OASIS KMIP 2.1 enterprise CKMS lifecycle review completed within 90 days and system type checks",
@@ -12365,6 +12504,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v78 = v78_ssp_ttx_hipaa_rollups(org_id)
     v79 = v79_crypto_cloud_windows_rollups(org_id)
     v80 = v80_ckms_ipv6_energy_rollups(org_id)
+    v81 = v81_email_pqc_evidence_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -12481,6 +12621,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v78_milestone": V78_MILESTONE,
         "v79_milestone": V79_MILESTONE,
         "v80_milestone": V80_MILESTONE,
+        "v81_milestone": V81_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -12589,6 +12730,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v78_ssp_ttx_hipaa_rollups": v78,
         "v79_crypto_cloud_windows_rollups": v79,
         "v80_ckms_ipv6_energy_rollups": v80,
+        "v81_email_pqc_evidence_rollups": v81,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -13264,7 +13406,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79 and v80 rollups in the Markdown export (v80 follows v79).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80 and v81 rollups in the Markdown export (v81 follows v80).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -13431,6 +13573,11 @@ def render_certification_pack_markdown(rep):
          (("nist800152_kmip_ckms_lifecycle", "NIST SP 800-152 & OASIS KMIP 2.1 enterprise cryptographic key management system (CKMS) lifecycle"),
           ("nist800119_rfc9099_ipv6_sec", "NIST SP 800-119 & RFC 9099 enterprise IPv6 dual-stack and neighbor security"),
           ("iso27019_energy_ami_der", "ISO/IEC 27019:2024 energy utility process-control and smart-grid AMI/DER security"))),
+        ("v81", "v81_email_pqc_evidence_rollups",
+         "NIST SP 800-177 Rev 1 & CISA BOD 18-01 Trustworthy Email Security, NIST SP 800-208 Stateful Hash-Based Signatures (LMS/XMSS) & PQC Firmware Code-Signing & ISO/IEC 27042 & SWGDE Digital Evidence Analysis & Forensic Lab Validation Rollup",
+         (("nist800177_bod1801_email_sec", "NIST SP 800-177 Rev 1 & CISA BOD 18-01 trustworthy email security"),
+          ("nist800208_lms_xmss_pqc_sig", "NIST SP 800-208 stateful hash-based signatures (LMS/XMSS) and PQC firmware code-signing"),
+          ("iso27042_digital_evidence_lab", "ISO/IEC 27042 & SWGDE digital evidence analysis and forensic lab validation"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

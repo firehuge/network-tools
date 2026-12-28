@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [38.1.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon digital evidence analysis and forensic lab validation auditor:**
+  - Added the ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v81:**
+  - Added Certification Pack v81 rollups for trustworthy email security, stateful hash-based signatures and post-quantum firmware code-signing, and digital evidence analysis and forensic lab validation.
+- **Server .NET lifecycle and AWS DynamoDB, CloudFront and SageMaker posture auditing:**
+  - Added live, keyless official Microsoft .NET releases index auditing, with server fleet .NET end-of-life, preview and patch-drift scoring.
+  - Added a Moto AWS DynamoDB point-in-time restore and deletion protection, CloudFront HTTPS-only and access logging, and SageMaker notebook direct internet access, root access and KMS encryption posture auditor.
+- **Firewall auditors:**
+  - Added FWV261A-FWV261D: live Cloudflare DNS-over-HTTPS RFC 6742 NID checks, and AWS Lambda end-of-life runtime, X-Ray tracing and wildcard resource policy, S3 Object Lock retention, and EC2 network ACL stateless inbound exposure sandbox firewall auditors.
+
 ## [38.0.0-beta.1] - 2026-12-28
 
 ### Highlights

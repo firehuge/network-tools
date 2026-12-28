@@ -811,6 +811,7 @@ def migrate():
         ensure_iso27019_energy_ami_der_audits_table()
         ensure_nist800177_bod1801_email_sec_audits_table()
         ensure_nist800208_lms_xmss_pqc_sig_audits_table()
+        ensure_iso27042_digital_evidence_lab_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -118963,5 +118964,490 @@ def api_kcontracts_nist800208_lms_xmss_pqc_sig_audits(request: Request):
             render_v4700_nist800208_lms_xmss_pqc_sig_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800208-lms-xmss-pqc-sig-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v47.10 GovCon / Enterprise ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation auditor ----------------
+ISO27042_DIGITAL_EVIDENCE_LAB_TABLE = "k_govcon_iso27042_digital_evidence_lab_audits"
+
+
+ISO27042_DIGITAL_EVIDENCE_LAB_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27042_digital_evidence_lab_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    write_blocker_hw_verified INTEGER DEFAULT 1,
+    dual_sha256_sha512_intake_logged INTEGER DEFAULT 1,
+    cftt_tool_validation_current INTEGER DEFAULT 1,
+    examiner_proficiency_tested INTEGER DEFAULT 1,
+    analysis_workstation_airgapped INTEGER DEFAULT 1,
+    repeatable_exam_logs_peer_reviewed INTEGER DEFAULT 1,
+    exhibit_vault_chain_custody_sealed INTEGER DEFAULT 1,
+    fre901_court_report_ready INTEGER DEFAULT 1,
+    exhibit_count REAL NOT NULL DEFAULT 0,
+    workstation_count REAL NOT NULL DEFAULT 0,
+    last_digital_evidence_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso27042_digital_evidence_lab_audits_org_key
+    ON k_govcon_iso27042_digital_evidence_lab_audits (org_id, audit_key);
+"""
+
+
+ISO27042_DIGITAL_EVIDENCE_LAB_SYSTEM_TYPES = (
+    "federal_civilian_digital_evidence", "defense_mission_digital_evidence",
+    "enterprise_corporate_digital_evidence", "healthcare_clinical_digital_evidence",
+    "contractor_shared_service_digital_evidence",
+)
+
+
+ISO27042_DIGITAL_EVIDENCE_LAB_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO27042_DIGITAL_EVIDENCE_LAB_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO27042_DIGITAL_EVIDENCE_LAB_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO27042_DIGITAL_EVIDENCE_LAB_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO27042_DIGITAL_EVIDENCE_LAB_CONTROLS = (
+    ("EVID-R01", "Hardware Write-Blockers Verified Before Every Forensic Imaging Intake",
+     "ISO-27042-6.1"),
+    ("EVID-R02", "Dual SHA-256 and SHA-512 Intake Hashes Computed and Logged Against Working Copies",
+     "ISO-27042-6.2"),
+    ("EVID-R03", "Forensic Imaging and Parsing Tools Validated Against NIST CFTT Test Assertions",
+     "NIST-CFTT"),
+    ("EVID-R04", "Forensic Examiners Pass Annual External Proficiency and Competency Tests",
+     "ISO-27042-7.1"),
+    ("EVID-R05", "Digital Evidence Analysis Workstations Isolated from Internet and Corporate LAN",
+     "ISO-27042-7.2"),
+    ("EVID-R06", "Step-by-Step Repeatable Examination Notes Independently Peer-Reviewed",
+     "ISO-27042-8"),
+    ("EVID-R07", "Physical and Digital Exhibit Vault Access Logged with Tamper-Evident Seals",
+     "SWGDE-QA"),
+    ("EVID-R08", "Examination Reports Meet ISO/IEC 27042 and FRE 901 / Daubert Admissibility Criteria",
+     "ISO-27042-6.3"),
+    ("EVID-R09", "Quarterly ISO/IEC 27042 and SWGDE Digital Evidence Analysis and Forensic Lab Validation Review Completed Within 90 Days and System Type Checks",
+     "ISO-27042-6.1"),
+)
+
+
+ISO27042_DIGITAL_EVIDENCE_LAB_CLAUSE_REFS = [
+    "ISO-27042-6.1",
+    "ISO-27042-6.2",
+    "ISO-27042-6.3",
+    "ISO-27042-7.1",
+    "ISO-27042-7.2",
+    "ISO-27042-8",
+    "SWGDE-QA",
+    "NIST-CFTT",
+]
+
+
+def ensure_iso27042_digital_evidence_lab_audits_table() -> None:
+    """Create k_govcon_iso27042_digital_evidence_lab_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO27042_DIGITAL_EVIDENCE_LAB_SCHEMA)
+    except Exception:
+        pass
+
+
+def _evid4710_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Digital-Evidence, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _evid4710_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _evid4710_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, write_blocker_hw_verified, dual_sha256_sha512_intake_logged, cftt_tool_validation_current, "
+        "examiner_proficiency_tested, analysis_workstation_airgapped, repeatable_exam_logs_peer_reviewed, "
+        "exhibit_vault_chain_custody_sealed, fre901_court_report_ready, exhibit_count, workstation_count, "
+        "last_digital_evidence_review_date, notes, updated_at "
+        "FROM k_govcon_iso27042_digital_evidence_lab_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _evid4710_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4710_iso27042_digital_evidence_lab_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation posture across
+    federal civilian digital_evidence, defense mission digital_evidence, enterprise corporate digital_evidence, healthcare clinical
+    digital_evidence and contractor shared service digital_evidence system types for ISO/IEC 27042 analysis and interpretation of digital evidence, with SWGDE quality assurance
+    and NIST CFTT (public framework IDs and clause references only):
+    EVID-R01 hardware write-blockers verified before every forensic imaging intake (ISO-27042-6.1);
+    EVID-R02 dual SHA-256 and SHA-512 intake hashes computed and logged against working copies (ISO-27042-6.2);
+    EVID-R03 forensic imaging and parsing tools validated against NIST CFTT test assertions (NIST-CFTT);
+    EVID-R04 forensic examiners pass annual external proficiency and competency tests (ISO-27042-7.1);
+    EVID-R05 digital evidence analysis workstations isolated from internet and corporate LAN (ISO-27042-7.2);
+    EVID-R06 step-by-step repeatable examination notes independently peer-reviewed (ISO-27042-8);
+    EVID-R07 physical and digital exhibit vault access logged with tamper-evident seals (SWGDE-QA);
+    EVID-R08 examination reports meet ISO/IEC 27042 and FRE 901 / Daubert admissibility criteria (ISO-27042-6.3);
+    EVID-R09 quarterly ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of EVID-R01 through EVID-R08 is not verified, logged, current, tested, air-gapped, peer-reviewed, sealed, or ready.
+    At risk: last quarterly ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation review missing or more than
+    90 days old (digital_evidence_review_age_days > 90), or a system type outside
+    federal_civilian_digital_evidence/defense_mission_digital_evidence/enterprise_corporate_digital_evidence/
+    healthcare_clinical_digital_evidence/contractor_shared_service_digital_evidence.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _evid4710_norm(system_type)
+    if type_filter not in ISO27042_DIGITAL_EVIDENCE_LAB_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _evid4710_norm(status)
+    if status_filter not in ISO27042_DIGITAL_EVIDENCE_LAB_STATUSES:
+        status_filter = ""
+    severity_filter = _evid4710_norm(severity)
+    if severity_filter not in ISO27042_DIGITAL_EVIDENCE_LAB_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _evid4710_rows(s, org_filter)
+        if rows:
+            links = _evid4710_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _evid4710_norm(r.get("system_type"))
+        sc = _evid4710_flag(r.get("write_blocker_hw_verified"), 1)
+        vlan = _evid4710_flag(r.get("dual_sha256_sha512_intake_logged"), 1)
+        vendor = _evid4710_flag(r.get("cftt_tool_validation_current"), 1)
+        field = _evid4710_flag(r.get("examiner_proficiency_tested"), 1)
+        fw = _evid4710_flag(r.get("analysis_workstation_airgapped"), 1)
+        life = _evid4710_flag(r.get("repeatable_exam_logs_peer_reviewed"), 1)
+        passive = _evid4710_flag(r.get("exhibit_vault_chain_custody_sealed"), 1)
+        manual = _evid4710_flag(r.get("fre901_court_report_ready"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("exhibit_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("workstation_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_digital_evidence_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO27042_DIGITAL_EVIDENCE_LAB_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "write_blocker_hw_not_verified": bool(sc == 0),
+            "dual_sha256_sha512_intake_not_logged": bool(vlan == 0),
+            "cftt_tool_validation_not_current": bool(vendor == 0),
+            "examiner_proficiency_not_tested": bool(field == 0),
+            "analysis_workstation_not_airgapped": bool(fw == 0),
+            "repeatable_exam_logs_not_peer_reviewed": bool(life == 0),
+            "exhibit_vault_chain_custody_not_sealed": bool(passive == 0),
+            "fre901_court_report_not_ready": bool(manual == 0),
+            "stale_digital_evidence_review": review_stale,
+            "invalid_system_type": bool(stype not in ISO27042_DIGITAL_EVIDENCE_LAB_SYSTEM_TYPES),
+        }
+        nc_keys = ("write_blocker_hw_not_verified", "dual_sha256_sha512_intake_not_logged",
+                   "cftt_tool_validation_not_current", "examiner_proficiency_not_tested",
+                   "analysis_workstation_not_airgapped", "repeatable_exam_logs_not_peer_reviewed",
+                   "exhibit_vault_chain_custody_not_sealed", "fre901_court_report_not_ready")
+        ar_keys = ("stale_digital_evidence_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "EVID-R01": "fail" if flags["write_blocker_hw_not_verified"] else "pass",
+            "EVID-R02": "fail" if flags["dual_sha256_sha512_intake_not_logged"] else "pass",
+            "EVID-R03": "fail" if flags["cftt_tool_validation_not_current"] else "pass",
+            "EVID-R04": "fail" if flags["examiner_proficiency_not_tested"] else "pass",
+            "EVID-R05": "fail" if flags["analysis_workstation_not_airgapped"] else "pass",
+            "EVID-R06": "fail" if flags["repeatable_exam_logs_not_peer_reviewed"] else "pass",
+            "EVID-R07": "fail" if flags["exhibit_vault_chain_custody_not_sealed"] else "pass",
+            "EVID-R08": "fail" if flags["fre901_court_report_not_ready"] else "pass",
+            "EVID-R09": ("at_risk" if (flags["stale_digital_evidence_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["write_blocker_hw_not_verified"]:
+            add_finding("EVID-R01", "critical", "EVID-R01",
+                        f"{label}: hardware write-blockers are not verified before every forensic imaging intake (ISO-27042-6.1) (exhibits {device_n}; analysis workstations {site_n})",
+                        "ISO-27042-6.1",
+                        "Verify hardware write-blockers before every forensic imaging intake")
+        if flags["dual_sha256_sha512_intake_not_logged"]:
+            add_finding("EVID-R02", "high", "EVID-R02",
+                        f"{label}: dual SHA-256 and SHA-512 intake hashes are not computed and logged "
+                        f"against working copies (ISO-27042-6.2)",
+                        "ISO-27042-6.2",
+                        "Compute and log dual SHA-256 and SHA-512 intake hashes against working copies")
+        if flags["cftt_tool_validation_not_current"]:
+            add_finding("EVID-R03", "critical", "EVID-R03",
+                        f"{label}: forensic imaging and parsing tools are not validated against NIST CFTT "
+                        f"test assertions (NIST-CFTT)",
+                        "NIST-CFTT",
+                        "Validate forensic imaging and parsing tools against NIST CFTT test assertions")
+        if flags["examiner_proficiency_not_tested"]:
+            add_finding("EVID-R04", "high", "EVID-R04",
+                        f"{label}: forensic examiners do not pass annual external proficiency "
+                        f"and competency tests (ISO-27042-7.1)",
+                        "ISO-27042-7.1",
+                        "Require forensic examiners to pass annual external proficiency and competency tests")
+        if flags["analysis_workstation_not_airgapped"]:
+            add_finding("EVID-R05", "high", "EVID-R05",
+                        f"{label}: digital evidence analysis workstations are not isolated from the internet "
+                        f"and corporate LAN (ISO-27042-7.2)",
+                        "ISO-27042-7.2",
+                        "Isolate digital evidence analysis workstations from the internet and corporate LAN")
+        if flags["repeatable_exam_logs_not_peer_reviewed"]:
+            add_finding("EVID-R06", "high", "EVID-R06",
+                        f"{label}: step-by-step repeatable examination notes are not independently "
+                        f"peer-reviewed (ISO-27042-8)",
+                        "ISO-27042-8",
+                        "Independently peer-review step-by-step repeatable examination notes")
+        if flags["exhibit_vault_chain_custody_not_sealed"]:
+            add_finding("EVID-R07", "high", "EVID-R07",
+                        f"{label}: physical and digital exhibit vault access is not logged with "
+                        f"tamper-evident seals (SWGDE-QA)",
+                        "SWGDE-QA",
+                        "Log physical and digital exhibit vault access with tamper-evident seals")
+        if flags["fre901_court_report_not_ready"]:
+            add_finding("EVID-R08", "critical", "EVID-R08",
+                        f"{label}: examination reports do not meet ISO/IEC 27042 and FRE 901 / Daubert "
+                        f"admissibility criteria (ISO-27042-6.3)",
+                        "ISO-27042-6.3",
+                        "Prepare examination reports that meet ISO/IEC 27042 and FRE 901 / Daubert admissibility criteria")
+        if flags["stale_digital_evidence_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("EVID-R09", "medium", "EVID-R09",
+                        f"{label}: last quarterly ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation review "
+                        f"{detail} (limit 90 days)",
+                        "ISO-27042-6.1",
+                        "Complete the quarterly ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("EVID-R09", "medium", "EVID-R09",
+                        f"{label}: system type is missing or not a recognized ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation system type",
+                        "ISO-27042-6.1",
+                        "Set the system type to federal_civilian_digital_evidence, defense_mission_digital_evidence, "
+                        "enterprise_corporate_digital_evidence, healthcare_clinical_digital_evidence or contractor_shared_service_digital_evidence")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "write_blocker_hw_verified": sc,
+            "dual_sha256_sha512_intake_logged": vlan,
+            "cftt_tool_validation_current": vendor,
+            "examiner_proficiency_tested": field,
+            "analysis_workstation_airgapped": fw,
+            "repeatable_exam_logs_peer_reviewed": life,
+            "exhibit_vault_chain_custody_sealed": passive,
+            "fre901_court_report_ready": manual,
+            "exhibit_count": device_n,
+            "workstation_count": site_n,
+            "last_digital_evidence_review_date": r.get("last_digital_evidence_review_date"),
+            "digital_evidence_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO27042_DIGITAL_EVIDENCE_LAB_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO27042_DIGITAL_EVIDENCE_LAB_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO27042_DIGITAL_EVIDENCE_LAB_CLAUSE_REFS),
+    }
+
+
+def render_v4710_iso27042_digital_evidence_lab_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27042 and SWGDE digital evidence analysis and forensic lab validation audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27042 & SWGDE Digital Evidence Analysis & Forensic Lab Validation Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso27042-digital-evidence-lab-audits")
+def api_kcontracts_iso27042_digital_evidence_lab_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4710_iso27042_digital_evidence_lab_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4710_iso27042_digital_evidence_lab_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27042-digital-evidence-lab-audits.md"'},
         )
     return JSONResponse(report)
