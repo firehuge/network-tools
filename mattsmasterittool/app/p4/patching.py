@@ -3162,3 +3162,130 @@ def audit_server_conda_forge_packages_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ---------------------------------------------------------------------------
+# v3320: Live Zero-Key Official JSR (Deno / TypeScript) Server Package Auditor
+# ---------------------------------------------------------------------------
+
+JSR_META_URL_TEMPLATE = "https://jsr.io/@{scope}/{name}/meta.json"
+_JSR_IDENT_PATTERN = r"^[a-z0-9][a-z0-9-]{0,63}$"
+
+
+def _parse_jsr_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(ver or ""))]
+    return tuple(nums[:4]) if nums else (0,)
+
+
+def fetch_jsr_package_metadata(
+    scope: str,
+    name: str,
+    *,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official JSR Registry meta.json for a Deno/TypeScript server package."""
+    import json
+    import re
+    import httpx
+
+    sc = str(scope or "").strip().lstrip("@").lower()
+    pkg = str(name or "").strip().lower()
+    if not re.match(_JSR_IDENT_PATTERN, sc) or not re.match(_JSR_IDENT_PATTERN, pkg):
+        raise ValueError(f"Invalid JSR package identifier: @{scope}/{name}")
+    url = JSR_META_URL_TEMPLATE.format(scope=sc, name=pkg)
+    resp = httpx.get(
+        url,
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 512 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or not data.get("latest"):
+        raise ValueError(f"Unexpected JSR payload for @{sc}/{pkg}")
+    versions = data.get("versions") or {}
+    yanked = sorted(
+        k for k, v in versions.items()
+        if isinstance(v, dict) and bool(v.get("yanked"))
+    )
+    return {
+        "schema": "mmit.server.jsr_package.v1",
+        "source": url,
+        "package": f"@{data.get('scope') or sc}/{data.get('name') or pkg}",
+        "scope": str(data.get("scope") or sc),
+        "name": str(data.get("name") or pkg),
+        "latest_version": str(data.get("latest") or ""),
+        "versions_count": len(versions) if isinstance(versions, dict) else 0,
+        "yanked_versions": yanked,
+    }
+
+
+def audit_server_jsr_packages_drift(
+    installed_packages: list[dict],
+    jsr_snapshots: dict,
+) -> dict:
+    """Audit Deno/TypeScript server JSR packages for yanked releases, missing metadata, and drift."""
+    findings: list[dict] = []
+    snaps = jsr_snapshots or {}
+    for item in installed_packages or []:
+        sc = str(item.get("scope") or "").strip().lstrip("@").lower()
+        name = str(item.get("name") or "").strip().lower()
+        pkg_id = f"@{sc}/{name}" if sc and name else str(item.get("package") or "").strip().lower()
+        installed = str(item.get("installed_version") or "").strip()
+        host = str(item.get("host") or "deno-server-01")
+        snap = snaps.get(pkg_id) or {}
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest:
+            findings.append({
+                "severity": "high",
+                "type": "jsr_package_metadata_missing",
+                "host": host,
+                "package": pkg_id,
+                "installed_version": installed,
+            })
+            continue
+        yanked = set(snap.get("yanked_versions") or [])
+        if installed in yanked:
+            findings.append({
+                "severity": "critical",
+                "type": "yanked_jsr_package_version_installed",
+                "host": host,
+                "package": pkg_id,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        inst_t = _parse_jsr_ver_tuple(installed)
+        lat_t = _parse_jsr_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_jsr_package_drift",
+                "host": host,
+                "package": pkg_id,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_jsr_package_drift",
+                "host": host,
+                "package": pkg_id,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.jsr_packages_drift.v1",
+        "packages_audited": len(installed_packages or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

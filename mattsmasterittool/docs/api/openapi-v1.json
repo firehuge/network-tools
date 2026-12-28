@@ -164814,6 +164814,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist800123-cis-server-hardening-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800123_cis_server_hardening_audits records from the caller organization for NIST SP 800-123 Guide to General Server Security, CIS Linux and Windows Server Level 2 Benchmarks, DISA OS STIG and NIST SP 800-53 CM-6 / CM-7 enterprise general server hardening, minimal-package and SSH/kernel baseline posture across linux_baremetal_prod_srv, windows_ad_member_srv, dmz_web_ingress_srv, database_tier_host_srv and hypervisor_host_srv server tiers: minimal-package OS build not enforced or unneeded daemons, compilers or legacy protocols (Telnet/rsh/FTP/SNMPv1-v2c) present (NIST SP 800-53 CM-7), SSHv2 / WinRM FIPS-only hardening with root SSH login and password auth disabled (certificate/FIDO2 key auth only) not enforced or strict host-based firewall (nftables/firewalld/Windows Firewall) not active (NIST SP 800-123), kernel and MAC enforcement (SELinux/AppArmor enforcing or Windows HVCI, ASLR) not enforced or noexec/nosuid/nodev on /tmp and /var/tmp with sysctl network hardening not enforced (CIS Server Level 2), automated CIS/STIG security-patch cadence (critical CVEs <=14d, kernel livepatch/reboot SLA) not enforced or FIM (auditd/AIDE/Sysmon) alerting on /etc, binaries and privilege escalation not enforced (DISA OS STIG), or immutable audit log forwarding over TLS to SIEM not enforced or NTP/chrony NTS time-sync not verified (NIST SP 800-53 CM-6) are non-compliant; last CIS Level 2 benchmark scan missing or older than 30 days, last OS baseline recertification missing or older than 90 days, or a server tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional server_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist800123CisServerHardeningAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-123 & CIS Enterprise General Server Hardening, Minimal-Package & SSH/Kernel Baseline Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist800124-cisa-mdm-endpoint-audit": {
       "get": {
         "description": "Audits k_govcon_nist800124_cisa_mdm_endpoint_audits records from the caller organization for NIST SP 800-124 Rev 2 and CISA mobile device enterprise MDM, BYOD and zero-trust endpoint readiness across corporate_owned_fully_managed_fleet, byod_personally_owned_fleet, cope_corporate_owned_personally_enabled_fleet, federal_civilian_mobile_fleet and dod_mission_mobile_fleet fleet tiers: full-disk and hardware-backed encryption not enforced (NIST SP 800-124 Rev 2), MDM/UEM enrollment and zero-trust conditional-access gating not enforced (NIST SP 800-124 Rev 2 & CISA MDM), jailbreak, root and bootloader-tamper quarantine not enforced (NIST SP 800-124 Rev 2), or managed-app containerization and remote-wipe capability not verified (NIST SP 800-124 Rev 2 & CISA MDM) are non-compliant; last mobile OS security patch missing or older than 30 days, last BYOD and managed-fleet compliance attestation review missing or older than 90 days, or a fleet tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional fleet_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
@@ -165217,6 +165285,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-161 Rev 1 & EO 14028 Open-Source Software (OSS) Dependency Provenance, SLSA Level 3 & Sigstore Attestation Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist800163-masvs-mobile-app-vetting-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800163_masvs_mobile_app_vetting_audits records from the caller organization for NIST SP 800-163 Rev 1 Vetting the Security of Mobile Applications, OWASP MASVS v2.1, NIAP PP_APP and NIST SP 800-53 SA-11 / CM-11 enterprise mobile application vetting, code-signing and SDK privacy posture across mission_field_ios_app, android_enterprise_work_app, byod_managed_container_app, executive_secure_comms_app and third_party_saas_mobile_app mobile app tiers: formal pre-deployment SAST/DAST/IAST binary vetting against OWASP MASVS-L2 not enforced or unapproved sideloaded APKs/IPAs present (OWASP MASVS v2.1), enterprise code-signing key protection in FIPS HSM not enforced or Apple/Google managed app-store distribution and signature-pinning not enforced (NIAP PP_APP), TLS 1.3 + certificate pinning / ATS / Android Network Security Config not enforced or cleartext HTTP or insecure WebView bridges present (NIST SP 800-163 Rev 1), hardware Keychain/Keystore encrypted local storage (no plaintext tokens/PII in SQLite/SharedPreferences/logs) not enforced or jailbreak/root/debugger tamper detection not active (OWASP MASVS v2.1), or third-party SDK and privacy-manifest inventory blocking unauthorized telemetry/ad-tracking SDKs not enforced or least-privilege permissions (camera/mic/location/clipboard) not enforced (NIST SP 800-53 CM-11) are non-compliant; last mobile app re-vetting on release missing or older than 30 days, last MASVS compliance review missing or older than 90 days, or a mobile app tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional mobile_app_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist800163MasvsMobileAppVettingAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-163 Rev 1 & OWASP MASVS Enterprise Mobile Application Vetting, Code-Signing & SDK Privacy Auditor",
         "tags": [
           "Contracts"
         ]
@@ -205023,6 +205159,119 @@
         ]
       }
     },
+    "/api/v1/network/bigip-dns-ns1-akamai-gslb/audit": {
+      "post": {
+        "operationId": "auditFwBigipDnsNs1AkamaiGslb",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "axfr_tsig_restricted": {
+                      "description": "Whether AXFR/IXFR TCP/53 requires TSIG and explicit secondary IPs",
+                      "type": "boolean"
+                    },
+                    "dnssec_hsm_isolated": {
+                      "description": "Whether DNSSEC signing keys reside in isolated HSM/enclave",
+                      "type": "boolean"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "iquery_peer_allowlisted": {
+                      "description": "Whether iQuery TCP/4353 or sync plane is peer-allowlisted with mTLS",
+                      "type": "boolean"
+                    },
+                    "mgmt_plane_isolated": {
+                      "description": "Whether GSLB admin GUI/API is isolated from listener VLANs",
+                      "type": "boolean"
+                    },
+                    "platform": {
+                      "description": "GSLB/DNS platform (bigip_dns, ns1, akamai_edge_dns)",
+                      "type": "string"
+                    },
+                    "posture_grade": {
+                      "description": "A-F posture grade",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Composite risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit BIG-IP DNS NS1 Akamai Edge DNS GSLB FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bind9-rndc953-powerdns8081-unbound8953-dns-cp-fw-sec/audit": {
       "post": {
         "operationId": "auditBind9Rndc953Powerdns8081Unbound8953DnsCpFwSec",
@@ -207830,6 +208079,119 @@
         ]
       }
     },
+    "/api/v1/network/catalyst-apstra-netedit-fabric-ctrl/audit": {
+      "post": {
+        "operationId": "auditFwCatalystApstraNeteditFabricCtrl",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "controller": {
+                      "description": "Fabric controller (catalyst_center, juniper_apstra, aruba_netedit)",
+                      "type": "string"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "northbound_api_restricted": {
+                      "description": "Whether northbound intent APIs restrict to PAW/CI CIDRs",
+                      "type": "boolean"
+                    },
+                    "oob_mgmt_isolated": {
+                      "description": "Whether controller management UI/API is on isolated OOB VLAN",
+                      "type": "boolean"
+                    },
+                    "posture_grade": {
+                      "description": "A-F posture grade",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Composite risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "southbound_acl_strict": {
+                      "description": "Whether NETCONF/gNMI/RESTCONF only allows controller IPs",
+                      "type": "boolean"
+                    },
+                    "telemetry_mtls_enforced": {
+                      "description": "Whether switch telemetry streams enforce mTLS",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Catalyst Center Apstra NetEdit Fabric-Controller FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/cdn-cache-poisoning-origin-shield/audit": {
       "post": {
         "description": "Evaluates CDN web cache-poisoning, cache-deception and origin-shield controls against OWASP and PCI-DSS v4.0.1.",
@@ -208646,6 +209008,123 @@
           }
         ],
         "summary": "Firewall & network TLS/IPsec certificate fleet expiry, weak-crypto & auto-renewal readiness radar",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-mta-sts-hygiene/audit": {
+      "post": {
+        "operationId": "auditFwCfDohMtaStsHygiene",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dnssec_ad": {
+                      "description": "Whether DNSSEC Authenticated Data (AD) bit is set",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited email domain",
+                      "type": "string"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "http_status": {
+                      "description": "HTTP status from Cloudflare DoH (0 if offline)",
+                      "type": "integer"
+                    },
+                    "live_checked": {
+                      "description": "Whether live Cloudflare DoH was queried",
+                      "type": "boolean"
+                    },
+                    "posture_grade": {
+                      "description": "A-F posture grade",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Composite risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sts_policy_id": {
+                      "description": "Parsed RFC 8461 policy id token",
+                      "type": "string"
+                    },
+                    "sts_record_count": {
+                      "description": "Count of v=STSv1 TXT records found",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Live Cloudflare DoH MTA-STS (RFC 8461) & DNSSEC FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -212258,6 +212737,119 @@
           }
         ],
         "summary": "Audit egress firewalls for unauthorized reverse-tunnel C2/shadow-IT bypasses including cloudflared TCP/UDP 7844, ZeroTier UDP 9993, Ngrok/Cloudflare Quick-Tunnels, and Chisel SOCKS-over-HTTPS",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cloudvision-extremecloud-campus-ctrl/audit": {
+      "post": {
+        "operationId": "auditFwCloudvisionExtremecloudCampusCtrl",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "change_api_isolated": {
+                      "description": "Whether change-control API is restricted to admin/CI CIDRs",
+                      "type": "boolean"
+                    },
+                    "cloud_egress_pinned": {
+                      "description": "Whether controller SaaS egress is pinned to vendor CIDRs",
+                      "type": "boolean"
+                    },
+                    "finding_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "A-F posture grade",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Composite risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "terminattr_mtls_enforced": {
+                      "description": "Whether TerminAttr/gNMI TCP/9910 uses mTLS certs",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Campus controller vendor (arista_cvp, extremecloud_iq)",
+                      "type": "string"
+                    },
+                    "ztp_vlan_isolated": {
+                      "description": "Whether ZTP bootstrap traffic is isolated from prod VLANs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Arista CloudVision ExtremeCloud IQ Campus-Controller FW Posture",
         "tags": [
           "Firewall"
         ]

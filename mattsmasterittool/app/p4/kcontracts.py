@@ -755,6 +755,8 @@ def migrate():
         ensure_govcon_nist800153_8021x_wpa3_nac_audits_table()
         ensure_govcon_nist80041_stig_firewall_rulebase_audits_table()
         ensure_govcon_nist800213_eo14028_iot_baseline_audits_table()
+        ensure_govcon_nist800123_cis_server_hardening_audits_table()
+        ensure_govcon_nist800163_masvs_mobile_app_vetting_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -93612,5 +93614,1002 @@ def api_contracts_govcon_nist800213_eo14028_iot_baseline_audit(request: Request)
             render_govcon_nist800213_eo14028_iot_baseline_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800213-eo14028-iot-baseline-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v39.70 GovCon / Enterprise NIST SP 800-123 and CIS enterprise general server hardening, minimal-package and SSH/kernel baseline auditor ----------------
+GOVCON_NIST800123_CIS_SERVER_HARDENING_TABLE = "k_govcon_nist800123_cis_server_hardening_audits"
+
+
+GOVCON_NIST800123_CIS_SERVER_HARDENING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800123_cis_server_hardening_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    server_program_name TEXT,
+    server_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    minimal_package_os_build_enforced INTEGER DEFAULT 1,
+    unneeded_daemons_compilers_legacy_protocols_removed_enforced INTEGER DEFAULT 1,
+    sshv2_winrm_fips_root_password_auth_disabled_key_only_enforced INTEGER DEFAULT 1,
+    strict_host_based_firewall_active_enforced INTEGER DEFAULT 1,
+    kernel_mac_selinux_apparmor_hvci_aslr_enforced INTEGER DEFAULT 1,
+    tmp_noexec_nosuid_nodev_sysctl_hardening_enforced INTEGER DEFAULT 1,
+    automated_cis_stig_patch_cadence_critical_cve_14d_enforced INTEGER DEFAULT 1,
+    fim_auditd_aide_sysmon_alerting_enforced INTEGER DEFAULT 1,
+    immutable_audit_log_tls_siem_forwarding_enforced INTEGER DEFAULT 1,
+    ntp_chrony_nts_time_sync_verified_enforced INTEGER DEFAULT 1,
+    server_host_count REAL NOT NULL DEFAULT 0,
+    open_server_gap_count REAL NOT NULL DEFAULT 0,
+    last_cis_level2_benchmark_scan_date TEXT,
+    last_os_baseline_recertification_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800123_cis_server_hardening_audits_org_key
+    ON k_govcon_nist800123_cis_server_hardening_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800123_CIS_SERVER_HARDENING_TIERS = (
+    "linux_baremetal_prod_srv", "windows_ad_member_srv",
+    "dmz_web_ingress_srv", "database_tier_host_srv",
+    "hypervisor_host_srv",
+)
+
+
+GOVCON_NIST800123_CIS_SERVER_HARDENING_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800123_CIS_SERVER_HARDENING_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800123_CIS_SERVER_HARDENING_SCAN_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800123_CIS_SERVER_HARDENING_RECERT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800123_CIS_SERVER_HARDENING_CONTROLS = (
+    ("SRV-01", "Minimal-Package OS Build with Unneeded Daemons, Compilers and Legacy Protocols (Telnet/rsh/FTP/SNMPv1-v2c) Removed Across Linux Bare-Metal Production, Windows AD Member, DMZ Web Ingress, Database Tier Host and Hypervisor Host Server Tiers",
+     "NIST SP 800-53 CM-7"),
+    ("SRV-02", "SSHv2 / WinRM FIPS-Only Hardening with Root SSH Login and Password Auth Disabled (Certificate/FIDO2 Key Auth Only) and Strict Host-Based Firewall (nftables/firewalld/Windows Firewall) Active",
+     "NIST SP 800-123"),
+    ("SRV-03", "Kernel and MAC Enforcement (SELinux/AppArmor Enforcing or Windows HVCI, ASLR, sysctl Network Hardening, noexec/nosuid/nodev on /tmp and /var/tmp)",
+     "CIS Server Level 2"),
+    ("SRV-04", "Automated CIS/STIG Security-Patch Cadence (Critical CVEs <=14d, Kernel Livepatch/Reboot SLA) and FIM (auditd/AIDE/Sysmon) Alerting on /etc, Binaries and Privilege Escalation",
+     "DISA OS STIG"),
+    ("SRV-05", "Immutable Audit Log Forwarding over TLS to SIEM with NTP/chrony NTS Time-Sync Verified",
+     "NIST SP 800-53 CM-6"),
+    ("SRV-06", "Periodic CIS Level 2 Benchmark Scan and OS Baseline Recertification Currency",
+     "CIS Server Level 2"),
+)
+
+GOVCON_NIST800123_CIS_SERVER_HARDENING_CLAUSE_REFS = [
+    "NIST SP 800-123",
+    "CIS Server Level 2",
+    "DISA OS STIG",
+    "NIST SP 800-53 CM-6",
+    "NIST SP 800-53 CM-7",
+]
+
+
+def ensure_govcon_nist800123_cis_server_hardening_audits_table() -> None:
+    """Create k_govcon_nist800123_cis_server_hardening_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800123_CIS_SERVER_HARDENING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _srv3970_norm(v) -> str:
+    """Normalize spellings (Linux-Baremetal-Prod-Srv, Hypervisor Host Srv, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _srv3970_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _srv3970_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _srv3970_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, server_program_name, server_tier, "
+        "contract_value_usd, minimal_package_os_build_enforced, "
+        "unneeded_daemons_compilers_legacy_protocols_removed_enforced, "
+        "sshv2_winrm_fips_root_password_auth_disabled_key_only_enforced, strict_host_based_firewall_active_enforced, "
+        "kernel_mac_selinux_apparmor_hvci_aslr_enforced, tmp_noexec_nosuid_nodev_sysctl_hardening_enforced, "
+        "automated_cis_stig_patch_cadence_critical_cve_14d_enforced, fim_auditd_aide_sysmon_alerting_enforced, "
+        "immutable_audit_log_tls_siem_forwarding_enforced, ntp_chrony_nts_time_sync_verified_enforced, "
+        "server_host_count, open_server_gap_count, "
+        "last_cis_level2_benchmark_scan_date, last_os_baseline_recertification_date, notes, updated_at "
+        "FROM k_govcon_nist800123_cis_server_hardening_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800123_cis_server_hardening_audit(s, org_id, *, server_tier=None, status=None,
+                                                      as_of=None) -> dict:
+    """Audit GovCon and enterprise general server fleets
+    across Linux bare-metal production, Windows AD member, DMZ web ingress,
+    database tier host and hypervisor host server tiers for NIST SP 800-123
+    Guide to General Server Security, the CIS Linux and Windows Server Level 2
+    Benchmarks, the DISA OS STIG, and NIST SP 800-53 CM-6 configuration settings
+    and CM-7 least functionality
+    (public framework IDs and clause references only):
+    SRV-01 minimal-package OS build with unneeded daemons, compilers and legacy protocols (Telnet/rsh/FTP/SNMPv1-v2c) removed;
+    SRV-02 SSHv2 / WinRM FIPS-only hardening with root SSH login and password auth disabled (certificate/FIDO2 key auth only) and strict host-based firewall (nftables/firewalld/Windows Firewall) active;
+    SRV-03 kernel and MAC enforcement (SELinux/AppArmor enforcing or Windows HVCI, ASLR, sysctl network hardening, noexec/nosuid/nodev on /tmp and /var/tmp);
+    SRV-04 automated CIS/STIG security-patch cadence (critical CVEs <=14d, kernel livepatch/reboot SLA) and FIM (auditd/AIDE/Sysmon) alerting on /etc, binaries and privilege escalation;
+    SRV-05 immutable audit log forwarding over TLS to SIEM with NTP/chrony NTS time-sync verified;
+    SRV-06 periodic CIS Level 2 benchmark scan and OS baseline recertification currency.
+
+    Non-compliant: minimal-package OS build not enforced,
+    unneeded daemons, compilers or legacy protocols (Telnet/rsh/FTP/SNMPv1-v2c) present,
+    SSHv2 / WinRM FIPS-only hardening with root SSH login and password auth disabled not enforced,
+    strict host-based firewall (nftables/firewalld/Windows Firewall) not active,
+    kernel and MAC enforcement (SELinux/AppArmor enforcing or Windows HVCI, ASLR) not enforced,
+    noexec/nosuid/nodev on /tmp and /var/tmp or sysctl network hardening not enforced,
+    automated CIS/STIG security-patch cadence (critical CVEs <=14d, kernel livepatch/reboot SLA) not enforced,
+    FIM (auditd/AIDE/Sysmon) alerting on /etc, binaries and privilege escalation not enforced,
+    immutable audit log forwarding over TLS to SIEM not enforced,
+    or NTP/chrony NTS time-sync not verified.
+    At risk: last CIS Level 2 benchmark scan missing or more than 30 days old,
+    last OS baseline recertification missing or more than 90 days old,
+    or a server tier outside linux_baremetal_prod_srv/windows_ad_member_srv/
+    dmz_web_ingress_srv/database_tier_host_srv/hypervisor_host_srv.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _srv3970_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _srv3970_norm(server_tier)
+    if tier_filter not in GOVCON_NIST800123_CIS_SERVER_HARDENING_TIERS:
+        tier_filter = ""
+    status_filter = _srv3970_norm(status)
+    if status_filter not in GOVCON_NIST800123_CIS_SERVER_HARDENING_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _srv3970_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("server_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _srv3970_norm(r.get("server_tier"))
+        minimal = _srv3970_flag(r.get("minimal_package_os_build_enforced"), 1)
+        legacy_removed = _srv3970_flag(r.get("unneeded_daemons_compilers_legacy_protocols_removed_enforced"), 1)
+        ssh_fips = _srv3970_flag(r.get("sshv2_winrm_fips_root_password_auth_disabled_key_only_enforced"), 1)
+        host_fw = _srv3970_flag(r.get("strict_host_based_firewall_active_enforced"), 1)
+        kernel_mac = _srv3970_flag(r.get("kernel_mac_selinux_apparmor_hvci_aslr_enforced"), 1)
+        tmp_mount = _srv3970_flag(r.get("tmp_noexec_nosuid_nodev_sysctl_hardening_enforced"), 1)
+        patching = _srv3970_flag(r.get("automated_cis_stig_patch_cadence_critical_cve_14d_enforced"), 1)
+        fim = _srv3970_flag(r.get("fim_auditd_aide_sysmon_alerting_enforced"), 1)
+        log_fwd = _srv3970_flag(r.get("immutable_audit_log_tls_siem_forwarding_enforced"), 1)
+        time_sync = _srv3970_flag(r.get("ntp_chrony_nts_time_sync_verified_enforced"), 1)
+        hosts = round(max(0.0, _lof_float(r.get("server_host_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_server_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        scan_date = _lof_date(r.get("last_cis_level2_benchmark_scan_date"))
+        scan_age = (today - scan_date).days if scan_date is not None else None
+        scan_stale = bool(scan_date is None
+                          or scan_age > GOVCON_NIST800123_CIS_SERVER_HARDENING_SCAN_MAX_AGE_DAYS)
+        recert_date = _lof_date(r.get("last_os_baseline_recertification_date"))
+        recert_age = (today - recert_date).days if recert_date is not None else None
+        recert_stale = bool(recert_date is None
+                            or recert_age > GOVCON_NIST800123_CIS_SERVER_HARDENING_RECERT_MAX_AGE_DAYS)
+
+        flags = {
+            "minimal_package_os_build_not_enforced": bool(minimal == 0),
+            "unneeded_daemons_compilers_legacy_protocols_removed_not_enforced": bool(legacy_removed == 0),
+            "sshv2_winrm_fips_root_password_auth_disabled_key_only_not_enforced": bool(ssh_fips == 0),
+            "strict_host_based_firewall_active_not_enforced": bool(host_fw == 0),
+            "kernel_mac_selinux_apparmor_hvci_aslr_not_enforced": bool(kernel_mac == 0),
+            "tmp_noexec_nosuid_nodev_sysctl_hardening_not_enforced": bool(tmp_mount == 0),
+            "automated_cis_stig_patch_cadence_critical_cve_14d_not_enforced": bool(patching == 0),
+            "fim_auditd_aide_sysmon_alerting_not_enforced": bool(fim == 0),
+            "immutable_audit_log_tls_siem_forwarding_not_enforced": bool(log_fwd == 0),
+            "ntp_chrony_nts_time_sync_verified_not_enforced": bool(time_sync == 0),
+            "stale_cis_level2_benchmark_scan": scan_stale,
+            "stale_os_baseline_recertification": recert_stale,
+            "invalid_server_tier": bool(tier not in GOVCON_NIST800123_CIS_SERVER_HARDENING_TIERS),
+        }
+        nc_keys = (
+            "minimal_package_os_build_not_enforced",
+            "unneeded_daemons_compilers_legacy_protocols_removed_not_enforced",
+            "sshv2_winrm_fips_root_password_auth_disabled_key_only_not_enforced",
+            "strict_host_based_firewall_active_not_enforced",
+            "kernel_mac_selinux_apparmor_hvci_aslr_not_enforced",
+            "tmp_noexec_nosuid_nodev_sysctl_hardening_not_enforced",
+            "automated_cis_stig_patch_cadence_critical_cve_14d_not_enforced",
+            "fim_auditd_aide_sysmon_alerting_not_enforced",
+            "immutable_audit_log_tls_siem_forwarding_not_enforced",
+            "ntp_chrony_nts_time_sync_verified_not_enforced",
+        )
+        ar_keys = ("stale_cis_level2_benchmark_scan",
+                   "stale_os_baseline_recertification",
+                   "invalid_server_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SRV-01": ("fail" if (flags["minimal_package_os_build_not_enforced"]
+                                  or flags["unneeded_daemons_compilers_legacy_protocols_removed_not_enforced"]) else "pass"),
+            "SRV-02": ("fail" if (flags["sshv2_winrm_fips_root_password_auth_disabled_key_only_not_enforced"]
+                                  or flags["strict_host_based_firewall_active_not_enforced"]) else "pass"),
+            "SRV-03": ("fail" if (flags["kernel_mac_selinux_apparmor_hvci_aslr_not_enforced"]
+                                  or flags["tmp_noexec_nosuid_nodev_sysctl_hardening_not_enforced"]) else "pass"),
+            "SRV-04": ("fail" if (flags["automated_cis_stig_patch_cadence_critical_cve_14d_not_enforced"]
+                                  or flags["fim_auditd_aide_sysmon_alerting_not_enforced"]) else "pass"),
+            "SRV-05": ("fail" if (flags["immutable_audit_log_tls_siem_forwarding_not_enforced"]
+                                  or flags["ntp_chrony_nts_time_sync_verified_not_enforced"]) else "pass"),
+            "SRV-06": ("at_risk" if (flags["stale_cis_level2_benchmark_scan"]
+                                     or flags["stale_os_baseline_recertification"]
+                                     or flags["invalid_server_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "server_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["minimal_package_os_build_not_enforced"]:
+            add_finding("SRV-01", "critical", "SRV-01",
+                        f"{label}: minimal-package OS build across "
+                        f"Linux bare-metal production, Windows AD member, DMZ web ingress, database tier "
+                        f"host and hypervisor host server tiers is not enforced (server hosts {hosts}; open server gaps {gaps})",
+                        "NIST SP 800-53 CM-7",
+                        "Build every server from a minimal-package OS image that installs only the packages "
+                        "required for its role")
+        if flags["unneeded_daemons_compilers_legacy_protocols_removed_not_enforced"]:
+            add_finding("SRV-01", "high", "SRV-01",
+                        f"{label}: removal of unneeded daemons, compilers and legacy protocols "
+                        f"(Telnet/rsh/FTP/SNMPv1-v2c) is not enforced",
+                        "NIST SP 800-53 CM-7",
+                        "Remove unneeded daemons and compilers and disable Telnet, rsh, FTP and SNMPv1/v2c "
+                        "on every server")
+        if flags["sshv2_winrm_fips_root_password_auth_disabled_key_only_not_enforced"]:
+            add_finding("SRV-02", "high", "SRV-02",
+                        f"{label}: SSHv2 / WinRM FIPS-only hardening with root SSH login and password auth disabled "
+                        f"(certificate/FIDO2 key auth only) is not enforced",
+                        "NIST SP 800-123",
+                        "Restrict SSHv2 and WinRM to FIPS-approved ciphers, disable root SSH login and password "
+                        "auth, and allow certificate or FIDO2 key auth only")
+        if flags["strict_host_based_firewall_active_not_enforced"]:
+            add_finding("SRV-02", "high", "SRV-02",
+                        f"{label}: strict host-based firewall (nftables/firewalld/Windows Firewall) active "
+                        f"is not enforced",
+                        "NIST SP 800-123",
+                        "Enable a strict default-deny host-based firewall (nftables, firewalld or Windows Firewall) "
+                        "on every server")
+        if flags["kernel_mac_selinux_apparmor_hvci_aslr_not_enforced"]:
+            add_finding("SRV-03", "high", "SRV-03",
+                        f"{label}: kernel and MAC enforcement (SELinux/AppArmor enforcing or Windows HVCI, ASLR) "
+                        f"is not enforced (server hosts {hosts}; open server gaps {gaps})",
+                        "CIS Server Level 2",
+                        "Set SELinux or AppArmor to enforcing mode or enable Windows HVCI, and keep ASLR enabled")
+        if flags["tmp_noexec_nosuid_nodev_sysctl_hardening_not_enforced"]:
+            add_finding("SRV-03", "high", "SRV-03",
+                        f"{label}: noexec/nosuid/nodev on /tmp and /var/tmp with sysctl network hardening "
+                        f"is not enforced",
+                        "CIS Server Level 2",
+                        "Mount /tmp and /var/tmp with noexec, nosuid and nodev and apply the sysctl network "
+                        "hardening settings")
+        if flags["automated_cis_stig_patch_cadence_critical_cve_14d_not_enforced"]:
+            add_finding("SRV-04", "high", "SRV-04",
+                        f"{label}: automated CIS/STIG security-patch cadence (critical CVEs <=14d, kernel "
+                        f"livepatch/reboot SLA) is not enforced",
+                        "DISA OS STIG",
+                        "Automate CIS/STIG security patching so critical CVEs are remediated within 14 days "
+                        "and meet the kernel livepatch or reboot SLA")
+        if flags["fim_auditd_aide_sysmon_alerting_not_enforced"]:
+            add_finding("SRV-04", "high", "SRV-04",
+                        f"{label}: FIM (auditd/AIDE/Sysmon) alerting on /etc, binaries and privilege escalation "
+                        f"is not enforced",
+                        "DISA OS STIG",
+                        "Enable file integrity monitoring (auditd, AIDE or Sysmon) with alerting on /etc, "
+                        "binaries and privilege escalation")
+        if flags["immutable_audit_log_tls_siem_forwarding_not_enforced"]:
+            add_finding("SRV-05", "high", "SRV-05",
+                        f"{label}: immutable audit log forwarding over TLS to SIEM "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-6",
+                        "Forward immutable audit logs over TLS to the SIEM from every server")
+        if flags["ntp_chrony_nts_time_sync_verified_not_enforced"]:
+            add_finding("SRV-05", "high", "SRV-05",
+                        f"{label}: NTP/chrony NTS time-sync verified "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-6",
+                        "Configure NTP or chrony with NTS and verify time-sync on every server")
+        if flags["stale_cis_level2_benchmark_scan"]:
+            detail = "has no recorded date" if scan_age is None else f"was {scan_age} days ago"
+            add_finding("SRV-06", "medium", "SRV-06",
+                        f"{label}: last CIS Level 2 benchmark scan {detail} (limit 30 days)",
+                        "CIS Server Level 2",
+                        "Run and record a CIS Level 2 benchmark scan at least every 30 days")
+        if flags["stale_os_baseline_recertification"]:
+            detail = "has no recorded date" if recert_age is None else f"was {recert_age} days ago"
+            add_finding("SRV-06", "medium", "SRV-06",
+                        f"{label}: last OS baseline recertification {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-123",
+                        "Recertify and record the OS hardening baseline at least every 90 days")
+        if flags["invalid_server_tier"]:
+            add_finding("SRV-06", "medium", "SRV-06",
+                        f"{label}: server tier is missing or not a recognized server tier",
+                        "NIST SP 800-123",
+                        "Set the server tier to linux_baremetal_prod_srv, windows_ad_member_srv, "
+                        "dmz_web_ingress_srv, database_tier_host_srv or "
+                        "hypervisor_host_srv")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "server_program_name": name,
+            "server_tier": tier,
+            "contract_value_usd": value,
+            "minimal_package_os_build_enforced": minimal,
+            "unneeded_daemons_compilers_legacy_protocols_removed_enforced": legacy_removed,
+            "sshv2_winrm_fips_root_password_auth_disabled_key_only_enforced": ssh_fips,
+            "strict_host_based_firewall_active_enforced": host_fw,
+            "kernel_mac_selinux_apparmor_hvci_aslr_enforced": kernel_mac,
+            "tmp_noexec_nosuid_nodev_sysctl_hardening_enforced": tmp_mount,
+            "automated_cis_stig_patch_cadence_critical_cve_14d_enforced": patching,
+            "fim_auditd_aide_sysmon_alerting_enforced": fim,
+            "immutable_audit_log_tls_siem_forwarding_enforced": log_fwd,
+            "ntp_chrony_nts_time_sync_verified_enforced": time_sync,
+            "server_host_count": hosts,
+            "open_server_gap_count": gaps,
+            "last_cis_level2_benchmark_scan_date": r.get("last_cis_level2_benchmark_scan_date"),
+            "cis_level2_benchmark_scan_age_days": scan_age,
+            "last_os_baseline_recertification_date": r.get("last_os_baseline_recertification_date"),
+            "os_baseline_recertification_age_days": recert_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["server_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800123_CIS_SERVER_HARDENING_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800123_CIS_SERVER_HARDENING_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"server_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800123_CIS_SERVER_HARDENING_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800123_cis_server_hardening_markdown(report: dict) -> str:
+    """Render the NIST SP 800-123 and CIS enterprise general server hardening, minimal-package and SSH/kernel baseline audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-123 & CIS Enterprise General Server Hardening, Minimal-Package & SSH/Kernel Baseline Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Server program | Server tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('server_program_name')} | {x.get('server_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800123-cis-server-hardening-audit")
+def api_contracts_govcon_nist800123_cis_server_hardening_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800123_cis_server_hardening_audit(
+        None, org_id, server_tier=p.get("server_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800123_cis_server_hardening_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800123-cis-server-hardening-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v39.80 GovCon / Enterprise NIST SP 800-163 Rev 1 and OWASP MASVS enterprise mobile application vetting, code-signing and SDK privacy auditor ----------------
+GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_TABLE = "k_govcon_nist800163_masvs_mobile_app_vetting_audits"
+
+
+GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800163_masvs_mobile_app_vetting_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    mobile_app_program_name TEXT,
+    mobile_app_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    formal_predeployment_sast_dast_iast_masvs_l2_vetting_enforced INTEGER DEFAULT 1,
+    zero_unapproved_sideloaded_apk_ipa_enforced INTEGER DEFAULT 1,
+    enterprise_codesigning_key_fips_hsm_protection_enforced INTEGER DEFAULT 1,
+    managed_app_store_distribution_signature_pinning_enforced INTEGER DEFAULT 1,
+    tls13_certificate_pinning_ats_network_security_config_enforced INTEGER DEFAULT 1,
+    zero_cleartext_http_insecure_webview_bridges_enforced INTEGER DEFAULT 1,
+    hardware_keychain_keystore_encrypted_local_storage_enforced INTEGER DEFAULT 1,
+    jailbreak_root_debugger_tamper_detection_active_enforced INTEGER DEFAULT 1,
+    third_party_sdk_privacy_manifest_inventory_telemetry_blocked_enforced INTEGER DEFAULT 1,
+    least_privilege_permissions_camera_mic_location_clipboard_enforced INTEGER DEFAULT 1,
+    mobile_app_count REAL NOT NULL DEFAULT 0,
+    open_mobile_app_gap_count REAL NOT NULL DEFAULT 0,
+    last_mobile_app_revet_on_release_date TEXT,
+    last_masvs_compliance_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800163_masvs_mobile_app_vetting_audits_org_key
+    ON k_govcon_nist800163_masvs_mobile_app_vetting_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_TIERS = (
+    "mission_field_ios_app", "android_enterprise_work_app",
+    "byod_managed_container_app", "executive_secure_comms_app",
+    "third_party_saas_mobile_app",
+)
+
+
+GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_REVET_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_CONTROLS = (
+    ("MAV-01", "Formal Pre-Deployment SAST/DAST/IAST Binary Vetting Against OWASP MASVS-L2 with Zero Unapproved Sideloaded APKs/IPAs Across Mission Field iOS, Android Enterprise Work, BYOD Managed Container, Executive Secure Comms and Third-Party SaaS Mobile App Tiers",
+     "OWASP MASVS v2.1"),
+    ("MAV-02", "Enterprise Code-Signing Key Protection in FIPS HSM with Apple/Google Managed App-Store Distribution and Signature-Pinning Enforced",
+     "NIAP PP_APP"),
+    ("MAV-03", "TLS 1.3 + Certificate Pinning / ATS / Android Network Security Config Enforced with Zero Cleartext HTTP or Insecure WebView Bridges",
+     "NIST SP 800-163 Rev 1"),
+    ("MAV-04", "Hardware Keychain/Keystore Encrypted Local Storage (No Plaintext Tokens/PII in SQLite/SharedPreferences/Logs) and Jailbreak/Root/Debugger Tamper Detection Active",
+     "OWASP MASVS v2.1"),
+    ("MAV-05", "Third-Party SDK and Privacy-Manifest Inventory Blocking Unauthorized Telemetry/Ad-Tracking SDKs and Enforcing Least-Privilege Permissions (Camera/Mic/Location/Clipboard)",
+     "NIST SP 800-53 CM-11"),
+    ("MAV-06", "Periodic Mobile App Re-Vetting on Every Release and MASVS Compliance Review Currency",
+     "NIST SP 800-53 SA-11"),
+)
+
+GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_CLAUSE_REFS = [
+    "NIST SP 800-163 Rev 1",
+    "OWASP MASVS v2.1",
+    "NIAP PP_APP",
+    "NIST SP 800-53 SA-11",
+    "NIST SP 800-53 CM-11",
+]
+
+
+def ensure_govcon_nist800163_masvs_mobile_app_vetting_audits_table() -> None:
+    """Create k_govcon_nist800163_masvs_mobile_app_vetting_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _mav3980_norm(v) -> str:
+    """Normalize spellings (Mission-Field-iOS-App, Third Party SaaS Mobile App, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _mav3980_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _mav3980_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _mav3980_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, mobile_app_program_name, mobile_app_tier, "
+        "contract_value_usd, formal_predeployment_sast_dast_iast_masvs_l2_vetting_enforced, "
+        "zero_unapproved_sideloaded_apk_ipa_enforced, "
+        "enterprise_codesigning_key_fips_hsm_protection_enforced, managed_app_store_distribution_signature_pinning_enforced, "
+        "tls13_certificate_pinning_ats_network_security_config_enforced, zero_cleartext_http_insecure_webview_bridges_enforced, "
+        "hardware_keychain_keystore_encrypted_local_storage_enforced, jailbreak_root_debugger_tamper_detection_active_enforced, "
+        "third_party_sdk_privacy_manifest_inventory_telemetry_blocked_enforced, least_privilege_permissions_camera_mic_location_clipboard_enforced, "
+        "mobile_app_count, open_mobile_app_gap_count, "
+        "last_mobile_app_revet_on_release_date, last_masvs_compliance_review_date, notes, updated_at "
+        "FROM k_govcon_nist800163_masvs_mobile_app_vetting_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800163_masvs_mobile_app_vetting_audit(s, org_id, *, mobile_app_tier=None, status=None,
+                                                      as_of=None) -> dict:
+    """Audit GovCon and enterprise mobile application portfolios
+    across mission field iOS, Android enterprise work, BYOD managed container,
+    executive secure comms and third-party SaaS mobile app tiers for NIST SP 800-163 Rev 1
+    Vetting the Security of Mobile Applications, OWASP MASVS v2.1, NIAP PP_APP,
+    and NIST SP 800-53 SA-11 developer testing and evaluation
+    and CM-11 user-installed software
+    (public framework IDs and clause references only):
+    MAV-01 formal pre-deployment SAST/DAST/IAST binary vetting against OWASP MASVS-L2 with zero unapproved sideloaded APKs/IPAs;
+    MAV-02 enterprise code-signing key protection in FIPS HSM with Apple/Google managed app-store distribution and signature-pinning enforced;
+    MAV-03 TLS 1.3 + certificate pinning / ATS / Android Network Security Config enforced with zero cleartext HTTP or insecure WebView bridges;
+    MAV-04 hardware Keychain/Keystore encrypted local storage (no plaintext tokens/PII in SQLite/SharedPreferences/logs) and jailbreak/root/debugger tamper detection active;
+    MAV-05 third-party SDK and privacy-manifest inventory blocking unauthorized telemetry/ad-tracking SDKs and enforcing least-privilege permissions (camera/mic/location/clipboard);
+    MAV-06 periodic mobile app re-vetting on every release and MASVS compliance review currency.
+
+    Non-compliant: formal pre-deployment SAST/DAST/IAST binary vetting against OWASP MASVS-L2 not enforced,
+    unapproved sideloaded APKs/IPAs present,
+    enterprise code-signing key protection in FIPS HSM not enforced,
+    Apple/Google managed app-store distribution and signature-pinning not enforced,
+    TLS 1.3 + certificate pinning / ATS / Android Network Security Config not enforced,
+    cleartext HTTP or insecure WebView bridges present,
+    hardware Keychain/Keystore encrypted local storage (no plaintext tokens/PII in SQLite/SharedPreferences/logs) not enforced,
+    jailbreak/root/debugger tamper detection not active,
+    third-party SDK and privacy-manifest inventory blocking unauthorized telemetry/ad-tracking SDKs not enforced,
+    or least-privilege permissions (camera/mic/location/clipboard) not enforced.
+    At risk: last mobile app re-vetting on release missing or more than 30 days old,
+    last MASVS compliance review missing or more than 90 days old,
+    or a mobile app tier outside mission_field_ios_app/android_enterprise_work_app/
+    byod_managed_container_app/executive_secure_comms_app/third_party_saas_mobile_app.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _mav3980_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _mav3980_norm(mobile_app_tier)
+    if tier_filter not in GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_TIERS:
+        tier_filter = ""
+    status_filter = _mav3980_norm(status)
+    if status_filter not in GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _mav3980_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("mobile_app_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _mav3980_norm(r.get("mobile_app_tier"))
+        vetting = _mav3980_flag(r.get("formal_predeployment_sast_dast_iast_masvs_l2_vetting_enforced"), 1)
+        no_sideload = _mav3980_flag(r.get("zero_unapproved_sideloaded_apk_ipa_enforced"), 1)
+        signing_hsm = _mav3980_flag(r.get("enterprise_codesigning_key_fips_hsm_protection_enforced"), 1)
+        store_dist = _mav3980_flag(r.get("managed_app_store_distribution_signature_pinning_enforced"), 1)
+        tls_pinning = _mav3980_flag(r.get("tls13_certificate_pinning_ats_network_security_config_enforced"), 1)
+        no_cleartext = _mav3980_flag(r.get("zero_cleartext_http_insecure_webview_bridges_enforced"), 1)
+        local_storage = _mav3980_flag(r.get("hardware_keychain_keystore_encrypted_local_storage_enforced"), 1)
+        tamper = _mav3980_flag(r.get("jailbreak_root_debugger_tamper_detection_active_enforced"), 1)
+        sdk_inventory = _mav3980_flag(r.get("third_party_sdk_privacy_manifest_inventory_telemetry_blocked_enforced"), 1)
+        least_priv = _mav3980_flag(r.get("least_privilege_permissions_camera_mic_location_clipboard_enforced"), 1)
+        apps = round(max(0.0, _lof_float(r.get("mobile_app_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_mobile_app_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        revet_date = _lof_date(r.get("last_mobile_app_revet_on_release_date"))
+        revet_age = (today - revet_date).days if revet_date is not None else None
+        revet_stale = bool(revet_date is None
+                           or revet_age > GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_REVET_MAX_AGE_DAYS)
+        review_date = _lof_date(r.get("last_masvs_compliance_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "formal_predeployment_sast_dast_iast_masvs_l2_vetting_not_enforced": bool(vetting == 0),
+            "zero_unapproved_sideloaded_apk_ipa_not_enforced": bool(no_sideload == 0),
+            "enterprise_codesigning_key_fips_hsm_protection_not_enforced": bool(signing_hsm == 0),
+            "managed_app_store_distribution_signature_pinning_not_enforced": bool(store_dist == 0),
+            "tls13_certificate_pinning_ats_network_security_config_not_enforced": bool(tls_pinning == 0),
+            "zero_cleartext_http_insecure_webview_bridges_not_enforced": bool(no_cleartext == 0),
+            "hardware_keychain_keystore_encrypted_local_storage_not_enforced": bool(local_storage == 0),
+            "jailbreak_root_debugger_tamper_detection_active_not_enforced": bool(tamper == 0),
+            "third_party_sdk_privacy_manifest_inventory_telemetry_blocked_not_enforced": bool(sdk_inventory == 0),
+            "least_privilege_permissions_camera_mic_location_clipboard_not_enforced": bool(least_priv == 0),
+            "stale_mobile_app_revet_on_release": revet_stale,
+            "stale_masvs_compliance_review": review_stale,
+            "invalid_mobile_app_tier": bool(tier not in GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_TIERS),
+        }
+        nc_keys = (
+            "formal_predeployment_sast_dast_iast_masvs_l2_vetting_not_enforced",
+            "zero_unapproved_sideloaded_apk_ipa_not_enforced",
+            "enterprise_codesigning_key_fips_hsm_protection_not_enforced",
+            "managed_app_store_distribution_signature_pinning_not_enforced",
+            "tls13_certificate_pinning_ats_network_security_config_not_enforced",
+            "zero_cleartext_http_insecure_webview_bridges_not_enforced",
+            "hardware_keychain_keystore_encrypted_local_storage_not_enforced",
+            "jailbreak_root_debugger_tamper_detection_active_not_enforced",
+            "third_party_sdk_privacy_manifest_inventory_telemetry_blocked_not_enforced",
+            "least_privilege_permissions_camera_mic_location_clipboard_not_enforced",
+        )
+        ar_keys = ("stale_mobile_app_revet_on_release",
+                   "stale_masvs_compliance_review",
+                   "invalid_mobile_app_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "MAV-01": ("fail" if (flags["formal_predeployment_sast_dast_iast_masvs_l2_vetting_not_enforced"]
+                                  or flags["zero_unapproved_sideloaded_apk_ipa_not_enforced"]) else "pass"),
+            "MAV-02": ("fail" if (flags["enterprise_codesigning_key_fips_hsm_protection_not_enforced"]
+                                  or flags["managed_app_store_distribution_signature_pinning_not_enforced"]) else "pass"),
+            "MAV-03": ("fail" if (flags["tls13_certificate_pinning_ats_network_security_config_not_enforced"]
+                                  or flags["zero_cleartext_http_insecure_webview_bridges_not_enforced"]) else "pass"),
+            "MAV-04": ("fail" if (flags["hardware_keychain_keystore_encrypted_local_storage_not_enforced"]
+                                  or flags["jailbreak_root_debugger_tamper_detection_active_not_enforced"]) else "pass"),
+            "MAV-05": ("fail" if (flags["third_party_sdk_privacy_manifest_inventory_telemetry_blocked_not_enforced"]
+                                  or flags["least_privilege_permissions_camera_mic_location_clipboard_not_enforced"]) else "pass"),
+            "MAV-06": ("at_risk" if (flags["stale_mobile_app_revet_on_release"]
+                                     or flags["stale_masvs_compliance_review"]
+                                     or flags["invalid_mobile_app_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "mobile_app_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["formal_predeployment_sast_dast_iast_masvs_l2_vetting_not_enforced"]:
+            add_finding("MAV-01", "critical", "MAV-01",
+                        f"{label}: formal pre-deployment SAST/DAST/IAST binary vetting against OWASP MASVS-L2 across "
+                        f"mission field iOS, Android enterprise work, BYOD managed container, executive secure comms "
+                        f"and third-party SaaS mobile app tiers is not enforced (mobile apps {apps}; open mobile app gaps {gaps})",
+                        "OWASP MASVS v2.1",
+                        "Run formal pre-deployment SAST, DAST and IAST binary vetting against OWASP MASVS-L2 "
+                        "for every mobile app before release")
+        if flags["zero_unapproved_sideloaded_apk_ipa_not_enforced"]:
+            add_finding("MAV-01", "high", "MAV-01",
+                        f"{label}: zero unapproved sideloaded APKs/IPAs "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-11",
+                        "Block unapproved sideloaded APKs and IPAs and allow only vetted, managed app installs")
+        if flags["enterprise_codesigning_key_fips_hsm_protection_not_enforced"]:
+            add_finding("MAV-02", "high", "MAV-02",
+                        f"{label}: enterprise code-signing key protection in FIPS HSM "
+                        f"is not enforced",
+                        "NIAP PP_APP",
+                        "Store and use every enterprise mobile code-signing key inside a FIPS HSM")
+        if flags["managed_app_store_distribution_signature_pinning_not_enforced"]:
+            add_finding("MAV-02", "high", "MAV-02",
+                        f"{label}: Apple/Google managed app-store distribution and signature-pinning "
+                        f"is not enforced",
+                        "NIAP PP_APP",
+                        "Distribute mobile apps only through Apple/Google managed app stores and enforce "
+                        "signature-pinning on every install and update")
+        if flags["tls13_certificate_pinning_ats_network_security_config_not_enforced"]:
+            add_finding("MAV-03", "high", "MAV-03",
+                        f"{label}: TLS 1.3 + certificate pinning / ATS / Android Network Security Config "
+                        f"is not enforced (mobile apps {apps}; open mobile app gaps {gaps})",
+                        "NIST SP 800-163 Rev 1",
+                        "Require TLS 1.3 with certificate pinning and enforce ATS and the Android Network "
+                        "Security Config in every mobile app")
+        if flags["zero_cleartext_http_insecure_webview_bridges_not_enforced"]:
+            add_finding("MAV-03", "high", "MAV-03",
+                        f"{label}: zero cleartext HTTP or insecure WebView bridges "
+                        f"is not enforced",
+                        "NIST SP 800-163 Rev 1",
+                        "Remove cleartext HTTP traffic and insecure WebView bridges from every mobile app")
+        if flags["hardware_keychain_keystore_encrypted_local_storage_not_enforced"]:
+            add_finding("MAV-04", "high", "MAV-04",
+                        f"{label}: hardware Keychain/Keystore encrypted local storage (no plaintext tokens/PII "
+                        f"in SQLite/SharedPreferences/logs) is not enforced",
+                        "OWASP MASVS v2.1",
+                        "Keep tokens and PII only in hardware-backed Keychain/Keystore encrypted storage and "
+                        "remove plaintext tokens/PII from SQLite, SharedPreferences and logs")
+        if flags["jailbreak_root_debugger_tamper_detection_active_not_enforced"]:
+            add_finding("MAV-04", "high", "MAV-04",
+                        f"{label}: jailbreak/root/debugger tamper detection active "
+                        f"is not enforced",
+                        "OWASP MASVS v2.1",
+                        "Enable jailbreak, root and debugger tamper detection in every mobile app")
+        if flags["third_party_sdk_privacy_manifest_inventory_telemetry_blocked_not_enforced"]:
+            add_finding("MAV-05", "high", "MAV-05",
+                        f"{label}: third-party SDK and privacy-manifest inventory blocking unauthorized "
+                        f"telemetry/ad-tracking SDKs is not enforced",
+                        "NIST SP 800-53 CM-11",
+                        "Maintain a third-party SDK and privacy-manifest inventory and block unauthorized "
+                        "telemetry and ad-tracking SDKs")
+        if flags["least_privilege_permissions_camera_mic_location_clipboard_not_enforced"]:
+            add_finding("MAV-05", "high", "MAV-05",
+                        f"{label}: least-privilege permissions (camera/mic/location/clipboard) "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-11",
+                        "Limit camera, mic, location and clipboard permissions to the least privilege "
+                        "each mobile app needs")
+        if flags["stale_mobile_app_revet_on_release"]:
+            detail = "has no recorded date" if revet_age is None else f"was {revet_age} days ago"
+            add_finding("MAV-06", "medium", "MAV-06",
+                        f"{label}: last mobile app re-vetting on release {detail} (limit 30 days)",
+                        "NIST SP 800-53 SA-11",
+                        "Re-vet and record every mobile app release at least every 30 days")
+        if flags["stale_masvs_compliance_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("MAV-06", "medium", "MAV-06",
+                        f"{label}: last MASVS compliance review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-163 Rev 1",
+                        "Review and record MASVS compliance at least every 90 days")
+        if flags["invalid_mobile_app_tier"]:
+            add_finding("MAV-06", "medium", "MAV-06",
+                        f"{label}: mobile app tier is missing or not a recognized mobile app tier",
+                        "NIST SP 800-163 Rev 1",
+                        "Set the mobile app tier to mission_field_ios_app, android_enterprise_work_app, "
+                        "byod_managed_container_app, executive_secure_comms_app or "
+                        "third_party_saas_mobile_app")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "mobile_app_program_name": name,
+            "mobile_app_tier": tier,
+            "contract_value_usd": value,
+            "formal_predeployment_sast_dast_iast_masvs_l2_vetting_enforced": vetting,
+            "zero_unapproved_sideloaded_apk_ipa_enforced": no_sideload,
+            "enterprise_codesigning_key_fips_hsm_protection_enforced": signing_hsm,
+            "managed_app_store_distribution_signature_pinning_enforced": store_dist,
+            "tls13_certificate_pinning_ats_network_security_config_enforced": tls_pinning,
+            "zero_cleartext_http_insecure_webview_bridges_enforced": no_cleartext,
+            "hardware_keychain_keystore_encrypted_local_storage_enforced": local_storage,
+            "jailbreak_root_debugger_tamper_detection_active_enforced": tamper,
+            "third_party_sdk_privacy_manifest_inventory_telemetry_blocked_enforced": sdk_inventory,
+            "least_privilege_permissions_camera_mic_location_clipboard_enforced": least_priv,
+            "mobile_app_count": apps,
+            "open_mobile_app_gap_count": gaps,
+            "last_mobile_app_revet_on_release_date": r.get("last_mobile_app_revet_on_release_date"),
+            "mobile_app_revet_on_release_age_days": revet_age,
+            "last_masvs_compliance_review_date": r.get("last_masvs_compliance_review_date"),
+            "masvs_compliance_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["mobile_app_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"mobile_app_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800163_MASVS_MOBILE_APP_VETTING_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800163_masvs_mobile_app_vetting_markdown(report: dict) -> str:
+    """Render the NIST SP 800-163 Rev 1 and OWASP MASVS enterprise mobile application vetting, code-signing and SDK privacy audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-163 Rev 1 & OWASP MASVS Enterprise Mobile Application Vetting, Code-Signing & SDK Privacy Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Mobile app program | Mobile app tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('mobile_app_program_name')} | {x.get('mobile_app_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800163-masvs-mobile-app-vetting-audit")
+def api_contracts_govcon_nist800163_masvs_mobile_app_vetting_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800163_masvs_mobile_app_vetting_audit(
+        None, org_id, mobile_app_tier=p.get("mobile_app_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800163_masvs_mobile_app_vetting_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800163-masvs-mobile-app-vetting-audit.md"'},
         )
     return JSONResponse(report)

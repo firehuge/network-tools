@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [34.4.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon server hardening and mobile application vetting auditors:**
+  - Added the NIST SP 800-123 and CIS enterprise general server hardening, minimal-package and SSH/kernel baseline auditor and the NIST SP 800-163 Rev 1 and OWASP MASVS enterprise mobile application vetting, code-signing and SDK privacy auditor, and registered both tables in the combined landmark GovCon rollup.
+- **Server JSR package drift auditing:**
+  - Added live, keyless JSR (Deno and TypeScript) server package drift auditing, flagging missing upstream metadata, yanked installed versions, and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV224A-FWV224D: live Cloudflare DoH MTA-STS and DNSSEC hygiene, Catalyst Center / Apstra / NetEdit fabric-controller, BIG-IP DNS / NS1 / Akamai GSLB, and Arista CloudVision / ExtremeCloud IQ campus-controller firewall auditors.
+
 ## [34.3.0-beta.1] - 2026-12-27
 
 ### Highlights
