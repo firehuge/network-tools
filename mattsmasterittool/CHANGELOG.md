@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [39.3.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon privacy framework and PII consent auditor:**
+  - Added the ISO/IEC 29100 privacy framework and PII principal consent lifecycle auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v87:**
+  - Added Enterprise Certification Pack v87, rolling up the NIST SP 800-228 cloud-native API protection, ISO/IEC 27070 virtualized root-of-trust, and ISO/IEC 29100 privacy framework and PII consent programs.
+- **Server RabbitMQ lifecycle and AWS RDS log export, EC2 EBS optimization and EC2 stop protection posture auditing:**
+  - Added live, keyless RabbitMQ release lifecycle auditing, with message-broker fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS RDS log export, EC2 EBS optimization, and EC2 stop protection posture auditor.
+- **Firewall auditors:**
+  - Added FWV273A-FWV273D: live Cloudflare DNS-over-HTTPS RFC 1035 MINFO record checks, and AWS AMP logging, OpenSearch Serverless policy, and Bedrock invocation logging sandbox firewall auditors.
+
 ## [39.2.0-beta.1] - 2026-12-28
 
 ### Highlights

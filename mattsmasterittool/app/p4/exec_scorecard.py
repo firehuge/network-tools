@@ -13106,6 +13106,145 @@ def v86_threat_siem_5g_rollups(org_id=None):
     return out
 
 
+V87_MILESTONE = "37.9.0-beta.1"
+V87_FRAMEWORKS_ADDED = [
+    "NIST SP 800-228 Cloud-Native API Protection & Mesh-Gateway Security programs: cloud-native API gateways enforce strict OpenAPI/gRPC request and response schema checks, API callers present short-lived OAuth 2.0/OIDC JWTs bound to client mTLS certificates or DPoP proofs, every endpoint enforces object-level and function-level authorization checks against BOLA/BFLA abuse, live ingress and service-mesh route tables reconciled weekly against approved API registries to retire zombie APIs, per-tenant rate limits, token-bucket quotas and payload-size ceilings enforced at edge and mesh gateways, service-to-service east-west API calls require SPIFFE/mTLS workload identities and explicit allowlists, gateway egress filters strip excess fields, stack traces and unmasked PII/CUI before responses leave the cluster, structured API access logs, auth failures and schema-rejection spikes streamed to SOC SIEM with alert SLAs, and quarterly NIST SP 800-228 cloud-native API protection and mesh-gateway security review completed within 90 days and system type checks",
+    "ISO/IEC 27070 Virtualized Root-of-Trust (vRoT) & Confidential VM Attestation programs: each virtualized root-of-trust instance cryptographically bound to a host TPM 2.0 / HSM hardware root, confidential VMs enforce AMD SEV-SNP / Intel TDX hardware memory encryption protecting guest RAM from host admins, remote attestation quotes verified against signed PCR/launch-measurement baselines before releasing secrets, virtual TPM NVRAM state encrypted with per-tenant keys and strictly isolated across hypervisor guests, VM live moves across hosts require encrypted state transport and fresh post-move attestation before key unseal, guest UEFI secure boot, kernel, and initrd hashes extended into vTPM PCRs and checked at boot, endorsement and attestation signing keys support scheduled rotation and rapid CRL/OCSP revocation, all attestation pass/fail quotes, PCR drifts, and key-unseal denials logged to immutable SIEM storage, and quarterly ISO/IEC 27070 virtualized root-of-trust and confidential VM attestation review completed within 90 days and system type checks",
+    "ISO/IEC 29100 Privacy Framework & PII Principal Consent Lifecycle programs: explicit, granular PII principal opt-in consent and withdrawal timestamps logged per ISO/IEC 29100, processing purposes documented before collection with technical blocks on secondary reuse, forms, APIs, and telemetry pipelines collect only the minimum PII fields needed for the stated purpose, PII records purged or anonymized on schedule once legal retention windows expire, PII principal access, correction, portability, and deletion requests fulfilled within SLA, external PII processors bound by signed data-processing agreements and cross-border transfer clauses, plain-language privacy notices disclose categories, recipients, retention periods, and DPO contact details, new systems and AI features complete privacy impact assessments before ingesting live PII, and quarterly ISO/IEC 29100 privacy framework and PII principal consent lifecycle review completed within 90 days and system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V87_TABLES = {
+    "nist800228_cloud_api_prot": "k_govcon_nist800228_cloud_api_prot_audits",
+    "iso27070_vrot_confidential_vm": "k_govcon_iso27070_vrot_confidential_vm_audits",
+    "iso29100_pii_consent_privacy": "k_govcon_iso29100_pii_consent_privacy_audits",
+}
+V87_BUILDERS = {
+    "nist800228_cloud_api_prot": "build_v4930_nist800228_cloud_api_prot_audits",
+    "iso27070_vrot_confidential_vm": "build_v4940_iso27070_vrot_confidential_vm_audits",
+    "iso29100_pii_consent_privacy": "build_v4950_iso29100_pii_consent_privacy_audits",
+}
+V87_AUDIT_ENDPOINTS = {
+    "nist800228_cloud_api_prot": "/api/v1/kcontracts/nist800228-cloud-api-prot-audits",
+    "iso27070_vrot_confidential_vm": "/api/v1/kcontracts/iso27070-vrot-confidential-vm-audits",
+    "iso29100_pii_consent_privacy": "/api/v1/kcontracts/iso29100-pii-consent-privacy-audits",
+}
+# (output key, summary key, kind) per register. The v4930-v4950 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V87_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V87_CONTROL_PREFIXES = {
+    "nist800228_cloud_api_prot": "CAP-",
+    "iso27070_vrot_confidential_vm": "VRT-",
+    "iso29100_pii_consent_privacy": "PPR-",
+}
+
+
+def _v87_summary(group, org):
+    """Return the auditor summary for one v87 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V87_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4930-v4950 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V87_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v87_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v87_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v87_cloudapi_vrot_privacy_rollups(org_id=None):
+    """Live 37.9.0-beta.1 rollups for the caller organization: NIST SP 800-228 Cloud-Native API Protection & Mesh-Gateway Security programs; ISO/IEC 27070 Virtualized Root-of-Trust (vRoT) & Confidential VM Attestation programs; and ISO/IEC 29100 Privacy Framework & PII Principal Consent Lifecycle programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v87_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V87_MILESTONE,
+        "cert_pack_tier": "v87",
+    }
+    blocks = {}
+    for group in V87_TABLES:
+        summ = _v87_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V87_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4930-v4950 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v87_control_counts(summ, V87_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V87_TABLES[group]))
+        block["audit_endpoint"] = V87_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V87_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V87_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v87_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V87_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V87_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V87_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V87_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v87_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V87_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V87_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -13205,6 +13344,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v84 = v84_idps_senl_macos_rollups(org_id)
     v85 = v85_rfid_esi_policy_rollups(org_id)
     v86 = v86_threat_siem_5g_rollups(org_id)
+    v87 = v87_cloudapi_vrot_privacy_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -13327,6 +13467,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v84_milestone": V84_MILESTONE,
         "v85_milestone": V85_MILESTONE,
         "v86_milestone": V86_MILESTONE,
+        "v87_milestone": V87_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -13441,6 +13582,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v84_idps_senl_macos_rollups": v84,
         "v85_rfid_esi_policy_rollups": v85,
         "v86_threat_siem_5g_rollups": v86,
+        "v87_cloudapi_vrot_privacy_rollups": v87,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -14116,7 +14258,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84, v85 and v86 rollups in the Markdown export (v86 follows v85).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84, v85, v86 and v87 rollups in the Markdown export (v87 follows v86).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -14313,6 +14455,11 @@ def render_certification_pack_markdown(rep):
          (("nist800154_data_threat_model", "NIST SP 800-154 data-centric system threat modeling and attack-vector governance"),
           ("iso27044_siem_detection_ops", "ISO/IEC 27044 SIEM operations and detection engineering governance"),
           ("nist800217_5g_private_net", "NIST SP 800-217 enterprise 5G private network and network-slicing security"))),
+        ("v87", "v87_cloudapi_vrot_privacy_rollups",
+         "NIST SP 800-228 Cloud-Native API Protection & Mesh-Gateway Security, ISO/IEC 27070 Virtualized Root-of-Trust (vRoT) & Confidential VM Attestation & ISO/IEC 29100 Privacy Framework & PII Principal Consent Lifecycle Rollup",
+         (("nist800228_cloud_api_prot", "NIST SP 800-228 cloud-native API protection and mesh-gateway security"),
+          ("iso27070_vrot_confidential_vm", "ISO/IEC 27070 virtualized root-of-trust (vRoT) and confidential VM attestation"),
+          ("iso29100_pii_consent_privacy", "ISO/IEC 29100 privacy framework and PII principal consent lifecycle"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:
