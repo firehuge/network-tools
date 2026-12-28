@@ -797,6 +797,8 @@ def migrate():
         ensure_nist80079_piv_issuer_ra_audits_table()
         ensure_nist800202_bacnet_hvac_facility_audits_table()
         ensure_nist800183_mfd_camera_peripheral_audits_table()
+        ensure_nist800100_iso27004_sec_metrics_audits_table()
+        ensure_nist80063a_iso29115_ial_proofing_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -112154,5 +112156,977 @@ def api_kcontracts_nist800183_mfd_camera_peripheral_audits(request: Request):
             render_v4510_nist800183_mfd_camera_peripheral_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800183-mfd-camera-peripheral-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v45.30 GovCon / Enterprise NIST SP 800-100, NIST SP 800-55 and ISO/IEC 27004 information security governance, metrics and measurement program auditor ----------------
+NIST800100_ISO27004_SEC_METRICS_TABLE = "k_govcon_nist800100_iso27004_sec_metrics_audits"
+
+
+NIST800100_ISO27004_SEC_METRICS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800100_iso27004_sec_metrics_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    sec_program_charter_approved INTEGER DEFAULT 1,
+    kpi_kri_catalog_mapped_controls INTEGER DEFAULT 1,
+    telemetry_data_lineage_verified INTEGER DEFAULT 1,
+    patch_vuln_sla_metrics_tracked INTEGER DEFAULT 1,
+    exec_committee_briefing_cadence INTEGER DEFAULT 1,
+    budget_capital_planning_aligned INTEGER DEFAULT 1,
+    poam_remediation_velocity_measured INTEGER DEFAULT 1,
+    annual_measurement_program_reviewed INTEGER DEFAULT 1,
+    measured_metric_count REAL NOT NULL DEFAULT 0,
+    business_unit_count REAL NOT NULL DEFAULT 0,
+    last_sec_metrics_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800100_iso27004_sec_metrics_audits_org_key
+    ON k_govcon_nist800100_iso27004_sec_metrics_audits (org_id, audit_key);
+"""
+
+
+NIST800100_ISO27004_SEC_METRICS_SYSTEM_TYPES = (
+    "federal_civilian_security_program", "defense_mission_security_program",
+    "enterprise_cyber_metrics_office", "healthcare_clinical_security_program",
+    "contractor_shared_service_security_program",
+)
+
+
+NIST800100_ISO27004_SEC_METRICS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800100_ISO27004_SEC_METRICS_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800100_ISO27004_SEC_METRICS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800100_ISO27004_SEC_METRICS_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800100_ISO27004_SEC_METRICS_CONTROLS = (
+    ("SMET-R01", "Enterprise Information Security Program Charter, CISO Authority and Annual Strategy Signed by Executive Leadership",
+     "NIST SP 800-100"),
+    ("SMET-R02", "ISO/IEC 27004 KPI/KRI Catalog with Formulas, Targets, Thresholds and NIST SP 800-53 Control Mappings",
+     "ISO/IEC 27004"),
+    ("SMET-R03", "Metric Source Feeds Verified for Completeness, Timestamp Integrity and Tamper-Evident Collection",
+     "NIST SP 800-55"),
+    ("SMET-R04", "MTTD, MTTR and KEV/Critical Vulnerability Remediation SLA Metrics Tracked Monthly per Business Unit",
+     "NIST SP 800-55"),
+    ("SMET-R05", "Quarterly Executive Risk Committee and Board Cyber Scorecard Briefings Delivered with Trend History",
+     "NIST SP 800-100"),
+    ("SMET-R06", "Cybersecurity Budget, CPIC/FinOps Spend and Risk-Reduction ROI Aligned to Enterprise Investment Planning",
+     "NIST SP 800-100"),
+    ("SMET-R07", "Open Audit Findings, POA&M Aging and Overdue Corrective Action Burn-Down Tracked Against SLA Targets",
+     "NIST SP 800-55"),
+    ("SMET-R08", "Independent Annual Review of Metric Relevance, Threshold Calibration and False-Positive Drift Completed",
+     "ISO/IEC 27004"),
+    ("SMET-R09", "Quarterly Information Security Governance, Metrics and Measurement Program Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-100"),
+)
+
+
+NIST800100_ISO27004_SEC_METRICS_CLAUSE_REFS = [
+    "NIST SP 800-100",
+    "NIST SP 800-55",
+    "ISO/IEC 27004",
+    "NIST SP 800-53",
+]
+
+
+def ensure_nist800100_iso27004_sec_metrics_audits_table() -> None:
+    """Create k_govcon_nist800100_iso27004_sec_metrics_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800100_ISO27004_SEC_METRICS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _smet4530_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Security-Program, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _smet4530_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _smet4530_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, sec_program_charter_approved, kpi_kri_catalog_mapped_controls, telemetry_data_lineage_verified, "
+        "patch_vuln_sla_metrics_tracked, exec_committee_briefing_cadence, budget_capital_planning_aligned, "
+        "poam_remediation_velocity_measured, annual_measurement_program_reviewed, measured_metric_count, business_unit_count, "
+        "last_sec_metrics_review_date, notes, updated_at "
+        "FROM k_govcon_nist800100_iso27004_sec_metrics_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _smet4530_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4530_nist800100_iso27004_sec_metrics_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                      system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise information security governance, metrics and measurement program posture across
+    federal civilian security program, defense mission security program, enterprise cyber metrics office, healthcare clinical
+    security program and contractor shared service security program system types for NIST SP 800-100 Information Security
+    Handbook: A Guide for Managers, NIST SP 800-55 Performance Measurement Guide for Information Security and
+    ISO/IEC 27004 Information security management - Monitoring, measurement, analysis and evaluation
+    (public framework IDs and clause references only):
+    SMET-R01 enterprise information security program charter, CISO authority and annual strategy signed by executive leadership;
+    SMET-R02 ISO/IEC 27004 KPI/KRI catalog with formulas, targets, thresholds and NIST SP 800-53 control mappings;
+    SMET-R03 metric source feeds verified for completeness, timestamp integrity and tamper-evident collection;
+    SMET-R04 MTTD, MTTR and KEV/critical vulnerability remediation SLA metrics tracked monthly per business unit;
+    SMET-R05 quarterly executive risk committee and board cyber scorecard briefings delivered with trend history;
+    SMET-R06 cybersecurity budget, CPIC/FinOps spend and risk-reduction ROI aligned to enterprise investment planning;
+    SMET-R07 open audit findings, POA&M aging and overdue corrective action burn-down tracked against SLA targets;
+    SMET-R08 independent annual review of metric relevance, threshold calibration and false-positive drift completed;
+    SMET-R09 quarterly information security governance, metrics and measurement program review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of SMET-R01 through SMET-R08 is not approved, mapped, verified, tracked,
+    delivered, aligned, measured or reviewed.
+    At risk: last quarterly information security governance, metrics and measurement program review missing or more than
+    90 days old (sec_metrics_review_age_days > 90), or a system type outside
+    federal_civilian_security_program/defense_mission_security_program/enterprise_cyber_metrics_office/
+    healthcare_clinical_security_program/contractor_shared_service_security_program.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _smet4530_norm(system_type)
+    if type_filter not in NIST800100_ISO27004_SEC_METRICS_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _smet4530_norm(status)
+    if status_filter not in NIST800100_ISO27004_SEC_METRICS_STATUSES:
+        status_filter = ""
+    severity_filter = _smet4530_norm(severity)
+    if severity_filter not in NIST800100_ISO27004_SEC_METRICS_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _smet4530_rows(s, org_filter)
+        if rows:
+            links = _smet4530_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _smet4530_norm(r.get("system_type"))
+        sc = _smet4530_flag(r.get("sec_program_charter_approved"), 1)
+        vlan = _smet4530_flag(r.get("kpi_kri_catalog_mapped_controls"), 1)
+        vendor = _smet4530_flag(r.get("telemetry_data_lineage_verified"), 1)
+        field = _smet4530_flag(r.get("patch_vuln_sla_metrics_tracked"), 1)
+        fw = _smet4530_flag(r.get("exec_committee_briefing_cadence"), 1)
+        life = _smet4530_flag(r.get("budget_capital_planning_aligned"), 1)
+        passive = _smet4530_flag(r.get("poam_remediation_velocity_measured"), 1)
+        manual = _smet4530_flag(r.get("annual_measurement_program_reviewed"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("measured_metric_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("business_unit_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_sec_metrics_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800100_ISO27004_SEC_METRICS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "sec_program_charter_not_approved": bool(sc == 0),
+            "kpi_kri_catalog_not_mapped_controls": bool(vlan == 0),
+            "telemetry_data_lineage_not_verified": bool(vendor == 0),
+            "patch_vuln_sla_metrics_not_tracked": bool(field == 0),
+            "exec_committee_briefing_cadence_not_met": bool(fw == 0),
+            "budget_capital_planning_not_aligned": bool(life == 0),
+            "poam_remediation_velocity_not_measured": bool(passive == 0),
+            "annual_measurement_program_not_reviewed": bool(manual == 0),
+            "stale_sec_metrics_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800100_ISO27004_SEC_METRICS_SYSTEM_TYPES),
+        }
+        nc_keys = ("sec_program_charter_not_approved", "kpi_kri_catalog_not_mapped_controls",
+                   "telemetry_data_lineage_not_verified", "patch_vuln_sla_metrics_not_tracked",
+                   "exec_committee_briefing_cadence_not_met", "budget_capital_planning_not_aligned",
+                   "poam_remediation_velocity_not_measured", "annual_measurement_program_not_reviewed")
+        ar_keys = ("stale_sec_metrics_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SMET-R01": "fail" if flags["sec_program_charter_not_approved"] else "pass",
+            "SMET-R02": "fail" if flags["kpi_kri_catalog_not_mapped_controls"] else "pass",
+            "SMET-R03": "fail" if flags["telemetry_data_lineage_not_verified"] else "pass",
+            "SMET-R04": "fail" if flags["patch_vuln_sla_metrics_not_tracked"] else "pass",
+            "SMET-R05": "fail" if flags["exec_committee_briefing_cadence_not_met"] else "pass",
+            "SMET-R06": "fail" if flags["budget_capital_planning_not_aligned"] else "pass",
+            "SMET-R07": "fail" if flags["poam_remediation_velocity_not_measured"] else "pass",
+            "SMET-R08": "fail" if flags["annual_measurement_program_not_reviewed"] else "pass",
+            "SMET-R09": ("at_risk" if (flags["stale_sec_metrics_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["sec_program_charter_not_approved"]:
+            add_finding("SMET-R01", "critical", "SMET-R01",
+                        f"{label}: enterprise information security program charter, CISO authority or annual strategy "
+                        f"is not signed by executive leadership (measured metrics {device_n}; business units {site_n})",
+                        "NIST SP 800-100",
+                        "Approve the enterprise information security program charter, CISO authority and annual strategy with executive leadership signature")
+        if flags["kpi_kri_catalog_not_mapped_controls"]:
+            add_finding("SMET-R02", "high", "SMET-R02",
+                        f"{label}: ISO/IEC 27004 KPI/KRI catalog with formulas, targets, thresholds "
+                        f"and NIST SP 800-53 control mappings is not maintained",
+                        "ISO/IEC 27004",
+                        "Maintain an ISO/IEC 27004 KPI/KRI catalog with formulas, targets, thresholds and NIST SP 800-53 control mappings")
+        if flags["telemetry_data_lineage_not_verified"]:
+            add_finding("SMET-R03", "critical", "SMET-R03",
+                        f"{label}: metric source feeds are not verified for completeness, timestamp integrity "
+                        f"and tamper-evident collection",
+                        "NIST SP 800-55",
+                        "Verify metric source feeds for completeness, timestamp integrity and tamper-evident collection")
+        if flags["patch_vuln_sla_metrics_not_tracked"]:
+            add_finding("SMET-R04", "high", "SMET-R04",
+                        f"{label}: MTTD, MTTR and KEV/critical vulnerability remediation SLA metrics "
+                        f"are not tracked monthly per business unit",
+                        "NIST SP 800-55",
+                        "Track MTTD, MTTR and KEV/critical vulnerability remediation SLA metrics monthly per business unit")
+        if flags["exec_committee_briefing_cadence_not_met"]:
+            add_finding("SMET-R05", "high", "SMET-R05",
+                        f"{label}: quarterly executive risk committee and board cyber scorecard briefings "
+                        f"are not delivered with trend history",
+                        "NIST SP 800-100",
+                        "Deliver quarterly executive risk committee and board cyber scorecard briefings with trend history")
+        if flags["budget_capital_planning_not_aligned"]:
+            add_finding("SMET-R06", "high", "SMET-R06",
+                        f"{label}: cybersecurity budget, CPIC/FinOps spend and risk-reduction ROI "
+                        f"are not aligned to enterprise investment planning",
+                        "NIST SP 800-100",
+                        "Align the cybersecurity budget, CPIC/FinOps spend and risk-reduction ROI to enterprise investment planning")
+        if flags["poam_remediation_velocity_not_measured"]:
+            add_finding("SMET-R07", "high", "SMET-R07",
+                        f"{label}: open audit findings, POA&M aging and overdue corrective action burn-down "
+                        f"are not tracked against SLA targets",
+                        "NIST SP 800-55",
+                        "Track open audit findings, POA&M aging and overdue corrective action burn-down against SLA targets")
+        if flags["annual_measurement_program_not_reviewed"]:
+            add_finding("SMET-R08", "critical", "SMET-R08",
+                        f"{label}: independent annual review of metric relevance, threshold calibration "
+                        f"and false-positive drift is not completed",
+                        "ISO/IEC 27004",
+                        "Complete the independent annual review of metric relevance, threshold calibration and false-positive drift")
+        if flags["stale_sec_metrics_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("SMET-R09", "medium", "SMET-R09",
+                        f"{label}: last quarterly information security governance, metrics and measurement program review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-100",
+                        "Complete the quarterly information security governance, metrics and measurement program review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("SMET-R09", "medium", "SMET-R09",
+                        f"{label}: system type is missing or not a recognized information security governance and metrics program system type",
+                        "NIST SP 800-100",
+                        "Set the system type to federal_civilian_security_program, defense_mission_security_program, "
+                        "enterprise_cyber_metrics_office, healthcare_clinical_security_program or contractor_shared_service_security_program")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "sec_program_charter_approved": sc,
+            "kpi_kri_catalog_mapped_controls": vlan,
+            "telemetry_data_lineage_verified": vendor,
+            "patch_vuln_sla_metrics_tracked": field,
+            "exec_committee_briefing_cadence": fw,
+            "budget_capital_planning_aligned": life,
+            "poam_remediation_velocity_measured": passive,
+            "annual_measurement_program_reviewed": manual,
+            "measured_metric_count": device_n,
+            "business_unit_count": site_n,
+            "last_sec_metrics_review_date": r.get("last_sec_metrics_review_date"),
+            "sec_metrics_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800100_ISO27004_SEC_METRICS_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800100_ISO27004_SEC_METRICS_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800100_ISO27004_SEC_METRICS_CLAUSE_REFS),
+    }
+
+
+def render_v4530_nist800100_iso27004_sec_metrics_markdown(report: dict) -> str:
+    """Render the NIST SP 800-100 and ISO/IEC 27004 information security governance, metrics and measurement program audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-100 & ISO/IEC 27004 Information Security Governance, Metrics & Measurement Program Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800100-iso27004-sec-metrics-audits")
+def api_kcontracts_nist800100_iso27004_sec_metrics_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4530_nist800100_iso27004_sec_metrics_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4530_nist800100_iso27004_sec_metrics_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800100-iso27004-sec-metrics-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v45.40 GovCon / Enterprise NIST SP 800-63A and ISO/IEC 29115 identity proofing, enrollment and IAL2/IAL3 assurance auditor ----------------
+NIST80063A_ISO29115_IAL_PROOFING_TABLE = "k_govcon_nist80063a_iso29115_ial_proofing_audits"
+
+
+NIST80063A_ISO29115_IAL_PROOFING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80063a_iso29115_ial_proofing_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    superior_strong_evidence_verified INTEGER DEFAULT 1,
+    authoritative_source_corroborated INTEGER DEFAULT 1,
+    biometric_liveness_pad_enforced INTEGER DEFAULT 1,
+    ial3_supervised_in_person_enforced INTEGER DEFAULT 1,
+    enrollment_code_address_confirmed INTEGER DEFAULT 1,
+    fraud_redress_appeal_channel_active INTEGER DEFAULT 1,
+    pii_minimization_retention_enforced INTEGER DEFAULT 1,
+    proofing_audit_log_tamper_sealed INTEGER DEFAULT 1,
+    proofing_case_count REAL NOT NULL DEFAULT 0,
+    proofing_agent_count REAL NOT NULL DEFAULT 0,
+    last_ial_proofing_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist80063a_iso29115_ial_proofing_audits_org_key
+    ON k_govcon_nist80063a_iso29115_ial_proofing_audits (org_id, audit_key);
+"""
+
+
+NIST80063A_ISO29115_IAL_PROOFING_SYSTEM_TYPES = (
+    "federal_civilian_identity_proofing", "defense_mission_identity_proofing",
+    "enterprise_workforce_enrollment", "healthcare_clinical_identity_proofing",
+    "contractor_shared_service_identity_proofing",
+)
+
+
+NIST80063A_ISO29115_IAL_PROOFING_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST80063A_ISO29115_IAL_PROOFING_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST80063A_ISO29115_IAL_PROOFING_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST80063A_ISO29115_IAL_PROOFING_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST80063A_ISO29115_IAL_PROOFING_CONTROLS = (
+    ("IALP-R01", "IAL2/IAL3 Superior or Strong Government-Issued Photo ID Evidence Cryptographically or Physically Verified",
+     "NIST SP 800-63A"),
+    ("IALP-R02", "Issuing-Source or Trusted Record Corroboration Completed Without Relying on Knowledge-Based Questions",
+     "NIST SP 800-63A"),
+    ("IALP-R03", "ISO/IEC 30107 Presentation Attack Detection Liveness Check and Portrait-to-ID Biometric Match Enforced",
+     "ISO/IEC 30107"),
+    ("IALP-R04", "IAL3 Enrollment Performed In Person or via Supervised Remote Session with Trained Proofing Agent",
+     "NIST SP 800-63A"),
+    ("IALP-R05", "Out-of-Band Postal or Verified-Channel Enrollment Code Confirmation Logged for Remote IAL2 Proofing",
+     "NIST SP 800-63A"),
+    ("IALP-R06", "Accessible Non-Biometric Fallback, Redress and Fraud-Dispute Resolution Workflow Active",
+     "NIST SP 800-63A"),
+    ("IALP-R07", "Proofing PII Minimized, Encrypted at Rest with FIPS 140-3 and Purged Post-Verification per Retention Policy",
+     "ISO/IEC 29115"),
+    ("IALP-R08", "Immutable Enrollment Decision Log Capturing Evidence Type, Proofing Channel, Timestamp and Agent ID",
+     "ISO/IEC 29115"),
+    ("IALP-R09", "Quarterly Identity Proofing, Enrollment and IAL2/IAL3 Assurance Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-63A"),
+)
+
+
+NIST80063A_ISO29115_IAL_PROOFING_CLAUSE_REFS = [
+    "NIST SP 800-63A",
+    "ISO/IEC 29115",
+    "ISO/IEC 30107",
+    "FIPS 140-3",
+]
+
+
+def ensure_nist80063a_iso29115_ial_proofing_audits_table() -> None:
+    """Create k_govcon_nist80063a_iso29115_ial_proofing_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST80063A_ISO29115_IAL_PROOFING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ialp4540_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Identity-Proofing, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ialp4540_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ialp4540_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, superior_strong_evidence_verified, authoritative_source_corroborated, biometric_liveness_pad_enforced, "
+        "ial3_supervised_in_person_enforced, enrollment_code_address_confirmed, fraud_redress_appeal_channel_active, "
+        "pii_minimization_retention_enforced, proofing_audit_log_tamper_sealed, proofing_case_count, proofing_agent_count, "
+        "last_ial_proofing_review_date, notes, updated_at "
+        "FROM k_govcon_nist80063a_iso29115_ial_proofing_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _ialp4540_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4540_nist80063a_iso29115_ial_proofing_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                      system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise identity proofing, enrollment and IAL2/IAL3 assurance posture across
+    federal civilian identity proofing, defense mission identity proofing, enterprise workforce enrollment, healthcare clinical
+    identity proofing and contractor shared service identity proofing system types for NIST SP 800-63A Digital Identity
+    Guidelines: Enrollment and Identity Proofing and
+    ISO/IEC 29115 Information technology - Security techniques - Entity authentication assurance framework
+    (public framework IDs and clause references only):
+    IALP-R01 IAL2/IAL3 superior or strong government-issued photo ID evidence cryptographically or physically verified;
+    IALP-R02 issuing-source or trusted record corroboration completed without relying on knowledge-based questions;
+    IALP-R03 ISO/IEC 30107 presentation attack detection liveness check and portrait-to-ID biometric match enforced;
+    IALP-R04 IAL3 enrollment performed in person or via supervised remote session with trained proofing agent;
+    IALP-R05 out-of-band postal or verified-channel enrollment code confirmation logged for remote IAL2 proofing;
+    IALP-R06 accessible non-biometric fallback, redress and fraud-dispute resolution workflow active;
+    IALP-R07 proofing PII minimized, encrypted at rest with FIPS 140-3 and purged post-verification per retention policy;
+    IALP-R08 immutable enrollment decision log capturing evidence type, proofing channel, timestamp and agent ID;
+    IALP-R09 quarterly identity proofing, enrollment and IAL2/IAL3 assurance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of IALP-R01 through IALP-R08 is not verified, corroborated, enforced, confirmed,
+    active, minimized or sealed.
+    At risk: last quarterly identity proofing, enrollment and IAL2/IAL3 assurance review missing or more than
+    90 days old (ial_proofing_review_age_days > 90), or a system type outside
+    federal_civilian_identity_proofing/defense_mission_identity_proofing/enterprise_workforce_enrollment/
+    healthcare_clinical_identity_proofing/contractor_shared_service_identity_proofing.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _ialp4540_norm(system_type)
+    if type_filter not in NIST80063A_ISO29115_IAL_PROOFING_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _ialp4540_norm(status)
+    if status_filter not in NIST80063A_ISO29115_IAL_PROOFING_STATUSES:
+        status_filter = ""
+    severity_filter = _ialp4540_norm(severity)
+    if severity_filter not in NIST80063A_ISO29115_IAL_PROOFING_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _ialp4540_rows(s, org_filter)
+        if rows:
+            links = _ialp4540_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _ialp4540_norm(r.get("system_type"))
+        sc = _ialp4540_flag(r.get("superior_strong_evidence_verified"), 1)
+        vlan = _ialp4540_flag(r.get("authoritative_source_corroborated"), 1)
+        vendor = _ialp4540_flag(r.get("biometric_liveness_pad_enforced"), 1)
+        field = _ialp4540_flag(r.get("ial3_supervised_in_person_enforced"), 1)
+        fw = _ialp4540_flag(r.get("enrollment_code_address_confirmed"), 1)
+        life = _ialp4540_flag(r.get("fraud_redress_appeal_channel_active"), 1)
+        passive = _ialp4540_flag(r.get("pii_minimization_retention_enforced"), 1)
+        manual = _ialp4540_flag(r.get("proofing_audit_log_tamper_sealed"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("proofing_case_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("proofing_agent_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_ial_proofing_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST80063A_ISO29115_IAL_PROOFING_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "superior_strong_evidence_not_verified": bool(sc == 0),
+            "authoritative_source_not_corroborated": bool(vlan == 0),
+            "biometric_liveness_pad_not_enforced": bool(vendor == 0),
+            "ial3_supervised_in_person_not_enforced": bool(field == 0),
+            "enrollment_code_address_not_confirmed": bool(fw == 0),
+            "fraud_redress_appeal_channel_not_active": bool(life == 0),
+            "pii_minimization_retention_not_enforced": bool(passive == 0),
+            "proofing_audit_log_not_tamper_sealed": bool(manual == 0),
+            "stale_ial_proofing_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST80063A_ISO29115_IAL_PROOFING_SYSTEM_TYPES),
+        }
+        nc_keys = ("superior_strong_evidence_not_verified", "authoritative_source_not_corroborated",
+                   "biometric_liveness_pad_not_enforced", "ial3_supervised_in_person_not_enforced",
+                   "enrollment_code_address_not_confirmed", "fraud_redress_appeal_channel_not_active",
+                   "pii_minimization_retention_not_enforced", "proofing_audit_log_not_tamper_sealed")
+        ar_keys = ("stale_ial_proofing_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "IALP-R01": "fail" if flags["superior_strong_evidence_not_verified"] else "pass",
+            "IALP-R02": "fail" if flags["authoritative_source_not_corroborated"] else "pass",
+            "IALP-R03": "fail" if flags["biometric_liveness_pad_not_enforced"] else "pass",
+            "IALP-R04": "fail" if flags["ial3_supervised_in_person_not_enforced"] else "pass",
+            "IALP-R05": "fail" if flags["enrollment_code_address_not_confirmed"] else "pass",
+            "IALP-R06": "fail" if flags["fraud_redress_appeal_channel_not_active"] else "pass",
+            "IALP-R07": "fail" if flags["pii_minimization_retention_not_enforced"] else "pass",
+            "IALP-R08": "fail" if flags["proofing_audit_log_not_tamper_sealed"] else "pass",
+            "IALP-R09": ("at_risk" if (flags["stale_ial_proofing_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["superior_strong_evidence_not_verified"]:
+            add_finding("IALP-R01", "critical", "IALP-R01",
+                        f"{label}: IAL2/IAL3 superior or strong government-issued photo ID evidence "
+                        f"is not cryptographically or physically verified (proofing cases {device_n}; proofing agents {site_n})",
+                        "NIST SP 800-63A",
+                        "Verify IAL2/IAL3 superior or strong government-issued photo ID evidence cryptographically or physically")
+        if flags["authoritative_source_not_corroborated"]:
+            add_finding("IALP-R02", "high", "IALP-R02",
+                        f"{label}: issuing-source or trusted record corroboration "
+                        f"is not completed without relying on knowledge-based questions",
+                        "NIST SP 800-63A",
+                        "Complete issuing-source or trusted record corroboration without relying on knowledge-based questions")
+        if flags["biometric_liveness_pad_not_enforced"]:
+            add_finding("IALP-R03", "critical", "IALP-R03",
+                        f"{label}: ISO/IEC 30107 presentation attack detection liveness check "
+                        f"and portrait-to-ID biometric match are not enforced",
+                        "ISO/IEC 30107",
+                        "Enforce the ISO/IEC 30107 presentation attack detection liveness check and portrait-to-ID biometric match")
+        if flags["ial3_supervised_in_person_not_enforced"]:
+            add_finding("IALP-R04", "high", "IALP-R04",
+                        f"{label}: IAL3 enrollment is not performed in person or via supervised remote session "
+                        f"with a trained proofing agent",
+                        "NIST SP 800-63A",
+                        "Perform IAL3 enrollment in person or via supervised remote session with a trained proofing agent")
+        if flags["enrollment_code_address_not_confirmed"]:
+            add_finding("IALP-R05", "high", "IALP-R05",
+                        f"{label}: out-of-band postal or verified-channel enrollment code confirmation "
+                        f"is not logged for remote IAL2 proofing",
+                        "NIST SP 800-63A",
+                        "Log out-of-band postal or verified-channel enrollment code confirmation for remote IAL2 proofing")
+        if flags["fraud_redress_appeal_channel_not_active"]:
+            add_finding("IALP-R06", "high", "IALP-R06",
+                        f"{label}: accessible non-biometric fallback, redress and fraud-dispute resolution workflow "
+                        f"is not active",
+                        "NIST SP 800-63A",
+                        "Activate an accessible non-biometric fallback, redress and fraud-dispute resolution workflow")
+        if flags["pii_minimization_retention_not_enforced"]:
+            add_finding("IALP-R07", "high", "IALP-R07",
+                        f"{label}: proofing PII is not minimized, encrypted at rest with FIPS 140-3 "
+                        f"and purged post-verification per retention policy",
+                        "ISO/IEC 29115",
+                        "Minimize proofing PII, encrypt it at rest with FIPS 140-3 and purge it post-verification per retention policy")
+        if flags["proofing_audit_log_not_tamper_sealed"]:
+            add_finding("IALP-R08", "critical", "IALP-R08",
+                        f"{label}: immutable enrollment decision log capturing evidence type, proofing channel, "
+                        f"timestamp and agent ID is not tamper sealed",
+                        "ISO/IEC 29115",
+                        "Seal an immutable enrollment decision log capturing evidence type, proofing channel, timestamp and agent ID")
+        if flags["stale_ial_proofing_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("IALP-R09", "medium", "IALP-R09",
+                        f"{label}: last quarterly identity proofing, enrollment and IAL2/IAL3 assurance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-63A",
+                        "Complete the quarterly identity proofing, enrollment and IAL2/IAL3 assurance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("IALP-R09", "medium", "IALP-R09",
+                        f"{label}: system type is missing or not a recognized identity proofing and enrollment system type",
+                        "NIST SP 800-63A",
+                        "Set the system type to federal_civilian_identity_proofing, defense_mission_identity_proofing, "
+                        "enterprise_workforce_enrollment, healthcare_clinical_identity_proofing or contractor_shared_service_identity_proofing")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "superior_strong_evidence_verified": sc,
+            "authoritative_source_corroborated": vlan,
+            "biometric_liveness_pad_enforced": vendor,
+            "ial3_supervised_in_person_enforced": field,
+            "enrollment_code_address_confirmed": fw,
+            "fraud_redress_appeal_channel_active": life,
+            "pii_minimization_retention_enforced": passive,
+            "proofing_audit_log_tamper_sealed": manual,
+            "proofing_case_count": device_n,
+            "proofing_agent_count": site_n,
+            "last_ial_proofing_review_date": r.get("last_ial_proofing_review_date"),
+            "ial_proofing_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST80063A_ISO29115_IAL_PROOFING_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST80063A_ISO29115_IAL_PROOFING_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST80063A_ISO29115_IAL_PROOFING_CLAUSE_REFS),
+    }
+
+
+def render_v4540_nist80063a_iso29115_ial_proofing_markdown(report: dict) -> str:
+    """Render the NIST SP 800-63A and ISO/IEC 29115 identity proofing, enrollment and IAL2/IAL3 assurance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-63A & ISO/IEC 29115 Identity Proofing, Enrollment & IAL2/IAL3 Assurance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist80063a-iso29115-ial-proofing-audits")
+def api_kcontracts_nist80063a_iso29115_ial_proofing_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4540_nist80063a_iso29115_ial_proofing_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4540_nist80063a_iso29115_ial_proofing_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist80063a-iso29115-ial-proofing-audits.md"'},
         )
     return JSONResponse(report)

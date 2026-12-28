@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [37.2.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon information security governance, metrics and measurement auditor:**
+  - Added the NIST SP 800-100 and ISO/IEC 27004 information security governance, metrics and measurement program auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon identity proofing, enrollment and IAL2/IAL3 assurance auditor:**
+  - Added the NIST SP 800-63A and ISO/IEC 29115 identity proofing, enrollment and IAL2/IAL3 assurance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server PHP release and AWS key, alarm and file system posture auditing:**
+  - Added live, keyless official PHP active release auditing, with web and application server end-of-life and security-patch drift scoring.
+  - Added a Moto AWS KMS customer managed key rotation, CloudWatch alarm and EFS encryption at rest server posture auditor.
+- **Firewall auditors:**
+  - Added FWV252A-FWV252D: live Cloudflare DNS-over-HTTPS IPSECKEY record checks, and AWS EC2 egress-only internet gateway, network interface source/destination check and unassociated Elastic IP sandbox firewall auditors.
+
 ## [37.1.0-beta.1] - 2026-12-28
 
 ### Highlights

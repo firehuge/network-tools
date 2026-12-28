@@ -5865,3 +5865,212 @@ def audit_aws_lambda_sqs_s3_versioning_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def _php_ver_parts(v: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", str(v or ""))[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_php_active_releases(
+    *,
+    timeout_s: float = 12.0,
+    max_bytes: int = 128 * 1024,
+    transport: object = None,
+) -> dict:
+    """Fetch official zero-key PHP active release branches and tarball SHA-256 digests."""
+    import httpx
+
+    url = "https://www.php.net/releases/active.php"
+    headers = {
+        "User-Agent": "MMIT-Server-Auditor/1.0",
+        "Accept": "application/json",
+    }
+    if transport is not None:
+        with httpx.Client(transport=transport, timeout=float(timeout_s), follow_redirects=False) as client:
+            resp = client.get(url, headers=headers)
+    else:
+        resp = httpx.get(url, timeout=float(timeout_s), follow_redirects=False, headers=headers)
+
+    resp.raise_for_status()
+    raw = resp.content
+    if len(raw) > int(max_bytes):
+        raise ValueError(f"PHP active releases response exceeds {max_bytes} bytes")
+    data = resp.json()
+    if not isinstance(data, dict) or not data:
+        raise ValueError("unexpected PHP active releases payload")
+
+    branches: dict[str, dict] = {}
+    for _maj, minor_map in data.items():
+        if not isinstance(minor_map, dict):
+            continue
+        for branch_key, info in minor_map.items():
+            if not isinstance(info, dict):
+                continue
+            ver = str(info.get("version") or "").strip()
+            sha256 = ""
+            for src in info.get("source") or []:
+                if isinstance(src, dict) and str(src.get("filename") or "").endswith(".tar.gz"):
+                    sha256 = str(src.get("sha256") or "")
+                    if not ver:
+                        fn = str(src.get("filename") or "")
+                        if fn.startswith("php-") and fn.endswith(".tar.gz"):
+                            ver = fn[4:-7]
+                    break
+            tags = [str(t) for t in (info.get("tags") or []) if isinstance(t, str)]
+            branches[str(branch_key)] = {
+                "branch": str(branch_key),
+                "version": ver,
+                "date": str(info.get("date") or ""),
+                "is_security_release": "security" in [t.lower() for t in tags],
+                "tar_gz_sha256": sha256,
+            }
+
+    return {
+        "schema": "mmit.server.php_active_releases.v1",
+        "active_branch_count": len(branches),
+        "active_branches": sorted(branches.keys()),
+        "branches": branches,
+    }
+
+
+def audit_php_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    active_branches: dict[str, dict],
+) -> dict:
+    """Audit PHP web/app servers against official active PHP branches and security patch levels."""
+    findings: list[dict] = []
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown")
+        installed = str(item.get("installed_version") or "").strip()
+        maj, minor, patch = _php_ver_parts(installed)
+        branch = f"{maj}.{minor}"
+        info = (active_branches or {}).get(branch)
+        if not isinstance(info, dict):
+            findings.append({
+                "severity": "critical",
+                "type": "eol_php_branch",
+                "host": host,
+                "branch": branch,
+                "installed_version": installed,
+            })
+            continue
+
+        latest = str(info.get("version") or "")
+        _, _, lat_patch = _php_ver_parts(latest)
+        if patch < lat_patch:
+            gap = lat_patch - patch
+            sev = "high" if (bool(info.get("is_security_release")) or gap >= 3) else "medium"
+            findings.append({
+                "severity": sev,
+                "type": "php_security_or_patch_drift",
+                "host": host,
+                "branch": branch,
+                "installed_version": installed,
+                "latest_version": latest,
+                "patch_gap": gap,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.php_fleet_lifecycle.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_kms_rot_cw_alarms_efs_enc_posture(
+    *,
+    kms_client: object,
+    cloudwatch_client: object,
+    efs_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS KMS CMK auto-rotation, CloudWatch alarm coverage/actions, and EFS encryption at rest.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    cmks_checked = 0
+    alarms_checked = 0
+    efs_checked = 0
+
+    for k in (kms_client.list_keys() or {}).get("Keys") or []:
+        kid = str(k.get("KeyId") or "")
+        if not kid:
+            continue
+        meta = (kms_client.describe_key(KeyId=kid) or {}).get("KeyMetadata") or {}
+        if str(meta.get("KeyManager") or "").upper() != "CUSTOMER":
+            continue
+        if str(meta.get("KeyState") or "") != "Enabled":
+            continue
+        cmks_checked += 1
+        try:
+            rot = kms_client.get_key_rotation_status(KeyId=kid) or {}
+            rot_enabled = bool(rot.get("KeyRotationEnabled"))
+        except Exception:
+            rot_enabled = False
+        if not rot_enabled:
+            findings.append({
+                "severity": "high",
+                "type": "aws_kms_cmk_rotation_disabled",
+                "region": region,
+                "resource_id": kid,
+            })
+
+    alarms = (cloudwatch_client.describe_alarms() or {}).get("MetricAlarms") or []
+    alarms_checked = len(alarms)
+    if alarms_checked == 0:
+        findings.append({
+            "severity": "medium",
+            "type": "aws_cloudwatch_no_alarms_configured",
+            "region": region,
+            "resource_id": "cloudwatch-alarms",
+        })
+    else:
+        for al in alarms:
+            aname = str(al.get("AlarmName") or "")
+            if not bool(al.get("ActionsEnabled", True)) or not (al.get("AlarmActions") or []):
+                findings.append({
+                    "severity": "medium",
+                    "type": "aws_cloudwatch_alarm_no_actions",
+                    "region": region,
+                    "resource_id": aname,
+                })
+
+    for fs in (efs_client.describe_file_systems() or {}).get("FileSystems") or []:
+        efs_checked += 1
+        fsid = str(fs.get("FileSystemId") or "")
+        if not bool(fs.get("Encrypted")):
+            findings.append({
+                "severity": "high",
+                "type": "aws_efs_filesystem_unencrypted",
+                "region": region,
+                "resource_id": fsid,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_kms_rot_cw_alarms_efs_enc_posture.v1",
+        "region": region,
+        "cmks_checked": cmks_checked,
+        "alarms_checked": alarms_checked,
+        "efs_checked": efs_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

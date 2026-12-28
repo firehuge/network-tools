@@ -192677,6 +192677,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/nist800100-iso27004-sec-metrics-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist800100_iso27004_sec_metrics_audits records from the caller organization for NIST SP 800-100 Information Security Handbook: A Guide for Managers, NIST SP 800-55 Performance Measurement Guide for Information Security and ISO/IEC 27004 information security management monitoring, measurement, analysis and evaluation information security governance, metrics and measurement program posture across federal_civilian_security_program, defense_mission_security_program, enterprise_cyber_metrics_office, healthcare_clinical_security_program and contractor_shared_service_security_program system types: enterprise information security program charter, CISO authority or annual strategy not signed by executive leadership (NIST SP 800-100), ISO/IEC 27004 KPI/KRI catalog with formulas, targets, thresholds and NIST SP 800-53 control mappings not maintained (ISO/IEC 27004), metric source feeds not verified for completeness, timestamp integrity and tamper-evident collection (NIST SP 800-55), MTTD, MTTR and KEV/critical vulnerability remediation SLA metrics not tracked monthly per business unit (NIST SP 800-55), quarterly executive risk committee and board cyber scorecard briefings not delivered with trend history (NIST SP 800-100), cybersecurity budget, CPIC/FinOps spend and risk-reduction ROI not aligned to enterprise investment planning (NIST SP 800-100), open audit findings, POA&M aging and overdue corrective action burn-down not tracked against SLA targets (NIST SP 800-55), or independent annual review of metric relevance, threshold calibration and false-positive drift not completed (ISO/IEC 27004) are non-compliant; last quarterly information security governance, metrics and measurement program review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-100). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist800100Iso27004SecMetricsAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-100 & ISO/IEC 27004 Information Security Governance, Metrics & Measurement Program Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/kcontracts/nist800101-mobile-forensics-extraction-audits": {
       "get": {
         "description": "Audits k_govcon_nist800101_mobile_forensics_extraction_audits records from the caller organization for NIST SP 800-101 Rev 1 Guidelines on Mobile Device Forensics, SWGDE Best Practices for Mobile Device Forensic Analysis and the NIST Computer Forensic Tool Testing (CFTT) program mobile device forensics and extraction evidence assurance posture across federal_civilian_mobile_forensics, defense_mission_mobile_forensics, enterprise_incident_response, legal_case_mobile_evidence and healthcare_clinical_mobile system types: Faraday bag or shielded enclosure RF network isolation not enforced on seizure to block remote wipe (NIST SP 800-101 Rev 1), hardware or software write-blocker and read-only extraction interface not verified before imaging (NIST SP 800-101 Rev 1), cryptographic SHA-256/SHA-512 hash not computed at acquisition and re-verified on the analysis copy (NIST SP 800-101 Rev 1), unbroken tamper-evident bag serials, dual-custody sign-off and timestamped transfer ledger not in place (SWGDE), extraction suite not verified against NIST CFTT and SWGDE tool-testing benchmarks with version logging (NIST CFTT), SIM/eSIM ICCID/IMSI state not preserved or network-cloned test SIM not used for offline power-on (NIST SP 800-101 Rev 1), acquired images not stored in a FIPS 140-3 encrypted WORM vault with RBAC and audit trail (SWGDE), or litigation hold and e-subpoena scope not enforced with documented post-case destruction (SWGDE) are non-compliant; last quarterly mobile device forensics and extraction evidence assurance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-101 Rev 1). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -193012,6 +193080,74 @@
           }
         ],
         "summary": "NIST SP 800-58 & RFC 3261/3711 Enterprise VoIP, SIP Trunk & Unified Communications Security Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist80063a-iso29115-ial-proofing-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist80063a_iso29115_ial_proofing_audits records from the caller organization for NIST SP 800-63A Digital Identity Guidelines: Enrollment and Identity Proofing and ISO/IEC 29115 entity authentication assurance framework identity proofing, enrollment and IAL2/IAL3 assurance posture across federal_civilian_identity_proofing, defense_mission_identity_proofing, enterprise_workforce_enrollment, healthcare_clinical_identity_proofing and contractor_shared_service_identity_proofing system types: IAL2/IAL3 superior or strong government-issued photo ID evidence not cryptographically or physically verified (NIST SP 800-63A), issuing-source or trusted record corroboration not completed without relying on knowledge-based questions (NIST SP 800-63A), ISO/IEC 30107 presentation attack detection liveness check and portrait-to-ID biometric match not enforced (ISO/IEC 30107), IAL3 enrollment not performed in person or via supervised remote session with trained proofing agent (NIST SP 800-63A), out-of-band postal or verified-channel enrollment code confirmation not logged for remote IAL2 proofing (NIST SP 800-63A), accessible non-biometric fallback, redress and fraud-dispute resolution workflow not active (NIST SP 800-63A), proofing PII not minimized, encrypted at rest with FIPS 140-3 and purged post-verification per retention policy (ISO/IEC 29115), or immutable enrollment decision log capturing evidence type, proofing channel, timestamp and agent ID not tamper sealed (ISO/IEC 29115) are non-compliant; last quarterly identity proofing, enrollment and IAL2/IAL3 assurance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-63A). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist80063aIso29115IalProofingAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-63A & ISO/IEC 29115 Identity Proofing, Enrollment & IAL2/IAL3 Assurance Auditor",
         "tags": [
           "Contracts"
         ]
@@ -203766,6 +203902,212 @@
         ]
       }
     },
+    "/api/v1/network/aws-ec2-eni-srcdest-check/audit": {
+      "post": {
+        "operationId": "auditAwsEc2EniSrcdestCheck",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "enis_audited": {
+                      "description": "Total Elastic Network Interfaces inspected",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "srcdest_disabled_enis": {
+                      "description": "ENIs with SourceDestCheck disabled (anti-spoofing off)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS EC2 ENIs for disabled SourceDestCheck anti-spoofing",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-ec2-eoigw-ipv6-egress/audit": {
+      "post": {
+        "operationId": "auditAwsEc2EoigwIpv6Egress",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detached_eoigws": {
+                      "description": "Orphaned or detached Egress-Only Internet Gateways",
+                      "type": "integer"
+                    },
+                    "eoigws_audited": {
+                      "description": "Total Egress-Only Internet Gateways inspected",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "untagged_eoigws": {
+                      "description": "Egress-Only Internet Gateways missing governance tags",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS EC2 IPv6 Egress-Only Internet Gateways for detached orphans and missing tags",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-ec2-igw-orphan-route/audit": {
       "post": {
         "operationId": "auditAwsEc2IgwOrphanRoute",
@@ -204177,6 +204519,107 @@
           }
         ],
         "summary": "Audit AWS EC2 Security Groups for unrestricted ::/0 IPv6 administrative ingress",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-ec2-unassociated-eip/audit": {
+      "post": {
+        "operationId": "auditAwsEc2UnassociatedEip",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "eips_audited": {
+                      "description": "Total Elastic IP allocations inspected",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "unassociated_eips": {
+                      "description": "Elastic IPs not associated with any ENI or instance",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS EC2 Elastic IPs for unassociated orphan allocations",
         "tags": [
           "Firewall"
         ]
@@ -220185,6 +220628,111 @@
           }
         ],
         "summary": "Audit Live Cloudflare DoH HTTPS/SVCB (RFC 9460) ALPN & Hint FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-ipseckey/audit": {
+      "post": {
+        "operationId": "auditCfDohIpseckey",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data (AD) flag (required for RFC 4025)",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited domain name",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "ipseckey_count": {
+                      "description": "Number of IPSECKEY answer records returned",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "weak_algorithm_records": {
+                      "description": "IPSECKEY records using deprecated DSA (alg 1) or malformed fields",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit RFC 4025 IPSECKEY gateway records and DNSSEC AD via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]
