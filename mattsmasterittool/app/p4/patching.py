@@ -4999,3 +4999,211 @@ def audit_aws_acm_elbv2_and_route53_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3520: Live zero-key Official Deno Runtime release auditor
+#          + AWS CloudWatch Logs KMS, Unattached EBS FinOps & IAM Wildcard Trust posture (Moto-verified) ─
+_DENO_CHANNELS = {
+    "stable": "https://dl.deno.land/release-latest.txt",
+    "canary": "https://dl.deno.land/canary-latest.txt",
+}
+
+
+def fetch_deno_runtime_release(
+    channel: str = "stable",
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Deno runtime latest release tag for enterprise JS/TS edge & app servers.
+
+    Zero-key public endpoint: https://dl.deno.land/release-latest.txt
+    SSRF-locked allowlist, follow_redirects=False, 4 KiB bounded.
+    """
+    import httpx
+
+    chan = (channel or "").strip().lower()
+    url = _DENO_CHANNELS.get(chan)
+    if not url:
+        raise ValueError(f"Unsupported Deno release channel: {channel!r}")
+
+    resp = httpx.get(
+        url,
+        headers={"Accept": "text/plain", "User-Agent": "MMIT-Server-Deno-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Deno release endpoint returned HTTP {resp.status_code} for {chan}")
+    if len(resp.content) > 4096:
+        raise ValueError("Deno release response exceeded 4 KiB cap")
+
+    tag = resp.text.strip()
+    if not tag:
+        raise ValueError("Empty Deno release tag")
+    return {
+        "schema": "mmit.server.deno_release_metadata.v1",
+        "source": url,
+        "channel": chan,
+        "latest_version": tag.lstrip("v"),
+        "tag": tag,
+    }
+
+
+def _deno_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_deno_runtimes_drift(
+    installed_hosts: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise Linux/edge servers for Deno runtime version drift."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown-edge-host")
+        chan = str(item.get("channel") or "stable").strip().lower()
+        installed = str(item.get("version") or "").strip()
+
+        snap = norm_up.get(chan)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "deno_release_metadata_missing",
+                "host": host,
+                "channel": chan,
+            })
+            continue
+
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _deno_ver_tuple(installed)
+        lat_t = _deno_ver_tuple(latest)
+        if inst_t[0] < lat_t[0] or (inst_t[0] == lat_t[0] and lat_t[1] - inst_t[1] >= 2):
+            findings.append({
+                "severity": "high",
+                "type": "major_deno_runtime_drift",
+                "host": host,
+                "channel": chan,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_deno_runtime_drift",
+                "host": host,
+                "channel": chan,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.deno_runtimes_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_logs_kms_ebs_orphan_iam_trust_posture(
+    *,
+    logs_client: object,
+    ec2_client: object,
+    iam_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS CloudWatch Log Group KMS encryption, unattached EBS volumes, and IAM wildcard trust roles.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    import json as _json
+
+    findings: list[dict] = []
+    log_groups_checked = 0
+    volumes_checked = 0
+    roles_checked = 0
+
+    for lg in (logs_client.describe_log_groups() or {}).get("logGroups") or []:
+        log_groups_checked += 1
+        lg_name = str(lg.get("logGroupName") or "")
+        if not lg.get("kmsKeyId"):
+            findings.append({
+                "severity": "high",
+                "type": "aws_cloudwatch_log_group_missing_kms",
+                "region": region,
+                "resource_id": lg_name,
+            })
+
+    for vol in (ec2_client.describe_volumes() or {}).get("Volumes") or []:
+        volumes_checked += 1
+        if str(vol.get("State") or "").lower() == "available":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_ebs_unattached_volume_finops_hygiene",
+                "region": region,
+                "resource_id": str(vol.get("VolumeId") or ""),
+                "size_gib": int(vol.get("Size") or 0),
+            })
+
+    for role in (iam_client.list_roles() or {}).get("Roles") or []:
+        roles_checked += 1
+        rname = str(role.get("RoleName") or "")
+        doc = role.get("AssumeRolePolicyDocument") or {}
+        if isinstance(doc, str):
+            try:
+                doc = _json.loads(doc)
+            except Exception:
+                doc = {}
+        stmts = doc.get("Statement") or []
+        if isinstance(stmts, dict):
+            stmts = [stmts]
+        for st in stmts:
+            if str(st.get("Effect") or "").lower() != "allow":
+                continue
+            if st.get("Condition"):
+                continue
+            princ = st.get("Principal")
+            is_wild = False
+            if princ == "*":
+                is_wild = True
+            elif isinstance(princ, dict):
+                aws_p = princ.get("AWS")
+                if aws_p == "*" or (isinstance(aws_p, list) and "*" in aws_p):
+                    is_wild = True
+            if is_wild:
+                findings.append({
+                    "severity": "critical",
+                    "type": "aws_iam_role_unconditioned_wildcard_trust",
+                    "region": region,
+                    "resource_id": rname,
+                })
+                break
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_logs_kms_ebs_iam_trust_posture.v1",
+        "region": region,
+        "log_groups_checked": log_groups_checked,
+        "volumes_checked": volumes_checked,
+        "roles_checked": roles_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

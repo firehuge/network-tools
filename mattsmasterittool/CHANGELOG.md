@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [36.4.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon application allowlisting and code-signing auditor:**
+  - Added the NIST SP 800-167 and CIS enterprise application allowlisting and code-signing integrity auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon derived PIV and FIDO2 token auditor:**
+  - Added the NIST SP 800-157 and FIPS 201-3 derived PIV, smartcard and hardware FIDO2 token lifecycle auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server runtime and AWS logging, storage and trust posture auditing:**
+  - Added live, keyless official Deno runtime release auditing, with enterprise JavaScript and TypeScript edge-server drift scoring.
+  - Added a Moto AWS CloudWatch log group KMS encryption, unattached EBS volume, and IAM role wildcard trust server posture auditor.
+- **Firewall auditors:**
+  - Added FWV244A-FWV244D: live Cloudflare DNS-over-HTTPS CERT record checks, and AWS Glacier vault lock, EMR cluster and CodeBuild perimeter sandbox firewall auditors.
+
 ## [36.3.0-beta.1] - 2026-12-28
 
 ### Highlights

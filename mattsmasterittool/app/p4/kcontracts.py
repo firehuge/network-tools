@@ -785,6 +785,8 @@ def migrate():
         ensure_govcon_iso27033_network_segmentation_audits_table()
         ensure_govcon_cis_paw_jumphost_oob_mgmt_audits_table()
         ensure_govcon_iso27002_arb_waiver_exception_audits_table()
+        ensure_govcon_nist800167_app_allowlist_codesign_audits_table()
+        ensure_govcon_nist800157_derived_piv_fido2_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -106834,5 +106836,808 @@ def api_contracts_govcon_iso27002_arb_waiver_exception_audit(request: Request):
             render_govcon_iso27002_arb_waiver_exception_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27002-arb-waiver-exception-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v43.70 GovCon / Enterprise NIST SP 800-167 and CIS enterprise application allowlisting and code-signing integrity auditor ----------------
+GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_TABLE = "k_govcon_nist800167_app_allowlist_codesign_audits"
+
+
+GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800167_app_allowlist_codesign_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    allowlist_name TEXT,
+    allowlist_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    default_deny_allowlist_blocking_enforced INTEGER DEFAULT 1,
+    publisher_cert_sha256_verification_required INTEGER DEFAULT 1,
+    lolbin_unsigned_script_restrictions_enforced INTEGER DEFAULT 1,
+    hsm_fips_dual_approval_signing_enforced INTEGER DEFAULT 1,
+    emergency_override_workflow_enforced INTEGER DEFAULT 1,
+    managed_host_count REAL NOT NULL DEFAULT 0,
+    allowlist_rule_count REAL NOT NULL DEFAULT 0,
+    last_allowlist_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800167_app_allowlist_codesign_audits_org_key
+    ON k_govcon_nist800167_app_allowlist_codesign_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_TIERS = (
+    "federal_civilian_app_allowlist", "defense_mission_app_allowlist",
+    "enterprise_endpoint_app_allowlist", "server_workload_app_allowlist",
+    "ot_kiosk_app_allowlist",
+)
+
+
+GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_CONTROLS = (
+    ("ALW-R01", "Default-Deny Application Allowlisting Enforced in Blocking Mode (WDAC, AppLocker, or Linux fapolicyd/IMA) Across Managed Hosts",
+     "NIST SP 800-167"),
+    ("ALW-R02", "Cryptographic Publisher Certificate and SHA-256 Hash Verification Required for All Executed Binaries, DLLs, and Scripts",
+     "NIST SP 800-167"),
+    ("ALW-R03", "Living-Off-the-Land Binary (LOLBin) and Unsigned Script Interpreter Restrictions (PowerShell Constrained Language Mode, Macro Block) Enforced",
+     "CIS Controls"),
+    ("ALW-R04", "Hardware-Backed Code-Signing HSM / FIPS 140-3 Key Protection with Dual-Approval Release Signing for Internal Enterprise Binaries",
+     "NIST SP 800-167"),
+    ("ALW-R05", "Quarterly Allowlist Policy Rulebase, Publisher-Trust List, and Blocked-Execution Telemetry Review Completed Within 90 Days and Allowlist Tier Checks",
+     "CIS Controls"),
+    ("ALW-R06", "Emergency Allowlist Override Workflow Time-Bound, Logged to Immutable SIEM, and Reconciled with Change-Control Tickets",
+     "CIS Controls"),
+)
+
+GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_CLAUSE_REFS = [
+    "NIST SP 800-167",
+    "CIS Controls",
+]
+
+
+def ensure_govcon_nist800167_app_allowlist_codesign_audits_table() -> None:
+    """Create k_govcon_nist800167_app_allowlist_codesign_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_SCHEMA)
+    except Exception:
+        pass
+
+
+def _alw4370_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-App-Allowlist, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _alw4370_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _alw4370_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _alw4370_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, allowlist_name, allowlist_tier, "
+        "contract_value_usd, default_deny_allowlist_blocking_enforced, publisher_cert_sha256_verification_required, lolbin_unsigned_script_restrictions_enforced, "
+        "hsm_fips_dual_approval_signing_enforced, emergency_override_workflow_enforced, managed_host_count, allowlist_rule_count, "
+        "last_allowlist_review_date, notes, updated_at "
+        "FROM k_govcon_nist800167_app_allowlist_codesign_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800167_app_allowlist_codesign_audit(s, org_id, *, status=None, allowlist_tier=None,
+                                                program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise application allowlisting and code-signing integrity
+    posture across federal civilian app allowlist, defense mission app allowlist, enterprise endpoint app allowlist,
+    server workload app allowlist and OT kiosk app allowlist tiers
+    for NIST SP 800-167 Guide to Application Whitelisting and CIS Controls application allowlisting safeguards
+    (public framework IDs and clause references only):
+    ALW-R01 default-deny application allowlisting enforced in blocking mode (WDAC, AppLocker, or Linux fapolicyd/IMA) across managed hosts;
+    ALW-R02 cryptographic publisher certificate and SHA-256 hash verification required for all executed binaries, DLLs, and scripts;
+    ALW-R03 living-off-the-land binary (LOLBin) and unsigned script interpreter restrictions (PowerShell Constrained Language Mode, macro block) enforced;
+    ALW-R04 hardware-backed code-signing HSM / FIPS 140-3 key protection with dual-approval release signing for internal enterprise binaries;
+    ALW-R05 quarterly allowlist policy rulebase, publisher-trust list, and blocked-execution telemetry review completed within 90 days and allowlist tier checks;
+    ALW-R06 emergency allowlist override workflow time-bound, logged to immutable SIEM, and reconciled with change-control tickets.
+
+    Non-compliant: default-deny application allowlisting is not enforced in blocking mode (WDAC, AppLocker, or Linux fapolicyd/IMA) across managed hosts,
+    cryptographic publisher certificate and SHA-256 hash verification is not required for all executed binaries, DLLs, and scripts,
+    living-off-the-land binary (LOLBin) and unsigned script interpreter restrictions (PowerShell Constrained Language Mode, macro block) are not enforced,
+    hardware-backed code-signing HSM / FIPS 140-3 key protection with dual-approval release signing for internal enterprise binaries is not enforced,
+    or emergency allowlist override workflow is not time-bound, logged to immutable SIEM, and reconciled with change-control tickets.
+    At risk: last quarterly allowlist policy rulebase, publisher-trust list, and blocked-execution telemetry review missing or more than 90 days old
+    (allowlist_review_age_days > 90),
+    or an allowlist tier outside federal_civilian_app_allowlist/defense_mission_app_allowlist/
+    enterprise_endpoint_app_allowlist/server_workload_app_allowlist/ot_kiosk_app_allowlist.
+    Optional status, allowlist_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _alw4370_norm(allowlist_tier)
+    if tier_filter not in GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_TIERS:
+        tier_filter = ""
+    status_filter = _alw4370_norm(status)
+    if status_filter not in GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _alw4370_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _alw4370_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("allowlist_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _alw4370_norm(r.get("allowlist_tier"))
+        default_deny = _alw4370_flag(r.get("default_deny_allowlist_blocking_enforced"), 1)
+        publisher_verify = _alw4370_flag(r.get("publisher_cert_sha256_verification_required"), 1)
+        lolbin = _alw4370_flag(r.get("lolbin_unsigned_script_restrictions_enforced"), 1)
+        hsm = _alw4370_flag(r.get("hsm_fips_dual_approval_signing_enforced"), 1)
+        override_flow = _alw4370_flag(r.get("emergency_override_workflow_enforced"), 1)
+        host_n = round(max(0.0, _lof_float(r.get("managed_host_count"))), 2)
+        comp_n = round(max(0.0, _lof_float(r.get("allowlist_rule_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_allowlist_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "default_deny_allowlist_blocking_not_enforced": bool(default_deny == 0),
+            "publisher_cert_sha256_verification_not_required": bool(publisher_verify == 0),
+            "lolbin_unsigned_script_restrictions_not_enforced": bool(lolbin == 0),
+            "hsm_fips_dual_approval_signing_not_enforced": bool(hsm == 0),
+            "emergency_override_workflow_not_enforced": bool(override_flow == 0),
+            "stale_allowlist_review": review_stale,
+            "invalid_allowlist_tier": bool(tier not in GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_TIERS),
+        }
+        nc_keys = ("default_deny_allowlist_blocking_not_enforced", "publisher_cert_sha256_verification_not_required",
+                   "lolbin_unsigned_script_restrictions_not_enforced", "hsm_fips_dual_approval_signing_not_enforced",
+                   "emergency_override_workflow_not_enforced")
+        ar_keys = ("stale_allowlist_review", "invalid_allowlist_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ALW-R01": "fail" if flags["default_deny_allowlist_blocking_not_enforced"] else "pass",
+            "ALW-R02": "fail" if flags["publisher_cert_sha256_verification_not_required"] else "pass",
+            "ALW-R03": "fail" if flags["lolbin_unsigned_script_restrictions_not_enforced"] else "pass",
+            "ALW-R04": "fail" if flags["hsm_fips_dual_approval_signing_not_enforced"] else "pass",
+            "ALW-R05": ("at_risk" if (flags["stale_allowlist_review"] or flags["invalid_allowlist_tier"]) else "pass"),
+            "ALW-R06": "fail" if flags["emergency_override_workflow_not_enforced"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "allowlist_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["default_deny_allowlist_blocking_not_enforced"]:
+            add_finding("ALW-R01", "critical", "ALW-R01",
+                        f"{label}: default-deny application allowlisting is not enforced in blocking mode "
+                        f"(WDAC, AppLocker, or Linux fapolicyd/IMA) across managed hosts "
+                        f"(managed hosts {host_n}; allowlist rules {comp_n})",
+                        "NIST SP 800-167",
+                        "Enforce default-deny application allowlisting in blocking mode (WDAC, AppLocker, or Linux fapolicyd/IMA) across all managed hosts")
+        if flags["publisher_cert_sha256_verification_not_required"]:
+            add_finding("ALW-R02", "high", "ALW-R02",
+                        f"{label}: cryptographic publisher certificate and SHA-256 hash verification is not required "
+                        f"for all executed binaries, DLLs, and scripts",
+                        "NIST SP 800-167",
+                        "Require cryptographic publisher certificate and SHA-256 hash verification for all executed binaries, DLLs, and scripts")
+        if flags["lolbin_unsigned_script_restrictions_not_enforced"]:
+            add_finding("ALW-R03", "high", "ALW-R03",
+                        f"{label}: living-off-the-land binary (LOLBin) and unsigned script interpreter restrictions "
+                        f"(PowerShell Constrained Language Mode, macro block) are not enforced",
+                        "CIS Controls",
+                        "Enforce living-off-the-land binary (LOLBin) and unsigned script interpreter restrictions (PowerShell Constrained Language Mode, macro block)")
+        if flags["hsm_fips_dual_approval_signing_not_enforced"]:
+            add_finding("ALW-R04", "high", "ALW-R04",
+                        f"{label}: hardware-backed code-signing HSM / FIPS 140-3 key protection with dual-approval "
+                        f"release signing for internal enterprise binaries is not enforced",
+                        "NIST SP 800-167",
+                        "Protect code-signing keys in a hardware-backed HSM with FIPS 140-3 key protection and require dual-approval release signing for internal enterprise binaries")
+        if flags["stale_allowlist_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("ALW-R05", "medium", "ALW-R05",
+                        f"{label}: last quarterly allowlist policy rulebase, publisher-trust list, and blocked-execution telemetry review {detail} "
+                        f"(limit 90 days)",
+                        "CIS Controls",
+                        "Complete the quarterly allowlist policy rulebase, publisher-trust list, and blocked-execution telemetry review at least every 90 days")
+        if flags["invalid_allowlist_tier"]:
+            add_finding("ALW-R05", "medium", "ALW-R05",
+                        f"{label}: allowlist tier is missing or not a recognized allowlist tier",
+                        "CIS Controls",
+                        "Set the allowlist tier to federal_civilian_app_allowlist, defense_mission_app_allowlist, "
+                        "enterprise_endpoint_app_allowlist, server_workload_app_allowlist or "
+                        "ot_kiosk_app_allowlist")
+        if flags["emergency_override_workflow_not_enforced"]:
+            add_finding("ALW-R06", "high", "ALW-R06",
+                        f"{label}: emergency allowlist override workflow is not time-bound, logged to immutable SIEM, "
+                        f"and reconciled with change-control tickets",
+                        "CIS Controls",
+                        "Make the emergency allowlist override workflow time-bound, log it to an immutable SIEM, and reconcile it with change-control tickets")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "allowlist_name": name,
+            "allowlist_tier": tier,
+            "contract_value_usd": value,
+            "default_deny_allowlist_blocking_enforced": default_deny,
+            "publisher_cert_sha256_verification_required": publisher_verify,
+            "lolbin_unsigned_script_restrictions_enforced": lolbin,
+            "hsm_fips_dual_approval_signing_enforced": hsm,
+            "emergency_override_workflow_enforced": override_flow,
+            "managed_host_count": host_n,
+            "allowlist_rule_count": comp_n,
+            "last_allowlist_review_date": r.get("last_allowlist_review_date"),
+            "allowlist_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["allowlist_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"allowlist_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800167_APP_ALLOWLIST_CODESIGN_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800167_app_allowlist_codesign_markdown(report: dict) -> str:
+    """Render the NIST SP 800-167 and CIS enterprise application allowlisting and code-signing integrity audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-167 & CIS Enterprise Application Allowlisting & Code-Signing Integrity Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | App allowlist | Allowlist tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('allowlist_name')} | {x.get('allowlist_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800167-app-allowlist-codesign-audit")
+def api_contracts_govcon_nist800167_app_allowlist_codesign_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800167_app_allowlist_codesign_audit(
+        None, org_id, status=p.get("status") or None, allowlist_tier=p.get("allowlist_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800167_app_allowlist_codesign_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800167-app-allowlist-codesign-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v43.80 GovCon / Enterprise NIST SP 800-157 and FIPS 201-3 derived PIV, smartcard and hardware FIDO2 token lifecycle auditor ----------------
+GOVCON_NIST800157_DERIVED_PIV_FIDO2_TABLE = "k_govcon_nist800157_derived_piv_fido2_audits"
+
+
+GOVCON_NIST800157_DERIVED_PIV_FIDO2_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800157_derived_piv_fido2_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    token_name TEXT,
+    token_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    piv_smartcard_hardware_fido2_signin_enforced INTEGER DEFAULT 1,
+    derived_piv_enclave_non_exportable_enforced INTEGER DEFAULT 1,
+    realtime_revocation_one_hour_enforced INTEGER DEFAULT 1,
+    identity_proofing_enrollment_binding_recorded INTEGER DEFAULT 1,
+    phishing_resistant_origin_binding_enforced INTEGER DEFAULT 1,
+    enrolled_user_count REAL NOT NULL DEFAULT 0,
+    hardware_token_count REAL NOT NULL DEFAULT 0,
+    last_token_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800157_derived_piv_fido2_audits_org_key
+    ON k_govcon_nist800157_derived_piv_fido2_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST800157_DERIVED_PIV_FIDO2_TIERS = (
+    "federal_civilian_piv_fido2", "defense_cac_piv_fido2",
+    "enterprise_hardware_fido2", "mobile_derived_piv_enclave",
+    "privileged_hardware_token_tier",
+)
+
+
+GOVCON_NIST800157_DERIVED_PIV_FIDO2_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800157_DERIVED_PIV_FIDO2_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800157_DERIVED_PIV_FIDO2_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800157_DERIVED_PIV_FIDO2_CONTROLS = (
+    ("PIV-R01", "FIPS 201-3 PIV Smartcard or FIPS 140-3 L2+ Hardware FIDO2 Token Enforced for Interactive User and Privileged Sign-In",
+     "FIPS 201-3"),
+    ("PIV-R02", "NIST SP 800-157 Derived PIV Mobile Keys Bound to Hardware Secure Enclave/StrongBox with Non-Exportable Private Keys Enforced",
+     "NIST SP 800-157"),
+    ("PIV-R03", "Real-Time OCSP/CRL Revocation Checking and Identity-Provider Token Revocation Within 1 Hour of Offboarding or Lost-Token Report Enforced",
+     "FIPS 201-3"),
+    ("PIV-R04", "In-Person or Verified Video Identity Proofing and Dual-Factor Enrollment Binding Recorded Before Issuing Derived PIV or Hardware FIDO2 Tokens",
+     "FIPS 201-3"),
+    ("PIV-R05", "Quarterly PIV/FIDO2 Hardware Token Inventory, Certificate Expiry, and Dormant-Token Review Completed Within 90 Days and Token Tier Checks",
+     "NIST SP 800-157"),
+    ("PIV-R06", "Phishing-Resistant WebAuthn/FIDO2 Origin Binding Enforced with Zero SMS, Voice, or TOTP Fallback Allowed for Privileged Accounts",
+     "NIST SP 800-157"),
+)
+
+GOVCON_NIST800157_DERIVED_PIV_FIDO2_CLAUSE_REFS = [
+    "FIPS 201-3",
+    "NIST SP 800-157",
+]
+
+
+def ensure_govcon_nist800157_derived_piv_fido2_audits_table() -> None:
+    """Create k_govcon_nist800157_derived_piv_fido2_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800157_DERIVED_PIV_FIDO2_SCHEMA)
+    except Exception:
+        pass
+
+
+def _piv4380_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Piv-Fido2, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _piv4380_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _piv4380_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _piv4380_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, token_name, token_tier, "
+        "contract_value_usd, piv_smartcard_hardware_fido2_signin_enforced, derived_piv_enclave_non_exportable_enforced, realtime_revocation_one_hour_enforced, "
+        "identity_proofing_enrollment_binding_recorded, phishing_resistant_origin_binding_enforced, enrolled_user_count, hardware_token_count, "
+        "last_token_review_date, notes, updated_at "
+        "FROM k_govcon_nist800157_derived_piv_fido2_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800157_derived_piv_fido2_audit(s, org_id, *, status=None, token_tier=None,
+                                                program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise derived PIV, smartcard and hardware FIDO2 token lifecycle
+    posture across federal civilian PIV/FIDO2, defense CAC/PIV FIDO2, enterprise hardware FIDO2,
+    mobile derived PIV enclave and privileged hardware token tiers
+    for NIST SP 800-157 Guidelines for Derived Personal Identity Verification (PIV) Tokens
+    and FIPS 201-3 Personal Identity Verification (PIV) of Federal Employees and Contractors
+    (public framework IDs and clause references only):
+    PIV-R01 FIPS 201-3 PIV smartcard or FIPS 140-3 L2+ hardware FIDO2 token enforced for interactive user and privileged sign-in;
+    PIV-R02 NIST SP 800-157 derived PIV mobile keys bound to hardware Secure Enclave/StrongBox with non-exportable private keys enforced;
+    PIV-R03 real-time OCSP/CRL revocation checking and identity-provider token revocation within 1 hour of offboarding or lost-token report enforced;
+    PIV-R04 in-person or verified video identity proofing and dual-factor enrollment binding recorded before issuing derived PIV or hardware FIDO2 tokens;
+    PIV-R05 quarterly PIV/FIDO2 hardware token inventory, certificate expiry, and dormant-token review completed within 90 days and token tier checks;
+    PIV-R06 phishing-resistant WebAuthn/FIDO2 origin binding enforced with zero SMS, voice, or TOTP fallback allowed for privileged accounts.
+
+    Non-compliant: FIPS 201-3 PIV smartcard or FIPS 140-3 L2+ hardware FIDO2 token is not enforced for interactive user and privileged sign-in,
+    NIST SP 800-157 derived PIV mobile keys are not bound to hardware Secure Enclave/StrongBox with non-exportable private keys,
+    real-time OCSP/CRL revocation checking and identity-provider token revocation within 1 hour of offboarding or lost-token report is not enforced,
+    in-person or verified video identity proofing and dual-factor enrollment binding is not recorded before issuing derived PIV or hardware FIDO2 tokens,
+    or phishing-resistant WebAuthn/FIDO2 origin binding with zero SMS, voice, or TOTP fallback for privileged accounts is not enforced.
+    At risk: last quarterly PIV/FIDO2 hardware token inventory, certificate expiry, and dormant-token review missing or more than 90 days old
+    (token_review_age_days > 90),
+    or a token tier outside federal_civilian_piv_fido2/defense_cac_piv_fido2/
+    enterprise_hardware_fido2/mobile_derived_piv_enclave/privileged_hardware_token_tier.
+    Optional status, token_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _piv4380_norm(token_tier)
+    if tier_filter not in GOVCON_NIST800157_DERIVED_PIV_FIDO2_TIERS:
+        tier_filter = ""
+    status_filter = _piv4380_norm(status)
+    if status_filter not in GOVCON_NIST800157_DERIVED_PIV_FIDO2_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _piv4380_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _piv4380_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("token_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _piv4380_norm(r.get("token_tier"))
+        piv_signin = _piv4380_flag(r.get("piv_smartcard_hardware_fido2_signin_enforced"), 1)
+        enclave_keys = _piv4380_flag(r.get("derived_piv_enclave_non_exportable_enforced"), 1)
+        revocation = _piv4380_flag(r.get("realtime_revocation_one_hour_enforced"), 1)
+        proofing = _piv4380_flag(r.get("identity_proofing_enrollment_binding_recorded"), 1)
+        origin_binding = _piv4380_flag(r.get("phishing_resistant_origin_binding_enforced"), 1)
+        user_n = round(max(0.0, _lof_float(r.get("enrolled_user_count"))), 2)
+        token_n = round(max(0.0, _lof_float(r.get("hardware_token_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_token_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800157_DERIVED_PIV_FIDO2_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "piv_smartcard_hardware_fido2_signin_not_enforced": bool(piv_signin == 0),
+            "derived_piv_enclave_non_exportable_not_enforced": bool(enclave_keys == 0),
+            "realtime_revocation_one_hour_not_enforced": bool(revocation == 0),
+            "identity_proofing_enrollment_binding_not_recorded": bool(proofing == 0),
+            "phishing_resistant_origin_binding_not_enforced": bool(origin_binding == 0),
+            "stale_token_review": review_stale,
+            "invalid_token_tier": bool(tier not in GOVCON_NIST800157_DERIVED_PIV_FIDO2_TIERS),
+        }
+        nc_keys = ("piv_smartcard_hardware_fido2_signin_not_enforced", "derived_piv_enclave_non_exportable_not_enforced",
+                   "realtime_revocation_one_hour_not_enforced", "identity_proofing_enrollment_binding_not_recorded",
+                   "phishing_resistant_origin_binding_not_enforced")
+        ar_keys = ("stale_token_review", "invalid_token_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PIV-R01": "fail" if flags["piv_smartcard_hardware_fido2_signin_not_enforced"] else "pass",
+            "PIV-R02": "fail" if flags["derived_piv_enclave_non_exportable_not_enforced"] else "pass",
+            "PIV-R03": "fail" if flags["realtime_revocation_one_hour_not_enforced"] else "pass",
+            "PIV-R04": "fail" if flags["identity_proofing_enrollment_binding_not_recorded"] else "pass",
+            "PIV-R05": ("at_risk" if (flags["stale_token_review"] or flags["invalid_token_tier"]) else "pass"),
+            "PIV-R06": "fail" if flags["phishing_resistant_origin_binding_not_enforced"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "token_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["piv_smartcard_hardware_fido2_signin_not_enforced"]:
+            add_finding("PIV-R01", "critical", "PIV-R01",
+                        f"{label}: FIPS 201-3 PIV smartcard or FIPS 140-3 L2+ hardware FIDO2 token is not enforced "
+                        f"for interactive user and privileged sign-in "
+                        f"(enrolled users {user_n}; hardware tokens {token_n})",
+                        "FIPS 201-3",
+                        "Enforce a FIPS 201-3 PIV smartcard or FIPS 140-3 L2+ hardware FIDO2 token for all interactive user and privileged sign-in")
+        if flags["derived_piv_enclave_non_exportable_not_enforced"]:
+            add_finding("PIV-R02", "high", "PIV-R02",
+                        f"{label}: NIST SP 800-157 derived PIV mobile keys are not bound to hardware "
+                        f"Secure Enclave/StrongBox with non-exportable private keys",
+                        "NIST SP 800-157",
+                        "Bind NIST SP 800-157 derived PIV mobile keys to a hardware Secure Enclave/StrongBox with non-exportable private keys")
+        if flags["realtime_revocation_one_hour_not_enforced"]:
+            add_finding("PIV-R03", "high", "PIV-R03",
+                        f"{label}: real-time OCSP/CRL revocation checking and identity-provider token revocation "
+                        f"within 1 hour of offboarding or lost-token report are not enforced",
+                        "FIPS 201-3",
+                        "Enforce real-time OCSP/CRL revocation checking and identity-provider token revocation within 1 hour of offboarding or a lost-token report")
+        if flags["identity_proofing_enrollment_binding_not_recorded"]:
+            add_finding("PIV-R04", "high", "PIV-R04",
+                        f"{label}: in-person or verified video identity proofing and dual-factor enrollment binding "
+                        f"are not recorded before issuing derived PIV or hardware FIDO2 tokens",
+                        "FIPS 201-3",
+                        "Record in-person or verified video identity proofing and dual-factor enrollment binding before issuing derived PIV or hardware FIDO2 tokens")
+        if flags["stale_token_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PIV-R05", "medium", "PIV-R05",
+                        f"{label}: last quarterly PIV/FIDO2 hardware token inventory, certificate expiry, and dormant-token review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-157",
+                        "Complete the quarterly PIV/FIDO2 hardware token inventory, certificate expiry, and dormant-token review at least every 90 days")
+        if flags["invalid_token_tier"]:
+            add_finding("PIV-R05", "medium", "PIV-R05",
+                        f"{label}: token tier is missing or not a recognized token tier",
+                        "NIST SP 800-157",
+                        "Set the token tier to federal_civilian_piv_fido2, defense_cac_piv_fido2, "
+                        "enterprise_hardware_fido2, mobile_derived_piv_enclave or "
+                        "privileged_hardware_token_tier")
+        if flags["phishing_resistant_origin_binding_not_enforced"]:
+            add_finding("PIV-R06", "high", "PIV-R06",
+                        f"{label}: phishing-resistant WebAuthn/FIDO2 origin binding is not enforced with zero SMS, "
+                        f"voice, or TOTP fallback allowed for privileged accounts",
+                        "NIST SP 800-157",
+                        "Enforce phishing-resistant WebAuthn/FIDO2 origin binding and remove SMS, voice, and TOTP fallback for privileged accounts")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "token_name": name,
+            "token_tier": tier,
+            "contract_value_usd": value,
+            "piv_smartcard_hardware_fido2_signin_enforced": piv_signin,
+            "derived_piv_enclave_non_exportable_enforced": enclave_keys,
+            "realtime_revocation_one_hour_enforced": revocation,
+            "identity_proofing_enrollment_binding_recorded": proofing,
+            "phishing_resistant_origin_binding_enforced": origin_binding,
+            "enrolled_user_count": user_n,
+            "hardware_token_count": token_n,
+            "last_token_review_date": r.get("last_token_review_date"),
+            "token_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["token_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800157_DERIVED_PIV_FIDO2_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800157_DERIVED_PIV_FIDO2_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"token_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800157_DERIVED_PIV_FIDO2_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800157_derived_piv_fido2_markdown(report: dict) -> str:
+    """Render the NIST SP 800-157 and FIPS 201-3 derived PIV, smartcard and hardware FIDO2 token lifecycle audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-157 & FIPS 201-3 Derived PIV, Smartcard & Hardware FIDO2 Token Lifecycle Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | PIV/FIDO2 token program | Token tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('token_name')} | {x.get('token_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800157-derived-piv-fido2-audit")
+def api_contracts_govcon_nist800157_derived_piv_fido2_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800157_derived_piv_fido2_audit(
+        None, org_id, status=p.get("status") or None, token_tier=p.get("token_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800157_derived_piv_fido2_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800157-derived-piv-fido2-audit.md"'},
         )
     return JSONResponse(report)

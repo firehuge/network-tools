@@ -165834,6 +165834,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist800157-derived-piv-fido2-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800157_derived_piv_fido2_audits records from the caller organization for NIST SP 800-157 Guidelines for Derived Personal Identity Verification (PIV) Tokens and FIPS 201-3 Personal Identity Verification (PIV) of Federal Employees and Contractors derived PIV, smartcard and hardware FIDO2 token lifecycle posture across federal_civilian_piv_fido2, defense_cac_piv_fido2, enterprise_hardware_fido2, mobile_derived_piv_enclave and privileged_hardware_token_tier tiers: FIPS 201-3 PIV smartcard or FIPS 140-3 L2+ hardware FIDO2 token not enforced for interactive user and privileged sign-in (FIPS 201-3), NIST SP 800-157 derived PIV mobile keys not bound to hardware Secure Enclave/StrongBox with non-exportable private keys (NIST SP 800-157), real-time OCSP/CRL revocation checking and identity-provider token revocation within 1 hour of offboarding or lost-token report not enforced (FIPS 201-3), in-person or verified video identity proofing and dual-factor enrollment binding not recorded before issuing derived PIV or hardware FIDO2 tokens (FIPS 201-3), or phishing-resistant WebAuthn/FIDO2 origin binding not enforced with zero SMS, voice, or TOTP fallback allowed for privileged accounts (NIST SP 800-157) are non-compliant; last quarterly PIV/FIDO2 hardware token inventory, certificate expiry, and dormant-token review missing or older than 90 days, or a token tier outside the recognized token tiers are at risk (NIST SP 800-157). Optional token_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist800157DerivedPivFido2Audit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-157 & FIPS 201-3 Derived PIV, Smartcard & Hardware FIDO2 Token Lifecycle Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist800160-cisa-cyber-resilience-audit": {
       "get": {
         "description": "Audits k_govcon_nist800160_cisa_cyber_resilience_audits records from the caller organization for NIST SP 800-160 Vol 2 Rev 1 Developing Cyber-Resilient Systems and CISA enterprise cyber-resilient architecture, adaptive segmentation and mission-essential failover posture across federal_mission_essential_resilience, defense_cui_cyber_resilience, enterprise_cloud_resilience, multi_region_failover_resilience and critical_infrastructure_resilience tiers: adaptive micro-segmentation and blast-radius containment zones not enforced (NIST SP 800-160 Vol 2 Rev 1), mission-essential function graceful-degradation and island-mode playbook not verified (NIST SP 800-160 Vol 2 Rev 1), architectural diversity and multi-zone/multi-region active failover not enforced (NIST SP 800-160 Vol 2 Rev 1), non-persistence and immutable golden-image workload refresh cycle not enforced (NIST SP 800-160 Vol 2 Rev 1), or active deception/honeytoken tripwire and lateral-movement telemetry not enabled (CISA) are non-compliant; last chaos/fault-injection resilience drill and dependency map review missing or older than 90 days, or a resilience tier outside the recognized resilience tiers are at risk (CISA). Optional resilience_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -166033,6 +166101,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-163 Rev 1 & OWASP MASVS Enterprise Mobile Application Vetting, Code-Signing & SDK Privacy Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist800167-app-allowlist-codesign-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800167_app_allowlist_codesign_audits records from the caller organization for NIST SP 800-167 Guide to Application Whitelisting and CIS Controls enterprise application allowlisting and code-signing integrity posture across federal_civilian_app_allowlist, defense_mission_app_allowlist, enterprise_endpoint_app_allowlist, server_workload_app_allowlist and ot_kiosk_app_allowlist tiers: default-deny application allowlisting not enforced in blocking mode (WDAC, AppLocker, or Linux fapolicyd/IMA) across managed hosts (NIST SP 800-167), cryptographic publisher certificate and SHA-256 hash verification not required for all executed binaries, DLLs, and scripts (NIST SP 800-167), living-off-the-land binary (LOLBin) and unsigned script interpreter restrictions (PowerShell Constrained Language Mode, macro block) not enforced (CIS), hardware-backed code-signing HSM / FIPS 140-3 key protection with dual-approval release signing for internal enterprise binaries not enforced (NIST SP 800-167), or emergency allowlist override workflow not time-bound, logged to immutable SIEM, and reconciled with change-control tickets (CIS) are non-compliant; last quarterly allowlist policy rulebase, publisher-trust list, and blocked-execution telemetry review missing or older than 90 days, or an allowlist tier outside the recognized allowlist tiers are at risk (CIS). Optional allowlist_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist800167AppAllowlistCodesignAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-167 & CIS Enterprise Application Allowlisting & Code-Signing Integrity Auditor",
         "tags": [
           "Contracts"
         ]
@@ -201678,6 +201814,115 @@
         ]
       }
     },
+    "/api/v1/network/aws-codebuild-perimeter/audit": {
+      "post": {
+        "operationId": "auditAwsCodeBuildPerimeter",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "default_kms_projects": {
+                      "description": "Projects using default alias/aws/s3 encryption key",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "privileged_projects": {
+                      "description": "Projects running with privilegedMode=True",
+                      "type": "integer"
+                    },
+                    "projects_audited": {
+                      "description": "Total CodeBuild projects inspected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "unlogged_projects": {
+                      "description": "Projects without CloudWatch/S3 build logs enabled",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS CodeBuild projects for privileged mode, CMK encryption, and build logging",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-cwlogs-perimeter/audit": {
       "post": {
         "operationId": "auditAwsCwLogsPerimeter",
@@ -202889,6 +203134,111 @@
         ]
       }
     },
+    "/api/v1/network/aws-emr-cluster-security/audit": {
+      "post": {
+        "operationId": "auditAwsEmrClusterSecurity",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "clusters_audited": {
+                      "description": "Total EMR clusters inspected",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "missing_log_uri": {
+                      "description": "EMR clusters without S3 LogUri configured",
+                      "type": "integer"
+                    },
+                    "missing_security_config": {
+                      "description": "EMR clusters without a SecurityConfiguration",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS EMR clusters for SecurityConfiguration encryption and S3 LogUri",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-firehose-delivery-perimeter/audit": {
       "post": {
         "operationId": "auditAwsFirehoseDeliveryPerimeter",
@@ -202989,6 +203339,111 @@
           }
         ],
         "summary": "Audit AWS Kinesis Data Firehose KMS SSE and CloudWatch logging posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-glacier-vault-lock/audit": {
+      "post": {
+        "operationId": "auditAwsGlacierVaultLock",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "unlocked_vaults": {
+                      "description": "Vaults without a Locked vault-lock policy",
+                      "type": "integer"
+                    },
+                    "vaults_audited": {
+                      "description": "Total Glacier vaults inspected",
+                      "type": "integer"
+                    },
+                    "wildcard_policy_vaults": {
+                      "description": "Vaults with wildcard access policy principal",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS S3 Glacier vaults for wildcard access policies and Vault Lock immutability",
         "tags": [
           "Firewall"
         ]
@@ -216083,6 +216538,111 @@
           }
         ],
         "summary": "Live Cloudflare DoH CAA RFC 8659 iodef FW Audit",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-cert-pki/audit": {
+      "post": {
+        "operationId": "auditCfDohCertPki",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cert_count": {
+                      "description": "Number of CERT answer records returned",
+                      "type": "integer"
+                    },
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data (AD) flag",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited domain name",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "weak_alg_certs": {
+                      "description": "CERT records using deprecated RSA-SHA1/DSA algorithms",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit domain RFC 4398 CERT PKI algorithms via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]
