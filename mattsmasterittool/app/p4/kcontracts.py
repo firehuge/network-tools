@@ -812,6 +812,8 @@ def migrate():
         ensure_nist800177_bod1801_email_sec_audits_table()
         ensure_nist800208_lms_xmss_pqc_sig_audits_table()
         ensure_iso27042_digital_evidence_lab_audits_table()
+        ensure_nist800162_abac_policy_engine_audits_table()
+        ensure_nist800221_ict_erm_risk_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -119449,5 +119451,975 @@ def api_kcontracts_iso27042_digital_evidence_lab_audits(request: Request):
             render_v4710_iso27042_digital_evidence_lab_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iso27042-digital-evidence-lab-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v47.30 GovCon / Enterprise NIST SP 800-162 Enterprise Attribute-Based Access Control (ABAC) Policy Engine and XACML/OPA Governance Auditor ----------------
+NIST800162_ABAC_POLICY_ENGINE_TABLE = "k_govcon_nist800162_abac_policy_engine_audits"
+
+
+NIST800162_ABAC_POLICY_ENGINE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800162_abac_policy_engine_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    pdp_pep_separation_enforced INTEGER DEFAULT 1,
+    pip_authoritative_attr_signed INTEGER DEFAULT 1,
+    pap_policy_version_peer_reviewed INTEGER DEFAULT 1,
+    default_deny_conflict_rule_active INTEGER DEFAULT 1,
+    attr_freshness_ttl_enforced INTEGER DEFAULT 1,
+    policy_unit_regression_tested INTEGER DEFAULT 1,
+    decision_audit_log_immutable INTEGER DEFAULT 1,
+    separation_of_duty_attr_checked INTEGER DEFAULT 1,
+    policy_count REAL NOT NULL DEFAULT 0,
+    pdp_count REAL NOT NULL DEFAULT 0,
+    last_abac_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800162_abac_policy_engine_audits_org_key
+    ON k_govcon_nist800162_abac_policy_engine_audits (org_id, audit_key);
+"""
+
+
+NIST800162_ABAC_POLICY_ENGINE_SYSTEM_TYPES = (
+    "federal_civilian_abac", "defense_mission_abac",
+    "enterprise_corporate_abac", "healthcare_clinical_abac",
+    "contractor_shared_service_abac",
+)
+
+
+NIST800162_ABAC_POLICY_ENGINE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800162_ABAC_POLICY_ENGINE_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800162_ABAC_POLICY_ENGINE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800162_ABAC_POLICY_ENGINE_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800162_ABAC_POLICY_ENGINE_CONTROLS = (
+    ("ABAC-R01", "Policy Decision Point and Policy Enforcement Point Separated with Mutual TLS",
+     "NIST-800-162-3.1"),
+    ("ABAC-R02", "Policy Information Point Subject, Resource and Context Attributes Sourced from Signed Feeds",
+     "NIST-800-162-3.2"),
+    ("ABAC-R03", "Policy Admin Point XACML/OPA Rego Bundles Version-Controlled and Peer-Reviewed",
+     "NIST-800-162-4.1"),
+    ("ABAC-R04", "Default-Deny Combining Algorithm Enforced on Missing Attributes or Policy Conflicts",
+     "NIST-800-162-4.2"),
+    ("ABAC-R05", "Subject Clearance, Role and Device-Posture Attribute Cache TTL Bounded and Re-Checked",
+     "NIST-800-162-4.3"),
+    ("ABAC-R06", "CI Policy Unit Tests Verify Deny/Permit Boundaries Prior to Bundle Promotion",
+     "OASIS-XACML-3.0"),
+    ("ABAC-R07", "Every PDP Permit/Deny Decision and Attribute Snapshot Written to Append-Only Audit Log",
+     "NIST-800-162-5"),
+    ("ABAC-R08", "Toxic-Combination / Separation-of-Duty Constraints Enforced Dynamically at Decision Time",
+     "NIST-800-53-AC-3"),
+    ("ABAC-R09", "Quarterly NIST SP 800-162 Enterprise ABAC Policy Engine and XACML/OPA Governance Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-162-5"),
+)
+
+
+NIST800162_ABAC_POLICY_ENGINE_CLAUSE_REFS = [
+    "NIST-800-162-3.1",
+    "NIST-800-162-3.2",
+    "NIST-800-162-4.1",
+    "NIST-800-162-4.2",
+    "NIST-800-162-4.3",
+    "NIST-800-162-5",
+    "OASIS-XACML-3.0",
+    "NIST-800-53-AC-3",
+]
+
+
+def ensure_nist800162_abac_policy_engine_audits_table() -> None:
+    """Create k_govcon_nist800162_abac_policy_engine_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800162_ABAC_POLICY_ENGINE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _abac4730_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Abac, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _abac4730_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _abac4730_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, pdp_pep_separation_enforced, pip_authoritative_attr_signed, pap_policy_version_peer_reviewed, "
+        "default_deny_conflict_rule_active, attr_freshness_ttl_enforced, policy_unit_regression_tested, "
+        "decision_audit_log_immutable, separation_of_duty_attr_checked, policy_count, pdp_count, "
+        "last_abac_review_date, notes, updated_at "
+        "FROM k_govcon_nist800162_abac_policy_engine_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _abac4730_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4730_nist800162_abac_policy_engine_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-162 enterprise ABAC policy engine and XACML/OPA governance posture across
+    federal civilian abac, defense mission abac, enterprise corporate abac, healthcare clinical
+    abac and contractor shared service abac system types for NIST SP 800-162 attribute based access control,
+    OASIS XACML 3.0 and OPA Rego policy governance (public framework IDs and clause references only):
+    ABAC-R01 Policy Decision Point and Policy Enforcement Point separated with mutual TLS (NIST-800-162-3.1);
+    ABAC-R02 Policy Information Point subject, resource and context attributes sourced from signed feeds (NIST-800-162-3.2);
+    ABAC-R03 Policy Admin Point XACML/OPA Rego bundles version-controlled and peer-reviewed (NIST-800-162-4.1);
+    ABAC-R04 Default-deny combining algorithm enforced on missing attributes or policy conflicts (NIST-800-162-4.2);
+    ABAC-R05 Subject clearance, role and device-posture attribute cache TTL bounded and re-checked (NIST-800-162-4.3);
+    ABAC-R06 CI policy unit tests verify deny/permit boundaries prior to bundle promotion (OASIS-XACML-3.0);
+    ABAC-R07 Every PDP permit/deny decision and attribute snapshot written to append-only audit log (NIST-800-162-5);
+    ABAC-R08 Toxic-combination / separation-of-duty constraints enforced dynamically at decision time (NIST-800-53-AC-3);
+    ABAC-R09 quarterly NIST SP 800-162 enterprise ABAC policy engine and XACML/OPA governance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of ABAC-R01 through ABAC-R08 is not enforced, signed, peer-reviewed, active, tested, immutable, or checked.
+    At risk: last quarterly NIST SP 800-162 enterprise ABAC policy engine and XACML/OPA governance review missing or more than
+    90 days old (abac_review_age_days > 90), or a system type outside
+    federal_civilian_abac/defense_mission_abac/enterprise_corporate_abac/
+    healthcare_clinical_abac/contractor_shared_service_abac.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _abac4730_norm(system_type)
+    if type_filter not in NIST800162_ABAC_POLICY_ENGINE_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _abac4730_norm(status)
+    if status_filter not in NIST800162_ABAC_POLICY_ENGINE_STATUSES:
+        status_filter = ""
+    severity_filter = _abac4730_norm(severity)
+    if severity_filter not in NIST800162_ABAC_POLICY_ENGINE_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _abac4730_rows(s, org_filter)
+        if rows:
+            links = _abac4730_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _abac4730_norm(r.get("system_type"))
+        pdp = _abac4730_flag(r.get("pdp_pep_separation_enforced"), 1)
+        pip = _abac4730_flag(r.get("pip_authoritative_attr_signed"), 1)
+        pap = _abac4730_flag(r.get("pap_policy_version_peer_reviewed"), 1)
+        deny = _abac4730_flag(r.get("default_deny_conflict_rule_active"), 1)
+        fresh = _abac4730_flag(r.get("attr_freshness_ttl_enforced"), 1)
+        unit = _abac4730_flag(r.get("policy_unit_regression_tested"), 1)
+        log = _abac4730_flag(r.get("decision_audit_log_immutable"), 1)
+        sod = _abac4730_flag(r.get("separation_of_duty_attr_checked"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("policy_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("pdp_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_abac_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800162_ABAC_POLICY_ENGINE_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "pdp_pep_separation_not_enforced": bool(pdp == 0),
+            "pip_authoritative_attr_not_signed": bool(pip == 0),
+            "pap_policy_version_not_peer_reviewed": bool(pap == 0),
+            "default_deny_conflict_rule_not_active": bool(deny == 0),
+            "attr_freshness_ttl_not_enforced": bool(fresh == 0),
+            "policy_unit_regression_not_tested": bool(unit == 0),
+            "decision_audit_log_not_immutable": bool(log == 0),
+            "separation_of_duty_attr_not_checked": bool(sod == 0),
+            "stale_abac_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800162_ABAC_POLICY_ENGINE_SYSTEM_TYPES),
+        }
+        nc_keys = ("pdp_pep_separation_not_enforced", "pip_authoritative_attr_not_signed",
+                   "pap_policy_version_not_peer_reviewed", "default_deny_conflict_rule_not_active",
+                   "attr_freshness_ttl_not_enforced", "policy_unit_regression_not_tested",
+                   "decision_audit_log_not_immutable", "separation_of_duty_attr_not_checked")
+        ar_keys = ("stale_abac_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ABAC-R01": "fail" if flags["pdp_pep_separation_not_enforced"] else "pass",
+            "ABAC-R02": "fail" if flags["pip_authoritative_attr_not_signed"] else "pass",
+            "ABAC-R03": "fail" if flags["pap_policy_version_not_peer_reviewed"] else "pass",
+            "ABAC-R04": "fail" if flags["default_deny_conflict_rule_not_active"] else "pass",
+            "ABAC-R05": "fail" if flags["attr_freshness_ttl_not_enforced"] else "pass",
+            "ABAC-R06": "fail" if flags["policy_unit_regression_not_tested"] else "pass",
+            "ABAC-R07": "fail" if flags["decision_audit_log_not_immutable"] else "pass",
+            "ABAC-R08": "fail" if flags["separation_of_duty_attr_not_checked"] else "pass",
+            "ABAC-R09": ("at_risk" if (flags["stale_abac_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["pdp_pep_separation_not_enforced"]:
+            add_finding("ABAC-R01", "critical", "ABAC-R01",
+                        f"{label}: policy decision point and policy enforcement point are not separated with mutual TLS (NIST-800-162-3.1) (policies {policy_n}; decision points {pdp_n})",
+                        "NIST-800-162-3.1",
+                        "Separate the Policy Decision Point and Policy Enforcement Point and protect the exchange with mutual TLS")
+        if flags["pip_authoritative_attr_not_signed"]:
+            add_finding("ABAC-R02", "high", "ABAC-R02",
+                        f"{label}: Policy Information Point subject, resource and context "
+                        f"attributes are not sourced from signed feeds (NIST-800-162-3.2)",
+                        "NIST-800-162-3.2",
+                        "Source Policy Information Point subject, resource and context attributes from signed feeds")
+        if flags["pap_policy_version_not_peer_reviewed"]:
+            add_finding("ABAC-R03", "critical", "ABAC-R03",
+                        f"{label}: Policy Admin Point XACML/OPA Rego "
+                        f"bundles are not version-controlled and peer-reviewed (NIST-800-162-4.1)",
+                        "NIST-800-162-4.1",
+                        "Version-control and peer-review Policy Admin Point XACML/OPA Rego bundles")
+        if flags["default_deny_conflict_rule_not_active"]:
+            add_finding("ABAC-R04", "high", "ABAC-R04",
+                        f"{label}: default-deny combining algorithm is not enforced "
+                        f"on missing attributes or policy conflicts (NIST-800-162-4.2)",
+                        "NIST-800-162-4.2",
+                        "Enforce the default-deny combining algorithm on missing attributes or policy conflicts")
+        if flags["attr_freshness_ttl_not_enforced"]:
+            add_finding("ABAC-R05", "high", "ABAC-R05",
+                        f"{label}: subject clearance, role and device-posture attribute "
+                        f"cache TTL is not bounded and re-checked (NIST-800-162-4.3)",
+                        "NIST-800-162-4.3",
+                        "Bound and re-check the subject clearance, role and device-posture attribute cache TTL")
+        if flags["policy_unit_regression_not_tested"]:
+            add_finding("ABAC-R06", "high", "ABAC-R06",
+                        f"{label}: CI policy unit tests do not "
+                        f"verify deny/permit boundaries prior to bundle promotion (OASIS-XACML-3.0)",
+                        "OASIS-XACML-3.0",
+                        "Run CI policy unit tests that verify deny/permit boundaries prior to bundle promotion")
+        if flags["decision_audit_log_not_immutable"]:
+            add_finding("ABAC-R07", "high", "ABAC-R07",
+                        f"{label}: PDP permit/deny decisions and attribute snapshots are "
+                        f"not written to an append-only audit log (NIST-800-162-5)",
+                        "NIST-800-162-5",
+                        "Write every PDP permit/deny decision and attribute snapshot to an append-only audit log")
+        if flags["separation_of_duty_attr_not_checked"]:
+            add_finding("ABAC-R08", "critical", "ABAC-R08",
+                        f"{label}: toxic-combination / separation-of-duty constraints are "
+                        f"not enforced dynamically at decision time (NIST-800-53-AC-3)",
+                        "NIST-800-53-AC-3",
+                        "Enforce toxic-combination / separation-of-duty constraints dynamically at decision time")
+        if flags["stale_abac_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("ABAC-R09", "medium", "ABAC-R09",
+                        f"{label}: last quarterly NIST SP 800-162 enterprise ABAC policy engine and XACML/OPA governance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-162-5",
+                        "Complete the quarterly NIST SP 800-162 enterprise ABAC policy engine and XACML/OPA governance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("ABAC-R09", "medium", "ABAC-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-162 enterprise ABAC policy engine and XACML/OPA governance system type",
+                        "NIST-800-162-5",
+                        "Set the system type to federal_civilian_abac, defense_mission_abac, "
+                        "enterprise_corporate_abac, healthcare_clinical_abac or contractor_shared_service_abac")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "pdp_pep_separation_enforced": pdp,
+            "pip_authoritative_attr_signed": pip,
+            "pap_policy_version_peer_reviewed": pap,
+            "default_deny_conflict_rule_active": deny,
+            "attr_freshness_ttl_enforced": fresh,
+            "policy_unit_regression_tested": unit,
+            "decision_audit_log_immutable": log,
+            "separation_of_duty_attr_checked": sod,
+            "policy_count": policy_n,
+            "pdp_count": pdp_n,
+            "last_abac_review_date": r.get("last_abac_review_date"),
+            "abac_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800162_ABAC_POLICY_ENGINE_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800162_ABAC_POLICY_ENGINE_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800162_ABAC_POLICY_ENGINE_CLAUSE_REFS),
+    }
+
+
+def render_v4730_nist800162_abac_policy_engine_markdown(report: dict) -> str:
+    """Render the NIST SP 800-162 enterprise ABAC policy engine and XACML/OPA governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-162 Enterprise Attribute-Based Access Control (ABAC) Policy Engine & XACML/OPA Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800162-abac-policy-engine-audits")
+def api_kcontracts_nist800162_abac_policy_engine_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4730_nist800162_abac_policy_engine_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4730_nist800162_abac_policy_engine_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800162-abac-policy-engine-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v47.40 GovCon / Enterprise NIST SP 800-221 Enterprise Impact of ICT Risk Management (ERM) Governance Auditor ----------------
+NIST800221_ICT_ERM_RISK_TABLE = "k_govcon_nist800221_ict_erm_risk_audits"
+
+
+NIST800221_ICT_ERM_RISK_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800221_ict_erm_risk_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ict_risk_register_unified_erm INTEGER DEFAULT 1,
+    risk_appetite_tolerance_board_set INTEGER DEFAULT 1,
+    mission_impact_financial_quantified INTEGER DEFAULT 1,
+    cross_portfolio_risk_dependencies_mapped INTEGER DEFAULT 1,
+    risk_response_funding_allocated INTEGER DEFAULT 1,
+    key_risk_metrics_monthly_briefed INTEGER DEFAULT 1,
+    risk_acceptance_signoff_timebound INTEGER DEFAULT 1,
+    erm_stress_scenarios_tested_annually INTEGER DEFAULT 1,
+    risk_scenario_count REAL NOT NULL DEFAULT 0,
+    dependency_count REAL NOT NULL DEFAULT 0,
+    last_erm_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800221_ict_erm_risk_audits_org_key
+    ON k_govcon_nist800221_ict_erm_risk_audits (org_id, audit_key);
+"""
+
+
+NIST800221_ICT_ERM_RISK_SYSTEM_TYPES = (
+    "federal_civilian_ict_erm", "defense_mission_ict_erm",
+    "enterprise_corporate_ict_erm", "healthcare_clinical_ict_erm",
+    "contractor_shared_service_ict_erm",
+)
+
+
+NIST800221_ICT_ERM_RISK_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800221_ICT_ERM_RISK_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800221_ICT_ERM_RISK_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800221_ICT_ERM_RISK_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800221_ICT_ERM_RISK_CONTROLS = (
+    ("ICTRM-R01", "ICT Cyber, Privacy, AI and Supply-Chain Risks Rolled into the Unified Enterprise Risk Register",
+     "NIST-800-221-2.1"),
+    ("ICTRM-R02", "Quantitative ICT Risk Appetite and Tolerance Thresholds Approved by Leadership or Board",
+     "NIST-800-221-3.1"),
+    ("ICTRM-R03", "ICT Outage and Breach Scenarios Quantified in Mission-Impact and Dollar Terms",
+     "NIST-800-221-3.2"),
+    ("ICTRM-R04", "Shared ICT Platform, Vendor and Sub-Tier Risk Dependencies Mapped Across Programs",
+     "NIST-800-221-4.1"),
+    ("ICTRM-R05", "Risk Treatment Actions Tied to Funded Budget Lines with Named Owners and Target Dates",
+     "NIST-800-221-4.2"),
+    ("ICTRM-R06", "Quantitative Key Risk Metrics Briefed Monthly to Executive Risk Committee",
+     "NIST-800-221A"),
+    ("ICTRM-R07", "Residual ICT Risk Acceptances Formally Signed Off with Expiration Dates and Re-Review",
+     "OMB-A-123"),
+    ("ICTRM-R08", "Enterprise ICT Risk Scenarios and Correlated Failures Stress-Tested at Least Annually",
+     "ISO-31000"),
+    ("ICTRM-R09", "Quarterly NIST SP 800-221 Enterprise Impact of ICT Risk Management (ERM) Governance Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-221-4.2"),
+)
+
+
+NIST800221_ICT_ERM_RISK_CLAUSE_REFS = [
+    "NIST-800-221-2.1",
+    "NIST-800-221-3.1",
+    "NIST-800-221-3.2",
+    "NIST-800-221-4.1",
+    "NIST-800-221-4.2",
+    "NIST-800-221A",
+    "OMB-A-123",
+    "ISO-31000",
+]
+
+
+def ensure_nist800221_ict_erm_risk_audits_table() -> None:
+    """Create k_govcon_nist800221_ict_erm_risk_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800221_ICT_ERM_RISK_SCHEMA)
+    except Exception:
+        pass
+
+
+def _erm4740_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Ict-Erm, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _erm4740_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _erm4740_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, ict_risk_register_unified_erm, risk_appetite_tolerance_board_set, mission_impact_financial_quantified, "
+        "cross_portfolio_risk_dependencies_mapped, risk_response_funding_allocated, key_risk_metrics_monthly_briefed, "
+        "risk_acceptance_signoff_timebound, erm_stress_scenarios_tested_annually, risk_scenario_count, dependency_count, "
+        "last_erm_review_date, notes, updated_at "
+        "FROM k_govcon_nist800221_ict_erm_risk_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _erm4740_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4740_nist800221_ict_erm_risk_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance posture across
+    federal civilian ict erm, defense mission ict erm, enterprise corporate ict erm, healthcare clinical
+    ict erm and contractor shared service ict erm system types for NIST SP 800-221 enterprise ICT risk
+    management integration with enterprise risk management (public framework IDs and clause references only):
+    ICTRM-R01 ICT cyber, privacy, AI and supply-chain risks rolled into the unified enterprise risk register (NIST-800-221-2.1);
+    ICTRM-R02 Quantitative ICT risk appetite and tolerance thresholds approved by leadership or board (NIST-800-221-3.1);
+    ICTRM-R03 ICT outage and breach scenarios quantified in mission-impact and dollar terms (NIST-800-221-3.2);
+    ICTRM-R04 Shared ICT platform, vendor and sub-tier risk dependencies mapped across programs (NIST-800-221-4.1);
+    ICTRM-R05 Risk treatment actions tied to funded budget lines with named owners and target dates (NIST-800-221-4.2);
+    ICTRM-R06 Quantitative key risk metrics briefed monthly to executive risk committee (NIST-800-221A);
+    ICTRM-R07 Residual ICT risk acceptances formally signed off with expiration dates and re-review (OMB-A-123);
+    ICTRM-R08 Enterprise ICT risk scenarios and correlated failures stress-tested at least annually (ISO-31000);
+    ICTRM-R09 quarterly NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of ICTRM-R01 through ICTRM-R08 is not unified, board-set, quantified, mapped, funded, briefed, signed off, or stress-tested.
+    At risk: last quarterly NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance review missing or more than
+    90 days old (erm_review_age_days > 90), or a system type outside
+    federal_civilian_ict_erm/defense_mission_ict_erm/enterprise_corporate_ict_erm/
+    healthcare_clinical_ict_erm/contractor_shared_service_ict_erm.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _erm4740_norm(system_type)
+    if type_filter not in NIST800221_ICT_ERM_RISK_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _erm4740_norm(status)
+    if status_filter not in NIST800221_ICT_ERM_RISK_STATUSES:
+        status_filter = ""
+    severity_filter = _erm4740_norm(severity)
+    if severity_filter not in NIST800221_ICT_ERM_RISK_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _erm4740_rows(s, org_filter)
+        if rows:
+            links = _erm4740_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _erm4740_norm(r.get("system_type"))
+        pdp = _erm4740_flag(r.get("ict_risk_register_unified_erm"), 1)
+        pip = _erm4740_flag(r.get("risk_appetite_tolerance_board_set"), 1)
+        pap = _erm4740_flag(r.get("mission_impact_financial_quantified"), 1)
+        deny = _erm4740_flag(r.get("cross_portfolio_risk_dependencies_mapped"), 1)
+        fresh = _erm4740_flag(r.get("risk_response_funding_allocated"), 1)
+        unit = _erm4740_flag(r.get("key_risk_metrics_monthly_briefed"), 1)
+        log = _erm4740_flag(r.get("risk_acceptance_signoff_timebound"), 1)
+        sod = _erm4740_flag(r.get("erm_stress_scenarios_tested_annually"), 1)
+        scenario_n = round(max(0.0, _lof_float(r.get("risk_scenario_count"))), 2)
+        dependency_n = round(max(0.0, _lof_float(r.get("dependency_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_erm_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800221_ICT_ERM_RISK_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "ict_risk_register_not_unified_erm": bool(pdp == 0),
+            "risk_appetite_tolerance_not_board_set": bool(pip == 0),
+            "mission_impact_financial_not_quantified": bool(pap == 0),
+            "cross_portfolio_risk_dependencies_not_mapped": bool(deny == 0),
+            "risk_response_funding_not_allocated": bool(fresh == 0),
+            "key_risk_metrics_not_monthly_briefed": bool(unit == 0),
+            "risk_acceptance_signoff_not_timebound": bool(log == 0),
+            "erm_stress_scenarios_not_tested_annually": bool(sod == 0),
+            "stale_erm_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800221_ICT_ERM_RISK_SYSTEM_TYPES),
+        }
+        nc_keys = ("ict_risk_register_not_unified_erm", "risk_appetite_tolerance_not_board_set",
+                   "mission_impact_financial_not_quantified", "cross_portfolio_risk_dependencies_not_mapped",
+                   "risk_response_funding_not_allocated", "key_risk_metrics_not_monthly_briefed",
+                   "risk_acceptance_signoff_not_timebound", "erm_stress_scenarios_not_tested_annually")
+        ar_keys = ("stale_erm_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ICTRM-R01": "fail" if flags["ict_risk_register_not_unified_erm"] else "pass",
+            "ICTRM-R02": "fail" if flags["risk_appetite_tolerance_not_board_set"] else "pass",
+            "ICTRM-R03": "fail" if flags["mission_impact_financial_not_quantified"] else "pass",
+            "ICTRM-R04": "fail" if flags["cross_portfolio_risk_dependencies_not_mapped"] else "pass",
+            "ICTRM-R05": "fail" if flags["risk_response_funding_not_allocated"] else "pass",
+            "ICTRM-R06": "fail" if flags["key_risk_metrics_not_monthly_briefed"] else "pass",
+            "ICTRM-R07": "fail" if flags["risk_acceptance_signoff_not_timebound"] else "pass",
+            "ICTRM-R08": "fail" if flags["erm_stress_scenarios_not_tested_annually"] else "pass",
+            "ICTRM-R09": ("at_risk" if (flags["stale_erm_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ict_risk_register_not_unified_erm"]:
+            add_finding("ICTRM-R01", "critical", "ICTRM-R01",
+                        f"{label}: ICT cyber, privacy, AI and supply-chain risks are not rolled into the unified enterprise risk register (NIST-800-221-2.1) (risk scenarios {scenario_n}; dependencies {dependency_n})",
+                        "NIST-800-221-2.1",
+                        "Roll ICT cyber, privacy, AI and supply-chain risks into the unified enterprise risk register")
+        if flags["risk_appetite_tolerance_not_board_set"]:
+            add_finding("ICTRM-R02", "high", "ICTRM-R02",
+                        f"{label}: quantitative ICT risk appetite and tolerance "
+                        f"thresholds are not approved by leadership or board (NIST-800-221-3.1)",
+                        "NIST-800-221-3.1",
+                        "Have leadership or the board approve quantitative ICT risk appetite and tolerance thresholds")
+        if flags["mission_impact_financial_not_quantified"]:
+            add_finding("ICTRM-R03", "critical", "ICTRM-R03",
+                        f"{label}: ICT outage and breach scenarios are "
+                        f"not quantified in mission-impact and dollar terms (NIST-800-221-3.2)",
+                        "NIST-800-221-3.2",
+                        "Quantify ICT outage and breach scenarios in mission-impact and dollar terms")
+        if flags["cross_portfolio_risk_dependencies_not_mapped"]:
+            add_finding("ICTRM-R04", "high", "ICTRM-R04",
+                        f"{label}: shared ICT platform, vendor and sub-tier risk "
+                        f"dependencies are not mapped across programs (NIST-800-221-4.1)",
+                        "NIST-800-221-4.1",
+                        "Map shared ICT platform, vendor and sub-tier risk dependencies across programs")
+        if flags["risk_response_funding_not_allocated"]:
+            add_finding("ICTRM-R05", "high", "ICTRM-R05",
+                        f"{label}: risk treatment actions are not tied to funded "
+                        f"budget lines with named owners and target dates (NIST-800-221-4.2)",
+                        "NIST-800-221-4.2",
+                        "Tie risk treatment actions to funded budget lines with named owners and target dates")
+        if flags["key_risk_metrics_not_monthly_briefed"]:
+            add_finding("ICTRM-R06", "high", "ICTRM-R06",
+                        f"{label}: quantitative key risk metrics are not "
+                        f"briefed monthly to the executive risk committee (NIST-800-221A)",
+                        "NIST-800-221A",
+                        "Brief quantitative key risk metrics monthly to the executive risk committee")
+        if flags["risk_acceptance_signoff_not_timebound"]:
+            add_finding("ICTRM-R07", "high", "ICTRM-R07",
+                        f"{label}: residual ICT risk acceptances are not formally "
+                        f"signed off with expiration dates and re-review (OMB-A-123)",
+                        "OMB-A-123",
+                        "Formally sign off residual ICT risk acceptances with expiration dates and re-review")
+        if flags["erm_stress_scenarios_not_tested_annually"]:
+            add_finding("ICTRM-R08", "critical", "ICTRM-R08",
+                        f"{label}: enterprise ICT risk scenarios and correlated failures are "
+                        f"not stress-tested at least annually (ISO-31000)",
+                        "ISO-31000",
+                        "Stress-test enterprise ICT risk scenarios and correlated failures at least annually")
+        if flags["stale_erm_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("ICTRM-R09", "medium", "ICTRM-R09",
+                        f"{label}: last quarterly NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-221-4.2",
+                        "Complete the quarterly NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("ICTRM-R09", "medium", "ICTRM-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance system type",
+                        "NIST-800-221-4.2",
+                        "Set the system type to federal_civilian_ict_erm, defense_mission_ict_erm, "
+                        "enterprise_corporate_ict_erm, healthcare_clinical_ict_erm or contractor_shared_service_ict_erm")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "ict_risk_register_unified_erm": pdp,
+            "risk_appetite_tolerance_board_set": pip,
+            "mission_impact_financial_quantified": pap,
+            "cross_portfolio_risk_dependencies_mapped": deny,
+            "risk_response_funding_allocated": fresh,
+            "key_risk_metrics_monthly_briefed": unit,
+            "risk_acceptance_signoff_timebound": log,
+            "erm_stress_scenarios_tested_annually": sod,
+            "risk_scenario_count": scenario_n,
+            "dependency_count": dependency_n,
+            "last_erm_review_date": r.get("last_erm_review_date"),
+            "erm_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800221_ICT_ERM_RISK_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800221_ICT_ERM_RISK_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800221_ICT_ERM_RISK_CLAUSE_REFS),
+    }
+
+
+def render_v4740_nist800221_ict_erm_risk_markdown(report: dict) -> str:
+    """Render the NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-221 Enterprise Impact of ICT Risk Management (ERM) Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800221-ict-erm-risk-audits")
+def api_kcontracts_nist800221_ict_erm_risk_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4740_nist800221_ict_erm_risk_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4740_nist800221_ict_erm_risk_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800221-ict-erm-risk-audits.md"'},
         )
     return JSONResponse(report)

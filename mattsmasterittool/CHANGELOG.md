@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [38.2.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon attribute-based access control policy engine auditor:**
+  - Added the NIST SP 800-162 enterprise attribute-based access control (ABAC) policy engine and XACML/OPA governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon ICT enterprise risk management auditor:**
+  - Added the NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Ubuntu lifecycle and AWS ECS, ECR and OpenSearch posture auditing:**
+  - Added live, keyless Ubuntu LTS and interim release lifecycle auditing, with server fleet Ubuntu end-of-life, non-LTS and point-release drift scoring.
+  - Added a Moto AWS ECS task-definition hardening, ECR tag immutability and scan-on-push, and OpenSearch encryption-at-rest, node-to-node, HTTPS and TLS policy posture auditor.
+- **Firewall auditors:**
+  - Added FWV262A-FWV262D: live Cloudflare DNS-over-HTTPS RFC 6742 L32 checks, and AWS EC2 route table blackhole and private-subnet internet gateway drift, IAM role trust policy wildcard and missing external ID, and ECS cluster Container Insights sandbox firewall auditors.
+
 ## [38.1.0-beta.1] - 2026-12-28
 
 ### Highlights

@@ -193221,6 +193221,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/nist800162-abac-policy-engine-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist800162_abac_policy_engine_audits records from the caller organization for NIST SP 800-162 enterprise ABAC policy engine and XACML/OPA governance posture across federal_civilian_abac, defense_mission_abac, enterprise_corporate_abac, healthcare_clinical_abac and contractor_shared_service_abac system types: Policy Decision Point and Policy Enforcement Point not separated with mutual TLS (NIST-800-162-3.1), Policy Information Point subject, resource and context attributes not sourced from signed feeds (NIST-800-162-3.2), Policy Admin Point XACML/OPA Rego bundles not version-controlled and peer-reviewed (NIST-800-162-4.1), default-deny combining algorithm not enforced on missing attributes or policy conflicts (NIST-800-162-4.2), subject clearance, role and device-posture attribute cache TTL not bounded and re-checked (NIST-800-162-4.3), CI policy unit tests not verifying deny/permit boundaries prior to bundle promotion (OASIS-XACML-3.0), PDP permit/deny decisions and attribute snapshots not written to an append-only audit log (NIST-800-162-5), or toxic-combination / separation-of-duty constraints not enforced dynamically at decision time (NIST-800-53-AC-3) are non-compliant; last quarterly NIST SP 800-162 enterprise ABAC policy engine and XACML/OPA governance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST-800-162-5). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist800162AbacPolicyEngineAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-162 Enterprise Attribute-Based Access Control (ABAC) Policy Engine & XACML/OPA Governance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/kcontracts/nist800175b-fips140-crypto-sig-audits": {
       "get": {
         "description": "Audits k_govcon_nist800175b_fips140_crypto_sig_audits records from the caller organization for NIST SP 800-175B Rev. 1 Guideline for Using Cryptographic Standards in the Federal Government: Cryptographic Mechanisms and FIPS 140-3 Security Requirements for Cryptographic Modules posture across federal_civilian_crypto_sig, defense_mission_crypto_sig, enterprise_corporate_crypto_sig, healthcare_clinical_crypto_sig and contractor_shared_service_crypto_sig system types: production cryptographic modules not all carrying active NIST CMVP FIPS 140-3 certificates running in FIPS-approved mode (FIPS 140-3), symmetric encryption not enforcing AES-256-GCM / XTS or hashing not enforcing SHA-256/SHA-384/SHA-3 with zero MD5/SHA-1/3DES (NIST SP 800-175B Rev. 1), digital signatures not using FIPS 186-5 RSA-3072+/ECDSA P-384/Ed25519 or FIPS 204 ML-DSA with verified timestamping (FIPS 186-5), CA roots, code-signing keys and KEKs not generated and held inside FIPS 140-3 Level 3 HSMs with M-of-N quorum (FIPS 140-3), NIST SP 800-57 cryptoperiods not enforced for symmetric, signing and TLS leaf keys with zero expired keys in use (NIST SP 800-57 Part 1 Rev. 5), strict cryptographic key separation between encryption, signing, MAC and KEK roles across dev/test/prod not verified (NIST SP 800-57 Part 1 Rev. 5), crypto bill of materials / CBOM not tracking quantum-vulnerable algorithms against CNSA 2.0 / NIST IR 8547 targets (CNSA 2.0), or decommissioned HSMs, key material and retired certs not zeroized per FIPS 140-3 with signed destruction logs (FIPS 140-3) are non-compliant; last quarterly NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-175B Rev. 1). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -193624,6 +193692,74 @@
           }
         ],
         "summary": "NIST SP 800-208 Stateful Hash-Based Signatures (LMS/XMSS) & PQC Firmware Code-Signing Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist800221-ict-erm-risk-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist800221_ict_erm_risk_audits records from the caller organization for NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance posture across federal_civilian_ict_erm, defense_mission_ict_erm, enterprise_corporate_ict_erm, healthcare_clinical_ict_erm and contractor_shared_service_ict_erm system types: ICT cyber, privacy, AI and supply-chain risks not rolled into the unified enterprise risk register (NIST-800-221-2.1), quantitative ICT risk appetite and tolerance thresholds not approved by leadership or board (NIST-800-221-3.1), ICT outage and breach scenarios not quantified in mission-impact and dollar terms (NIST-800-221-3.2), shared ICT platform, vendor and sub-tier risk dependencies not mapped across programs (NIST-800-221-4.1), risk treatment actions not tied to funded budget lines with named owners and target dates (NIST-800-221-4.2), quantitative key risk metrics not briefed monthly to the executive risk committee (NIST-800-221A), residual ICT risk acceptances not formally signed off with expiration dates and re-review (OMB-A-123), or enterprise ICT risk scenarios and correlated failures not stress-tested at least annually (ISO-31000) are non-compliant; last quarterly NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST-800-221-4.2). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist800221IctErmRiskAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-221 Enterprise Impact of ICT Risk Management (ERM) Governance Auditor",
         "tags": [
           "Contracts"
         ]
@@ -206227,6 +206363,123 @@
         ]
       }
     },
+    "/api/v1/network/aws-ec2-rtb-blackhole-sim/audit": {
+      "post": {
+        "operationId": "auditAwsEc2RtbBlackholeSim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "association_count": {
+                      "description": "Subnet or main associations",
+                      "type": "integer"
+                    },
+                    "blackhole_route_count": {
+                      "description": "Routes in blackhole state",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "has_default_igw_route": {
+                      "description": "Has 0/0 route to an Internet Gateway",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk rating",
+                      "type": "string"
+                    },
+                    "route_count": {
+                      "description": "Total routes in table",
+                      "type": "integer"
+                    },
+                    "route_table_id": {
+                      "description": "EC2 Route Table ID",
+                      "type": "string"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier",
+                      "type": "string"
+                    },
+                    "vpc_id": {
+                      "description": "VPC ID",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Moto sandbox AWS EC2 route table blackholes and private-subnet IGW drift",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-ec2-sg-admin-ports-sim/audit": {
       "post": {
         "operationId": "auditAwsEc2SgAdminPortsSim",
@@ -207793,6 +208046,115 @@
         ]
       }
     },
+    "/api/v1/network/aws-ecs-cluster-insights-sim/audit": {
+      "post": {
+        "operationId": "auditAwsEcsClusterInsightsSim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cluster_name": {
+                      "description": "ECS cluster name",
+                      "type": "string"
+                    },
+                    "container_insights": {
+                      "description": "Container Insights setting (enabled/enhanced/disabled)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk rating",
+                      "type": "string"
+                    },
+                    "running_tasks_count": {
+                      "description": "Running ECS tasks",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "ECS cluster status",
+                      "type": "string"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Moto sandbox AWS ECS cluster Container Insights telemetry coverage",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-ecs-task-perimeter/audit": {
       "post": {
         "operationId": "auditAwsEcsTaskPerimeter",
@@ -209213,6 +209575,111 @@
           }
         ],
         "summary": "Audit AWS IAM wildcard admin policies and role trust principals",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-iam-role-trust-sim/audit": {
+      "post": {
+        "operationId": "auditAwsIamRoleTrustSim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cross_account_without_external_id": {
+                      "description": "Cross-account AWS principal without sts:ExternalId",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk rating",
+                      "type": "string"
+                    },
+                    "role_name": {
+                      "description": "IAM role name",
+                      "type": "string"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier",
+                      "type": "string"
+                    },
+                    "wildcard_principal": {
+                      "description": "Trust policy permits wildcard Principal *",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Moto sandbox AWS IAM role trust policies for wildcards and ExternalId",
         "tags": [
           "Firewall"
         ]
@@ -225635,6 +226102,127 @@
           }
         ],
         "summary": "Audit live Cloudflare DoH RFC 2230 KX legacy key-exchanger exposure",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-l32/audit": {
+      "post": {
+        "operationId": "auditCfDohL32",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dns_status": {
+                      "description": "DNS RCODE status",
+                      "type": "integer"
+                    },
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data flag",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Queried DNS domain",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "http_status": {
+                      "description": "Cloudflare DoH HTTP status",
+                      "type": "integer"
+                    },
+                    "l32_count": {
+                      "description": "Number of RFC 6742 L32 records",
+                      "type": "integer"
+                    },
+                    "latency_ms": {
+                      "description": "DoH query latency in milliseconds",
+                      "type": "number"
+                    },
+                    "rfc1918_locator_count": {
+                      "description": "L32 locators leaking RFC 1918 prefixes",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk rating",
+                      "type": "string"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit live Cloudflare DoH RFC 6742 L32 ILNP IPv4 locator DNS exposure",
         "tags": [
           "Firewall"
         ]
