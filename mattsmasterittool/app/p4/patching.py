@@ -6780,3 +6780,220 @@ def audit_aws_elasticache_cwlogs_flowlogs_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_python_peps_release_cycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Official Python PEPs Release Cycle JSON (peps.python.org)."""
+    import httpx
+
+    url = "https://peps.python.org/api/release-cycle.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("python_release_cycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, dict):
+        raise ValueError("python_release_cycle_unexpected_payload")
+
+    by_series: dict[str, dict] = {}
+    bugfix_series: list[str] = []
+    security_series: list[str] = []
+    for series, meta in raw.items():
+        if not isinstance(meta, dict):
+            continue
+        status = str(meta.get("status") or "").lower()
+        by_series[str(series)] = {
+            "series": str(series),
+            "status": status,
+            "first_release": str(meta.get("first_release") or ""),
+            "end_of_life": str(meta.get("end_of_life") or ""),
+            "pep": meta.get("pep"),
+        }
+        if status == "bugfix":
+            bugfix_series.append(str(series))
+        elif status == "security":
+            security_series.append(str(series))
+
+    return {
+        "schema": "mmit.server.python_peps_release_cycle.v1",
+        "source_url": url,
+        "series_count": len(by_series),
+        "bugfix_series": sorted(bugfix_series, reverse=True),
+        "security_series": sorted(security_series, reverse=True),
+        "by_series": by_series,
+    }
+
+
+def audit_python_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_series: dict | None = None,
+) -> dict:
+    """Audit server fleet Python runtimes against official peps.python.org release-cycle data."""
+    import re as _re
+
+    series_map = by_series if isinstance(by_series, dict) else fetch_python_peps_release_cycle()["by_series"]
+    findings: list[dict] = []
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        m = _re.match(r"^(\d+\.\d+)", ver)
+        series = m.group(1) if m else ""
+        info = series_map.get(series) if series else None
+        if not info:
+            findings.append({
+                "severity": "critical",
+                "type": "python_eol_or_unknown_series",
+                "host": host,
+                "installed_version": ver,
+                "series": series,
+            })
+            continue
+        status = str(info.get("status") or "").lower()
+        if status == "end-of-life":
+            findings.append({
+                "severity": "critical",
+                "type": "python_eol_series",
+                "host": host,
+                "installed_version": ver,
+                "series": series,
+                "end_of_life": str(info.get("end_of_life") or ""),
+            })
+        elif status in ("feature", "prerelease"):
+            findings.append({
+                "severity": "high",
+                "type": "python_prerelease_in_production",
+                "host": host,
+                "installed_version": ver,
+                "series": series,
+                "status": status,
+            })
+        elif status == "security":
+            findings.append({
+                "severity": "medium",
+                "type": "python_security_only_series",
+                "host": host,
+                "installed_version": ver,
+                "series": series,
+                "end_of_life": str(info.get("end_of_life") or ""),
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.python_fleet_lifecycle.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ebs_default_eks_aurora_posture(
+    *,
+    ec2_client: object,
+    eks_client: object,
+    rds_client: object,
+    region: str = "us-east-1",
+    min_backup_retention_days: int = 7,
+) -> dict:
+    """Audit AWS EC2 EBS default encryption, EKS control-plane hardening, and Aurora clusters.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    eks_checked = 0
+    aurora_checked = 0
+
+    ebs_dflt = bool((ec2_client.get_ebs_encryption_by_default() or {}).get("EbsEncryptionByDefault"))
+    if not ebs_dflt:
+        findings.append({
+            "severity": "high",
+            "type": "aws_ec2_ebs_default_encryption_disabled",
+            "region": region,
+            "resource_id": f"ec2/{region}",
+        })
+
+    for cname in (eks_client.list_clusters() or {}).get("clusters") or []:
+        eks_checked += 1
+        cl = (eks_client.describe_cluster(name=cname) or {}).get("cluster") or {}
+        vpc_cfg = cl.get("resourcesVpcConfig") or {}
+        pub = bool(vpc_cfg.get("endpointPublicAccess"))
+        cidrs = vpc_cfg.get("publicAccessCidrs") or []
+        if pub and (not cidrs or "0.0.0.0/0" in cidrs):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_eks_public_endpoint_unrestricted",
+                "region": region,
+                "resource_id": str(cname),
+            })
+        log_entries = ((cl.get("logging") or {}).get("clusterLogging") or [])
+        enabled_types: set[str] = set()
+        for le in log_entries:
+            if isinstance(le, dict) and bool(le.get("enabled")):
+                enabled_types.update(str(t) for t in (le.get("types") or []))
+        if not {"audit", "authenticator"}.issubset(enabled_types):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_eks_control_plane_logging_incomplete",
+                "region": region,
+                "resource_id": str(cname),
+            })
+        enc_cfg = cl.get("encryptionConfig") or []
+        has_secrets_kms = any(
+            isinstance(ec, dict) and "secrets" in (ec.get("resources") or [])
+            for ec in enc_cfg
+        )
+        if not has_secrets_kms:
+            findings.append({
+                "severity": "high",
+                "type": "aws_eks_secrets_encryption_disabled",
+                "region": region,
+                "resource_id": str(cname),
+            })
+
+    for dbcl in (rds_client.describe_db_clusters() or {}).get("DBClusters") or []:
+        aurora_checked += 1
+        cid = str(dbcl.get("DBClusterIdentifier") or "")
+        if not bool(dbcl.get("StorageEncrypted")):
+            findings.append({
+                "severity": "high",
+                "type": "aws_aurora_cluster_not_encrypted",
+                "region": region,
+                "resource_id": cid,
+            })
+        if not bool(dbcl.get("DeletionProtection")):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_aurora_deletion_protection_disabled",
+                "region": region,
+                "resource_id": cid,
+            })
+        ret = int(dbcl.get("BackupRetentionPeriod") or 0)
+        if ret < int(min_backup_retention_days):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_aurora_short_backup_retention",
+                "region": region,
+                "resource_id": cid,
+                "retention_days": ret,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ebsdflt_eks_aurora_posture.v1",
+        "region": region,
+        "ebs_default_encryption": ebs_dflt,
+        "eks_clusters_checked": eks_checked,
+        "aurora_clusters_checked": aurora_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

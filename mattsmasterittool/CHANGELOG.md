@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [38.0.0-beta.1] - 2026-12-28
+
+### Highlights
+- **Ed25519-signed landmark beta release:**
+  - Published a fresh Ed25519-signed GitHub prerelease with signed checksums and a signed CycloneDX software bill of materials, and re-ran the upgrade and migration safety gate.
+- **GovCon trustworthy email security auditor:**
+  - Added the NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon stateful hash-based signatures and PQC firmware code-signing auditor:**
+  - Added the NIST SP 800-208 stateful hash-based signatures (LMS/XMSS) and post-quantum firmware code-signing auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Python lifecycle and AWS EBS default encryption, EKS and Aurora posture auditing:**
+  - Added live, keyless official Python PEPs release-cycle auditing, with server fleet Python end-of-life, prerelease and patch-drift scoring.
+  - Added a Moto AWS EBS default encryption, EKS control-plane logging and public endpoint, and Aurora encryption, backup retention and deletion protection posture auditor.
+- **Firewall auditors:**
+  - Added FWV260A-FWV260D: live Cloudflare DNS-over-HTTPS RFC 7043 EUI64 checks, and AWS ELBv2 ALB/NLB listener redirect and TLS policy, CloudWatch CIS 4.x network and IAM alarm checks, and EC2 Transit Gateway VPC attachment ApplianceMode and multi-AZ high-availability sandbox firewall auditors.
+
 ## [37.9.0-beta.1] - 2026-12-28
 
 ### Highlights

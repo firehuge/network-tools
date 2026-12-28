@@ -809,6 +809,8 @@ def migrate():
         ensure_nist800152_kmip_ckms_lifecycle_audits_table()
         ensure_nist800119_rfc9099_ipv6_sec_audits_table()
         ensure_iso27019_energy_ami_der_audits_table()
+        ensure_nist800177_bod1801_email_sec_audits_table()
+        ensure_nist800208_lms_xmss_pqc_sig_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -117989,5 +117991,977 @@ def api_kcontracts_iso27019_energy_ami_der_audits(request: Request):
             render_v4670_iso27019_energy_ami_der_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iso27019-energy-ami-der-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v46.90 GovCon / Enterprise NIST SP 800-177 Rev 1 & CISA BOD 18-01 trustworthy email security auditor ----------------
+NIST800177_BOD1801_EMAIL_SEC_TABLE = "k_govcon_nist800177_bod1801_email_sec_audits"
+
+
+NIST800177_BOD1801_EMAIL_SEC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800177_bod1801_email_sec_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    spf_hardfail_policy_enforced INTEGER DEFAULT 1,
+    dkim_2048bit_key_rotation_active INTEGER DEFAULT 1,
+    dmarc_reject_and_rua_active INTEGER DEFAULT 1,
+    starttls_tls12_plus_enforced INTEGER DEFAULT 1,
+    mta_sts_and_tlsrpt_published INTEGER DEFAULT 1,
+    dane_tlsa_dnssec_signed INTEGER DEFAULT 1,
+    smime_gateway_signing_verified INTEGER DEFAULT 1,
+    inbound_spoof_quarantine_enforced INTEGER DEFAULT 1,
+    mailbox_count REAL NOT NULL DEFAULT 0,
+    mx_host_count REAL NOT NULL DEFAULT 0,
+    last_email_sec_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800177_bod1801_email_sec_audits_org_key
+    ON k_govcon_nist800177_bod1801_email_sec_audits (org_id, audit_key);
+"""
+
+
+NIST800177_BOD1801_EMAIL_SEC_SYSTEM_TYPES = (
+    "federal_civilian_email_sec", "defense_mission_email_sec",
+    "enterprise_corporate_email_sec", "healthcare_clinical_email_sec",
+    "contractor_shared_service_email_sec",
+)
+
+
+NIST800177_BOD1801_EMAIL_SEC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800177_BOD1801_EMAIL_SEC_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800177_BOD1801_EMAIL_SEC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800177_BOD1801_EMAIL_SEC_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800177_BOD1801_EMAIL_SEC_CONTROLS = (
+    ("MAIL-R01", "SPF DNS Record Published with -all Hard-Fail and Lookup Depth at Most 10",
+     "NIST-800-177r1-4.1"),
+    ("MAIL-R02", "DKIM 2048-Bit RSA or Ed25519 Signing Keys Rotated on Schedule",
+     "NIST-800-177r1-4.2"),
+    ("MAIL-R03", "DMARC p=reject with pct=100 and RUA/RUF Telemetry Ingestion Active",
+     "RFC-7489"),
+    ("MAIL-R04", "SMTP STARTTLS Enforces TLS 1.2/1.3 with Strong Ciphers and No SSLv3/TLS 1.0/1.1",
+     "NIST-800-177r1-4.3"),
+    ("MAIL-R05", "RFC 8461 MTA-STS mode: enforce Policy and RFC 8460 TLS-RPT DNS Record Published",
+     "RFC-8461"),
+    ("MAIL-R06", "RFC 7672 DANE TLSA Records Published for MX Hosts on DNSSEC-Signed Zones",
+     "RFC-7672"),
+    ("MAIL-R07", "S/MIME End-to-End or Gateway Message Signing and Certificate Chain Checks Enabled",
+     "NIST-800-177r1-3.1"),
+    ("MAIL-R08", "Inbound Mail Gateway Quarantines DMARC/DKIM/SPF Failures and Blocks Lookalike Domains",
+     "CISA-BOD-18-01"),
+    ("MAIL-R09", "Quarterly NIST SP 800-177 Rev 1 and CISA BOD 18-01 Trustworthy Email Security Review Completed Within 90 Days and System Type Checks",
+     "CISA-BOD-18-01"),
+)
+
+
+NIST800177_BOD1801_EMAIL_SEC_CLAUSE_REFS = [
+    "NIST-800-177r1-3.1",
+    "NIST-800-177r1-4.1",
+    "NIST-800-177r1-4.2",
+    "NIST-800-177r1-4.3",
+    "CISA-BOD-18-01",
+    "RFC-7489",
+    "RFC-8461",
+    "RFC-7672",
+]
+
+
+def ensure_nist800177_bod1801_email_sec_audits_table() -> None:
+    """Create k_govcon_nist800177_bod1801_email_sec_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800177_BOD1801_EMAIL_SEC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _mail4690_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Email-Sec, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _mail4690_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _mail4690_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, spf_hardfail_policy_enforced, dkim_2048bit_key_rotation_active, dmarc_reject_and_rua_active, "
+        "starttls_tls12_plus_enforced, mta_sts_and_tlsrpt_published, dane_tlsa_dnssec_signed, "
+        "smime_gateway_signing_verified, inbound_spoof_quarantine_enforced, mailbox_count, mx_host_count, "
+        "last_email_sec_review_date, notes, updated_at "
+        "FROM k_govcon_nist800177_bod1801_email_sec_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _mail4690_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4690_nist800177_bod1801_email_sec_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security posture across
+    federal civilian email_sec, defense mission email_sec, enterprise corporate email_sec, healthcare clinical
+    email_sec and contractor shared service email_sec system types for NIST SP 800-177 Rev 1 trustworthy email,
+    CISA Binding Directive 18-01, RFC 7489 DMARC, RFC 8461 MTA-STS and RFC 7672 DANE (public framework IDs and clause references only):
+    MAIL-R01 SPF DNS record published with -all hard-fail and lookup depth at most 10 (NIST-800-177r1-4.1);
+    MAIL-R02 DKIM 2048-bit RSA or Ed25519 signing keys rotated on schedule (NIST-800-177r1-4.2);
+    MAIL-R03 DMARC p=reject with pct=100 and RUA/RUF telemetry ingestion active (RFC-7489);
+    MAIL-R04 SMTP STARTTLS enforces TLS 1.2/1.3 with strong ciphers and no SSLv3/TLS 1.0/1.1 (NIST-800-177r1-4.3);
+    MAIL-R05 RFC 8461 MTA-STS mode: enforce policy and RFC 8460 TLS-RPT DNS record published (RFC-8461);
+    MAIL-R06 RFC 7672 DANE TLSA records published for MX hosts on DNSSEC-signed zones (RFC-7672);
+    MAIL-R07 S/MIME end-to-end or gateway message signing and certificate chain checks enabled (NIST-800-177r1-3.1);
+    MAIL-R08 inbound mail gateway quarantines DMARC/DKIM/SPF failures and blocks lookalike domains (CISA-BOD-18-01);
+    MAIL-R09 quarterly NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of MAIL-R01 through MAIL-R08 is not enforced, active, published, signed, verified, or quarantined.
+    At risk: last quarterly NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security review missing or more than
+    90 days old (email_sec_review_age_days > 90), or a system type outside
+    federal_civilian_email_sec/defense_mission_email_sec/enterprise_corporate_email_sec/
+    healthcare_clinical_email_sec/contractor_shared_service_email_sec.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _mail4690_norm(system_type)
+    if type_filter not in NIST800177_BOD1801_EMAIL_SEC_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _mail4690_norm(status)
+    if status_filter not in NIST800177_BOD1801_EMAIL_SEC_STATUSES:
+        status_filter = ""
+    severity_filter = _mail4690_norm(severity)
+    if severity_filter not in NIST800177_BOD1801_EMAIL_SEC_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _mail4690_rows(s, org_filter)
+        if rows:
+            links = _mail4690_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _mail4690_norm(r.get("system_type"))
+        spf = _mail4690_flag(r.get("spf_hardfail_policy_enforced"), 1)
+        dkim = _mail4690_flag(r.get("dkim_2048bit_key_rotation_active"), 1)
+        dmarc = _mail4690_flag(r.get("dmarc_reject_and_rua_active"), 1)
+        starttls = _mail4690_flag(r.get("starttls_tls12_plus_enforced"), 1)
+        mtasts = _mail4690_flag(r.get("mta_sts_and_tlsrpt_published"), 1)
+        dane = _mail4690_flag(r.get("dane_tlsa_dnssec_signed"), 1)
+        smime = _mail4690_flag(r.get("smime_gateway_signing_verified"), 1)
+        inbound = _mail4690_flag(r.get("inbound_spoof_quarantine_enforced"), 1)
+        mailbox_n = round(max(0.0, _lof_float(r.get("mailbox_count"))), 2)
+        mx_n = round(max(0.0, _lof_float(r.get("mx_host_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_email_sec_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800177_BOD1801_EMAIL_SEC_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "spf_hardfail_policy_not_enforced": bool(spf == 0),
+            "dkim_2048bit_key_rotation_not_active": bool(dkim == 0),
+            "dmarc_reject_and_rua_not_active": bool(dmarc == 0),
+            "starttls_tls12_plus_not_enforced": bool(starttls == 0),
+            "mta_sts_and_tlsrpt_not_published": bool(mtasts == 0),
+            "dane_tlsa_dnssec_not_signed": bool(dane == 0),
+            "smime_gateway_signing_not_verified": bool(smime == 0),
+            "inbound_spoof_quarantine_not_enforced": bool(inbound == 0),
+            "stale_email_sec_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800177_BOD1801_EMAIL_SEC_SYSTEM_TYPES),
+        }
+        nc_keys = ("spf_hardfail_policy_not_enforced", "dkim_2048bit_key_rotation_not_active",
+                   "dmarc_reject_and_rua_not_active", "starttls_tls12_plus_not_enforced",
+                   "mta_sts_and_tlsrpt_not_published", "dane_tlsa_dnssec_not_signed",
+                   "smime_gateway_signing_not_verified", "inbound_spoof_quarantine_not_enforced")
+        ar_keys = ("stale_email_sec_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "MAIL-R01": "fail" if flags["spf_hardfail_policy_not_enforced"] else "pass",
+            "MAIL-R02": "fail" if flags["dkim_2048bit_key_rotation_not_active"] else "pass",
+            "MAIL-R03": "fail" if flags["dmarc_reject_and_rua_not_active"] else "pass",
+            "MAIL-R04": "fail" if flags["starttls_tls12_plus_not_enforced"] else "pass",
+            "MAIL-R05": "fail" if flags["mta_sts_and_tlsrpt_not_published"] else "pass",
+            "MAIL-R06": "fail" if flags["dane_tlsa_dnssec_not_signed"] else "pass",
+            "MAIL-R07": "fail" if flags["smime_gateway_signing_not_verified"] else "pass",
+            "MAIL-R08": "fail" if flags["inbound_spoof_quarantine_not_enforced"] else "pass",
+            "MAIL-R09": ("at_risk" if (flags["stale_email_sec_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["spf_hardfail_policy_not_enforced"]:
+            add_finding("MAIL-R01", "critical", "MAIL-R01",
+                        f"{label}: SPF DNS record is not published with -all hard-fail "
+                        f"and lookup depth at most 10 (NIST-800-177r1-4.1) (mailboxes {mailbox_n}; MX hosts {mx_n})",
+                        "NIST-800-177r1-4.1",
+                        "Publish the SPF DNS record with -all hard-fail and keep the lookup depth at or below 10")
+        if flags["dkim_2048bit_key_rotation_not_active"]:
+            add_finding("MAIL-R02", "high", "MAIL-R02",
+                        f"{label}: DKIM 2048-bit RSA or Ed25519 signing keys are not rotated "
+                        f"on schedule (NIST-800-177r1-4.2)",
+                        "NIST-800-177r1-4.2",
+                        "Rotate DKIM 2048-bit RSA or Ed25519 signing keys on schedule")
+        if flags["dmarc_reject_and_rua_not_active"]:
+            add_finding("MAIL-R03", "critical", "MAIL-R03",
+                        f"{label}: DMARC p=reject with pct=100 and RUA/RUF telemetry ingestion "
+                        f"is not active (RFC-7489)",
+                        "RFC-7489",
+                        "Publish DMARC p=reject with pct=100 and activate RUA/RUF telemetry ingestion")
+        if flags["starttls_tls12_plus_not_enforced"]:
+            add_finding("MAIL-R04", "high", "MAIL-R04",
+                        f"{label}: SMTP STARTTLS does not enforce TLS 1.2/1.3 with strong ciphers "
+                        f"and no SSLv3/TLS 1.0/1.1 (NIST-800-177r1-4.3)",
+                        "NIST-800-177r1-4.3",
+                        "Enforce SMTP STARTTLS with TLS 1.2/1.3 and strong ciphers and disable SSLv3/TLS 1.0/1.1")
+        if flags["mta_sts_and_tlsrpt_not_published"]:
+            add_finding("MAIL-R05", "high", "MAIL-R05",
+                        f"{label}: RFC 8461 MTA-STS mode: enforce policy and RFC 8460 TLS-RPT DNS record "
+                        f"are not published (RFC-8461)",
+                        "RFC-8461",
+                        "Publish the RFC 8461 MTA-STS mode: enforce policy and the RFC 8460 TLS-RPT DNS record")
+        if flags["dane_tlsa_dnssec_not_signed"]:
+            add_finding("MAIL-R06", "high", "MAIL-R06",
+                        f"{label}: RFC 7672 DANE TLSA records are not published for MX hosts "
+                        f"on DNSSEC-signed zones (RFC-7672)",
+                        "RFC-7672",
+                        "Publish RFC 7672 DANE TLSA records for MX hosts on DNSSEC-signed zones")
+        if flags["smime_gateway_signing_not_verified"]:
+            add_finding("MAIL-R07", "high", "MAIL-R07",
+                        f"{label}: S/MIME end-to-end or gateway message signing and certificate chain checks "
+                        f"are not enabled (NIST-800-177r1-3.1)",
+                        "NIST-800-177r1-3.1",
+                        "Enable S/MIME end-to-end or gateway message signing and certificate chain checks")
+        if flags["inbound_spoof_quarantine_not_enforced"]:
+            add_finding("MAIL-R08", "critical", "MAIL-R08",
+                        f"{label}: inbound mail gateway does not quarantine DMARC/DKIM/SPF failures "
+                        f"and block lookalike domains (CISA-BOD-18-01)",
+                        "CISA-BOD-18-01",
+                        "Quarantine inbound DMARC/DKIM/SPF failures and block lookalike domains at the mail gateway")
+        if flags["stale_email_sec_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("MAIL-R09", "medium", "MAIL-R09",
+                        f"{label}: last quarterly NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security review "
+                        f"{detail} (limit 90 days)",
+                        "CISA-BOD-18-01",
+                        "Complete the quarterly NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("MAIL-R09", "medium", "MAIL-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security system type",
+                        "CISA-BOD-18-01",
+                        "Set the system type to federal_civilian_email_sec, defense_mission_email_sec, "
+                        "enterprise_corporate_email_sec, healthcare_clinical_email_sec or contractor_shared_service_email_sec")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "spf_hardfail_policy_enforced": spf,
+            "dkim_2048bit_key_rotation_active": dkim,
+            "dmarc_reject_and_rua_active": dmarc,
+            "starttls_tls12_plus_enforced": starttls,
+            "mta_sts_and_tlsrpt_published": mtasts,
+            "dane_tlsa_dnssec_signed": dane,
+            "smime_gateway_signing_verified": smime,
+            "inbound_spoof_quarantine_enforced": inbound,
+            "mailbox_count": mailbox_n,
+            "mx_host_count": mx_n,
+            "last_email_sec_review_date": r.get("last_email_sec_review_date"),
+            "email_sec_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800177_BOD1801_EMAIL_SEC_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800177_BOD1801_EMAIL_SEC_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800177_BOD1801_EMAIL_SEC_CLAUSE_REFS),
+    }
+
+
+def render_v4690_nist800177_bod1801_email_sec_markdown(report: dict) -> str:
+    """Render the NIST SP 800-177 Rev 1 and CISA BOD 18-01 trustworthy email security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-177 Rev 1 & CISA BOD 18-01 Trustworthy Email Security Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800177-bod1801-email-sec-audits")
+def api_kcontracts_nist800177_bod1801_email_sec_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4690_nist800177_bod1801_email_sec_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4690_nist800177_bod1801_email_sec_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800177-bod1801-email-sec-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v47.00 GovCon / Enterprise NIST SP 800-208 Stateful Hash-Based Signatures (LMS/XMSS) & PQC Firmware Code-Signing Auditor ----------------
+NIST800208_LMS_XMSS_PQC_SIG_TABLE = "k_govcon_nist800208_lms_xmss_pqc_sig_audits"
+
+
+NIST800208_LMS_XMSS_PQC_SIG_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800208_lms_xmss_pqc_sig_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    approved_lms_xmss_param_sets INTEGER DEFAULT 1,
+    hsm_state_index_nonreuse_enforced INTEGER DEFAULT 1,
+    state_export_cloning_prohibited INTEGER DEFAULT 1,
+    fips140_l3_hsm_custody_verified INTEGER DEFAULT 1,
+    airgapped_root_key_ceremony_logged INTEGER DEFAULT 1,
+    merkle_leaf_budget_monitored INTEGER DEFAULT 1,
+    firmware_bootloader_pqc_verified INTEGER DEFAULT 1,
+    dual_sig_hybrid_transition_active INTEGER DEFAULT 1,
+    signing_device_count REAL NOT NULL DEFAULT 0,
+    firmware_image_count REAL NOT NULL DEFAULT 0,
+    last_pqc_sig_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800208_lms_xmss_pqc_sig_audits_org_key
+    ON k_govcon_nist800208_lms_xmss_pqc_sig_audits (org_id, audit_key);
+"""
+
+
+NIST800208_LMS_XMSS_PQC_SIG_SYSTEM_TYPES = (
+    "federal_civilian_pqc_sig", "defense_mission_pqc_sig",
+    "enterprise_corporate_pqc_sig", "healthcare_clinical_pqc_sig",
+    "contractor_shared_service_pqc_sig",
+)
+
+
+NIST800208_LMS_XMSS_PQC_SIG_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800208_LMS_XMSS_PQC_SIG_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800208_LMS_XMSS_PQC_SIG_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800208_LMS_XMSS_PQC_SIG_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800208_LMS_XMSS_PQC_SIG_CONTROLS = (
+    ("PQCSIG-R01", "Only NIST SP 800-208 Approved LMS/HSS or XMSS/XMSS^MT SHA-256/SHAKE256 Parameter Sets Used",
+     "NIST-800-208-4"),
+    ("PQCSIG-R02", "One-Time Leaf State Index Incremented and Persisted Inside HSM Prior to Releasing Any Signature",
+     "NIST-800-208-6.1"),
+    ("PQCSIG-R03", "Private Key State Backup, Export, VM Snapshot and Cloning Strictly Prohibited per SP 800-208",
+     "NIST-800-208-6.2"),
+    ("PQCSIG-R04", "Signing Keys Reside Inside FIPS 140-3 Level 3+ Hardware Security Modules with Physical Tamper Response",
+     "NIST-800-208-5"),
+    ("PQCSIG-R05", "Multi-Party Air-Gapped Root HSS/XMSS^MT Key Ceremony Witnessed and Logged",
+     "NIST-800-208-7"),
+    ("PQCSIG-R06", "Remaining Merkle-Tree Leaf Signing Budget Tracked with Proactive Key Rollover Alerts",
+     "RFC-8554"),
+    ("PQCSIG-R07", "Firmware and Bootloader Images Verify LMS/XMSS Signatures Prior to Execution",
+     "CNSA-2.0-FW"),
+    ("PQCSIG-R08", "Dual Classical + Stateful Hash-Based Signature Transition Policy Enforced for Legacy Fleets",
+     "RFC-8391"),
+    ("PQCSIG-R09", "Quarterly NIST SP 800-208 Stateful Hash-Based Signature and PQC Firmware Code-Signing Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-208-7"),
+)
+
+
+NIST800208_LMS_XMSS_PQC_SIG_CLAUSE_REFS = [
+    "NIST-800-208-4",
+    "NIST-800-208-5",
+    "NIST-800-208-6.1",
+    "NIST-800-208-6.2",
+    "NIST-800-208-7",
+    "CNSA-2.0-FW",
+    "RFC-8554",
+    "RFC-8391",
+]
+
+
+def ensure_nist800208_lms_xmss_pqc_sig_audits_table() -> None:
+    """Create k_govcon_nist800208_lms_xmss_pqc_sig_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800208_LMS_XMSS_PQC_SIG_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pqcsig4700_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Pqc-Sig, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pqcsig4700_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pqcsig4700_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, approved_lms_xmss_param_sets, hsm_state_index_nonreuse_enforced, state_export_cloning_prohibited, "
+        "fips140_l3_hsm_custody_verified, airgapped_root_key_ceremony_logged, merkle_leaf_budget_monitored, "
+        "firmware_bootloader_pqc_verified, dual_sig_hybrid_transition_active, signing_device_count, firmware_image_count, "
+        "last_pqc_sig_review_date, notes, updated_at "
+        "FROM k_govcon_nist800208_lms_xmss_pqc_sig_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _pqcsig4700_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4700_nist800208_lms_xmss_pqc_sig_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-208 stateful hash-based signatures (LMS/XMSS) and PQC firmware code-signing posture across
+    federal civilian pqc_sig, defense mission pqc_sig, enterprise corporate pqc_sig, healthcare clinical
+    pqc_sig and contractor shared service pqc_sig system types for NIST SP 800-208 Recommendation for Stateful
+    Hash-Based Signature Schemes, CNSA 2.0 firmware signing, RFC 8554 LMS and RFC 8391 XMSS (public framework IDs and clause references only):
+    PQCSIG-R01 only NIST SP 800-208 approved LMS/HSS or XMSS/XMSS^MT SHA-256/SHAKE256 parameter sets used (NIST-800-208-4);
+    PQCSIG-R02 one-time leaf state index incremented and persisted inside HSM prior to releasing any signature (NIST-800-208-6.1);
+    PQCSIG-R03 private key state backup, export, VM snapshot and cloning strictly prohibited per SP 800-208 (NIST-800-208-6.2);
+    PQCSIG-R04 signing keys reside inside FIPS 140-3 Level 3+ hardware security modules with physical tamper response (NIST-800-208-5);
+    PQCSIG-R05 multi-party air-gapped root HSS/XMSS^MT key ceremony witnessed and logged (NIST-800-208-7);
+    PQCSIG-R06 remaining Merkle-tree leaf signing budget tracked with proactive key rollover alerts (RFC-8554);
+    PQCSIG-R07 firmware and bootloader images verify LMS/XMSS signatures prior to execution (CNSA-2.0-FW);
+    PQCSIG-R08 dual classical + stateful hash-based signature transition policy enforced for legacy fleets (RFC-8391);
+    PQCSIG-R09 quarterly NIST SP 800-208 stateful hash-based signature and PQC firmware code-signing review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of PQCSIG-R01 through PQCSIG-R08 is not used, enforced, prohibited, verified, logged, tracked, or active.
+    At risk: last quarterly NIST SP 800-208 stateful hash-based signature and PQC firmware code-signing review missing or more than
+    90 days old (pqc_sig_review_age_days > 90), or a system type outside
+    federal_civilian_pqc_sig/defense_mission_pqc_sig/enterprise_corporate_pqc_sig/
+    healthcare_clinical_pqc_sig/contractor_shared_service_pqc_sig.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _pqcsig4700_norm(system_type)
+    if type_filter not in NIST800208_LMS_XMSS_PQC_SIG_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _pqcsig4700_norm(status)
+    if status_filter not in NIST800208_LMS_XMSS_PQC_SIG_STATUSES:
+        status_filter = ""
+    severity_filter = _pqcsig4700_norm(severity)
+    if severity_filter not in NIST800208_LMS_XMSS_PQC_SIG_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _pqcsig4700_rows(s, org_filter)
+        if rows:
+            links = _pqcsig4700_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _pqcsig4700_norm(r.get("system_type"))
+        params = _pqcsig4700_flag(r.get("approved_lms_xmss_param_sets"), 1)
+        stateidx = _pqcsig4700_flag(r.get("hsm_state_index_nonreuse_enforced"), 1)
+        noexport = _pqcsig4700_flag(r.get("state_export_cloning_prohibited"), 1)
+        hsm = _pqcsig4700_flag(r.get("fips140_l3_hsm_custody_verified"), 1)
+        ceremony = _pqcsig4700_flag(r.get("airgapped_root_key_ceremony_logged"), 1)
+        leafbudget = _pqcsig4700_flag(r.get("merkle_leaf_budget_monitored"), 1)
+        fwverify = _pqcsig4700_flag(r.get("firmware_bootloader_pqc_verified"), 1)
+        hybrid = _pqcsig4700_flag(r.get("dual_sig_hybrid_transition_active"), 1)
+        devices_n = round(max(0.0, _lof_float(r.get("signing_device_count"))), 2)
+        images_n = round(max(0.0, _lof_float(r.get("firmware_image_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_pqc_sig_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800208_LMS_XMSS_PQC_SIG_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "approved_lms_xmss_param_sets_not_used": bool(params == 0),
+            "hsm_state_index_nonreuse_not_enforced": bool(stateidx == 0),
+            "state_export_cloning_not_prohibited": bool(noexport == 0),
+            "fips140_l3_hsm_custody_not_verified": bool(hsm == 0),
+            "airgapped_root_key_ceremony_not_logged": bool(ceremony == 0),
+            "merkle_leaf_budget_not_monitored": bool(leafbudget == 0),
+            "firmware_bootloader_pqc_not_verified": bool(fwverify == 0),
+            "dual_sig_hybrid_transition_not_active": bool(hybrid == 0),
+            "stale_pqc_sig_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800208_LMS_XMSS_PQC_SIG_SYSTEM_TYPES),
+        }
+        nc_keys = ("approved_lms_xmss_param_sets_not_used", "hsm_state_index_nonreuse_not_enforced",
+                   "state_export_cloning_not_prohibited", "fips140_l3_hsm_custody_not_verified",
+                   "airgapped_root_key_ceremony_not_logged", "merkle_leaf_budget_not_monitored",
+                   "firmware_bootloader_pqc_not_verified", "dual_sig_hybrid_transition_not_active")
+        ar_keys = ("stale_pqc_sig_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PQCSIG-R01": "fail" if flags["approved_lms_xmss_param_sets_not_used"] else "pass",
+            "PQCSIG-R02": "fail" if flags["hsm_state_index_nonreuse_not_enforced"] else "pass",
+            "PQCSIG-R03": "fail" if flags["state_export_cloning_not_prohibited"] else "pass",
+            "PQCSIG-R04": "fail" if flags["fips140_l3_hsm_custody_not_verified"] else "pass",
+            "PQCSIG-R05": "fail" if flags["airgapped_root_key_ceremony_not_logged"] else "pass",
+            "PQCSIG-R06": "fail" if flags["merkle_leaf_budget_not_monitored"] else "pass",
+            "PQCSIG-R07": "fail" if flags["firmware_bootloader_pqc_not_verified"] else "pass",
+            "PQCSIG-R08": "fail" if flags["dual_sig_hybrid_transition_not_active"] else "pass",
+            "PQCSIG-R09": ("at_risk" if (flags["stale_pqc_sig_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["approved_lms_xmss_param_sets_not_used"]:
+            add_finding("PQCSIG-R01", "critical", "PQCSIG-R01",
+                        f"{label}: LMS/HSS or XMSS/XMSS^MT parameter sets in use are not limited to NIST SP 800-208 approved "
+                        f"SHA-256/SHAKE256 parameter sets (NIST-800-208-4) (signing devices {devices_n}; firmware images {images_n})",
+                        "NIST-800-208-4",
+                        "Restrict LMS/HSS and XMSS/XMSS^MT signing to NIST SP 800-208 approved SHA-256/SHAKE256 parameter sets")
+        if flags["hsm_state_index_nonreuse_not_enforced"]:
+            add_finding("PQCSIG-R02", "high", "PQCSIG-R02",
+                        f"{label}: one-time leaf state index is not incremented and persisted inside the HSM "
+                        f"prior to releasing any signature (NIST-800-208-6.1)",
+                        "NIST-800-208-6.1",
+                        "Increment and persist the one-time leaf state index inside the HSM before releasing any signature")
+        if flags["state_export_cloning_not_prohibited"]:
+            add_finding("PQCSIG-R03", "critical", "PQCSIG-R03",
+                        f"{label}: private key state backup, export, VM snapshot and cloning "
+                        f"are not strictly prohibited per SP 800-208 (NIST-800-208-6.2)",
+                        "NIST-800-208-6.2",
+                        "Prohibit private key state backup, export, VM snapshot and cloning per SP 800-208")
+        if flags["fips140_l3_hsm_custody_not_verified"]:
+            add_finding("PQCSIG-R04", "high", "PQCSIG-R04",
+                        f"{label}: signing keys do not reside inside FIPS 140-3 Level 3+ hardware security modules "
+                        f"with physical tamper response (NIST-800-208-5)",
+                        "NIST-800-208-5",
+                        "Move signing keys into FIPS 140-3 Level 3+ hardware security modules with physical tamper response")
+        if flags["airgapped_root_key_ceremony_not_logged"]:
+            add_finding("PQCSIG-R05", "high", "PQCSIG-R05",
+                        f"{label}: multi-party air-gapped root HSS/XMSS^MT key ceremony "
+                        f"is not witnessed and logged (NIST-800-208-7)",
+                        "NIST-800-208-7",
+                        "Witness and log the multi-party air-gapped root HSS/XMSS^MT key ceremony")
+        if flags["merkle_leaf_budget_not_monitored"]:
+            add_finding("PQCSIG-R06", "high", "PQCSIG-R06",
+                        f"{label}: remaining Merkle-tree leaf signing budget is not tracked "
+                        f"with proactive key rollover alerts (RFC-8554)",
+                        "RFC-8554",
+                        "Track the remaining Merkle-tree leaf signing budget and raise proactive key rollover alerts")
+        if flags["firmware_bootloader_pqc_not_verified"]:
+            add_finding("PQCSIG-R07", "high", "PQCSIG-R07",
+                        f"{label}: firmware and bootloader images do not verify LMS/XMSS signatures "
+                        f"prior to execution (CNSA-2.0-FW)",
+                        "CNSA-2.0-FW",
+                        "Verify LMS/XMSS signatures on firmware and bootloader images prior to execution")
+        if flags["dual_sig_hybrid_transition_not_active"]:
+            add_finding("PQCSIG-R08", "critical", "PQCSIG-R08",
+                        f"{label}: dual classical + stateful hash-based signature transition policy "
+                        f"is not enforced for legacy fleets (RFC-8391)",
+                        "RFC-8391",
+                        "Enforce the dual classical + stateful hash-based signature transition policy for legacy fleets")
+        if flags["stale_pqc_sig_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PQCSIG-R09", "medium", "PQCSIG-R09",
+                        f"{label}: last quarterly NIST SP 800-208 stateful hash-based signature and PQC firmware code-signing review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-208-7",
+                        "Complete the quarterly NIST SP 800-208 stateful hash-based signature and PQC firmware code-signing review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("PQCSIG-R09", "medium", "PQCSIG-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-208 stateful hash-based signature and PQC firmware code-signing system type",
+                        "NIST-800-208-7",
+                        "Set the system type to federal_civilian_pqc_sig, defense_mission_pqc_sig, "
+                        "enterprise_corporate_pqc_sig, healthcare_clinical_pqc_sig or contractor_shared_service_pqc_sig")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "approved_lms_xmss_param_sets": params,
+            "hsm_state_index_nonreuse_enforced": stateidx,
+            "state_export_cloning_prohibited": noexport,
+            "fips140_l3_hsm_custody_verified": hsm,
+            "airgapped_root_key_ceremony_logged": ceremony,
+            "merkle_leaf_budget_monitored": leafbudget,
+            "firmware_bootloader_pqc_verified": fwverify,
+            "dual_sig_hybrid_transition_active": hybrid,
+            "signing_device_count": devices_n,
+            "firmware_image_count": images_n,
+            "last_pqc_sig_review_date": r.get("last_pqc_sig_review_date"),
+            "pqc_sig_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800208_LMS_XMSS_PQC_SIG_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800208_LMS_XMSS_PQC_SIG_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800208_LMS_XMSS_PQC_SIG_CLAUSE_REFS),
+    }
+
+
+def render_v4700_nist800208_lms_xmss_pqc_sig_markdown(report: dict) -> str:
+    """Render the NIST SP 800-208 stateful hash-based signatures (LMS/XMSS) and PQC firmware code-signing audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-208 Stateful Hash-Based Signatures (LMS/XMSS) & PQC Firmware Code-Signing Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800208-lms-xmss-pqc-sig-audits")
+def api_kcontracts_nist800208_lms_xmss_pqc_sig_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4700_nist800208_lms_xmss_pqc_sig_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4700_nist800208_lms_xmss_pqc_sig_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800208-lms-xmss-pqc-sig-audits.md"'},
         )
     return JSONResponse(report)
