@@ -9577,3 +9577,243 @@ def audit_aws_logs_retention_sg_admin_kms_policy_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def _hc_ver_tuple(v: str) -> tuple[int, ...]:
+    import re as _re
+    parts = _re.findall(r"\d+", str(v or ""))
+    return tuple(int(p) for p in parts[:3]) if parts else (0, 0, 0)
+
+
+def fetch_hashicorp_latest_release(
+    product: str = "vault",
+    *,
+    timeout_s: float = 12.0,
+    max_bytes: int = 512 * 1024,
+    transport: object = None,
+) -> dict:
+    """Fetch latest release metadata from the official zero-key HashiCorp Releases API."""
+    import re as _re
+    import httpx
+
+    prod = str(product or "").strip().lower()
+    if not _re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", prod):
+        raise ValueError("invalid HashiCorp product slug")
+
+    url = f"https://api.releases.hashicorp.com/v1/releases/{prod}/latest"
+    kwargs: dict = {
+        "timeout": float(timeout_s),
+        "follow_redirects": False,
+        "headers": {
+            "User-Agent": "MMIT-Server-Auditor/1.0",
+            "Accept": "application/json",
+        },
+    }
+    if transport is not None:
+        with httpx.Client(transport=transport, timeout=float(timeout_s), follow_redirects=False) as client:
+            resp = client.get(url, headers=kwargs["headers"])
+    else:
+        resp = httpx.get(url, **kwargs)
+
+    resp.raise_for_status()
+    raw = resp.content
+    if len(raw) > int(max_bytes):
+        raise ValueError(f"HashiCorp Releases response exceeds {max_bytes} bytes")
+    data = resp.json()
+    if not isinstance(data, dict) or not data.get("version"):
+        raise ValueError("unexpected HashiCorp Releases payload")
+
+    builds = data.get("builds") if isinstance(data.get("builds"), list) else []
+    linux_amd64_url = ""
+    linux_arm64_url = ""
+    for b in builds:
+        if not isinstance(b, dict):
+            continue
+        if str(b.get("os") or "").lower() == "linux":
+            arch = str(b.get("arch") or "").lower()
+            if arch == "amd64" and not linux_amd64_url:
+                linux_amd64_url = str(b.get("url") or "")
+            elif arch == "arm64" and not linux_arm64_url:
+                linux_arm64_url = str(b.get("url") or "")
+
+    return {
+        "schema": "mmit.server.hashicorp_latest_release.v1",
+        "product": prod,
+        "version": str(data.get("version") or ""),
+        "is_prerelease": bool(data.get("is_prerelease")),
+        "license_class": str(data.get("license_class") or ""),
+        "status": str((data.get("status") or {}).get("state") or "") if isinstance(data.get("status"), dict) else str(data.get("status") or ""),
+        "timestamp_created": str(data.get("timestamp_created") or ""),
+        "url_shasums": str(data.get("url_shasums") or ""),
+        "url_shasums_signatures": [str(u) for u in (data.get("url_shasums_signatures") or []) if isinstance(u, str)],
+        "build_count": len(builds),
+        "linux_amd64_url": linux_amd64_url,
+        "linux_arm64_url": linux_arm64_url,
+    }
+
+
+def audit_hashicorp_server_fleet_drift(
+    installed_hosts: list[dict],
+    *,
+    latest_by_product: dict[str, str],
+) -> dict:
+    """Audit HashiCorp server binaries (Vault, Consul, Nomad, Terraform, Boundary) against live latest releases."""
+    findings: list[dict] = []
+    norm_latest = {str(k).strip().lower(): str(v).strip() for k, v in (latest_by_product or {}).items()}
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown")
+        prod = str(item.get("product") or "").strip().lower()
+        installed = str(item.get("installed_version") or "").strip()
+        latest = norm_latest.get(prod, "")
+        if not latest:
+            findings.append({
+                "severity": "medium",
+                "type": "unknown_hashicorp_product",
+                "host": host,
+                "product": prod,
+                "installed_version": installed,
+            })
+            continue
+        inst_t = _hc_ver_tuple(installed)
+        lat_t = _hc_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "critical",
+                "type": "major_hashicorp_release_drift",
+                "host": host,
+                "product": prod,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif len(inst_t) > 1 and len(lat_t) > 1 and inst_t[1] < lat_t[1]:
+            findings.append({
+                "severity": "high",
+                "type": "minor_hashicorp_release_drift",
+                "host": host,
+                "product": prod,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "patch_hashicorp_release_drift",
+                "host": host,
+                "product": prod,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.hashicorp_fleet_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ebs_iam_pw_rds_enc_posture(
+    *,
+    ec2_client: object,
+    iam_client: object,
+    rds_client: object,
+    region: str = "us-east-1",
+    min_password_length: int = 14,
+) -> dict:
+    """Audit AWS EBS volume encryption, IAM password policy strength, and RDS public/encryption posture.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    volumes_checked = 0
+    rds_instances_checked = 0
+    iam_policy_present = False
+
+    for vol in (ec2_client.describe_volumes() or {}).get("Volumes") or []:
+        volumes_checked += 1
+        vid = str(vol.get("VolumeId") or "")
+        if not bool(vol.get("Encrypted")):
+            findings.append({
+                "severity": "high",
+                "type": "aws_ebs_volume_unencrypted",
+                "region": region,
+                "resource_id": vid,
+            })
+
+    try:
+        pw_pol = (iam_client.get_account_password_policy() or {}).get("PasswordPolicy") or {}
+        iam_policy_present = bool(pw_pol)
+    except Exception:
+        pw_pol = {}
+        iam_policy_present = False
+
+    if not iam_policy_present:
+        findings.append({
+            "severity": "high",
+            "type": "aws_iam_password_policy_missing",
+            "region": region,
+            "resource_id": "account-password-policy",
+        })
+    else:
+        weaknesses: list[str] = []
+        if int(pw_pol.get("MinimumPasswordLength") or 0) < int(min_password_length):
+            weaknesses.append("min_length")
+        for req_flag, label in (
+            ("RequireUppercaseCharacters", "require_uppercase"),
+            ("RequireLowercaseCharacters", "require_lowercase"),
+            ("RequireNumbers", "require_numbers"),
+            ("RequireSymbols", "require_symbols"),
+        ):
+            if not bool(pw_pol.get(req_flag)):
+                weaknesses.append(label)
+        if int(pw_pol.get("PasswordReusePrevention") or 0) < 24:
+            weaknesses.append("reuse_prevention_lt_24")
+        if weaknesses:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_iam_password_policy_weak",
+                "region": region,
+                "resource_id": "account-password-policy",
+                "weaknesses": weaknesses,
+            })
+
+    for db in (rds_client.describe_db_instances() or {}).get("DBInstances") or []:
+        rds_instances_checked += 1
+        db_id = str(db.get("DBInstanceIdentifier") or "")
+        if bool(db.get("PubliclyAccessible")):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_rds_instance_publicly_accessible",
+                "region": region,
+                "resource_id": db_id,
+            })
+        if not bool(db.get("StorageEncrypted")):
+            findings.append({
+                "severity": "high",
+                "type": "aws_rds_instance_unencrypted",
+                "region": region,
+                "resource_id": db_id,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ebs_iam_pw_rds_enc_posture.v1",
+        "region": region,
+        "volumes_checked": volumes_checked,
+        "iam_policy_present": iam_policy_present,
+        "rds_instances_checked": rds_instances_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

@@ -11438,6 +11438,145 @@ def v74_ztna_waf_redaction_rollups(org_id=None):
     return out
 
 
+V75_MILESTONE = "36.0.0-beta.1"
+V75_FRAMEWORKS_ADDED = [
+    "NIST SP 800-58 and RFC 3261/3711 enterprise VoIP, SIP trunk and unified communications security programs: SIPS / TLS 1.2+ enforced on SIP signaling trunks and endpoints across federal civilian VoIP, defense mission SIP trunk, enterprise UC platform, contact center SIP and healthcare clinical UC, SRTP media encryption enforced via SDES or DTLS-SRTP key exchange, dedicated Voice VLAN with 802.1X and QoS trust boundary separation from the data VLAN, Session Border Controller topology hiding, rate limiting and B2BUA ingress filtering, toll fraud controls with international and premium call blocking, simultaneous call caps and after-hours alerting, STIR/SHAKEN caller attestation and SIP trunk mutual-TLS or digest authentication enforced, UC portal MFA, voicemail PIN policy and encrypted archival retention enforced, Kari's Law direct 911 dialing and RAY BAUM'S Act dispatchable location verified, and quarterly VoIP, SIP trunk and UC security review completed within 90 days with system type checks",
+    "NIST SP 800-116 and FIPS 201-3 PIV physical access control system (PACS) and FICAM badge assurance programs: asymmetric PKI CAK challenge-response enforced instead of legacy Wiegand or CHUID-only reads across federal civilian PACS, defense SCIF PACS, enterprise campus PACS, healthcare facility PACS and datacenter colocation PACS, OSDP v2 Secure Channel AES-128 encrypted reader-to-panel bus with zero cleartext Wiegand, FICAM Federal Bridge PKI CRL/OCSP revocation check within the 18-hour freshness SLA, dual or three-factor PIV + PIN + match-on-card biometric enforced for restricted and SCIF zones, GSA FICAM Approved Products List certified readers, panels and PKI servers, dedicated isolated PACS VLAN, mutual TLS to the controller and signed audit forwarding to SIEM, time-boxed visitor badges, escort logging and same-day deactivation, HR termination feed revoking physical badge access within the 2-hour SLA with quarterly recertification, and quarterly PIV PACS and badge assurance review completed within 90 days with system type checks",
+    "NIST SP 800-101 and SWGDE mobile device forensics and extraction evidence assurance programs: Faraday bag or shielded enclosure RF network isolation enforced on seizure to block remote wipe across federal civilian mobile forensics, defense mission mobile forensics, enterprise incident response, legal case mobile evidence and healthcare clinical mobile, hardware or software write-blocker and read-only extraction interface verified before imaging, cryptographic SHA-256/SHA-512 hash computed at acquisition and re-verified on the analysis copy, unbroken tamper-evident bag serials, dual-custody sign-off and timestamped transfer ledger, extraction suite verified against NIST CFTT and SWGDE tool-testing benchmarks with version logging, SIM/eSIM ICCID/IMSI state preserved and network-cloned test SIM used for offline power-on, acquired images stored in FIPS 140-3 encrypted WORM vault with RBAC and audit trail, litigation hold and e-subpoena scope enforced with documented post-case destruction, and quarterly mobile device forensics and extraction evidence assurance review completed within 90 days with system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V75_TABLES = {
+    "nist80058_voip_sip_uc": "k_govcon_nist80058_voip_sip_uc_audits",
+    "nist800116_piv_pacs_badge": "k_govcon_nist800116_piv_pacs_badge_audits",
+    "nist800101_mobile_forensics_extraction": "k_govcon_nist800101_mobile_forensics_extraction_audits",
+}
+V75_BUILDERS = {
+    "nist80058_voip_sip_uc": "build_v4450_nist80058_voip_sip_uc_audits",
+    "nist800116_piv_pacs_badge": "build_v4460_nist800116_piv_pacs_badge_audits",
+    "nist800101_mobile_forensics_extraction": "build_v4470_nist800101_mobile_forensics_extraction_audits",
+}
+V75_AUDIT_ENDPOINTS = {
+    "nist80058_voip_sip_uc": "/api/v1/kcontracts/nist80058-voip-sip-uc-audits",
+    "nist800116_piv_pacs_badge": "/api/v1/kcontracts/nist800116-piv-pacs-badge-audits",
+    "nist800101_mobile_forensics_extraction": "/api/v1/kcontracts/nist800101-mobile-forensics-extraction-audits",
+}
+# (output key, summary key, kind) per register. The v4450-v4470 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V75_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V75_CONTROL_PREFIXES = {
+    "nist80058_voip_sip_uc": "VOIP-",
+    "nist800116_piv_pacs_badge": "PACS-",
+    "nist800101_mobile_forensics_extraction": "MFOR-",
+}
+
+
+def _v75_summary(group, org):
+    """Return the auditor summary for one v75 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V75_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4450-v4470 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V75_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v75_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v75_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v75_voip_pacs_forensics_rollups(org_id=None):
+    """Live 36.0.0-beta.1 rollups for the caller's organization: NIST SP 800-58 and RFC 3261/3711 enterprise VoIP, SIP trunk and unified communications security programs; NIST SP 800-116 and FIPS 201-3 PIV physical access control system (PACS) and FICAM badge assurance programs; and NIST SP 800-101 and SWGDE mobile device forensics and extraction evidence assurance programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v75_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V75_MILESTONE,
+        "cert_pack_tier": "v75",
+    }
+    blocks = {}
+    for group in V75_TABLES:
+        summ = _v75_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V75_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4450-v4470 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v75_control_counts(summ, V75_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V75_TABLES[group]))
+        block["audit_endpoint"] = V75_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V75_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V75_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v75_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V75_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V75_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V75_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V75_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v75_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V75_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V75_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -11525,6 +11664,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v72 = v72_seg_paw_arb_rollups(org_id)
     v73 = v73_allowlist_piv_rf_rollups(org_id)
     v74 = v74_ztna_waf_redaction_rollups(org_id)
+    v75 = v75_voip_pacs_forensics_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -11635,6 +11775,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v72_milestone": V72_MILESTONE,
         "v73_milestone": V73_MILESTONE,
         "v74_milestone": V74_MILESTONE,
+        "v75_milestone": V75_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -11737,6 +11878,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v72_seg_paw_arb_rollups": v72,
         "v73_allowlist_piv_rf_rollups": v73,
         "v74_ztna_waf_redaction_rollups": v74,
+        "v75_voip_pacs_forensics_rollups": v75,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -12412,7 +12554,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73 and v74 rollups in the Markdown export (v74 follows v73).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74 and v75 rollups in the Markdown export (v75 follows v74).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -12549,6 +12691,11 @@ def render_certification_pack_markdown(rep):
          (("nist800113_sslvpn_ztna_gateway", "NIST SP 800-113 / CISA ZTMM enterprise SSL/TLS VPN and zero-trust remote access gateway"),
           ("nist80044_webserver_waf_hardening", "NIST SP 800-44 / OWASP enterprise public web server, reverse-proxy and WAF hardening"),
           ("iso27038_digital_redaction_foia", "ISO/IEC 27038 / NIST SP 800-53 enterprise digital redaction, FOIA release and controlled-data sanitization"))),
+        ("v75", "v75_voip_pacs_forensics_rollups",
+         "NIST SP 800-58 / RFC 3261/3711 Enterprise VoIP, SIP Trunk & Unified Communications Security, NIST SP 800-116 / FIPS 201-3 PIV PACS & FICAM Badge Assurance & NIST SP 800-101 / SWGDE Mobile Device Forensics & Extraction Evidence Assurance Rollup",
+         (("nist80058_voip_sip_uc", "NIST SP 800-58 / RFC 3261/3711 enterprise VoIP, SIP trunk and unified communications security"),
+          ("nist800116_piv_pacs_badge", "NIST SP 800-116 / FIPS 201-3 PIV physical access control system (PACS) and FICAM badge assurance"),
+          ("nist800101_mobile_forensics_extraction", "NIST SP 800-101 / SWGDE mobile device forensics and extraction evidence assurance"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

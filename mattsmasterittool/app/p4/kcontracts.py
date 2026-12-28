@@ -793,6 +793,7 @@ def migrate():
         ensure_govcon_iso27038_digital_redaction_foia_audits_table()
         ensure_nist80058_voip_sip_uc_audits_table()
         ensure_nist800116_piv_pacs_badge_audits_table()
+        ensure_nist800101_mobile_forensics_extraction_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -110211,5 +110212,489 @@ def api_kcontracts_nist800116_piv_pacs_badge_audits(request: Request):
             render_v4460_nist800116_piv_pacs_badge_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800116-piv-pacs-badge-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v44.70 GovCon / Enterprise NIST SP 800-101 Rev 1 and SWGDE mobile device forensics and extraction evidence assurance auditor ----------------
+NIST800101_MOBILE_FORENSICS_TABLE = "k_govcon_nist800101_mobile_forensics_extraction_audits"
+
+
+NIST800101_MOBILE_FORENSICS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800101_mobile_forensics_extraction_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    faraday_rf_isolation_enforced INTEGER DEFAULT 1,
+    write_blocker_read_only_verified INTEGER DEFAULT 1,
+    sha256_evidence_hash_sealed INTEGER DEFAULT 1,
+    chain_of_custody_tamper_sealed INTEGER DEFAULT 1,
+    extraction_tool_cftt_verified INTEGER DEFAULT 1,
+    sim_esim_iccid_preserved INTEGER DEFAULT 1,
+    evidence_vault_encrypted_wom INTEGER DEFAULT 1,
+    legal_hold_retention_disposal_logged INTEGER DEFAULT 1,
+    seized_device_count REAL NOT NULL DEFAULT 0,
+    extraction_case_count REAL NOT NULL DEFAULT 0,
+    last_mobile_forensics_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800101_mobile_forensics_extraction_audits_org_key
+    ON k_govcon_nist800101_mobile_forensics_extraction_audits (org_id, audit_key);
+"""
+
+
+NIST800101_MOBILE_FORENSICS_SYSTEM_TYPES = (
+    "federal_civilian_mobile_forensics", "defense_mission_mobile_forensics",
+    "enterprise_incident_response", "legal_case_mobile_evidence",
+    "healthcare_clinical_mobile",
+)
+
+
+NIST800101_MOBILE_FORENSICS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800101_MOBILE_FORENSICS_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800101_MOBILE_FORENSICS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800101_MOBILE_FORENSICS_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800101_MOBILE_FORENSICS_CONTROLS = (
+    ("MFOR-R01", "Faraday Bag or Shielded Enclosure RF Network Isolation Enforced on Seizure to Block Remote Wipe",
+     "NIST SP 800-101 Rev 1"),
+    ("MFOR-R02", "Hardware or Software Write-Blocker and Read-Only Extraction Interface Verified Before Imaging",
+     "NIST SP 800-101 Rev 1"),
+    ("MFOR-R03", "Cryptographic SHA-256/SHA-512 Hash Computed at Acquisition and Re-Verified on Analysis Copy",
+     "NIST SP 800-101 Rev 1"),
+    ("MFOR-R04", "Unbroken Tamper-Evident Bag Serials, Dual-Custody Sign-Off and Timestamped Transfer Ledger",
+     "SWGDE"),
+    ("MFOR-R05", "Extraction Suite Verified Against NIST CFTT and SWGDE Tool-Testing Benchmarks with Version Logging",
+     "NIST CFTT"),
+    ("MFOR-R06", "SIM/eSIM ICCID/IMSI State Preserved and Network-Cloned Test SIM Used for Offline Power-On",
+     "NIST SP 800-101 Rev 1"),
+    ("MFOR-R07", "Acquired Images Stored in FIPS 140-3 Encrypted WORM Vault with RBAC and Audit Trail",
+     "SWGDE"),
+    ("MFOR-R08", "Litigation Hold and e-Subpoena Scope Enforced with Documented Post-Case Destruction",
+     "SWGDE"),
+    ("MFOR-R09", "Quarterly Mobile Device Forensics and Extraction Evidence Assurance Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-101 Rev 1"),
+)
+
+
+NIST800101_MOBILE_FORENSICS_CLAUSE_REFS = [
+    "NIST SP 800-101 Rev 1",
+    "SWGDE",
+    "NIST CFTT",
+]
+
+
+def ensure_nist800101_mobile_forensics_extraction_audits_table() -> None:
+    """Create k_govcon_nist800101_mobile_forensics_extraction_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800101_MOBILE_FORENSICS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _mfor4470_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Mobile-Forensics, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _mfor4470_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _mfor4470_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, faraday_rf_isolation_enforced, write_blocker_read_only_verified, sha256_evidence_hash_sealed, "
+        "chain_of_custody_tamper_sealed, extraction_tool_cftt_verified, sim_esim_iccid_preserved, "
+        "evidence_vault_encrypted_wom, legal_hold_retention_disposal_logged, seized_device_count, extraction_case_count, "
+        "last_mobile_forensics_review_date, notes, updated_at "
+        "FROM k_govcon_nist800101_mobile_forensics_extraction_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _mfor4470_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4470_nist800101_mobile_forensics_extraction_audits(s, org_id, *, status=None, severity=None,
+                                                              contract_code=None, system_type=None,
+                                                              search=None) -> dict:
+    """Audit GovCon and enterprise mobile device forensics and extraction evidence assurance posture across
+    federal civilian mobile forensics, defense mission mobile forensics, enterprise incident response,
+    legal case mobile evidence and healthcare clinical mobile system types for NIST SP 800-101 Rev 1
+    Guidelines on Mobile Device Forensics, SWGDE Best Practices for Mobile Device Forensic Analysis and
+    the NIST Computer Forensic Tool Testing (CFTT) program (public framework IDs and clause references only):
+    MFOR-R01 Faraday bag or shielded enclosure RF network isolation enforced on seizure to block remote wipe;
+    MFOR-R02 hardware or software write-blocker and read-only extraction interface verified before imaging;
+    MFOR-R03 cryptographic SHA-256/SHA-512 hash computed at acquisition and re-verified on analysis copy;
+    MFOR-R04 unbroken tamper-evident bag serials, dual-custody sign-off and timestamped transfer ledger;
+    MFOR-R05 extraction suite verified against NIST CFTT and SWGDE tool-testing benchmarks with version logging;
+    MFOR-R06 SIM/eSIM ICCID/IMSI state preserved and network-cloned test SIM used for offline power-on;
+    MFOR-R07 acquired images stored in FIPS 140-3 encrypted WORM vault with RBAC and audit trail;
+    MFOR-R08 litigation hold and e-subpoena scope enforced with documented post-case destruction;
+    MFOR-R09 quarterly mobile device forensics and extraction evidence assurance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of MFOR-R01 through MFOR-R08 is not enforced, verified, sealed, preserved, encrypted or logged.
+    At risk: last quarterly mobile device forensics and extraction evidence assurance review missing or more than
+    90 days old (mobile_forensics_review_age_days > 90), or a system type outside
+    federal_civilian_mobile_forensics/defense_mission_mobile_forensics/enterprise_incident_response/
+    legal_case_mobile_evidence/healthcare_clinical_mobile.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _mfor4470_norm(system_type)
+    if type_filter not in NIST800101_MOBILE_FORENSICS_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _mfor4470_norm(status)
+    if status_filter not in NIST800101_MOBILE_FORENSICS_STATUSES:
+        status_filter = ""
+    severity_filter = _mfor4470_norm(severity)
+    if severity_filter not in NIST800101_MOBILE_FORENSICS_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _mfor4470_rows(s, org_filter)
+        if rows:
+            links = _mfor4470_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _mfor4470_norm(r.get("system_type"))
+        faraday = _mfor4470_flag(r.get("faraday_rf_isolation_enforced"), 1)
+        blocker = _mfor4470_flag(r.get("write_blocker_read_only_verified"), 1)
+        hashed = _mfor4470_flag(r.get("sha256_evidence_hash_sealed"), 1)
+        custody = _mfor4470_flag(r.get("chain_of_custody_tamper_sealed"), 1)
+        cftt = _mfor4470_flag(r.get("extraction_tool_cftt_verified"), 1)
+        sim = _mfor4470_flag(r.get("sim_esim_iccid_preserved"), 1)
+        vault = _mfor4470_flag(r.get("evidence_vault_encrypted_wom"), 1)
+        hold = _mfor4470_flag(r.get("legal_hold_retention_disposal_logged"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("seized_device_count"))), 2)
+        case_n = round(max(0.0, _lof_float(r.get("extraction_case_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_mobile_forensics_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800101_MOBILE_FORENSICS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "faraday_rf_isolation_not_enforced": bool(faraday == 0),
+            "write_blocker_read_only_not_verified": bool(blocker == 0),
+            "sha256_evidence_hash_not_sealed": bool(hashed == 0),
+            "chain_of_custody_tamper_not_sealed": bool(custody == 0),
+            "extraction_tool_cftt_not_verified": bool(cftt == 0),
+            "sim_esim_iccid_not_preserved": bool(sim == 0),
+            "evidence_vault_not_encrypted_wom": bool(vault == 0),
+            "legal_hold_retention_disposal_not_logged": bool(hold == 0),
+            "stale_mobile_forensics_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800101_MOBILE_FORENSICS_SYSTEM_TYPES),
+        }
+        nc_keys = ("faraday_rf_isolation_not_enforced", "write_blocker_read_only_not_verified",
+                   "sha256_evidence_hash_not_sealed", "chain_of_custody_tamper_not_sealed",
+                   "extraction_tool_cftt_not_verified", "sim_esim_iccid_not_preserved",
+                   "evidence_vault_not_encrypted_wom", "legal_hold_retention_disposal_not_logged")
+        ar_keys = ("stale_mobile_forensics_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "MFOR-R01": "fail" if flags["faraday_rf_isolation_not_enforced"] else "pass",
+            "MFOR-R02": "fail" if flags["write_blocker_read_only_not_verified"] else "pass",
+            "MFOR-R03": "fail" if flags["sha256_evidence_hash_not_sealed"] else "pass",
+            "MFOR-R04": "fail" if flags["chain_of_custody_tamper_not_sealed"] else "pass",
+            "MFOR-R05": "fail" if flags["extraction_tool_cftt_not_verified"] else "pass",
+            "MFOR-R06": "fail" if flags["sim_esim_iccid_not_preserved"] else "pass",
+            "MFOR-R07": "fail" if flags["evidence_vault_not_encrypted_wom"] else "pass",
+            "MFOR-R08": "fail" if flags["legal_hold_retention_disposal_not_logged"] else "pass",
+            "MFOR-R09": ("at_risk" if (flags["stale_mobile_forensics_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["faraday_rf_isolation_not_enforced"]:
+            add_finding("MFOR-R01", "critical", "MFOR-R01",
+                        f"{label}: Faraday bag or shielded enclosure RF network isolation is not enforced on seizure "
+                        f"to block remote wipe (seized devices {device_n}; extraction cases {case_n})",
+                        "NIST SP 800-101 Rev 1",
+                        "Place seized mobile devices in a Faraday bag or shielded enclosure to isolate them from RF networks and block remote wipe")
+        if flags["write_blocker_read_only_not_verified"]:
+            add_finding("MFOR-R02", "high", "MFOR-R02",
+                        f"{label}: hardware or software write-blocker and read-only extraction interface is not "
+                        f"verified before imaging",
+                        "NIST SP 800-101 Rev 1",
+                        "Verify the hardware or software write-blocker and read-only extraction interface before imaging each device")
+        if flags["sha256_evidence_hash_not_sealed"]:
+            add_finding("MFOR-R03", "critical", "MFOR-R03",
+                        f"{label}: cryptographic SHA-256/SHA-512 hash is not computed at acquisition and "
+                        f"re-verified on the analysis copy",
+                        "NIST SP 800-101 Rev 1",
+                        "Compute a cryptographic SHA-256/SHA-512 hash at acquisition and re-verify it on the analysis copy")
+        if flags["chain_of_custody_tamper_not_sealed"]:
+            add_finding("MFOR-R04", "critical", "MFOR-R04",
+                        f"{label}: unbroken tamper-evident bag serials, dual-custody sign-off and timestamped "
+                        f"transfer ledger are not in place",
+                        "SWGDE",
+                        "Seal evidence in tamper-evident bags with recorded serials, dual-custody sign-off and a timestamped transfer ledger")
+        if flags["extraction_tool_cftt_not_verified"]:
+            add_finding("MFOR-R05", "high", "MFOR-R05",
+                        f"{label}: extraction suite is not verified against NIST CFTT and SWGDE tool-testing "
+                        f"benchmarks with version logging",
+                        "NIST CFTT",
+                        "Verify the extraction suite against NIST CFTT and SWGDE tool-testing benchmarks and log the tool version")
+        if flags["sim_esim_iccid_not_preserved"]:
+            add_finding("MFOR-R06", "high", "MFOR-R06",
+                        f"{label}: SIM/eSIM ICCID/IMSI state is not preserved or a network-cloned test SIM is not "
+                        f"used for offline power-on",
+                        "NIST SP 800-101 Rev 1",
+                        "Preserve SIM/eSIM ICCID/IMSI state and use a network-cloned test SIM for offline power-on")
+        if flags["evidence_vault_not_encrypted_wom"]:
+            add_finding("MFOR-R07", "high", "MFOR-R07",
+                        f"{label}: acquired images are not stored in a FIPS 140-3 encrypted WORM vault with RBAC "
+                        f"and audit trail",
+                        "SWGDE",
+                        "Store acquired images in a FIPS 140-3 encrypted WORM vault with RBAC and an audit trail")
+        if flags["legal_hold_retention_disposal_not_logged"]:
+            add_finding("MFOR-R08", "high", "MFOR-R08",
+                        f"{label}: litigation hold and e-subpoena scope is not enforced with documented "
+                        f"post-case destruction",
+                        "SWGDE",
+                        "Enforce litigation hold and e-subpoena scope and document post-case destruction")
+        if flags["stale_mobile_forensics_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("MFOR-R09", "medium", "MFOR-R09",
+                        f"{label}: last quarterly mobile device forensics and extraction evidence assurance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-101 Rev 1",
+                        "Complete the quarterly mobile device forensics and extraction evidence assurance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("MFOR-R09", "medium", "MFOR-R09",
+                        f"{label}: system type is missing or not a recognized mobile device forensics system type",
+                        "NIST SP 800-101 Rev 1",
+                        "Set the system type to federal_civilian_mobile_forensics, defense_mission_mobile_forensics, "
+                        "enterprise_incident_response, legal_case_mobile_evidence or healthcare_clinical_mobile")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "faraday_rf_isolation_enforced": faraday,
+            "write_blocker_read_only_verified": blocker,
+            "sha256_evidence_hash_sealed": hashed,
+            "chain_of_custody_tamper_sealed": custody,
+            "extraction_tool_cftt_verified": cftt,
+            "sim_esim_iccid_preserved": sim,
+            "evidence_vault_encrypted_wom": vault,
+            "legal_hold_retention_disposal_logged": hold,
+            "seized_device_count": device_n,
+            "extraction_case_count": case_n,
+            "last_mobile_forensics_review_date": r.get("last_mobile_forensics_review_date"),
+            "mobile_forensics_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800101_MOBILE_FORENSICS_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800101_MOBILE_FORENSICS_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800101_MOBILE_FORENSICS_CLAUSE_REFS),
+    }
+
+
+def render_v4470_nist800101_mobile_forensics_extraction_markdown(report: dict) -> str:
+    """Render the NIST SP 800-101 Rev 1 and SWGDE mobile device forensics and extraction evidence assurance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-101 Rev 1 & SWGDE Mobile Device Forensics & Extraction Evidence Assurance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800101-mobile-forensics-extraction-audits")
+def api_kcontracts_nist800101_mobile_forensics_extraction_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4470_nist800101_mobile_forensics_extraction_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4470_nist800101_mobile_forensics_extraction_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800101-mobile-forensics-extraction-audits.md"'},
         )
     return JSONResponse(report)

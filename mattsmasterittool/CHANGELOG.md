@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [36.9.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon mobile device forensics and extraction evidence assurance auditor:**
+  - Added the NIST SP 800-101 Rev 1 and SWGDE mobile device forensics and extraction evidence assurance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v75:**
+  - Refreshed the Enterprise Certification Pack to v75, rolling up the NIST SP 800-58 VoIP, SIP trunk and unified communications security, NIST SP 800-116 PIV physical access control and badge assurance, and NIST SP 800-101 mobile device forensics and extraction evidence assurance auditors.
+- **Server infrastructure release and AWS storage, identity and database posture auditing:**
+  - Added live, keyless official HashiCorp release auditing, with infrastructure binary fleet drift scoring.
+  - Added a Moto AWS EBS volume encryption, IAM account password policy strength, and RDS public accessibility and storage encryption server posture auditor.
+- **Firewall auditors:**
+  - Added FWV249A-FWV249D: live Cloudflare DNS-over-HTTPS SMIMEA record checks, and AWS SES identity DKIM, EC2 Transit Gateway auto-accept and Organizations service control policy guardrail sandbox firewall auditors.
+
 ## [36.8.0-beta.1] - 2026-12-28
 
 ### Highlights
