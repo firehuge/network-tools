@@ -4794,3 +4794,208 @@ def audit_aws_iam_users_mfa_and_keys_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3500: Live zero-key Official Rust Toolchain Release Channel auditor
+#          + AWS ACM, ELBv2 HTTP-vs-HTTPS & Route 53 Query Logging posture (Moto-verified) ─
+_RUST_ALLOWED_CHANNELS = frozenset({"stable", "beta", "nightly"})
+
+
+def fetch_rust_toolchain_channel(
+    channel: str = "stable",
+    *,
+    timeout: float = 10.0,
+) -> dict:
+    """Fetch official Rust release channel manifest (rustc + cargo versions) for Linux build servers.
+
+    Zero-key public endpoint: https://static.rust-lang.org/dist/channel-rust-{channel}.toml
+    SSRF-locked allowlist, follow_redirects=False, 2 MiB bounded, stdlib tomllib parsing.
+    """
+    import tomllib
+    import httpx
+
+    chan = (channel or "").strip().lower()
+    if chan not in _RUST_ALLOWED_CHANNELS:
+        raise ValueError(f"Unsupported Rust toolchain channel: {channel!r}")
+
+    url = f"https://static.rust-lang.org/dist/channel-rust-{chan}.toml"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "text/plain", "User-Agent": "MMIT-Server-Rust-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 20.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Rust release manifest returned HTTP {resp.status_code} for {chan}")
+    if len(resp.content) > 2 * 1024 * 1024:
+        raise ValueError("Rust release manifest exceeded 2 MiB cap")
+
+    data = tomllib.loads(resp.text)
+    pkg = data.get("pkg") if isinstance(data.get("pkg"), dict) else {}
+    rustc_raw = str((pkg.get("rustc") or {}).get("version") or "")
+    cargo_raw = str((pkg.get("cargo") or {}).get("version") or "")
+    return {
+        "schema": "mmit.server.rust_toolchain_channel.v1",
+        "source": url,
+        "channel": chan,
+        "release_date": str(data.get("date") or ""),
+        "rustc_version": rustc_raw.split()[0] if rustc_raw else "",
+        "cargo_version": cargo_raw.split()[0] if cargo_raw else "",
+    }
+
+
+def _rust_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_rust_toolchains_drift(
+    installed_hosts: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise Linux build/CI servers for Rust toolchain (rustc) drift across release channels."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown-build-host")
+        chan = str(item.get("channel") or "stable").strip().lower()
+        installed = str(item.get("rustc_version") or "").strip()
+
+        snap = norm_up.get(chan)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "rust_channel_metadata_missing",
+                "host": host,
+                "channel": chan,
+            })
+            continue
+
+        latest = str(snap.get("rustc_version") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _rust_ver_tuple(installed)
+        lat_t = _rust_ver_tuple(latest)
+        if inst_t[0] < lat_t[0] or (inst_t[0] == lat_t[0] and lat_t[1] - inst_t[1] >= 3):
+            findings.append({
+                "severity": "high",
+                "type": "major_rust_toolchain_drift",
+                "host": host,
+                "channel": chan,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_rust_toolchain_drift",
+                "host": host,
+                "channel": chan,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.rust_toolchains_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_acm_elbv2_and_route53_server_posture(
+    *,
+    acm_client: object,
+    elbv2_client: object,
+    route53_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS ACM certificate status, ELBv2 cleartext HTTP listeners without HTTPS redirect, and Route 53 query logs.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    certs_checked = 0
+    listeners_checked = 0
+    zones_checked = 0
+
+    for c in (acm_client.list_certificates() or {}).get("CertificateSummaryList") or []:
+        arn = str(c.get("CertificateArn") or "")
+        if not arn:
+            continue
+        certs_checked += 1
+        det = (acm_client.describe_certificate(CertificateArn=arn) or {}).get("Certificate") or {}
+        status = str(det.get("Status") or "").upper()
+        if status and status != "ISSUED":
+            findings.append({
+                "severity": "high",
+                "type": "aws_acm_certificate_not_issued",
+                "region": region,
+                "resource_id": arn,
+                "status": status,
+            })
+
+    for lb in (elbv2_client.describe_load_balancers() or {}).get("LoadBalancers") or []:
+        lb_arn = str(lb.get("LoadBalancerArn") or "")
+        if not lb_arn:
+            continue
+        for lst in (elbv2_client.describe_listeners(LoadBalancerArn=lb_arn) or {}).get("Listeners") or []:
+            listeners_checked += 1
+            proto = str(lst.get("Protocol") or "").upper()
+            if proto == "HTTP":
+                actions = lst.get("DefaultActions") or []
+                redirects_https = any(
+                    str(a.get("Type") or "").lower() == "redirect"
+                    and str((a.get("RedirectConfig") or {}).get("Protocol") or "").upper() == "HTTPS"
+                    for a in actions
+                )
+                if not redirects_https:
+                    findings.append({
+                        "severity": "high",
+                        "type": "aws_elbv2_http_listener_missing_https_redirect",
+                        "region": region,
+                        "resource_id": str(lst.get("ListenerArn") or lb_arn),
+                    })
+
+    qlogs = (route53_client.list_query_logging_configs() or {}).get("QueryLoggingConfigs") or []
+    logged_zones = {str(q.get("HostedZoneId") or "").split("/")[-1] for q in qlogs}
+    for z in (route53_client.list_hosted_zones() or {}).get("HostedZones") or []:
+        if bool((z.get("Config") or {}).get("PrivateZone", False)):
+            continue
+        zid = str(z.get("Id") or "").split("/")[-1]
+        if not zid:
+            continue
+        zones_checked += 1
+        if zid not in logged_zones:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_route53_public_zone_missing_query_logging",
+                "region": region,
+                "resource_id": zid,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_acm_elbv2_r53_posture.v1",
+        "region": region,
+        "certs_checked": certs_checked,
+        "listeners_checked": listeners_checked,
+        "zones_checked": zones_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

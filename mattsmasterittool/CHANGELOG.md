@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [36.2.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon network segmentation auditor:**
+  - Added the ISO/IEC 27033 and NIST SP 800-53 SC-7 enterprise network segmentation, micro-segmentation and east-west traffic isolation auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon privileged workstation and jump-host auditor:**
+  - Added the NIST SP 800-53 Rev 5 and CIS enterprise privileged access workstation, jump-host and out-of-band management enclave auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server toolchain and AWS certificate and DNS posture auditing:**
+  - Added live, keyless official Rust toolchain release channel manifest auditing, with enterprise build-server toolchain drift scoring.
+  - Added a Moto AWS ACM certificate issuance status, load balancer cleartext HTTP listener, and Route 53 public hosted zone query logging server posture auditor.
+- **Firewall auditors:**
+  - Added FWV242A-FWV242D: live Cloudflare DNS-over-HTTPS LOC geographic exposure checks, and AWS Step Functions, Kinesis stream and Firehose delivery stream perimeter sandbox firewall auditors.
+
 ## [36.1.0-beta.1] - 2026-12-28
 
 ### Highlights

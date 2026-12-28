@@ -782,6 +782,8 @@ def migrate():
         ensure_govcon_nist80053_iso27036_cloud_exit_offboard_audits_table()
         ensure_govcon_omb_m2107_ipv6_transition_audits_table()
         ensure_govcon_iso27014_board_cyber_governance_audits_table()
+        ensure_govcon_iso27033_network_segmentation_audits_table()
+        ensure_govcon_cis_paw_jumphost_oob_mgmt_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -105627,5 +105629,808 @@ def api_contracts_govcon_iso27014_board_cyber_governance_audit(request: Request)
             render_govcon_iso27014_board_cyber_governance_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27014-board-cyber-governance-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v43.30 GovCon / Enterprise ISO/IEC 27033 and NIST SP 800-53 SC-7 enterprise network segmentation, micro-segmentation and east-west traffic isolation auditor ----------------
+GOVCON_ISO27033_NETWORK_SEGMENTATION_TABLE = "k_govcon_iso27033_network_segmentation_audits"
+
+
+GOVCON_ISO27033_NETWORK_SEGMENTATION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27033_network_segmentation_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    segmentation_program_name TEXT,
+    segment_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    trust_zone_isolation_enforced INTEGER DEFAULT 1,
+    east_west_default_deny_enforced INTEGER DEFAULT 1,
+    egress_allowlist_enforced INTEGER DEFAULT 1,
+    vrf_vpc_route_isolation_verified INTEGER DEFAULT 1,
+    east_west_flow_telemetry_active INTEGER DEFAULT 1,
+    segment_zone_count REAL NOT NULL DEFAULT 0,
+    open_lateral_path_count REAL NOT NULL DEFAULT 0,
+    last_segment_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso27033_network_segmentation_audits_org_key
+    ON k_govcon_iso27033_network_segmentation_audits (org_id, program_code);
+"""
+
+
+GOVCON_ISO27033_NETWORK_SEGMENTATION_TIERS = (
+    "federal_civilian_network_segmentation", "defense_mission_network_segmentation",
+    "enterprise_datacenter_network_segmentation", "cloud_hybrid_network_segmentation",
+    "critical_infrastructure_network_segmentation",
+)
+
+
+GOVCON_ISO27033_NETWORK_SEGMENTATION_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO27033_NETWORK_SEGMENTATION_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO27033_NETWORK_SEGMENTATION_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_ISO27033_NETWORK_SEGMENTATION_CONTROLS = (
+    ("SEG-R01", "Trust-Zone Architecture Separates DMZ, User, Server, Management and Regulated-Data Enclaves via Stateful L4/L7 Enforcement",
+     "ISO/IEC 27033"),
+    ("SEG-R02", "East-West Micro-Segmentation Default-Deny Policy Blocks Lateral SMB, WinRM, RDP and SSH Between Peer Workloads",
+     "NIST SP 800-53 SC-7"),
+    ("SEG-R03", "Egress Filtering Restricts Outbound Internet Traffic to Inspected Proxy and Allowlist Destinations",
+     "NIST SP 800-53 SC-7"),
+    ("SEG-R04", "VLAN, VRF and Cloud-VPC Transit-Peering Boundaries Enforce Zero Implicit Route-Leaking",
+     "ISO/IEC 27033"),
+    ("SEG-R05", "Segmentation Firewall-Policy Recertification and Lateral-Path Penetration Check Within 90 Days and Segment Tier Checks",
+     "ISO/IEC 27033"),
+    ("SEG-R06", "NetFlow/IPFIX and VPC Flow-Log East-West Anomaly Telemetry Streamed Continuously to SIEM",
+     "NIST SP 800-53 SC-7"),
+)
+
+GOVCON_ISO27033_NETWORK_SEGMENTATION_CLAUSE_REFS = [
+    "ISO/IEC 27033",
+    "NIST SP 800-53 SC-7",
+]
+
+
+def ensure_govcon_iso27033_network_segmentation_audits_table() -> None:
+    """Create k_govcon_iso27033_network_segmentation_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO27033_NETWORK_SEGMENTATION_SCHEMA)
+    except Exception:
+        pass
+
+
+def _seg4330_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Network-Segmentation, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _seg4330_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _seg4330_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _seg4330_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, segmentation_program_name, segment_tier, "
+        "contract_value_usd, trust_zone_isolation_enforced, east_west_default_deny_enforced, egress_allowlist_enforced, "
+        "vrf_vpc_route_isolation_verified, east_west_flow_telemetry_active, segment_zone_count, open_lateral_path_count, "
+        "last_segment_review_date, notes, updated_at "
+        "FROM k_govcon_iso27033_network_segmentation_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_iso27033_network_segmentation_audit(s, org_id, *, status=None, segment_tier=None,
+                                                     program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise network segmentation, micro-segmentation and east-west traffic isolation
+    posture across federal civilian network segmentation, defense mission network segmentation, enterprise datacenter
+    network segmentation, cloud hybrid network segmentation and critical infrastructure network segmentation tiers
+    for ISO/IEC 27033 Network Security and NIST SP 800-53 SC-7 Boundary Protection
+    (public framework IDs and clause references only):
+    SEG-R01 trust-zone architecture separates DMZ, user, server, management and regulated-data enclaves via stateful L4/L7 enforcement;
+    SEG-R02 east-west micro-segmentation default-deny policy blocks lateral SMB, WinRM, RDP and SSH between peer workloads;
+    SEG-R03 egress filtering restricts outbound internet traffic to inspected proxy and allowlist destinations;
+    SEG-R04 VLAN, VRF and cloud-VPC transit-peering boundaries enforce zero implicit route-leaking;
+    SEG-R05 segmentation firewall-policy recertification and lateral-path penetration check within 90 days and segment tier checks;
+    SEG-R06 NetFlow/IPFIX and VPC flow-log east-west anomaly telemetry streamed continuously to SIEM.
+
+    Non-compliant: trust-zone architecture does not separate DMZ, user, server, management and regulated-data enclaves
+    via stateful L4/L7 enforcement,
+    east-west micro-segmentation default-deny policy does not block lateral SMB, WinRM, RDP and SSH between peer workloads,
+    egress filtering does not restrict outbound internet traffic to inspected proxy and allowlist destinations,
+    VLAN, VRF and cloud-VPC transit-peering boundaries do not enforce zero implicit route-leaking,
+    or NetFlow/IPFIX and VPC flow-log east-west anomaly telemetry is not streamed continuously to SIEM.
+    At risk: last segmentation firewall-policy recertification and lateral-path penetration check missing or more than 90 days old
+    (segment_review_age_days > 90),
+    or a segment tier outside federal_civilian_network_segmentation/defense_mission_network_segmentation/
+    enterprise_datacenter_network_segmentation/cloud_hybrid_network_segmentation/critical_infrastructure_network_segmentation.
+    Optional status, segment_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _seg4330_norm(segment_tier)
+    if tier_filter not in GOVCON_ISO27033_NETWORK_SEGMENTATION_TIERS:
+        tier_filter = ""
+    status_filter = _seg4330_norm(status)
+    if status_filter not in GOVCON_ISO27033_NETWORK_SEGMENTATION_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _seg4330_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _seg4330_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("segmentation_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _seg4330_norm(r.get("segment_tier"))
+        zones = _seg4330_flag(r.get("trust_zone_isolation_enforced"), 1)
+        east_west = _seg4330_flag(r.get("east_west_default_deny_enforced"), 1)
+        egress = _seg4330_flag(r.get("egress_allowlist_enforced"), 1)
+        routes = _seg4330_flag(r.get("vrf_vpc_route_isolation_verified"), 1)
+        telemetry = _seg4330_flag(r.get("east_west_flow_telemetry_active"), 1)
+        scoped_n = round(max(0.0, _lof_float(r.get("segment_zone_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_lateral_path_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_segment_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_ISO27033_NETWORK_SEGMENTATION_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "trust_zone_isolation_not_enforced": bool(zones == 0),
+            "east_west_default_deny_not_enforced": bool(east_west == 0),
+            "egress_allowlist_not_enforced": bool(egress == 0),
+            "vrf_vpc_route_isolation_not_verified": bool(routes == 0),
+            "east_west_flow_telemetry_not_active": bool(telemetry == 0),
+            "stale_segment_review": review_stale,
+            "invalid_segment_tier": bool(tier not in GOVCON_ISO27033_NETWORK_SEGMENTATION_TIERS),
+        }
+        nc_keys = ("trust_zone_isolation_not_enforced", "east_west_default_deny_not_enforced",
+                   "egress_allowlist_not_enforced", "vrf_vpc_route_isolation_not_verified",
+                   "east_west_flow_telemetry_not_active")
+        ar_keys = ("stale_segment_review", "invalid_segment_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SEG-R01": "fail" if flags["trust_zone_isolation_not_enforced"] else "pass",
+            "SEG-R02": "fail" if flags["east_west_default_deny_not_enforced"] else "pass",
+            "SEG-R03": "fail" if flags["egress_allowlist_not_enforced"] else "pass",
+            "SEG-R04": "fail" if flags["vrf_vpc_route_isolation_not_verified"] else "pass",
+            "SEG-R05": ("at_risk" if (flags["stale_segment_review"] or flags["invalid_segment_tier"]) else "pass"),
+            "SEG-R06": "fail" if flags["east_west_flow_telemetry_not_active"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "segmentation_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["trust_zone_isolation_not_enforced"]:
+            add_finding("SEG-R01", "critical", "SEG-R01",
+                        f"{label}: trust-zone architecture does not separate DMZ, user, server, management and "
+                        f"regulated-data enclaves via stateful L4/L7 enforcement "
+                        f"(segment zones {scoped_n}; open lateral paths {gaps})",
+                        "ISO/IEC 27033",
+                        "Separate DMZ, user, server, management and regulated-data enclaves with stateful L4/L7 trust-zone enforcement")
+        if flags["east_west_default_deny_not_enforced"]:
+            add_finding("SEG-R02", "high", "SEG-R02",
+                        f"{label}: east-west micro-segmentation default-deny policy does not block lateral SMB, WinRM, "
+                        f"RDP and SSH between peer workloads",
+                        "NIST SP 800-53 SC-7",
+                        "Enforce an east-west micro-segmentation default-deny policy blocking lateral SMB, WinRM, RDP and SSH between peer workloads")
+        if flags["egress_allowlist_not_enforced"]:
+            add_finding("SEG-R03", "high", "SEG-R03",
+                        f"{label}: egress filtering does not restrict outbound internet traffic to inspected proxy "
+                        f"and allowlist destinations",
+                        "NIST SP 800-53 SC-7",
+                        "Restrict outbound internet traffic to inspected proxy and allowlist destinations")
+        if flags["vrf_vpc_route_isolation_not_verified"]:
+            add_finding("SEG-R04", "high", "SEG-R04",
+                        f"{label}: VLAN, VRF and cloud-VPC transit-peering boundaries do not enforce zero implicit "
+                        f"route-leaking",
+                        "ISO/IEC 27033",
+                        "Verify VLAN, VRF and cloud-VPC transit-peering boundaries enforce zero implicit route-leaking")
+        if flags["stale_segment_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("SEG-R05", "medium", "SEG-R05",
+                        f"{label}: last segmentation firewall-policy recertification and lateral-path penetration check {detail} "
+                        f"(limit 90 days)",
+                        "ISO/IEC 27033",
+                        "Complete the segmentation firewall-policy recertification and lateral-path penetration check at least every 90 days")
+        if flags["invalid_segment_tier"]:
+            add_finding("SEG-R05", "medium", "SEG-R05",
+                        f"{label}: segment tier is missing or not a recognized segment tier",
+                        "ISO/IEC 27033",
+                        "Set the segment tier to federal_civilian_network_segmentation, defense_mission_network_segmentation, "
+                        "enterprise_datacenter_network_segmentation, cloud_hybrid_network_segmentation or "
+                        "critical_infrastructure_network_segmentation")
+        if flags["east_west_flow_telemetry_not_active"]:
+            add_finding("SEG-R06", "high", "SEG-R06",
+                        f"{label}: NetFlow/IPFIX and VPC flow-log east-west anomaly telemetry "
+                        f"is not streamed continuously to SIEM",
+                        "NIST SP 800-53 SC-7",
+                        "Stream NetFlow/IPFIX and VPC flow-log east-west anomaly telemetry continuously to SIEM")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "segmentation_program_name": name,
+            "segment_tier": tier,
+            "contract_value_usd": value,
+            "trust_zone_isolation_enforced": zones,
+            "east_west_default_deny_enforced": east_west,
+            "egress_allowlist_enforced": egress,
+            "vrf_vpc_route_isolation_verified": routes,
+            "east_west_flow_telemetry_active": telemetry,
+            "segment_zone_count": scoped_n,
+            "open_lateral_path_count": gaps,
+            "last_segment_review_date": r.get("last_segment_review_date"),
+            "segment_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["segment_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_ISO27033_NETWORK_SEGMENTATION_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO27033_NETWORK_SEGMENTATION_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"segment_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO27033_NETWORK_SEGMENTATION_CLAUSE_REFS),
+    }
+
+
+def render_govcon_iso27033_network_segmentation_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27033 and NIST SP 800-53 SC-7 enterprise network segmentation, micro-segmentation and east-west traffic isolation audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27033 & NIST SP 800-53 SC-7 Enterprise Network Segmentation, Micro-Segmentation & East-West Traffic Isolation Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Network segmentation program | Segment tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('segmentation_program_name')} | {x.get('segment_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-iso27033-network-segmentation-audit")
+def api_contracts_govcon_iso27033_network_segmentation_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_iso27033_network_segmentation_audit(
+        None, org_id, status=p.get("status") or None, segment_tier=p.get("segment_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_iso27033_network_segmentation_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27033-network-segmentation-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v43.40 GovCon / Enterprise NIST SP 800-53 Rev 5 and CIS enterprise privileged workstation (PAW), jump-host and out-of-band management enclave auditor ----------------
+GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_TABLE = "k_govcon_cis_paw_jumphost_oob_mgmt_audits"
+
+
+GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_cis_paw_jumphost_oob_mgmt_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    paw_enclave_name TEXT,
+    enclave_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    hardware_isolated_paw_enforced INTEGER DEFAULT 1,
+    phishing_resistant_mfa_enforced INTEGER DEFAULT 1,
+    oob_network_separation_enforced INTEGER DEFAULT 1,
+    session_recording_jit_enforced INTEGER DEFAULT 1,
+    break_glass_vault_verified INTEGER DEFAULT 1,
+    paw_workstation_count REAL NOT NULL DEFAULT 0,
+    jump_host_count REAL NOT NULL DEFAULT 0,
+    last_paw_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_cis_paw_jumphost_oob_mgmt_audits_org_key
+    ON k_govcon_cis_paw_jumphost_oob_mgmt_audits (org_id, program_code);
+"""
+
+
+GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_TIERS = (
+    "federal_civilian_paw_enclave", "defense_mission_paw_enclave",
+    "enterprise_core_paw_enclave", "cloud_controlplane_paw_enclave",
+    "ot_scada_oob_mgmt_enclave",
+)
+
+
+GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_CONTROLS = (
+    ("PAW-R01", "Hardware-Isolated PAW with Dedicated OS Image, No Email or Web Browsing, and TPM 2.0 Measured Boot Enforced",
+     "NIST SP 800-53 Rev 5"),
+    ("PAW-R02", "Phishing-Resistant FIDO2/PIV Hardware MFA Enforced on All Jump-Host and OOB Management Sessions",
+     "NIST SP 800-53 Rev 5"),
+    ("PAW-R03", "Dedicated OOB Management Network Separated from Production and User LANs with Deny-by-Default Bastion ACLs",
+     "CIS"),
+    ("PAW-R04", "Full Session Recording, Immutable Audit Logging, and JIT Time-Bound Privilege Elevation Enforced on All Jump-Host and Console Sessions",
+     "NIST SP 800-53 Rev 5"),
+    ("PAW-R05", "Quarterly Privileged Enclave, Bastion ACL, and OOB Console Access Review Completed Within 90 Days and Enclave Tier Checks",
+     "CIS"),
+    ("PAW-R06", "Break-Glass Emergency Console Accounts Sealed in Dual-Custody Hardware Vault with Real-Time Alert-on-Use and Post-Use Secret Rotation Verified",
+     "CIS"),
+)
+
+GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_CLAUSE_REFS = [
+    "NIST SP 800-53 Rev 5",
+    "CIS",
+]
+
+
+def ensure_govcon_cis_paw_jumphost_oob_mgmt_audits_table() -> None:
+    """Create k_govcon_cis_paw_jumphost_oob_mgmt_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _paw4340_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-PAW-Enclave, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _paw4340_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _paw4340_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _paw4340_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, paw_enclave_name, enclave_tier, "
+        "contract_value_usd, hardware_isolated_paw_enforced, phishing_resistant_mfa_enforced, oob_network_separation_enforced, "
+        "session_recording_jit_enforced, break_glass_vault_verified, paw_workstation_count, jump_host_count, "
+        "last_paw_review_date, notes, updated_at "
+        "FROM k_govcon_cis_paw_jumphost_oob_mgmt_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_cis_paw_jumphost_oob_mgmt_audit(s, org_id, *, status=None, enclave_tier=None,
+                                                program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise privileged workstation (PAW), jump-host and out-of-band management enclave
+    posture across federal civilian PAW enclave, defense mission PAW enclave, enterprise core PAW enclave,
+    cloud control-plane PAW enclave and OT/SCADA OOB management enclave tiers
+    for NIST SP 800-53 Rev 5 Security and Privacy Controls and CIS Controls privileged access guidance
+    (public framework IDs and clause references only):
+    PAW-R01 hardware-isolated PAW with dedicated OS image, no email or web browsing, and TPM 2.0 measured boot enforced;
+    PAW-R02 phishing-resistant FIDO2/PIV hardware MFA enforced on all jump-host and OOB management sessions;
+    PAW-R03 dedicated OOB management network separated from production and user LANs with deny-by-default bastion ACLs;
+    PAW-R04 full session recording, immutable audit logging, and JIT time-bound privilege elevation enforced on all jump-host and console sessions;
+    PAW-R05 quarterly privileged enclave, bastion ACL, and OOB console access review completed within 90 days and enclave tier checks;
+    PAW-R06 break-glass emergency console accounts sealed in dual-custody hardware vault with real-time alert-on-use and post-use secret rotation verified.
+
+    Non-compliant: hardware-isolated PAW with dedicated OS image, no email or web browsing, and TPM 2.0 measured boot is not enforced,
+    phishing-resistant FIDO2/PIV hardware MFA is not enforced on all jump-host and OOB management sessions,
+    dedicated OOB management network is not separated from production and user LANs with deny-by-default bastion ACLs,
+    full session recording, immutable audit logging, and JIT time-bound privilege elevation is not enforced on all jump-host and console sessions,
+    or break-glass emergency console accounts are not sealed in a dual-custody hardware vault with real-time alert-on-use and post-use secret rotation verified.
+    At risk: last quarterly privileged enclave, bastion ACL, and OOB console access review missing or more than 90 days old
+    (paw_review_age_days > 90),
+    or an enclave tier outside federal_civilian_paw_enclave/defense_mission_paw_enclave/
+    enterprise_core_paw_enclave/cloud_controlplane_paw_enclave/ot_scada_oob_mgmt_enclave.
+    Optional status, enclave_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _paw4340_norm(enclave_tier)
+    if tier_filter not in GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_TIERS:
+        tier_filter = ""
+    status_filter = _paw4340_norm(status)
+    if status_filter not in GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _paw4340_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _paw4340_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("paw_enclave_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _paw4340_norm(r.get("enclave_tier"))
+        paw_hw = _paw4340_flag(r.get("hardware_isolated_paw_enforced"), 1)
+        mfa = _paw4340_flag(r.get("phishing_resistant_mfa_enforced"), 1)
+        oob_net = _paw4340_flag(r.get("oob_network_separation_enforced"), 1)
+        session_jit = _paw4340_flag(r.get("session_recording_jit_enforced"), 1)
+        break_glass = _paw4340_flag(r.get("break_glass_vault_verified"), 1)
+        paw_n = round(max(0.0, _lof_float(r.get("paw_workstation_count"))), 2)
+        jump_n = round(max(0.0, _lof_float(r.get("jump_host_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_paw_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "hardware_isolated_paw_not_enforced": bool(paw_hw == 0),
+            "phishing_resistant_mfa_not_enforced": bool(mfa == 0),
+            "oob_network_separation_not_enforced": bool(oob_net == 0),
+            "session_recording_jit_not_enforced": bool(session_jit == 0),
+            "break_glass_vault_not_verified": bool(break_glass == 0),
+            "stale_paw_review": review_stale,
+            "invalid_enclave_tier": bool(tier not in GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_TIERS),
+        }
+        nc_keys = ("hardware_isolated_paw_not_enforced", "phishing_resistant_mfa_not_enforced",
+                   "oob_network_separation_not_enforced", "session_recording_jit_not_enforced",
+                   "break_glass_vault_not_verified")
+        ar_keys = ("stale_paw_review", "invalid_enclave_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PAW-R01": "fail" if flags["hardware_isolated_paw_not_enforced"] else "pass",
+            "PAW-R02": "fail" if flags["phishing_resistant_mfa_not_enforced"] else "pass",
+            "PAW-R03": "fail" if flags["oob_network_separation_not_enforced"] else "pass",
+            "PAW-R04": "fail" if flags["session_recording_jit_not_enforced"] else "pass",
+            "PAW-R05": ("at_risk" if (flags["stale_paw_review"] or flags["invalid_enclave_tier"]) else "pass"),
+            "PAW-R06": "fail" if flags["break_glass_vault_not_verified"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "paw_enclave_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["hardware_isolated_paw_not_enforced"]:
+            add_finding("PAW-R01", "critical", "PAW-R01",
+                        f"{label}: hardware-isolated PAW with dedicated OS image, no email or web browsing, and "
+                        f"TPM 2.0 measured boot is not enforced "
+                        f"(PAW workstations {paw_n}; jump hosts {jump_n})",
+                        "NIST SP 800-53 Rev 5",
+                        "Enforce hardware-isolated PAWs with a dedicated OS image, no email or web browsing, and TPM 2.0 measured boot")
+        if flags["phishing_resistant_mfa_not_enforced"]:
+            add_finding("PAW-R02", "high", "PAW-R02",
+                        f"{label}: phishing-resistant FIDO2/PIV hardware MFA is not enforced on all jump-host "
+                        f"and OOB management sessions",
+                        "NIST SP 800-53 Rev 5",
+                        "Enforce phishing-resistant FIDO2/PIV hardware MFA on all jump-host and OOB management sessions")
+        if flags["oob_network_separation_not_enforced"]:
+            add_finding("PAW-R03", "high", "PAW-R03",
+                        f"{label}: dedicated OOB management network is not separated from production and user LANs "
+                        f"with deny-by-default bastion ACLs",
+                        "CIS",
+                        "Separate the dedicated OOB management network from production and user LANs with deny-by-default bastion ACLs")
+        if flags["session_recording_jit_not_enforced"]:
+            add_finding("PAW-R04", "high", "PAW-R04",
+                        f"{label}: full session recording, immutable audit logging, and JIT time-bound privilege "
+                        f"elevation is not enforced on all jump-host and console sessions",
+                        "NIST SP 800-53 Rev 5",
+                        "Enforce full session recording, immutable audit logging, and JIT time-bound privilege elevation on all jump-host and console sessions")
+        if flags["stale_paw_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PAW-R05", "medium", "PAW-R05",
+                        f"{label}: last quarterly privileged enclave, bastion ACL, and OOB console access review {detail} "
+                        f"(limit 90 days)",
+                        "CIS",
+                        "Complete the quarterly privileged enclave, bastion ACL, and OOB console access review at least every 90 days")
+        if flags["invalid_enclave_tier"]:
+            add_finding("PAW-R05", "medium", "PAW-R05",
+                        f"{label}: enclave tier is missing or not a recognized enclave tier",
+                        "CIS",
+                        "Set the enclave tier to federal_civilian_paw_enclave, defense_mission_paw_enclave, "
+                        "enterprise_core_paw_enclave, cloud_controlplane_paw_enclave or "
+                        "ot_scada_oob_mgmt_enclave")
+        if flags["break_glass_vault_not_verified"]:
+            add_finding("PAW-R06", "high", "PAW-R06",
+                        f"{label}: break-glass emergency console accounts are not sealed in a dual-custody hardware vault "
+                        f"with real-time alert-on-use and post-use secret rotation verified",
+                        "CIS",
+                        "Seal break-glass emergency console accounts in a dual-custody hardware vault with real-time alert-on-use and post-use secret rotation")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "paw_enclave_name": name,
+            "enclave_tier": tier,
+            "contract_value_usd": value,
+            "hardware_isolated_paw_enforced": paw_hw,
+            "phishing_resistant_mfa_enforced": mfa,
+            "oob_network_separation_enforced": oob_net,
+            "session_recording_jit_enforced": session_jit,
+            "break_glass_vault_verified": break_glass,
+            "paw_workstation_count": paw_n,
+            "jump_host_count": jump_n,
+            "last_paw_review_date": r.get("last_paw_review_date"),
+            "paw_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["enclave_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"enclave_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_CIS_PAW_JUMPHOST_OOB_MGMT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_cis_paw_jumphost_oob_mgmt_markdown(report: dict) -> str:
+    """Render the NIST SP 800-53 Rev 5 and CIS enterprise privileged workstation (PAW), jump-host and out-of-band management enclave audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-53 Rev 5 & CIS Enterprise Privileged Workstation (PAW), Jump-Host & Out-of-Band Management Enclave Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | PAW enclave | Enclave tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('paw_enclave_name')} | {x.get('enclave_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-cis-paw-jumphost-oob-mgmt-audit")
+def api_contracts_govcon_cis_paw_jumphost_oob_mgmt_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_cis_paw_jumphost_oob_mgmt_audit(
+        None, org_id, status=p.get("status") or None, enclave_tier=p.get("enclave_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_cis_paw_jumphost_oob_mgmt_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-cis-paw-jumphost-oob-mgmt-audit.md"'},
         )
     return JSONResponse(report)
