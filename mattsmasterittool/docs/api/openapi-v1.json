@@ -192677,6 +192677,142 @@
         ]
       }
     },
+    "/api/v1/kcontracts/nist800116-piv-pacs-badge-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist800116_piv_pacs_badge_audits records from the caller organization for NIST SP 800-116 Rev 1 Guidelines for the Use of PIV Cards in Physical Access Control Systems, FIPS 201-3 Personal Identity Verification, the GSA FICAM program and HSPD-12 PIV physical access control system (PACS) and badge assurance posture across federal_civilian_pacs, defense_scif_pacs, enterprise_campus_pacs, healthcare_facility_pacs and datacenter_colocation_pacs system types: asymmetric PKI CAK challenge-response not enforced instead of legacy Wiegand or CHUID-only reads (NIST SP 800-116 Rev 1), OSDP v2 Secure Channel AES-128 encrypted reader-to-panel bus with zero cleartext Wiegand not in place (NIST SP 800-116 Rev 1), FICAM Federal Bridge PKI CRL/OCSP revocation check within the 18-hour freshness SLA not in place (FICAM), dual or three-factor PIV + PIN + match-on-card biometric not enforced for restricted and SCIF zones (FIPS 201-3), readers, panels or validation servers not certified on the GSA FICAM Approved Products List (FICAM), dedicated isolated PACS VLAN, mutual TLS to the controller and signed audit forwarding to SIEM not in place (NIST SP 800-116 Rev 1), time-boxed visitor badges, escort logging and same-day auto-deactivation not controlled (HSPD-12), or HR termination feed revoking physical badge access within the 2-hour SLA and quarterly recertification not in place (FIPS 201-3) are non-compliant; last quarterly PIV PACS and badge assurance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-116 Rev 1). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist800116PivPacsBadgeAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-116 & FIPS 201-3 PIV Physical Access Control Systems (PACS) & FICAM Badge Assurance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist80058-voip-sip-uc-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist80058_voip_sip_uc_audits records from the caller organization for NIST SP 800-58 Security Considerations for Voice Over IP Systems, RFC 3261 SIP, RFC 3711 SRTP, RFC 5630 SIPS and STIR/SHAKEN enterprise VoIP, SIP trunk and unified communications security posture across federal_civilian_voip, defense_mission_sip_trunk, enterprise_uc_platform, contact_center_sip and healthcare_clinical_uc system types: SIPS / TLS 1.2+ not enforced on SIP signaling trunks and endpoints (RFC 5630), SRTP media encryption via SDES or DTLS-SRTP key exchange not enforced (RFC 3711), dedicated Voice VLAN with 802.1X and QoS trust boundary separation from the data VLAN not in place (NIST SP 800-58), Session Border Controller topology hiding, rate limiting and B2BUA ingress filtering not hardened (NIST SP 800-58), toll fraud controls with international and premium call blocking, simultaneous call caps and after-hours alerting not in place (NIST SP 800-58), STIR/SHAKEN caller attestation and SIP trunk mutual-TLS or digest authentication not enforced (RFC 3261), UC portal MFA, voicemail PIN policy and encrypted archival retention not enforced (NIST SP 800-58), or Kari's Law direct 911 dialing and RAY BAUM'S Act dispatchable location not verified (NIST SP 800-58) are non-compliant; last quarterly VoIP, SIP trunk and UC security review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-58). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist80058VoipSipUcAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-58 & RFC 3261/3711 Enterprise VoIP, SIP Trunk & Unified Communications Security Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/library/items": {
       "get": {
         "description": "Lists tenant-scoped reusable boilerplate, questionnaire answers, and proposal narratives.",
@@ -201533,6 +201669,111 @@
         ]
       }
     },
+    "/api/v1/network/aws-acmpca-revocation/audit": {
+      "post": {
+        "operationId": "auditAwsAcmPcaRevocation",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cas_audited": {
+                      "description": "Total ACM Private CAs inspected",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "no_revocation_cas": {
+                      "description": "Private CAs with neither CRL nor OCSP enabled",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "weak_key_cas": {
+                      "description": "Private CAs using non-approved key algorithms",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Private CAs for CRL/OCSP revocation and approved key algorithms",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-alb-elbv2-tls-sandbox-sim/audit": {
       "post": {
         "operationId": "auditAwsAlbElbv2TlsSandboxSim",
@@ -202400,6 +202641,107 @@
           }
         ],
         "summary": "Audit AWS CodeBuild projects for privileged mode, CMK encryption, and build logging",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-codepipeline-artifact-kms/audit": {
+      "post": {
+        "operationId": "auditAwsCodePipelineArtifactKms",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "no_cmk_pipelines": {
+                      "description": "Pipelines lacking KMS encryptionKey on artifactStore",
+                      "type": "integer"
+                    },
+                    "pipelines_audited": {
+                      "description": "Total CodePipeline pipelines inspected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS CodePipeline artifact stores for customer-managed KMS encryption",
         "tags": [
           "Firewall"
         ]
@@ -206203,6 +206545,111 @@
           }
         ],
         "summary": "Audit AWS Secrets Manager rotation, KMS, and policy perimeter posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-securityhub-posture/audit": {
+      "post": {
+        "operationId": "auditAwsSecurityHubPosture",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auto_enable_controls": {
+                      "description": "Whether new security controls auto-enable",
+                      "type": "boolean"
+                    },
+                    "consolidated_controls": {
+                      "description": "Whether ControlFindingGenerator is SECURITY_CONTROL",
+                      "type": "boolean"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "hub_enabled": {
+                      "description": "Whether Security Hub is enabled in the region",
+                      "type": "boolean"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Security Hub hub status, AutoEnableControls, and consolidated findings",
         "tags": [
           "Firewall"
         ]
@@ -218872,6 +219319,115 @@
           }
         ],
         "summary": "Audit NAPTR SIP/VoIP edge transport security via Cloudflare DoH",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-nsec3param-dnssec/audit": {
+      "post": {
+        "operationId": "auditCfDohNsec3paramDnssec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data (AD) flag",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited domain name",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "high_iteration_records": {
+                      "description": "NSEC3PARAM records with iterations > 0 (RFC 9276 DoS risk)",
+                      "type": "integer"
+                    },
+                    "non_empty_salt_records": {
+                      "description": "NSEC3PARAM records using non-empty salt",
+                      "type": "integer"
+                    },
+                    "nsec3param_count": {
+                      "description": "Number of NSEC3PARAM answer records returned",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit domain RFC 9276 NSEC3PARAM iterations and salt via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]

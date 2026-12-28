@@ -5418,3 +5418,210 @@ def audit_aws_ddb_pitr_lambda_tracing_ecr_immutability_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3560: Live zero-key Official MongoDB Server Current Releases auditor
+#          + AWS S3 KMS Default Encryption, RDS Multi-AZ HA & SNS KMS posture (Moto-verified) ─
+_MONGO_SERIES_PAT = r"^[0-9]{1,2}\.[0-9]{1,2}$"
+
+
+def _mongo_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_mongodb_current_releases(
+    series: str | None = None,
+    *,
+    timeout: float = 10.0,
+) -> dict:
+    """Fetch official MongoDB Server current production release metadata for Linux/Windows DB servers.
+
+    Zero-key public endpoint: https://downloads.mongodb.org/current.json
+    SSRF-locked, follow_redirects=False, 2 MiB bounded.
+    """
+    import re as _re
+    import httpx
+
+    ser = (series or "").strip()
+    if ser and not _re.match(_MONGO_SERIES_PAT, ser):
+        raise ValueError(f"Invalid MongoDB release series: {series!r}")
+
+    url = "https://downloads.mongodb.org/current.json"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-MongoDB-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 20.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"MongoDB current.json returned HTTP {resp.status_code}")
+    if len(resp.content) > 2 * 1024 * 1024:
+        raise ValueError("MongoDB current.json response exceeded 2 MiB cap")
+
+    data = resp.json()
+    vers = data.get("versions") if isinstance(data, dict) else None
+    if not isinstance(vers, list) or not vers:
+        raise ValueError("Unexpected MongoDB current.json payload shape")
+
+    prod = [v for v in vers if isinstance(v, dict) and v.get("production_release") and v.get("version")]
+    if ser:
+        prod = [v for v in prod if str(v.get("version") or "").startswith(f"{ser}.")]
+    if not prod:
+        raise ValueError(f"No MongoDB production release found for series {ser or 'latest'}")
+    prod.sort(key=lambda v: _mongo_ver_tuple(str(v.get("version") or "")))
+    cur = prod[-1]
+    return {
+        "schema": "mmit.server.mongodb_release_metadata.v1",
+        "source": url,
+        "series": ser or ".".join(str(cur.get("version") or "").split(".")[:2]),
+        "latest_version": str(cur.get("version") or ""),
+        "release_date": str(cur.get("date") or ""),
+        "download_count": len(cur.get("downloads") or []),
+    }
+
+
+def audit_server_mongodb_instances_drift(
+    installed_hosts: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise MongoDB database servers for series/patch drift."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown-mongo-host")
+        installed = str(item.get("version") or "").strip()
+        ser = str(item.get("series") or ".".join(installed.split(".")[:2])).strip()
+
+        snap = norm_up.get(ser)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "mongodb_series_eol_or_missing",
+                "host": host,
+                "series": ser,
+                "installed_version": installed,
+            })
+            continue
+
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _mongo_ver_tuple(installed)
+        lat_t = _mongo_ver_tuple(latest)
+        if inst_t[0] < lat_t[0] or (inst_t[0] == lat_t[0] and inst_t[1] < lat_t[1]):
+            findings.append({
+                "severity": "high",
+                "type": "major_mongodb_version_drift",
+                "host": host,
+                "series": ser,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "patch_mongodb_version_drift",
+                "host": host,
+                "series": ser,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.mongodb_instances_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_s3_sse_rds_multiaz_sns_kms_posture(
+    *,
+    s3_client: object,
+    rds_client: object,
+    sns_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS S3 default KMS encryption, RDS Multi-AZ HA, and SNS Topic KMS encryption.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    buckets_checked = 0
+    dbs_checked = 0
+    topics_checked = 0
+
+    for b in (s3_client.list_buckets() or {}).get("Buckets") or []:
+        bname = str(b.get("Name") or "")
+        if not bname:
+            continue
+        buckets_checked += 1
+        has_kms = False
+        try:
+            enc = (s3_client.get_bucket_encryption(Bucket=bname) or {}).get("ServerSideEncryptionConfiguration") or {}
+            for rule in enc.get("Rules") or []:
+                algo = str((rule.get("ApplyServerSideEncryptionByDefault") or {}).get("SSEAlgorithm") or "")
+                if algo.lower() == "aws:kms":
+                    has_kms = True
+                    break
+        except Exception:
+            has_kms = False
+        if not has_kms:
+            findings.append({
+                "severity": "high",
+                "type": "aws_s3_bucket_missing_kms_default_encryption",
+                "region": region,
+                "resource_id": bname,
+            })
+
+    for db in (rds_client.describe_db_instances() or {}).get("DBInstances") or []:
+        dbs_checked += 1
+        dbid = str(db.get("DBInstanceIdentifier") or "")
+        if not bool(db.get("MultiAZ", False)):
+            findings.append({
+                "severity": "high",
+                "type": "aws_rds_multi_az_ha_disabled",
+                "region": region,
+                "resource_id": dbid,
+            })
+
+    for top in (sns_client.list_topics() or {}).get("Topics") or []:
+        tarn = str(top.get("TopicArn") or "")
+        if not tarn:
+            continue
+        topics_checked += 1
+        attrs = (sns_client.get_topic_attributes(TopicArn=tarn) or {}).get("Attributes") or {}
+        if not attrs.get("KmsMasterKeyId"):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_sns_topic_missing_kms_encryption",
+                "region": region,
+                "resource_id": tarn,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_s3_sse_rds_multiaz_sns_kms_posture.v1",
+        "region": region,
+        "buckets_checked": buckets_checked,
+        "dbs_checked": dbs_checked,
+        "topics_checked": topics_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

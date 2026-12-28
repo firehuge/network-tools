@@ -791,6 +791,8 @@ def migrate():
         ensure_govcon_nist800113_sslvpn_ztna_gateway_audits_table()
         ensure_govcon_nist80044_webserver_waf_hardening_audits_table()
         ensure_govcon_iso27038_digital_redaction_foia_audits_table()
+        ensure_nist80058_voip_sip_uc_audits_table()
+        ensure_nist800116_piv_pacs_badge_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -109249,5 +109251,965 @@ def api_contracts_govcon_iso27038_digital_redaction_foia_audit(request: Request)
             render_govcon_iso27038_digital_redaction_foia_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27038-digital-redaction-foia-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v44.50 GovCon / Enterprise NIST SP 800-58, RFC 3261 / RFC 3711 / RFC 5630 and STIR/SHAKEN enterprise VoIP, SIP trunk and unified communications security auditor ----------------
+NIST80058_VOIP_SIP_UC_TABLE = "k_govcon_nist80058_voip_sip_uc_audits"
+
+
+NIST80058_VOIP_SIP_UC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80058_voip_sip_uc_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    sip_tls_signaling_enforced INTEGER DEFAULT 1,
+    srtp_media_encryption_enforced INTEGER DEFAULT 1,
+    voice_vlan_segmented INTEGER DEFAULT 1,
+    sbc_perimeter_hardened INTEGER DEFAULT 1,
+    toll_fraud_anomaly_controls INTEGER DEFAULT 1,
+    stir_shaken_caller_auth_enforced INTEGER DEFAULT 1,
+    voicemail_uc_mfa_retention_enforced INTEGER DEFAULT 1,
+    e911_kari_ray_baum_verified INTEGER DEFAULT 1,
+    sip_trunk_count REAL NOT NULL DEFAULT 0,
+    uc_endpoint_count REAL NOT NULL DEFAULT 0,
+    last_voip_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist80058_voip_sip_uc_audits_org_key
+    ON k_govcon_nist80058_voip_sip_uc_audits (org_id, audit_key);
+"""
+
+
+NIST80058_VOIP_SIP_UC_SYSTEM_TYPES = (
+    "federal_civilian_voip", "defense_mission_sip_trunk",
+    "enterprise_uc_platform", "contact_center_sip",
+    "healthcare_clinical_uc",
+)
+
+
+NIST80058_VOIP_SIP_UC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST80058_VOIP_SIP_UC_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST80058_VOIP_SIP_UC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST80058_VOIP_SIP_UC_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST80058_VOIP_SIP_UC_CONTROLS = (
+    ("VOIP-R01", "SIPS / TLS 1.2+ Enforced on SIP Signaling Trunks and Endpoints",
+     "RFC 5630"),
+    ("VOIP-R02", "SRTP Media Encryption Enforced via SDES or DTLS-SRTP Key Exchange",
+     "RFC 3711"),
+    ("VOIP-R03", "Dedicated Voice VLAN with 802.1X and QoS Trust Boundary Separation from the Data VLAN",
+     "NIST SP 800-58"),
+    ("VOIP-R04", "Session Border Controller Topology Hiding, Rate Limiting and B2BUA Ingress Filtering",
+     "NIST SP 800-58"),
+    ("VOIP-R05", "Toll Fraud Controls: International and Premium Call Blocking, Simultaneous Call Caps and After-Hours Alerting",
+     "NIST SP 800-58"),
+    ("VOIP-R06", "STIR/SHAKEN Caller Attestation and SIP Trunk Mutual-TLS or Digest Authentication Enforced",
+     "RFC 3261"),
+    ("VOIP-R07", "UC Portal MFA, Voicemail PIN Policy and Encrypted Archival Retention Enforced",
+     "NIST SP 800-58"),
+    ("VOIP-R08", "Kari's Law Direct 911 Dialing and RAY BAUM'S Act Dispatchable Location Verified",
+     "NIST SP 800-58"),
+    ("VOIP-R09", "Quarterly VoIP, SIP Trunk and UC Security Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-58"),
+)
+
+
+NIST80058_VOIP_SIP_UC_CLAUSE_REFS = [
+    "NIST SP 800-58",
+    "RFC 3261",
+    "RFC 3711",
+    "RFC 5630",
+]
+
+
+def ensure_nist80058_voip_sip_uc_audits_table() -> None:
+    """Create k_govcon_nist80058_voip_sip_uc_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST80058_VOIP_SIP_UC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _voip4450_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-VoIP, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _voip4450_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _voip4450_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, sip_tls_signaling_enforced, srtp_media_encryption_enforced, voice_vlan_segmented, "
+        "sbc_perimeter_hardened, toll_fraud_anomaly_controls, stir_shaken_caller_auth_enforced, "
+        "voicemail_uc_mfa_retention_enforced, e911_kari_ray_baum_verified, sip_trunk_count, uc_endpoint_count, "
+        "last_voip_review_date, notes, updated_at "
+        "FROM k_govcon_nist80058_voip_sip_uc_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _voip4450_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4450_nist80058_voip_sip_uc_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                             system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise VoIP, SIP trunk and unified communications security posture across
+    federal civilian VoIP, defense mission SIP trunk, enterprise UC platform, contact center SIP and
+    healthcare clinical UC system types for NIST SP 800-58 Security Considerations for Voice Over IP Systems,
+    RFC 3261 SIP, RFC 3711 SRTP, RFC 5630 SIPS and STIR/SHAKEN caller authentication
+    (public framework IDs and clause references only):
+    VOIP-R01 SIPS / TLS 1.2+ enforced on SIP signaling trunks and endpoints;
+    VOIP-R02 SRTP media encryption enforced via SDES or DTLS-SRTP key exchange;
+    VOIP-R03 dedicated Voice VLAN with 802.1X and QoS trust boundary separation from the data VLAN;
+    VOIP-R04 Session Border Controller topology hiding, rate limiting and B2BUA ingress filtering;
+    VOIP-R05 toll fraud controls: international and premium call blocking, simultaneous call caps and after-hours alerting;
+    VOIP-R06 STIR/SHAKEN caller attestation and SIP trunk mutual-TLS or digest authentication enforced;
+    VOIP-R07 UC portal MFA, voicemail PIN policy and encrypted archival retention enforced;
+    VOIP-R08 Kari's Law direct 911 dialing and RAY BAUM'S Act dispatchable location verified;
+    VOIP-R09 quarterly VoIP, SIP trunk and UC security review completed within 90 days and system type checks.
+
+    Non-compliant: any of VOIP-R01 through VOIP-R08 is not enforced or verified.
+    At risk: last quarterly VoIP, SIP trunk and UC security review missing or more than 90 days old
+    (voip_review_age_days > 90), or a system type outside federal_civilian_voip/defense_mission_sip_trunk/
+    enterprise_uc_platform/contact_center_sip/healthcare_clinical_uc.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _voip4450_norm(system_type)
+    if type_filter not in NIST80058_VOIP_SIP_UC_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _voip4450_norm(status)
+    if status_filter not in NIST80058_VOIP_SIP_UC_STATUSES:
+        status_filter = ""
+    severity_filter = _voip4450_norm(severity)
+    if severity_filter not in NIST80058_VOIP_SIP_UC_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _voip4450_rows(s, org_filter)
+        if rows:
+            links = _voip4450_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _voip4450_norm(r.get("system_type"))
+        tls = _voip4450_flag(r.get("sip_tls_signaling_enforced"), 1)
+        srtp = _voip4450_flag(r.get("srtp_media_encryption_enforced"), 1)
+        vlan = _voip4450_flag(r.get("voice_vlan_segmented"), 1)
+        sbc = _voip4450_flag(r.get("sbc_perimeter_hardened"), 1)
+        toll = _voip4450_flag(r.get("toll_fraud_anomaly_controls"), 1)
+        stir = _voip4450_flag(r.get("stir_shaken_caller_auth_enforced"), 1)
+        vm = _voip4450_flag(r.get("voicemail_uc_mfa_retention_enforced"), 1)
+        e911 = _voip4450_flag(r.get("e911_kari_ray_baum_verified"), 1)
+        trunk_n = round(max(0.0, _lof_float(r.get("sip_trunk_count"))), 2)
+        endpoint_n = round(max(0.0, _lof_float(r.get("uc_endpoint_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_voip_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST80058_VOIP_SIP_UC_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "sip_tls_signaling_not_enforced": bool(tls == 0),
+            "srtp_media_encryption_not_enforced": bool(srtp == 0),
+            "voice_vlan_not_segmented": bool(vlan == 0),
+            "sbc_perimeter_not_hardened": bool(sbc == 0),
+            "toll_fraud_anomaly_controls_missing": bool(toll == 0),
+            "stir_shaken_caller_auth_not_enforced": bool(stir == 0),
+            "voicemail_uc_mfa_retention_not_enforced": bool(vm == 0),
+            "e911_kari_ray_baum_not_verified": bool(e911 == 0),
+            "stale_voip_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST80058_VOIP_SIP_UC_SYSTEM_TYPES),
+        }
+        nc_keys = ("sip_tls_signaling_not_enforced", "srtp_media_encryption_not_enforced", "voice_vlan_not_segmented",
+                   "sbc_perimeter_not_hardened", "toll_fraud_anomaly_controls_missing",
+                   "stir_shaken_caller_auth_not_enforced", "voicemail_uc_mfa_retention_not_enforced",
+                   "e911_kari_ray_baum_not_verified")
+        ar_keys = ("stale_voip_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "VOIP-R01": "fail" if flags["sip_tls_signaling_not_enforced"] else "pass",
+            "VOIP-R02": "fail" if flags["srtp_media_encryption_not_enforced"] else "pass",
+            "VOIP-R03": "fail" if flags["voice_vlan_not_segmented"] else "pass",
+            "VOIP-R04": "fail" if flags["sbc_perimeter_not_hardened"] else "pass",
+            "VOIP-R05": "fail" if flags["toll_fraud_anomaly_controls_missing"] else "pass",
+            "VOIP-R06": "fail" if flags["stir_shaken_caller_auth_not_enforced"] else "pass",
+            "VOIP-R07": "fail" if flags["voicemail_uc_mfa_retention_not_enforced"] else "pass",
+            "VOIP-R08": "fail" if flags["e911_kari_ray_baum_not_verified"] else "pass",
+            "VOIP-R09": ("at_risk" if (flags["stale_voip_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["sip_tls_signaling_not_enforced"]:
+            add_finding("VOIP-R01", "critical", "VOIP-R01",
+                        f"{label}: SIPS / TLS 1.2+ is not enforced on SIP signaling trunks and endpoints "
+                        f"(SIP trunks {trunk_n}; UC endpoints {endpoint_n})",
+                        "RFC 5630",
+                        "Enforce SIPS / TLS 1.2+ on every SIP signaling trunk and endpoint")
+        if flags["srtp_media_encryption_not_enforced"]:
+            add_finding("VOIP-R02", "critical", "VOIP-R02",
+                        f"{label}: SRTP media encryption via SDES or DTLS-SRTP key exchange is not enforced",
+                        "RFC 3711",
+                        "Enforce SRTP media encryption with SDES or DTLS-SRTP key exchange on all voice media streams")
+        if flags["voice_vlan_not_segmented"]:
+            add_finding("VOIP-R03", "high", "VOIP-R03",
+                        f"{label}: dedicated Voice VLAN with 802.1X and QoS trust boundary separation from the data VLAN "
+                        f"is not in place",
+                        "NIST SP 800-58",
+                        "Place voice endpoints on a dedicated Voice VLAN with 802.1X and QoS trust boundary separation from the data VLAN")
+        if flags["sbc_perimeter_not_hardened"]:
+            add_finding("VOIP-R04", "high", "VOIP-R04",
+                        f"{label}: Session Border Controller topology hiding, rate limiting and B2BUA ingress filtering "
+                        f"are not hardened",
+                        "NIST SP 800-58",
+                        "Harden the Session Border Controller with topology hiding, rate limiting and B2BUA ingress filtering")
+        if flags["toll_fraud_anomaly_controls_missing"]:
+            add_finding("VOIP-R05", "high", "VOIP-R05",
+                        f"{label}: toll fraud controls (international and premium call blocking, simultaneous call caps "
+                        f"and after-hours alerting) are not in place",
+                        "NIST SP 800-58",
+                        "Enable international and premium call blocking, simultaneous call caps and after-hours toll fraud alerting")
+        if flags["stir_shaken_caller_auth_not_enforced"]:
+            add_finding("VOIP-R06", "high", "VOIP-R06",
+                        f"{label}: STIR/SHAKEN caller attestation and SIP trunk mutual-TLS or digest authentication "
+                        f"are not enforced",
+                        "RFC 3261",
+                        "Enforce STIR/SHAKEN caller attestation and SIP trunk mutual-TLS or digest authentication")
+        if flags["voicemail_uc_mfa_retention_not_enforced"]:
+            add_finding("VOIP-R07", "high", "VOIP-R07",
+                        f"{label}: UC portal MFA, voicemail PIN policy and encrypted archival retention are not enforced",
+                        "NIST SP 800-58",
+                        "Enforce UC portal MFA, a strong voicemail PIN policy and encrypted archival retention")
+        if flags["e911_kari_ray_baum_not_verified"]:
+            add_finding("VOIP-R08", "critical", "VOIP-R08",
+                        f"{label}: Kari's Law direct 911 dialing and RAY BAUM'S Act dispatchable location are not verified",
+                        "NIST SP 800-58",
+                        "Verify Kari's Law direct 911 dialing without a prefix and RAY BAUM'S Act dispatchable location delivery")
+        if flags["stale_voip_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("VOIP-R09", "medium", "VOIP-R09",
+                        f"{label}: last quarterly VoIP, SIP trunk and UC security review {detail} (limit 90 days)",
+                        "NIST SP 800-58",
+                        "Complete the quarterly VoIP, SIP trunk and UC security review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("VOIP-R09", "medium", "VOIP-R09",
+                        f"{label}: system type is missing or not a recognized VoIP / UC system type",
+                        "NIST SP 800-58",
+                        "Set the system type to federal_civilian_voip, defense_mission_sip_trunk, "
+                        "enterprise_uc_platform, contact_center_sip or healthcare_clinical_uc")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "sip_tls_signaling_enforced": tls,
+            "srtp_media_encryption_enforced": srtp,
+            "voice_vlan_segmented": vlan,
+            "sbc_perimeter_hardened": sbc,
+            "toll_fraud_anomaly_controls": toll,
+            "stir_shaken_caller_auth_enforced": stir,
+            "voicemail_uc_mfa_retention_enforced": vm,
+            "e911_kari_ray_baum_verified": e911,
+            "sip_trunk_count": trunk_n,
+            "uc_endpoint_count": endpoint_n,
+            "last_voip_review_date": r.get("last_voip_review_date"),
+            "voip_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST80058_VOIP_SIP_UC_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST80058_VOIP_SIP_UC_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST80058_VOIP_SIP_UC_CLAUSE_REFS),
+    }
+
+
+def render_v4450_nist80058_voip_sip_uc_markdown(report: dict) -> str:
+    """Render the NIST SP 800-58 and RFC 3261 / RFC 3711 enterprise VoIP, SIP trunk and unified communications security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-58 & RFC 3261/3711 Enterprise VoIP, SIP Trunk & Unified Communications Security Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist80058-voip-sip-uc-audits")
+def api_kcontracts_nist80058_voip_sip_uc_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4450_nist80058_voip_sip_uc_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4450_nist80058_voip_sip_uc_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist80058-voip-sip-uc-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v44.60 GovCon / Enterprise NIST SP 800-116 Rev 1, FIPS 201-3, FICAM and HSPD-12 PIV physical access control system (PACS) and badge assurance auditor ----------------
+NIST800116_PIV_PACS_BADGE_TABLE = "k_govcon_nist800116_piv_pacs_badge_audits"
+
+
+NIST800116_PIV_PACS_BADGE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800116_piv_pacs_badge_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    piv_pki_cak_challenge_enforced INTEGER DEFAULT 1,
+    osdp_v2_aes128_reader_link INTEGER DEFAULT 1,
+    crl_ocsp_revocation_fresh INTEGER DEFAULT 1,
+    high_security_biometric_pin_enforced INTEGER DEFAULT 1,
+    ficam_apl_certified_hardware INTEGER DEFAULT 1,
+    pacs_network_vlan_isolated INTEGER DEFAULT 1,
+    visitor_escort_temp_badge_controlled INTEGER DEFAULT 1,
+    hr_offboarding_badge_revoke_sla INTEGER DEFAULT 1,
+    pacs_reader_count REAL NOT NULL DEFAULT 0,
+    badge_population_count REAL NOT NULL DEFAULT 0,
+    last_pacs_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800116_piv_pacs_badge_audits_org_key
+    ON k_govcon_nist800116_piv_pacs_badge_audits (org_id, audit_key);
+"""
+
+
+NIST800116_PIV_PACS_BADGE_SYSTEM_TYPES = (
+    "federal_civilian_pacs", "defense_scif_pacs",
+    "enterprise_campus_pacs", "healthcare_facility_pacs",
+    "datacenter_colocation_pacs",
+)
+
+
+NIST800116_PIV_PACS_BADGE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800116_PIV_PACS_BADGE_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800116_PIV_PACS_BADGE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800116_PIV_PACS_BADGE_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800116_PIV_PACS_BADGE_CONTROLS = (
+    ("PACS-R01", "Asymmetric PKI CAK Challenge-Response Enforced Instead of Legacy Wiegand or CHUID-Only Reads",
+     "NIST SP 800-116 Rev 1"),
+    ("PACS-R02", "OSDP v2 Secure Channel AES-128 Encrypted Reader-to-Panel Bus with Zero Cleartext Wiegand",
+     "NIST SP 800-116 Rev 1"),
+    ("PACS-R03", "FICAM Federal Bridge PKI CRL/OCSP Revocation Check Within the 18-Hour Freshness SLA",
+     "FICAM"),
+    ("PACS-R04", "Dual or Three-Factor PIV + PIN + Match-on-Card Biometric Enforced for Restricted and SCIF Zones",
+     "FIPS 201-3"),
+    ("PACS-R05", "GSA FICAM Approved Products List Certified Readers, Panels and Validation Servers",
+     "FICAM"),
+    ("PACS-R06", "Dedicated Isolated PACS VLAN, Mutual TLS to the Controller and Signed Audit Forwarding to SIEM",
+     "NIST SP 800-116 Rev 1"),
+    ("PACS-R07", "Time-Boxed Visitor Badges, Escort Logging and Same-Day Auto-Deactivation",
+     "HSPD-12"),
+    ("PACS-R08", "HR Termination Feed Revoking Physical Badge Access Within the 2-Hour SLA and Quarterly Recertification",
+     "FIPS 201-3"),
+    ("PACS-R09", "Quarterly PIV PACS and Badge Assurance Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-116 Rev 1"),
+)
+
+
+NIST800116_PIV_PACS_BADGE_CLAUSE_REFS = [
+    "NIST SP 800-116 Rev 1",
+    "FIPS 201-3",
+    "FICAM",
+    "HSPD-12",
+]
+
+
+def ensure_nist800116_piv_pacs_badge_audits_table() -> None:
+    """Create k_govcon_nist800116_piv_pacs_badge_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800116_PIV_PACS_BADGE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pacs4460_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-PACS, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pacs4460_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pacs4460_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, piv_pki_cak_challenge_enforced, osdp_v2_aes128_reader_link, crl_ocsp_revocation_fresh, "
+        "high_security_biometric_pin_enforced, ficam_apl_certified_hardware, pacs_network_vlan_isolated, "
+        "visitor_escort_temp_badge_controlled, hr_offboarding_badge_revoke_sla, pacs_reader_count, badge_population_count, "
+        "last_pacs_review_date, notes, updated_at "
+        "FROM k_govcon_nist800116_piv_pacs_badge_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _pacs4460_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4460_nist800116_piv_pacs_badge_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                 system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise PIV physical access control system (PACS) and badge assurance posture across
+    federal civilian PACS, defense SCIF PACS, enterprise campus PACS, healthcare facility PACS and
+    datacenter colocation PACS system types for NIST SP 800-116 Rev 1 Guidelines for the Use of PIV
+    Cards in Physical Access Control Systems, FIPS 201-3 Personal Identity Verification of Federal
+    Employees and Contractors, the GSA FICAM program and HSPD-12 badge assurance
+    (public framework IDs and clause references only):
+    PACS-R01 asymmetric PKI CAK challenge-response enforced instead of legacy Wiegand or CHUID-only reads;
+    PACS-R02 OSDP v2 Secure Channel AES-128 encrypted reader-to-panel bus with zero cleartext Wiegand;
+    PACS-R03 FICAM Federal Bridge PKI CRL/OCSP revocation check within the 18-hour freshness SLA;
+    PACS-R04 dual or three-factor PIV + PIN + match-on-card biometric enforced for restricted and SCIF zones;
+    PACS-R05 GSA FICAM Approved Products List certified readers, panels and validation servers;
+    PACS-R06 dedicated isolated PACS VLAN, mutual TLS to the controller and signed audit forwarding to SIEM;
+    PACS-R07 time-boxed visitor badges, escort logging and same-day auto-deactivation;
+    PACS-R08 HR termination feed revoking physical badge access within the 2-hour SLA and quarterly recertification;
+    PACS-R09 quarterly PIV PACS and badge assurance review completed within 90 days and system type checks.
+
+    Non-compliant: any of PACS-R01 through PACS-R08 is not enforced, fresh, certified, isolated or controlled.
+    At risk: last quarterly PIV PACS and badge assurance review missing or more than 90 days old
+    (pacs_review_age_days > 90), or a system type outside federal_civilian_pacs/defense_scif_pacs/
+    enterprise_campus_pacs/healthcare_facility_pacs/datacenter_colocation_pacs.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _pacs4460_norm(system_type)
+    if type_filter not in NIST800116_PIV_PACS_BADGE_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _pacs4460_norm(status)
+    if status_filter not in NIST800116_PIV_PACS_BADGE_STATUSES:
+        status_filter = ""
+    severity_filter = _pacs4460_norm(severity)
+    if severity_filter not in NIST800116_PIV_PACS_BADGE_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _pacs4460_rows(s, org_filter)
+        if rows:
+            links = _pacs4460_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _pacs4460_norm(r.get("system_type"))
+        cak = _pacs4460_flag(r.get("piv_pki_cak_challenge_enforced"), 1)
+        osdp = _pacs4460_flag(r.get("osdp_v2_aes128_reader_link"), 1)
+        rev = _pacs4460_flag(r.get("crl_ocsp_revocation_fresh"), 1)
+        bio = _pacs4460_flag(r.get("high_security_biometric_pin_enforced"), 1)
+        apl = _pacs4460_flag(r.get("ficam_apl_certified_hardware"), 1)
+        vlan = _pacs4460_flag(r.get("pacs_network_vlan_isolated"), 1)
+        visitor = _pacs4460_flag(r.get("visitor_escort_temp_badge_controlled"), 1)
+        hr = _pacs4460_flag(r.get("hr_offboarding_badge_revoke_sla"), 1)
+        reader_n = round(max(0.0, _lof_float(r.get("pacs_reader_count"))), 2)
+        badge_n = round(max(0.0, _lof_float(r.get("badge_population_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_pacs_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800116_PIV_PACS_BADGE_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "piv_pki_cak_challenge_not_enforced": bool(cak == 0),
+            "osdp_v2_aes128_reader_link_missing": bool(osdp == 0),
+            "crl_ocsp_revocation_not_fresh": bool(rev == 0),
+            "high_security_biometric_pin_not_enforced": bool(bio == 0),
+            "ficam_apl_hardware_not_certified": bool(apl == 0),
+            "pacs_network_vlan_not_isolated": bool(vlan == 0),
+            "visitor_escort_temp_badge_not_controlled": bool(visitor == 0),
+            "hr_offboarding_badge_revoke_sla_missed": bool(hr == 0),
+            "stale_pacs_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800116_PIV_PACS_BADGE_SYSTEM_TYPES),
+        }
+        nc_keys = ("piv_pki_cak_challenge_not_enforced", "osdp_v2_aes128_reader_link_missing",
+                   "crl_ocsp_revocation_not_fresh", "high_security_biometric_pin_not_enforced",
+                   "ficam_apl_hardware_not_certified", "pacs_network_vlan_not_isolated",
+                   "visitor_escort_temp_badge_not_controlled", "hr_offboarding_badge_revoke_sla_missed")
+        ar_keys = ("stale_pacs_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PACS-R01": "fail" if flags["piv_pki_cak_challenge_not_enforced"] else "pass",
+            "PACS-R02": "fail" if flags["osdp_v2_aes128_reader_link_missing"] else "pass",
+            "PACS-R03": "fail" if flags["crl_ocsp_revocation_not_fresh"] else "pass",
+            "PACS-R04": "fail" if flags["high_security_biometric_pin_not_enforced"] else "pass",
+            "PACS-R05": "fail" if flags["ficam_apl_hardware_not_certified"] else "pass",
+            "PACS-R06": "fail" if flags["pacs_network_vlan_not_isolated"] else "pass",
+            "PACS-R07": "fail" if flags["visitor_escort_temp_badge_not_controlled"] else "pass",
+            "PACS-R08": "fail" if flags["hr_offboarding_badge_revoke_sla_missed"] else "pass",
+            "PACS-R09": ("at_risk" if (flags["stale_pacs_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["piv_pki_cak_challenge_not_enforced"]:
+            add_finding("PACS-R01", "critical", "PACS-R01",
+                        f"{label}: asymmetric PKI CAK challenge-response is not enforced; readers rely on legacy "
+                        f"Wiegand or CHUID-only reads (PACS readers {reader_n}; badges {badge_n})",
+                        "NIST SP 800-116 Rev 1",
+                        "Enforce asymmetric PKI CAK challenge-response at PACS readers and retire legacy Wiegand and CHUID-only reads")
+        if flags["osdp_v2_aes128_reader_link_missing"]:
+            add_finding("PACS-R02", "high", "PACS-R02",
+                        f"{label}: OSDP v2 Secure Channel AES-128 encrypted reader-to-panel bus is not in place; "
+                        f"cleartext Wiegand links remain",
+                        "NIST SP 800-116 Rev 1",
+                        "Move reader-to-panel links to OSDP v2 Secure Channel AES-128 and remove cleartext Wiegand wiring")
+        if flags["crl_ocsp_revocation_not_fresh"]:
+            add_finding("PACS-R03", "critical", "PACS-R03",
+                        f"{label}: FICAM Federal Bridge PKI CRL/OCSP revocation check within the 18-hour freshness SLA "
+                        f"is not in place",
+                        "FICAM",
+                        "Check PIV certificate revocation through FICAM Federal Bridge PKI CRL/OCSP within the 18-hour freshness SLA")
+        if flags["high_security_biometric_pin_not_enforced"]:
+            add_finding("PACS-R04", "high", "PACS-R04",
+                        f"{label}: dual or three-factor PIV + PIN + match-on-card biometric is not enforced for "
+                        f"restricted and SCIF zones",
+                        "FIPS 201-3",
+                        "Enforce PIV + PIN plus match-on-card biometric for restricted and SCIF zones")
+        if flags["ficam_apl_hardware_not_certified"]:
+            add_finding("PACS-R05", "high", "PACS-R05",
+                        f"{label}: readers, panels or validation servers are not certified on the GSA FICAM "
+                        f"Approved Products List",
+                        "FICAM",
+                        "Replace readers, panels and validation servers with GSA FICAM Approved Products List certified hardware")
+        if flags["pacs_network_vlan_not_isolated"]:
+            add_finding("PACS-R06", "high", "PACS-R06",
+                        f"{label}: dedicated isolated PACS VLAN, mutual TLS to the controller and signed audit "
+                        f"forwarding to SIEM are not in place",
+                        "NIST SP 800-116 Rev 1",
+                        "Place PACS on a dedicated isolated VLAN with mutual TLS to the controller and signed audit forwarding to SIEM")
+        if flags["visitor_escort_temp_badge_not_controlled"]:
+            add_finding("PACS-R07", "high", "PACS-R07",
+                        f"{label}: time-boxed visitor badges, escort logging and same-day auto-deactivation "
+                        f"are not controlled",
+                        "HSPD-12",
+                        "Issue time-boxed visitor badges, log escorts and auto-deactivate visitor badges the same day")
+        if flags["hr_offboarding_badge_revoke_sla_missed"]:
+            add_finding("PACS-R08", "critical", "PACS-R08",
+                        f"{label}: HR termination feed revoking physical badge access within the 2-hour SLA and "
+                        f"quarterly recertification are not in place",
+                        "FIPS 201-3",
+                        "Revoke physical badge access from the HR termination feed within 2 hours and recertify badge access quarterly")
+        if flags["stale_pacs_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PACS-R09", "medium", "PACS-R09",
+                        f"{label}: last quarterly PIV PACS and badge assurance review {detail} (limit 90 days)",
+                        "NIST SP 800-116 Rev 1",
+                        "Complete the quarterly PIV PACS and badge assurance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("PACS-R09", "medium", "PACS-R09",
+                        f"{label}: system type is missing or not a recognized PIV PACS system type",
+                        "NIST SP 800-116 Rev 1",
+                        "Set the system type to federal_civilian_pacs, defense_scif_pacs, "
+                        "enterprise_campus_pacs, healthcare_facility_pacs or datacenter_colocation_pacs")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "piv_pki_cak_challenge_enforced": cak,
+            "osdp_v2_aes128_reader_link": osdp,
+            "crl_ocsp_revocation_fresh": rev,
+            "high_security_biometric_pin_enforced": bio,
+            "ficam_apl_certified_hardware": apl,
+            "pacs_network_vlan_isolated": vlan,
+            "visitor_escort_temp_badge_controlled": visitor,
+            "hr_offboarding_badge_revoke_sla": hr,
+            "pacs_reader_count": reader_n,
+            "badge_population_count": badge_n,
+            "last_pacs_review_date": r.get("last_pacs_review_date"),
+            "pacs_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800116_PIV_PACS_BADGE_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800116_PIV_PACS_BADGE_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800116_PIV_PACS_BADGE_CLAUSE_REFS),
+    }
+
+
+def render_v4460_nist800116_piv_pacs_badge_markdown(report: dict) -> str:
+    """Render the NIST SP 800-116 Rev 1 and FIPS 201-3 PIV physical access control system and badge assurance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-116 & FIPS 201-3 PIV Physical Access Control Systems (PACS) & FICAM Badge Assurance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800116-piv-pacs-badge-audits")
+def api_kcontracts_nist800116_piv_pacs_badge_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4460_nist800116_piv_pacs_badge_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4460_nist800116_piv_pacs_badge_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800116-piv-pacs-badge-audits.md"'},
         )
     return JSONResponse(report)

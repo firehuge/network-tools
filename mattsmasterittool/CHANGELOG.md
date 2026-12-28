@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [36.8.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon enterprise VoIP, SIP trunk and unified communications security auditor:**
+  - Added the NIST SP 800-58 and RFC 3261/3711 enterprise VoIP, SIP trunk and unified communications security auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon PIV physical access control and badge assurance auditor:**
+  - Added the NIST SP 800-116 and FIPS 201-3 PIV physical access control systems and FICAM badge assurance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server database and AWS storage, database and notification posture auditing:**
+  - Added live, keyless official MongoDB Server release auditing, with database release drift scoring.
+  - Added a Moto AWS S3 KMS encryption, RDS Multi-AZ, and SNS KMS server posture auditor.
+- **Firewall auditors:**
+  - Added FWV248A-FWV248D: live Cloudflare DNS-over-HTTPS NSEC3PARAM record checks, and AWS CodePipeline artifact store, Security Hub and Private CA perimeter sandbox firewall auditors.
+
 ## [36.7.0-beta.1] - 2026-12-28
 
 ### Highlights
