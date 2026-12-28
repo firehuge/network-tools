@@ -6554,3 +6554,229 @@ def audit_aws_guardduty_config_ecr_lifecycle_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_adoptium_openjdk_releases(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Eclipse Adoptium / Temurin OpenJDK release & LTS metadata."""
+    import httpx
+
+    url = "https://api.adoptium.net/v3/info/available_releases"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("adoptium_releases_response_too_large")
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise ValueError("adoptium_releases_unexpected_payload")
+
+    lts = sorted(int(x) for x in (data.get("available_lts_releases") or []))
+    avail = sorted(int(x) for x in (data.get("available_releases") or []))
+    return {
+        "schema": "mmit.server.adoptium_openjdk_releases.v1",
+        "source_url": url,
+        "available_lts_releases": lts,
+        "available_releases": avail,
+        "most_recent_lts": int(data.get("most_recent_lts") or (lts[-1] if lts else 0)),
+        "most_recent_feature_release": int(data.get("most_recent_feature_release") or (avail[-1] if avail else 0)),
+        "tip_version": int(data.get("tip_version") or 0),
+    }
+
+
+def _parse_java_major(version_str: str) -> int:
+    import re as _re
+
+    s = str(version_str or "").strip()
+    m = _re.match(r"^1\.(\d+)", s)
+    if m:
+        return int(m.group(1))
+    m2 = _re.match(r"^(\d+)", s)
+    return int(m2.group(1)) if m2 else 0
+
+
+def audit_openjdk_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    release_info: dict | None = None,
+    min_lts_major: int = 17,
+) -> dict:
+    """Audit server fleet OpenJDK/Temurin runtimes against live Adoptium LTS & release data."""
+    info = release_info if isinstance(release_info, dict) else fetch_adoptium_openjdk_releases()
+    lts_set = {int(x) for x in (info.get("available_lts_releases") or [])}
+    avail_set = {int(x) for x in (info.get("available_releases") or [])}
+    tip_ver = int(info.get("tip_version") or 0)
+
+    findings: list[dict] = []
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        major = _parse_java_major(ver)
+        is_ea = "-ea" in ver.lower() or (tip_ver > 0 and major >= tip_ver)
+        if is_ea:
+            findings.append({
+                "severity": "high",
+                "type": "java_ea_tip_in_production",
+                "host": host,
+                "installed_version": ver,
+                "major": major,
+            })
+        elif major <= 0 or major not in avail_set:
+            findings.append({
+                "severity": "critical",
+                "type": "java_eol_or_unsupported_major",
+                "host": host,
+                "installed_version": ver,
+                "major": major,
+            })
+        elif major in lts_set:
+            if major < int(min_lts_major):
+                findings.append({
+                    "severity": "high",
+                    "type": "java_legacy_lts_below_baseline",
+                    "host": host,
+                    "installed_version": ver,
+                    "major": major,
+                    "min_lts_major": int(min_lts_major),
+                })
+        else:
+            findings.append({
+                "severity": "medium",
+                "type": "java_non_lts_feature_release",
+                "host": host,
+                "installed_version": ver,
+                "major": major,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.openjdk_fleet_lifecycle.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "most_recent_lts": int(info.get("most_recent_lts") or 0),
+        "min_lts_major": int(min_lts_major),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_elasticache_cwlogs_flowlogs_posture(
+    *,
+    elasticache_client: object,
+    logs_client: object,
+    ec2_client: object,
+    region: str = "us-east-1",
+    min_log_retention_days: int = 30,
+    vpc_ids: list[str] | None = None,
+) -> dict:
+    """Audit AWS ElastiCache encryption/HA, CloudWatch Logs retention/KMS, and VPC Flow Logs.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    replication_groups_checked = 0
+    log_groups_checked = 0
+    vpcs_checked = 0
+
+    for rg in (elasticache_client.describe_replication_groups() or {}).get("ReplicationGroups") or []:
+        replication_groups_checked += 1
+        rg_id = str(rg.get("ReplicationGroupId") or "")
+        if not bool(rg.get("AtRestEncryptionEnabled")):
+            findings.append({
+                "severity": "high",
+                "type": "aws_elasticache_no_at_rest_encryption",
+                "region": region,
+                "resource_id": rg_id,
+            })
+        if not bool(rg.get("TransitEncryptionEnabled")):
+            findings.append({
+                "severity": "high",
+                "type": "aws_elasticache_no_transit_encryption",
+                "region": region,
+                "resource_id": rg_id,
+            })
+        if str(rg.get("AutomaticFailover") or "").lower() != "enabled":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_elasticache_no_auto_failover",
+                "region": region,
+                "resource_id": rg_id,
+            })
+
+    for lg in (logs_client.describe_log_groups() or {}).get("logGroups") or []:
+        log_groups_checked += 1
+        lg_name = str(lg.get("logGroupName") or "")
+        ret = lg.get("retentionInDays")
+        if ret is None:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_cwlogs_missing_retention_policy",
+                "region": region,
+                "resource_id": lg_name,
+            })
+        elif int(ret) < int(min_log_retention_days):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_cwlogs_short_retention_policy",
+                "region": region,
+                "resource_id": lg_name,
+                "retention_days": int(ret),
+            })
+        if not lg.get("kmsKeyId"):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_cwlogs_no_kms_encryption",
+                "region": region,
+                "resource_id": lg_name,
+            })
+
+    if vpc_ids is not None:
+        target_vpcs = [str(v) for v in vpc_ids]
+    else:
+        target_vpcs = [
+            str(v.get("VpcId") or "")
+            for v in ((ec2_client.describe_vpcs() or {}).get("Vpcs") or [])
+            if v.get("VpcId")
+        ]
+
+    flow_by_vpc: dict[str, list[dict]] = {}
+    for fl in (ec2_client.describe_flow_logs() or {}).get("FlowLogs") or []:
+        rid = str(fl.get("ResourceId") or "")
+        if str(fl.get("FlowLogStatus") or "").upper() == "ACTIVE":
+            flow_by_vpc.setdefault(rid, []).append(fl)
+
+    for vid in target_vpcs:
+        vpcs_checked += 1
+        active = flow_by_vpc.get(vid) or []
+        if not active:
+            findings.append({
+                "severity": "high",
+                "type": "aws_vpc_missing_flow_logs",
+                "region": region,
+                "resource_id": vid,
+            })
+        elif not any(str(fl.get("TrafficType") or "").upper() == "ALL" for fl in active):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_vpc_flow_logs_partial_traffic",
+                "region": region,
+                "resource_id": vid,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_elasticache_cwlogs_flowlogs_posture.v1",
+        "region": region,
+        "replication_groups_checked": replication_groups_checked,
+        "log_groups_checked": log_groups_checked,
+        "vpcs_checked": vpcs_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [37.8.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon cryptographic key management lifecycle auditor:**
+  - Added the NIST SP 800-152 and KMIP enterprise cryptographic key management system (CKMS) lifecycle auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon IPv6 dual-stack and neighbor security auditor:**
+  - Added the NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server OpenJDK lifecycle and AWS cache, log retention and flow log posture auditing:**
+  - Added live, keyless Eclipse Adoptium Temurin OpenJDK release auditing, with server fleet JVM LTS, end-of-life and early-access lifecycle scoring.
+  - Added a Moto AWS ElastiCache at-rest and transit encryption and auto-failover, CloudWatch Logs retention and KMS encryption, and EC2 VPC Flow Logs all-traffic posture auditor.
+- **Firewall auditors:**
+  - Added FWV258A-FWV258D: live Cloudflare DNS-over-HTTPS RFC 3123 APL checks, and AWS Route 53 health check TLS, SNI and failover, S3 default SSE-KMS encryption and server access logging, and IAM account credential policy sandbox firewall auditors.
+
 ## [37.7.0-beta.1] - 2026-12-28
 
 ### Highlights

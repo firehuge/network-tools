@@ -806,6 +806,8 @@ def migrate():
         ensure_nist800175b_fips140_crypto_sig_audits_table()
         ensure_nist800144_cloud_shared_resp_audits_table()
         ensure_nist80068_stig_windows_gpo_audits_table()
+        ensure_nist800152_kmip_ckms_lifecycle_audits_table()
+        ensure_nist800119_rfc9099_ipv6_sec_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -116533,5 +116535,972 @@ def api_kcontracts_nist80068_stig_windows_gpo_audits(request: Request):
             render_v4630_nist80068_stig_windows_gpo_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist80068-stig-windows-gpo-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v46.50 GovCon / Enterprise NIST SP 800-152 and OASIS KMIP 2.1 enterprise cryptographic key management system (CKMS) lifecycle auditor ----------------
+NIST800152_KMIP_CKMS_LIFECYCLE_TABLE = "k_govcon_nist800152_kmip_ckms_lifecycle_audits"
+
+
+NIST800152_KMIP_CKMS_LIFECYCLE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800152_kmip_ckms_lifecycle_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ckms_policy_profile_approved INTEGER DEFAULT 1,
+    kmip_mtls_tls13_enforced INTEGER DEFAULT 1,
+    dual_control_split_knowledge_quorum INTEGER DEFAULT 1,
+    hsm_backed_entropy_drbg_verified INTEGER DEFAULT 1,
+    key_state_machine_enforced INTEGER DEFAULT 1,
+    compromise_revocation_sla_4h INTEGER DEFAULT 1,
+    escrow_archive_integrity_verified INTEGER DEFAULT 1,
+    ckms_audit_trail_siem_immutable INTEGER DEFAULT 1,
+    managed_key_count REAL NOT NULL DEFAULT 0,
+    kmip_server_count REAL NOT NULL DEFAULT 0,
+    last_ckms_lifecycle_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800152_kmip_ckms_lifecycle_audits_org_key
+    ON k_govcon_nist800152_kmip_ckms_lifecycle_audits (org_id, audit_key);
+"""
+
+
+NIST800152_KMIP_CKMS_LIFECYCLE_SYSTEM_TYPES = (
+    "federal_civilian_ckms", "defense_mission_ckms",
+    "enterprise_corporate_ckms", "healthcare_clinical_ckms",
+    "contractor_shared_service_ckms",
+)
+
+
+NIST800152_KMIP_CKMS_LIFECYCLE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800152_KMIP_CKMS_LIFECYCLE_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800152_KMIP_CKMS_LIFECYCLE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800152_KMIP_CKMS_LIFECYCLE_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800152_KMIP_CKMS_LIFECYCLE_CONTROLS = (
+    ("CKMS-R01", "Written CKMS Security Policy and Key-Lifecycle Profile Approved by Enterprise Crypto Governance Board",
+     "NIST SP 800-152"),
+    ("CKMS-R02", "All KMIP 2.1 Client-Server Key Transport Enforces Mutual TLS 1.3 with Short-Lived Client Certs and Zero Plaintext Key Export",
+     "OASIS KMIP 2.1"),
+    ("CKMS-R03", "M-of-N Dual Control and Split Knowledge Enforced for Root KEK Activation, Backup and Escrow Unlock",
+     "NIST SP 800-152"),
+    ("CKMS-R04", "All Key Material Seeded from FIPS 140-3 HSM Hardware Entropy and SP 800-90A DRBG with Zero Software-Only Root Keys",
+     "FIPS 140-3"),
+    ("CKMS-R05", "NIST SP 800-57 / KMIP Key States Pre-Active, Active, Deactivated, Compromised and Destroyed Enforced Strictly",
+     "NIST SP 800-57 Part 1 Rev 5"),
+    ("CKMS-R06", "Key-Compromise Revocation, Re-Keying and Dependent-Workload Rotation Drill Tested Within 4-Hour SLA",
+     "NIST SP 800-152"),
+    ("CKMS-R07", "Encrypted Key Escrow and Long-Term Archive Backups Verified Quarterly with Tamper-Evident Hashes",
+     "NIST SP 800-152"),
+    ("CKMS-R08", "All KMIP Key Create/Get/Rotate/Revoke/Destroy Events Signed and Streamed Immutably to Enterprise SIEM",
+     "OASIS KMIP 2.1"),
+    ("CKMS-R09", "Quarterly NIST SP 800-152 and OASIS KMIP 2.1 Enterprise CKMS Lifecycle Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-152"),
+)
+
+
+NIST800152_KMIP_CKMS_LIFECYCLE_CLAUSE_REFS = [
+    "NIST SP 800-152",
+    "OASIS KMIP 2.1",
+    "NIST SP 800-57 Part 1 Rev 5",
+    "FIPS 140-3",
+    "NIST SP 800-90A",
+]
+
+
+def ensure_nist800152_kmip_ckms_lifecycle_audits_table() -> None:
+    """Create k_govcon_nist800152_kmip_ckms_lifecycle_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800152_KMIP_CKMS_LIFECYCLE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ckms4650_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-CKMS, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ckms4650_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ckms4650_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, ckms_policy_profile_approved, kmip_mtls_tls13_enforced, dual_control_split_knowledge_quorum, "
+        "hsm_backed_entropy_drbg_verified, key_state_machine_enforced, compromise_revocation_sla_4h, "
+        "escrow_archive_integrity_verified, ckms_audit_trail_siem_immutable, managed_key_count, kmip_server_count, "
+        "last_ckms_lifecycle_review_date, notes, updated_at "
+        "FROM k_govcon_nist800152_kmip_ckms_lifecycle_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _ckms4650_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4650_nist800152_kmip_ckms_lifecycle_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                    system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-152 and OASIS KMIP 2.1 enterprise cryptographic key management system (CKMS) lifecycle posture across
+    federal civilian ckms, defense mission ckms, enterprise corporate ckms, healthcare clinical
+    ckms and contractor shared service ckms system types for NIST SP 800-152 A Profile for U.S. Federal Cryptographic
+    Key Management Systems and the OASIS Key Management Interoperability Protocol (KMIP) Specification Version 2.1, with
+    NIST SP 800-57 Part 1 Rev. 5, FIPS 140-3 and NIST SP 800-90A (public framework IDs and clause references only):
+    CKMS-R01 written CKMS Security Policy and key-lifecycle profile approved by enterprise crypto governance board (NIST SP 800-152);
+    CKMS-R02 all KMIP 2.1 client-server key transport enforces mutual TLS 1.3 with short-lived client certs and zero plaintext key export (OASIS KMIP 2.1);
+    CKMS-R03 M-of-N dual control and split knowledge enforced for root KEK activation, backup and escrow unlock (NIST SP 800-152);
+    CKMS-R04 all key material seeded from FIPS 140-3 HSM hardware entropy and SP 800-90A DRBG with zero software-only root keys (FIPS 140-3);
+    CKMS-R05 NIST SP 800-57 / KMIP key states pre-active, active, deactivated, compromised and destroyed enforced strictly (NIST SP 800-57 Part 1 Rev 5);
+    CKMS-R06 key-compromise revocation, re-keying and dependent-workload rotation drill tested within 4-hour SLA (NIST SP 800-152);
+    CKMS-R07 encrypted key escrow and long-term archive backups verified quarterly with tamper-evident hashes (NIST SP 800-152);
+    CKMS-R08 all KMIP key create/get/rotate/revoke/destroy events signed and streamed immutably to enterprise SIEM (OASIS KMIP 2.1);
+    CKMS-R09 quarterly NIST SP 800-152 and OASIS KMIP 2.1 enterprise CKMS lifecycle review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of CKMS-R01 through CKMS-R08 is not approved, enforced, verified, tested, or streamed immutably.
+    At risk: last quarterly NIST SP 800-152 and OASIS KMIP 2.1 enterprise CKMS lifecycle review missing or more than
+    90 days old (ckms_lifecycle_review_age_days > 90), or a system type outside
+    federal_civilian_ckms/defense_mission_ckms/enterprise_corporate_ckms/
+    healthcare_clinical_ckms/contractor_shared_service_ckms.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _ckms4650_norm(system_type)
+    if type_filter not in NIST800152_KMIP_CKMS_LIFECYCLE_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _ckms4650_norm(status)
+    if status_filter not in NIST800152_KMIP_CKMS_LIFECYCLE_STATUSES:
+        status_filter = ""
+    severity_filter = _ckms4650_norm(severity)
+    if severity_filter not in NIST800152_KMIP_CKMS_LIFECYCLE_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _ckms4650_rows(s, org_filter)
+        if rows:
+            links = _ckms4650_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _ckms4650_norm(r.get("system_type"))
+        sc = _ckms4650_flag(r.get("ckms_policy_profile_approved"), 1)
+        vlan = _ckms4650_flag(r.get("kmip_mtls_tls13_enforced"), 1)
+        vendor = _ckms4650_flag(r.get("dual_control_split_knowledge_quorum"), 1)
+        field = _ckms4650_flag(r.get("hsm_backed_entropy_drbg_verified"), 1)
+        fw = _ckms4650_flag(r.get("key_state_machine_enforced"), 1)
+        life = _ckms4650_flag(r.get("compromise_revocation_sla_4h"), 1)
+        passive = _ckms4650_flag(r.get("escrow_archive_integrity_verified"), 1)
+        manual = _ckms4650_flag(r.get("ckms_audit_trail_siem_immutable"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("managed_key_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("kmip_server_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_ckms_lifecycle_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800152_KMIP_CKMS_LIFECYCLE_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "ckms_policy_profile_not_approved": bool(sc == 0),
+            "kmip_mtls_tls13_not_enforced": bool(vlan == 0),
+            "dual_control_split_knowledge_not_enforced": bool(vendor == 0),
+            "hsm_backed_entropy_drbg_not_verified": bool(field == 0),
+            "key_state_machine_not_enforced": bool(fw == 0),
+            "compromise_revocation_sla_4h_not_tested": bool(life == 0),
+            "escrow_archive_integrity_not_verified": bool(passive == 0),
+            "ckms_audit_trail_siem_not_immutable": bool(manual == 0),
+            "stale_ckms_lifecycle_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800152_KMIP_CKMS_LIFECYCLE_SYSTEM_TYPES),
+        }
+        nc_keys = ("ckms_policy_profile_not_approved", "kmip_mtls_tls13_not_enforced",
+                   "dual_control_split_knowledge_not_enforced", "hsm_backed_entropy_drbg_not_verified",
+                   "key_state_machine_not_enforced", "compromise_revocation_sla_4h_not_tested",
+                   "escrow_archive_integrity_not_verified", "ckms_audit_trail_siem_not_immutable")
+        ar_keys = ("stale_ckms_lifecycle_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CKMS-R01": "fail" if flags["ckms_policy_profile_not_approved"] else "pass",
+            "CKMS-R02": "fail" if flags["kmip_mtls_tls13_not_enforced"] else "pass",
+            "CKMS-R03": "fail" if flags["dual_control_split_knowledge_not_enforced"] else "pass",
+            "CKMS-R04": "fail" if flags["hsm_backed_entropy_drbg_not_verified"] else "pass",
+            "CKMS-R05": "fail" if flags["key_state_machine_not_enforced"] else "pass",
+            "CKMS-R06": "fail" if flags["compromise_revocation_sla_4h_not_tested"] else "pass",
+            "CKMS-R07": "fail" if flags["escrow_archive_integrity_not_verified"] else "pass",
+            "CKMS-R08": "fail" if flags["ckms_audit_trail_siem_not_immutable"] else "pass",
+            "CKMS-R09": ("at_risk" if (flags["stale_ckms_lifecycle_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ckms_policy_profile_not_approved"]:
+            add_finding("CKMS-R01", "critical", "CKMS-R01",
+                        f"{label}: written CKMS Security Policy and key-lifecycle profile are not approved "
+                        f"by the enterprise crypto governance board (NIST SP 800-152) (managed keys {device_n}; KMIP servers {site_n})",
+                        "NIST SP 800-152",
+                        "Approve the written CKMS Security Policy and key-lifecycle profile through the enterprise crypto governance board")
+        if flags["kmip_mtls_tls13_not_enforced"]:
+            add_finding("CKMS-R02", "high", "CKMS-R02",
+                        f"{label}: KMIP 2.1 client-server key transport does not enforce mutual TLS 1.3 with short-lived client certs "
+                        f"or plaintext key export is permitted (OASIS KMIP 2.1)",
+                        "OASIS KMIP 2.1",
+                        "Enforce mutual TLS 1.3 with short-lived client certs on all KMIP 2.1 client-server key transport with zero plaintext key export")
+        if flags["dual_control_split_knowledge_not_enforced"]:
+            add_finding("CKMS-R03", "critical", "CKMS-R03",
+                        f"{label}: M-of-N dual control and split knowledge are not enforced for root KEK activation, "
+                        f"backup and escrow unlock (NIST SP 800-152)",
+                        "NIST SP 800-152",
+                        "Enforce M-of-N dual control and split knowledge for root KEK activation, backup and escrow unlock")
+        if flags["hsm_backed_entropy_drbg_not_verified"]:
+            add_finding("CKMS-R04", "high", "CKMS-R04",
+                        f"{label}: key material is not all seeded from FIPS 140-3 HSM hardware entropy and SP 800-90A DRBG, "
+                        f"or software-only root keys exist (FIPS 140-3)",
+                        "FIPS 140-3",
+                        "Seed all key material from FIPS 140-3 HSM hardware entropy and SP 800-90A DRBG with zero software-only root keys")
+        if flags["key_state_machine_not_enforced"]:
+            add_finding("CKMS-R05", "high", "CKMS-R05",
+                        f"{label}: NIST SP 800-57 / KMIP key states pre-active, active, deactivated, compromised "
+                        f"and destroyed are not enforced strictly (NIST SP 800-57 Part 1 Rev 5)",
+                        "NIST SP 800-57 Part 1 Rev 5",
+                        "Enforce the NIST SP 800-57 / KMIP key states pre-active, active, deactivated, compromised and destroyed strictly")
+        if flags["compromise_revocation_sla_4h_not_tested"]:
+            add_finding("CKMS-R06", "high", "CKMS-R06",
+                        f"{label}: key-compromise revocation, re-keying and dependent-workload rotation drill "
+                        f"is not tested within the 4-hour SLA (NIST SP 800-152)",
+                        "NIST SP 800-152",
+                        "Test the key-compromise revocation, re-keying and dependent-workload rotation drill within the 4-hour SLA")
+        if flags["escrow_archive_integrity_not_verified"]:
+            add_finding("CKMS-R07", "high", "CKMS-R07",
+                        f"{label}: encrypted key escrow and long-term archive backups are not verified quarterly "
+                        f"with tamper-evident hashes (NIST SP 800-152)",
+                        "NIST SP 800-152",
+                        "Verify encrypted key escrow and long-term archive backups quarterly with tamper-evident hashes")
+        if flags["ckms_audit_trail_siem_not_immutable"]:
+            add_finding("CKMS-R08", "critical", "CKMS-R08",
+                        f"{label}: KMIP key create/get/rotate/revoke/destroy events are not all signed and streamed "
+                        f"immutably to the enterprise SIEM (OASIS KMIP 2.1)",
+                        "OASIS KMIP 2.1",
+                        "Sign all KMIP key create/get/rotate/revoke/destroy events and stream them immutably to the enterprise SIEM")
+        if flags["stale_ckms_lifecycle_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("CKMS-R09", "medium", "CKMS-R09",
+                        f"{label}: last quarterly NIST SP 800-152 and OASIS KMIP 2.1 enterprise CKMS lifecycle review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-152",
+                        "Complete the quarterly NIST SP 800-152 and OASIS KMIP 2.1 enterprise CKMS lifecycle review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("CKMS-R09", "medium", "CKMS-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-152 and OASIS KMIP 2.1 enterprise CKMS lifecycle system type",
+                        "NIST SP 800-152",
+                        "Set the system type to federal_civilian_ckms, defense_mission_ckms, "
+                        "enterprise_corporate_ckms, healthcare_clinical_ckms or contractor_shared_service_ckms")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "ckms_policy_profile_approved": sc,
+            "kmip_mtls_tls13_enforced": vlan,
+            "dual_control_split_knowledge_quorum": vendor,
+            "hsm_backed_entropy_drbg_verified": field,
+            "key_state_machine_enforced": fw,
+            "compromise_revocation_sla_4h": life,
+            "escrow_archive_integrity_verified": passive,
+            "ckms_audit_trail_siem_immutable": manual,
+            "managed_key_count": device_n,
+            "kmip_server_count": site_n,
+            "last_ckms_lifecycle_review_date": r.get("last_ckms_lifecycle_review_date"),
+            "ckms_lifecycle_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800152_KMIP_CKMS_LIFECYCLE_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800152_KMIP_CKMS_LIFECYCLE_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800152_KMIP_CKMS_LIFECYCLE_CLAUSE_REFS),
+    }
+
+
+def render_v4650_nist800152_kmip_ckms_lifecycle_markdown(report: dict) -> str:
+    """Render the NIST SP 800-152 and OASIS KMIP 2.1 enterprise CKMS lifecycle audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-152 & OASIS KMIP 2.1 Enterprise CKMS Lifecycle Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800152-kmip-ckms-lifecycle-audits")
+def api_kcontracts_nist800152_kmip_ckms_lifecycle_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4650_nist800152_kmip_ckms_lifecycle_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4650_nist800152_kmip_ckms_lifecycle_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800152-kmip-ckms-lifecycle-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v46.60 GovCon / Enterprise NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security auditor ----------------
+NIST800119_RFC9099_IPV6_SEC_TABLE = "k_govcon_nist800119_rfc9099_ipv6_sec_audits"
+
+
+NIST800119_RFC9099_IPV6_SEC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800119_rfc9099_ipv6_sec_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ra_guard_dhcpv6_guard_enforced INTEGER DEFAULT 1,
+    ipv6_extension_header_filtering INTEGER DEFAULT 1,
+    icmpv6_policy_rate_limited INTEGER DEFAULT 1,
+    dual_stack_firewall_parity_verified INTEGER DEFAULT 1,
+    legacy_tunnel_6to4_teredo_blocked INTEGER DEFAULT 1,
+    slaac_privacy_eui64_disabled INTEGER DEFAULT 1,
+    ndp_neighbor_cache_exhaustion_protected INTEGER DEFAULT 1,
+    ipv6_flow_dns_siem_logged INTEGER DEFAULT 1,
+    ipv6_subnet_count REAL NOT NULL DEFAULT 0,
+    dual_stack_device_count REAL NOT NULL DEFAULT 0,
+    last_ipv6_sec_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800119_rfc9099_ipv6_sec_audits_org_key
+    ON k_govcon_nist800119_rfc9099_ipv6_sec_audits (org_id, audit_key);
+"""
+
+
+NIST800119_RFC9099_IPV6_SEC_SYSTEM_TYPES = (
+    "federal_civilian_ipv6_sec", "defense_mission_ipv6_sec",
+    "enterprise_corporate_ipv6_sec", "healthcare_clinical_ipv6_sec",
+    "contractor_shared_service_ipv6_sec",
+)
+
+
+NIST800119_RFC9099_IPV6_SEC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800119_RFC9099_IPV6_SEC_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800119_RFC9099_IPV6_SEC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800119_RFC9099_IPV6_SEC_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800119_RFC9099_IPV6_SEC_CONTROLS = (
+    ("IPV6-R01", "L2 Switch First-Hop Security RA Guard, DHCPv6 Guard and SAVI Source-Address Binding Enforced on All Access Ports",
+     "NIST SP 800-119"),
+    ("IPV6-R02", "Perimeter Firewalls and Edge Routers Drop RH0, Isolated Fragments and Malformed IPv6 Extension-Header Chains",
+     "RFC 9099"),
+    ("IPV6-R03", "Explicit ICMPv6 Allow-List Permits Essential PMTU and NDP Types While Rate-Limiting and Blocking Untrusted Redirect and Multicast Probes",
+     "RFC 9099"),
+    ("IPV6-R04", "IPv6 ACLs, NGFW Security Profiles and IPS Inspection Maintain 100% Policy Parity with IPv4 Rulesets",
+     "NIST SP 800-119"),
+    ("IPV6-R05", "Unmanaged Transition Tunnels 6to4, Teredo, ISATAP and Protocol-41 Encapsulation Blocked at Network Edge",
+     "RFC 9099"),
+    ("IPV6-R06", "RFC 7217 Opaque IIDs or RFC 8981 Temporary Privacy Addresses Enforced and MAC-Leaking EUI-64 Disabled on Client Subnets",
+     "RFC 7217"),
+    ("IPV6-R07", "Router NDP Neighbor-Cache Limits, DAD Throttling and /64 Anti-Scan Rate Limits Active Against Neighbor-Table Exhaustion",
+     "RFC 9099"),
+    ("IPV6-R08", "IPv6 NetFlow/IPFIX, DHCPv6 Lease-to-MAC Bindings and AAAA DNS Query Logs Ingested into Central SIEM",
+     "NIST SP 800-119"),
+    ("IPV6-R09", "Quarterly NIST SP 800-119 and RFC 9099 Enterprise IPv6 Dual-Stack and Neighbor Security Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-119"),
+)
+
+
+NIST800119_RFC9099_IPV6_SEC_CLAUSE_REFS = [
+    "NIST SP 800-119",
+    "RFC 9099",
+    "RFC 7217",
+    "RFC 8981",
+]
+
+
+def ensure_nist800119_rfc9099_ipv6_sec_audits_table() -> None:
+    """Create k_govcon_nist800119_rfc9099_ipv6_sec_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800119_RFC9099_IPV6_SEC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ipv64660_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-IPv6-Sec, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ipv64660_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ipv64660_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, ra_guard_dhcpv6_guard_enforced, ipv6_extension_header_filtering, icmpv6_policy_rate_limited, "
+        "dual_stack_firewall_parity_verified, legacy_tunnel_6to4_teredo_blocked, slaac_privacy_eui64_disabled, "
+        "ndp_neighbor_cache_exhaustion_protected, ipv6_flow_dns_siem_logged, ipv6_subnet_count, dual_stack_device_count, "
+        "last_ipv6_sec_review_date, notes, updated_at "
+        "FROM k_govcon_nist800119_rfc9099_ipv6_sec_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _ipv64660_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4660_nist800119_rfc9099_ipv6_sec_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                    system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security posture across
+    federal civilian ipv6_sec, defense mission ipv6_sec, enterprise corporate ipv6_sec, healthcare clinical
+    ipv6_sec and contractor shared service ipv6_sec system types for NIST SP 800-119 IPv6 Transition Guidance and
+    IETF RFC 9099 Security Considerations for IPv6 Networks, with
+    RFC 7217 and RFC 8981 (public framework IDs and clause references only):
+    IPV6-R01 L2 switch First-Hop Security RA Guard, DHCPv6 Guard and SAVI source-address binding enforced on all access ports (NIST SP 800-119);
+    IPV6-R02 perimeter firewalls and edge routers drop RH0, isolated fragments and malformed IPv6 extension-header chains (RFC 9099);
+    IPV6-R03 explicit ICMPv6 allow-list permits essential PMTU and NDP types while rate-limiting and blocking untrusted redirect and multicast probes (RFC 9099);
+    IPV6-R04 IPv6 ACLs, NGFW security profiles and IPS inspection maintain 100% policy parity with IPv4 rulesets (NIST SP 800-119);
+    IPV6-R05 unmanaged transition tunnels 6to4, Teredo, ISATAP and protocol-41 encapsulation blocked at network edge (RFC 9099);
+    IPV6-R06 RFC 7217 opaque IIDs or RFC 8981 temporary privacy addresses enforced and MAC-leaking EUI-64 disabled on client subnets (RFC 7217);
+    IPV6-R07 router NDP neighbor-cache limits, DAD throttling and /64 anti-scan rate limits active against neighbor-table exhaustion (RFC 9099);
+    IPV6-R08 IPv6 NetFlow/IPFIX, DHCPv6 lease-to-MAC bindings and AAAA DNS query logs ingested into central SIEM (NIST SP 800-119);
+    IPV6-R09 quarterly NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of IPV6-R01 through IPV6-R08 is not enforced, verified, blocked, disabled, protected, or logged.
+    At risk: last quarterly NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security review missing or more than
+    90 days old (ipv6_sec_review_age_days > 90), or a system type outside
+    federal_civilian_ipv6_sec/defense_mission_ipv6_sec/enterprise_corporate_ipv6_sec/
+    healthcare_clinical_ipv6_sec/contractor_shared_service_ipv6_sec.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _ipv64660_norm(system_type)
+    if type_filter not in NIST800119_RFC9099_IPV6_SEC_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _ipv64660_norm(status)
+    if status_filter not in NIST800119_RFC9099_IPV6_SEC_STATUSES:
+        status_filter = ""
+    severity_filter = _ipv64660_norm(severity)
+    if severity_filter not in NIST800119_RFC9099_IPV6_SEC_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _ipv64660_rows(s, org_filter)
+        if rows:
+            links = _ipv64660_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _ipv64660_norm(r.get("system_type"))
+        sc = _ipv64660_flag(r.get("ra_guard_dhcpv6_guard_enforced"), 1)
+        vlan = _ipv64660_flag(r.get("ipv6_extension_header_filtering"), 1)
+        vendor = _ipv64660_flag(r.get("icmpv6_policy_rate_limited"), 1)
+        field = _ipv64660_flag(r.get("dual_stack_firewall_parity_verified"), 1)
+        fw = _ipv64660_flag(r.get("legacy_tunnel_6to4_teredo_blocked"), 1)
+        life = _ipv64660_flag(r.get("slaac_privacy_eui64_disabled"), 1)
+        passive = _ipv64660_flag(r.get("ndp_neighbor_cache_exhaustion_protected"), 1)
+        manual = _ipv64660_flag(r.get("ipv6_flow_dns_siem_logged"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("ipv6_subnet_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("dual_stack_device_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_ipv6_sec_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800119_RFC9099_IPV6_SEC_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "ra_guard_dhcpv6_guard_not_enforced": bool(sc == 0),
+            "ipv6_extension_header_filtering_not_enforced": bool(vlan == 0),
+            "icmpv6_policy_not_rate_limited": bool(vendor == 0),
+            "dual_stack_firewall_parity_not_verified": bool(field == 0),
+            "legacy_tunnel_6to4_teredo_not_blocked": bool(fw == 0),
+            "slaac_privacy_eui64_not_disabled": bool(life == 0),
+            "ndp_neighbor_cache_exhaustion_not_protected": bool(passive == 0),
+            "ipv6_flow_dns_siem_not_logged": bool(manual == 0),
+            "stale_ipv6_sec_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800119_RFC9099_IPV6_SEC_SYSTEM_TYPES),
+        }
+        nc_keys = ("ra_guard_dhcpv6_guard_not_enforced", "ipv6_extension_header_filtering_not_enforced",
+                   "icmpv6_policy_not_rate_limited", "dual_stack_firewall_parity_not_verified",
+                   "legacy_tunnel_6to4_teredo_not_blocked", "slaac_privacy_eui64_not_disabled",
+                   "ndp_neighbor_cache_exhaustion_not_protected", "ipv6_flow_dns_siem_not_logged")
+        ar_keys = ("stale_ipv6_sec_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "IPV6-R01": "fail" if flags["ra_guard_dhcpv6_guard_not_enforced"] else "pass",
+            "IPV6-R02": "fail" if flags["ipv6_extension_header_filtering_not_enforced"] else "pass",
+            "IPV6-R03": "fail" if flags["icmpv6_policy_not_rate_limited"] else "pass",
+            "IPV6-R04": "fail" if flags["dual_stack_firewall_parity_not_verified"] else "pass",
+            "IPV6-R05": "fail" if flags["legacy_tunnel_6to4_teredo_not_blocked"] else "pass",
+            "IPV6-R06": "fail" if flags["slaac_privacy_eui64_not_disabled"] else "pass",
+            "IPV6-R07": "fail" if flags["ndp_neighbor_cache_exhaustion_not_protected"] else "pass",
+            "IPV6-R08": "fail" if flags["ipv6_flow_dns_siem_not_logged"] else "pass",
+            "IPV6-R09": ("at_risk" if (flags["stale_ipv6_sec_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ra_guard_dhcpv6_guard_not_enforced"]:
+            add_finding("IPV6-R01", "critical", "IPV6-R01",
+                        f"{label}: L2 switch First-Hop Security RA Guard, DHCPv6 Guard and SAVI source-address binding "
+                        f"are not enforced on all access ports (NIST SP 800-119) (IPv6 subnets {device_n}; dual-stack devices {site_n})",
+                        "NIST SP 800-119",
+                        "Enforce L2 switch First-Hop Security RA Guard, DHCPv6 Guard and SAVI source-address binding on all access ports")
+        if flags["ipv6_extension_header_filtering_not_enforced"]:
+            add_finding("IPV6-R02", "high", "IPV6-R02",
+                        f"{label}: perimeter firewalls and edge routers do not drop RH0, isolated fragments "
+                        f"and malformed IPv6 extension-header chains (RFC 9099)",
+                        "RFC 9099",
+                        "Drop RH0, isolated fragments and malformed IPv6 extension-header chains on perimeter firewalls and edge routers")
+        if flags["icmpv6_policy_not_rate_limited"]:
+            add_finding("IPV6-R03", "critical", "IPV6-R03",
+                        f"{label}: explicit ICMPv6 allow-list permitting essential PMTU and NDP types while rate-limiting "
+                        f"and blocking untrusted redirect and multicast probes is not in place (RFC 9099)",
+                        "RFC 9099",
+                        "Apply an explicit ICMPv6 allow-list permitting essential PMTU and NDP types while rate-limiting and blocking untrusted redirect and multicast probes")
+        if flags["dual_stack_firewall_parity_not_verified"]:
+            add_finding("IPV6-R04", "high", "IPV6-R04",
+                        f"{label}: IPv6 ACLs, NGFW security profiles and IPS inspection do not maintain 100% policy parity "
+                        f"with IPv4 rulesets (NIST SP 800-119)",
+                        "NIST SP 800-119",
+                        "Verify IPv6 ACLs, NGFW security profiles and IPS inspection maintain 100% policy parity with IPv4 rulesets")
+        if flags["legacy_tunnel_6to4_teredo_not_blocked"]:
+            add_finding("IPV6-R05", "high", "IPV6-R05",
+                        f"{label}: unmanaged transition tunnels 6to4, Teredo, ISATAP and protocol-41 encapsulation "
+                        f"are not blocked at the network edge (RFC 9099)",
+                        "RFC 9099",
+                        "Block unmanaged transition tunnels 6to4, Teredo, ISATAP and protocol-41 encapsulation at the network edge")
+        if flags["slaac_privacy_eui64_not_disabled"]:
+            add_finding("IPV6-R06", "high", "IPV6-R06",
+                        f"{label}: RFC 7217 opaque IIDs or RFC 8981 temporary privacy addresses are not enforced, "
+                        f"or MAC-leaking EUI-64 is not disabled on client subnets (RFC 7217)",
+                        "RFC 7217",
+                        "Enforce RFC 7217 opaque IIDs or RFC 8981 temporary privacy addresses and disable MAC-leaking EUI-64 on client subnets")
+        if flags["ndp_neighbor_cache_exhaustion_not_protected"]:
+            add_finding("IPV6-R07", "high", "IPV6-R07",
+                        f"{label}: router NDP neighbor-cache limits, DAD throttling and /64 anti-scan rate limits "
+                        f"are not active against neighbor-table exhaustion (RFC 9099)",
+                        "RFC 9099",
+                        "Activate router NDP neighbor-cache limits, DAD throttling and /64 anti-scan rate limits against neighbor-table exhaustion")
+        if flags["ipv6_flow_dns_siem_not_logged"]:
+            add_finding("IPV6-R08", "critical", "IPV6-R08",
+                        f"{label}: IPv6 NetFlow/IPFIX, DHCPv6 lease-to-MAC bindings and AAAA DNS query logs "
+                        f"are not all ingested into the central SIEM (NIST SP 800-119)",
+                        "NIST SP 800-119",
+                        "Ingest IPv6 NetFlow/IPFIX, DHCPv6 lease-to-MAC bindings and AAAA DNS query logs into the central SIEM")
+        if flags["stale_ipv6_sec_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("IPV6-R09", "medium", "IPV6-R09",
+                        f"{label}: last quarterly NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-119",
+                        "Complete the quarterly NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("IPV6-R09", "medium", "IPV6-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security system type",
+                        "NIST SP 800-119",
+                        "Set the system type to federal_civilian_ipv6_sec, defense_mission_ipv6_sec, "
+                        "enterprise_corporate_ipv6_sec, healthcare_clinical_ipv6_sec or contractor_shared_service_ipv6_sec")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "ra_guard_dhcpv6_guard_enforced": sc,
+            "ipv6_extension_header_filtering": vlan,
+            "icmpv6_policy_rate_limited": vendor,
+            "dual_stack_firewall_parity_verified": field,
+            "legacy_tunnel_6to4_teredo_blocked": fw,
+            "slaac_privacy_eui64_disabled": life,
+            "ndp_neighbor_cache_exhaustion_protected": passive,
+            "ipv6_flow_dns_siem_logged": manual,
+            "ipv6_subnet_count": device_n,
+            "dual_stack_device_count": site_n,
+            "last_ipv6_sec_review_date": r.get("last_ipv6_sec_review_date"),
+            "ipv6_sec_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800119_RFC9099_IPV6_SEC_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800119_RFC9099_IPV6_SEC_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800119_RFC9099_IPV6_SEC_CLAUSE_REFS),
+    }
+
+
+def render_v4660_nist800119_rfc9099_ipv6_sec_markdown(report: dict) -> str:
+    """Render the NIST SP 800-119 and RFC 9099 enterprise IPv6 dual-stack and neighbor security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-119 & RFC 9099 Enterprise IPv6 Dual-Stack & Neighbor Security Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800119-rfc9099-ipv6-sec-audits")
+def api_kcontracts_nist800119_rfc9099_ipv6_sec_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4660_nist800119_rfc9099_ipv6_sec_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4660_nist800119_rfc9099_ipv6_sec_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800119-rfc9099-ipv6-sec-audits.md"'},
         )
     return JSONResponse(report)
