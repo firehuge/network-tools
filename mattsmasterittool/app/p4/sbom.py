@@ -6634,3 +6634,126 @@ def audit_ubuntu_lts_server_fleet_lifecycle(
         "grade": grade,
         "findings": findings,
     }
+
+# ---------------------------------------------------------------------------
+# v3250: Live Zero-Key Official CRANDB (R / Data-Science) Server Package Auditor
+# ---------------------------------------------------------------------------
+
+CRANDB_PACKAGE_URL_TEMPLATE = "https://crandb.r-pkg.org/{package}"
+_CRAN_PKG_PATTERN = r"^[A-Za-z][A-Za-z0-9.]{0,62}[A-Za-z0-9]$"
+
+
+def _parse_cran_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(ver or ""))]
+    return tuple(nums[:4]) if nums else (0,)
+
+
+def fetch_crandb_package_metadata(
+    package: str,
+    *,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official CRANDB metadata for an R server package."""
+    import json
+    import re
+    import httpx
+
+    pkg = str(package or "").strip()
+    if not re.match(_CRAN_PKG_PATTERN, pkg):
+        raise ValueError(f"Invalid CRAN package name: {package!r}")
+    url = CRANDB_PACKAGE_URL_TEMPLATE.format(package=pkg)
+    resp = httpx.get(
+        url,
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 512 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or data.get("error"):
+        raise ValueError(f"Unexpected CRANDB payload for {pkg!r}")
+    depends = data.get("Depends")
+    r_depends = ""
+    if isinstance(depends, dict):
+        r_depends = str(depends.get("R") or "")
+    elif isinstance(depends, str):
+        r_depends = depends
+    needs_comp = str(data.get("NeedsCompilation") or "").strip().lower() == "yes"
+    return {
+        "schema": "mmit.server.crandb_package.v1",
+        "source": url,
+        "package": str(data.get("Package") or pkg),
+        "latest_version": str(data.get("Version") or ""),
+        "title": str(data.get("Title") or ""),
+        "license": str(data.get("License") or ""),
+        "date_published": str(data.get("Date/Publication") or ""),
+        "needs_compilation": needs_comp,
+        "r_depends": r_depends,
+    }
+
+
+def audit_server_crandb_r_packages_drift(
+    installed_packages: list[dict],
+    crandb_snapshots: dict,
+) -> dict:
+    """Audit R/data-science server packages against CRANDB metadata snapshots."""
+    findings: list[dict] = []
+    snaps = crandb_snapshots or {}
+    for item in installed_packages or []:
+        pkg = str(item.get("package") or "").strip()
+        installed = str(item.get("installed_version") or "").strip()
+        host = str(item.get("host") or "r-server-01")
+        snap = snaps.get(pkg) or {}
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest:
+            findings.append({
+                "severity": "high",
+                "type": "crandb_package_metadata_missing",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+            })
+            continue
+        inst_t = _parse_cran_ver_tuple(installed)
+        lat_t = _parse_cran_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_crandb_r_package_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_crandb_r_package_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        if not str(snap.get("license") or "").strip():
+            findings.append({
+                "severity": "low",
+                "type": "crandb_r_package_license_missing",
+                "host": host,
+                "package": pkg,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.crandb_r_drift.v1",
+        "packages_audited": len(installed_packages or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

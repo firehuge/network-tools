@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [33.7.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon security-focused configuration management auditor:**
+  - Added the NIST SP 800-128 and CIS Benchmark security-focused configuration management and baseline change-control auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v59 and buyer docs refresh:**
+  - Added Certification Pack v59 rollups for the NIST SP 800-88 Rev 1 / NSA/CSS media sanitization, NIST SP 800-111 / FIPS 140-3 endpoint and volume encryption, and NIST SP 800-128 / CIS Benchmark configuration management auditors, and refreshed the backlog and buyer go-to-market docs.
+- **Server CRANDB R package drift auditing:**
+  - Added live, keyless CRANDB (crandb.r-pkg.org) R server package auditing flagging archived or removed packages and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV217A-FWV217D: live Cloudflare DoH SPF and lookup-budget hygiene, Imperva / Akamai Kona / F5 Distributed Cloud WAF origin-shield, Recorded Future / Anomali / ThreatConnect threat-intelligence platform, and Riverbed / Silver Peak / Exinda WAN-optimizer firewall auditors.
+
 ## [33.6.0-beta.1] - 2026-12-27
 
 ### Highlights

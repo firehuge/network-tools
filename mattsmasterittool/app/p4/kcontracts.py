@@ -745,6 +745,7 @@ def migrate():
         ensure_govcon_nist800189_manrs_bgp_rpki_audits_table()
         ensure_govcon_nist80088_nsa_media_sanitization_audits_table()
         ensure_govcon_nist800111_fips140_fde_escrow_audits_table()
+        ensure_govcon_nist800128_cis_config_mgmt_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -88848,5 +88849,449 @@ def api_contracts_govcon_nist800111_fips140_fde_escrow_audit(request: Request):
             render_govcon_nist800111_fips140_fde_escrow_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800111-fips140-fde-escrow-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v38.30 GovCon / Enterprise NIST SP 800-128 and CIS Benchmark security-focused configuration management and baseline change-control auditor ----------------
+GOVCON_NIST800128_CIS_CONFIG_MGMT_TABLE = "k_govcon_nist800128_cis_config_mgmt_audits"
+
+
+GOVCON_NIST800128_CIS_CONFIG_MGMT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800128_cis_config_mgmt_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    config_system_name TEXT,
+    baseline_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    golden_hardened_baseline_cis_disa_alignment_enforced INTEGER DEFAULT 1,
+    formal_ccb_ticket_security_impact_analysis_enforced INTEGER DEFAULT 1,
+    dual_approval_separation_of_duties_baseline_exceptions_enforced INTEGER DEFAULT 1,
+    automated_drift_detection_remediation_rollback_sla_enforced INTEGER DEFAULT 1,
+    immutable_config_state_inventory_enforced INTEGER DEFAULT 1,
+    software_service_allowlisting_least_functionality_enforced INTEGER DEFAULT 1,
+    managed_config_item_count REAL NOT NULL DEFAULT 0,
+    open_config_drift_gap_count REAL NOT NULL DEFAULT 0,
+    last_drift_detection_rollback_verification_sweep_date TEXT,
+    last_baseline_recertification_ccb_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800128_cis_config_mgmt_audits_org_key
+    ON k_govcon_nist800128_cis_config_mgmt_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800128_CIS_CONFIG_MGMT_TIERS = (
+    "cis_level1_server", "cis_level2_high_sec",
+    "gitops_iac_baseline", "disa_stig_enclave",
+    "immutable_container_baseline",
+)
+
+
+GOVCON_NIST800128_CIS_CONFIG_MGMT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800128_CIS_CONFIG_MGMT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800128_CIS_CONFIG_MGMT_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800128_CIS_CONFIG_MGMT_CCB_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800128_CIS_CONFIG_MGMT_CONTROLS = (
+    ("SCM-01", "Golden Hardened Baseline Image and CIS/DISA Benchmark Alignment",
+     "NIST SP 800-53 CM-2"),
+    ("SCM-02", "Formal Change Control Board (CCB) Ticket and Security Impact Analysis (SIA) Before Production Changes",
+     "NIST SP 800-53 CM-4"),
+    ("SCM-03", "Dual-Approval and Separation-of-Duties on Baseline Exceptions and Waivers",
+     "NIST SP 800-53 CM-3"),
+    ("SCM-04", "Automated Drift Detection and Auto-Remediation / Rollback Verification Within SLA",
+     "NIST SP 800-53 CM-6"),
+    ("SCM-05", "Immutable Configuration-State Inventory and Software/Service Allowlisting (CM-7 Least Functionality)",
+     "NIST SP 800-53 CM-7"),
+    ("SCM-06", "Drift-Detection / Rollback-Verification Sweep and Baseline Re-Certification / CCB Audit Current",
+     "NIST SP 800-128"),
+)
+
+GOVCON_NIST800128_CIS_CONFIG_MGMT_CLAUSE_REFS = [
+    "NIST SP 800-128",
+    "NIST SP 800-53 CM-2",
+    "NIST SP 800-53 CM-3",
+    "NIST SP 800-53 CM-4",
+    "NIST SP 800-53 CM-6",
+    "NIST SP 800-53 CM-7",
+    "CIS Benchmarks Level 1/2",
+    "GitOps/CCB Change Control",
+]
+
+
+def ensure_govcon_nist800128_cis_config_mgmt_audits_table() -> None:
+    """Create k_govcon_nist800128_cis_config_mgmt_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800128_CIS_CONFIG_MGMT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _scm3830_norm(v) -> str:
+    """Normalize spellings (CIS-Level1-Server, DISA STIG Enclave, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _scm3830_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _scm3830_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _scm3830_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, config_system_name, baseline_tier, "
+        "contract_value_usd, golden_hardened_baseline_cis_disa_alignment_enforced, formal_ccb_ticket_security_impact_analysis_enforced, "
+        "dual_approval_separation_of_duties_baseline_exceptions_enforced, automated_drift_detection_remediation_rollback_sla_enforced, "
+        "immutable_config_state_inventory_enforced, software_service_allowlisting_least_functionality_enforced, "
+        "managed_config_item_count, open_config_drift_gap_count, "
+        "last_drift_detection_rollback_verification_sweep_date, last_baseline_recertification_ccb_audit_date, notes, updated_at "
+        "FROM k_govcon_nist800128_cis_config_mgmt_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800128_cis_config_mgmt_audit(s, org_id, *, baseline_tier=None, status=None,
+                                                  as_of=None) -> dict:
+    """Audit GovCon and enterprise security-focused configuration management and baseline change-control programs
+    across CIS Level 1 server, CIS Level 2 high security, GitOps IaC baseline,
+    DISA STIG enclave and immutable container baseline tiers for NIST SP 800-128,
+    NIST SP 800-53 CM-2/CM-3/CM-4/CM-6/CM-7, CIS Benchmarks Level 1/2 and GitOps/CCB change control
+    (public framework IDs and clause references only):
+    SCM-01 golden hardened baseline image and CIS/DISA benchmark alignment;
+    SCM-02 formal Change Control Board (CCB) ticket and security impact analysis (SIA) before production changes;
+    SCM-03 dual-approval and separation-of-duties on baseline exceptions and waivers;
+    SCM-04 automated drift detection and auto-remediation / rollback verification within SLA;
+    SCM-05 immutable configuration-state inventory and software/service allowlisting (CM-7 least functionality);
+    SCM-06 drift-detection / rollback-verification sweep and baseline re-certification / CCB audit current.
+
+    Non-compliant: golden hardened baseline image and CIS/DISA benchmark alignment not enforced,
+    formal CCB ticket and security impact analysis before production changes not enforced,
+    dual-approval and separation-of-duties on baseline exceptions and waivers not enforced,
+    automated drift detection and auto-remediation / rollback verification within SLA not enforced,
+    immutable configuration-state inventory not enforced,
+    or software/service allowlisting (CM-7 least functionality) not enforced.
+    At risk: last drift-detection / rollback-verification sweep missing or more than 30 days old,
+    last baseline re-certification / CCB audit missing or more than 90 days old,
+    or a baseline tier outside cis_level1_server/cis_level2_high_sec/
+    gitops_iac_baseline/disa_stig_enclave/immutable_container_baseline.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _scm3830_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _scm3830_norm(baseline_tier)
+    if tier_filter not in GOVCON_NIST800128_CIS_CONFIG_MGMT_TIERS:
+        tier_filter = ""
+    status_filter = _scm3830_norm(status)
+    if status_filter not in GOVCON_NIST800128_CIS_CONFIG_MGMT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _scm3830_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("config_system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _scm3830_norm(r.get("baseline_tier"))
+        golden = _scm3830_flag(r.get("golden_hardened_baseline_cis_disa_alignment_enforced"), 1)
+        ccb = _scm3830_flag(r.get("formal_ccb_ticket_security_impact_analysis_enforced"), 1)
+        dual = _scm3830_flag(r.get("dual_approval_separation_of_duties_baseline_exceptions_enforced"), 1)
+        drift = _scm3830_flag(r.get("automated_drift_detection_remediation_rollback_sla_enforced"), 1)
+        inventory = _scm3830_flag(r.get("immutable_config_state_inventory_enforced"), 1)
+        allowlist = _scm3830_flag(r.get("software_service_allowlisting_least_functionality_enforced"), 1)
+        items = round(max(0.0, _lof_float(r.get("managed_config_item_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_config_drift_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_drift_detection_rollback_verification_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST800128_CIS_CONFIG_MGMT_SWEEP_MAX_AGE_DAYS)
+        ccb_audit_date = _lof_date(r.get("last_baseline_recertification_ccb_audit_date"))
+        ccb_audit_age = (today - ccb_audit_date).days if ccb_audit_date is not None else None
+        ccb_audit_stale = bool(ccb_audit_date is None
+                               or ccb_audit_age > GOVCON_NIST800128_CIS_CONFIG_MGMT_CCB_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "golden_hardened_baseline_cis_disa_alignment_not_enforced": bool(golden == 0),
+            "formal_ccb_ticket_security_impact_analysis_not_enforced": bool(ccb == 0),
+            "dual_approval_separation_of_duties_baseline_exceptions_not_enforced": bool(dual == 0),
+            "automated_drift_detection_remediation_rollback_sla_not_enforced": bool(drift == 0),
+            "immutable_config_state_inventory_not_enforced": bool(inventory == 0),
+            "software_service_allowlisting_least_functionality_not_enforced": bool(allowlist == 0),
+            "stale_drift_detection_rollback_verification_sweep": sweep_stale,
+            "stale_baseline_recertification_ccb_audit": ccb_audit_stale,
+            "invalid_baseline_tier": bool(tier not in GOVCON_NIST800128_CIS_CONFIG_MGMT_TIERS),
+        }
+        nc_keys = (
+            "golden_hardened_baseline_cis_disa_alignment_not_enforced",
+            "formal_ccb_ticket_security_impact_analysis_not_enforced",
+            "dual_approval_separation_of_duties_baseline_exceptions_not_enforced",
+            "automated_drift_detection_remediation_rollback_sla_not_enforced",
+            "immutable_config_state_inventory_not_enforced",
+            "software_service_allowlisting_least_functionality_not_enforced",
+        )
+        ar_keys = ("stale_drift_detection_rollback_verification_sweep",
+                   "stale_baseline_recertification_ccb_audit",
+                   "invalid_baseline_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SCM-01": "fail" if flags["golden_hardened_baseline_cis_disa_alignment_not_enforced"] else "pass",
+            "SCM-02": "fail" if flags["formal_ccb_ticket_security_impact_analysis_not_enforced"] else "pass",
+            "SCM-03": "fail" if flags["dual_approval_separation_of_duties_baseline_exceptions_not_enforced"] else "pass",
+            "SCM-04": "fail" if flags["automated_drift_detection_remediation_rollback_sla_not_enforced"] else "pass",
+            "SCM-05": ("fail" if (flags["immutable_config_state_inventory_not_enforced"]
+                                  or flags["software_service_allowlisting_least_functionality_not_enforced"]) else "pass"),
+            "SCM-06": ("at_risk" if (flags["stale_drift_detection_rollback_verification_sweep"]
+                                     or flags["stale_baseline_recertification_ccb_audit"]
+                                     or flags["invalid_baseline_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "config_system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["golden_hardened_baseline_cis_disa_alignment_not_enforced"]:
+            add_finding("SCM-01", "critical", "SCM-01",
+                        f"{label}: golden hardened baseline image and CIS/DISA benchmark alignment "
+                        f"(CIS Benchmarks Level 1/2, DISA STIG, GitOps IaC baseline) is not enforced "
+                        f"(managed config items {items}; open config drift gaps {gaps})",
+                        "NIST SP 800-53 CM-2",
+                        "Build and enforce a golden hardened baseline image aligned to the CIS Benchmarks Level 1/2 "
+                        "or DISA STIG for every server, enclave, GitOps IaC baseline and container baseline")
+        if flags["formal_ccb_ticket_security_impact_analysis_not_enforced"]:
+            add_finding("SCM-02", "high", "SCM-02",
+                        f"{label}: formal Change Control Board (CCB) ticket and security impact analysis (SIA) "
+                        f"before production changes is not enforced",
+                        "NIST SP 800-53 CM-4",
+                        "Require a formal CCB ticket with a documented security impact analysis (SIA) "
+                        "before every production configuration change")
+        if flags["dual_approval_separation_of_duties_baseline_exceptions_not_enforced"]:
+            add_finding("SCM-03", "high", "SCM-03",
+                        f"{label}: dual-approval and separation-of-duties on baseline exceptions and waivers "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-3",
+                        "Require dual approval by two distinct reviewers, with separation-of-duties, "
+                        "for every baseline exception or waiver")
+        if flags["automated_drift_detection_remediation_rollback_sla_not_enforced"]:
+            add_finding("SCM-04", "high", "SCM-04",
+                        f"{label}: automated drift detection and auto-remediation / rollback verification within SLA "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-6",
+                        "Enable automated configuration drift detection with auto-remediation or rollback "
+                        "to the approved baseline, and verify the rollback within the SLA")
+        if flags["immutable_config_state_inventory_not_enforced"]:
+            add_finding("SCM-05", "high", "SCM-05",
+                        f"{label}: immutable configuration-state inventory "
+                        f"is not enforced (managed config items {items}; open config drift gaps {gaps})",
+                        "NIST SP 800-53 CM-7",
+                        "Keep an immutable, version-controlled configuration-state inventory "
+                        "(GitOps repository or signed baseline ledger) for every managed config item")
+        if flags["software_service_allowlisting_least_functionality_not_enforced"]:
+            add_finding("SCM-05", "high", "SCM-05",
+                        f"{label}: software/service allowlisting (CM-7 least functionality) "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-7",
+                        "Enforce software and service allowlisting so only approved programs, ports and services "
+                        "run on each baseline (CM-7 least functionality)")
+        if flags["stale_drift_detection_rollback_verification_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("SCM-06", "medium", "SCM-06",
+                        f"{label}: last drift-detection / rollback-verification sweep {detail} (limit 30 days)",
+                        "NIST SP 800-128",
+                        "Run and record a drift-detection / rollback-verification sweep at least every 30 days")
+        if flags["stale_baseline_recertification_ccb_audit"]:
+            detail = "has no recorded date" if ccb_audit_age is None else f"was {ccb_audit_age} days ago"
+            add_finding("SCM-06", "medium", "SCM-06",
+                        f"{label}: last baseline re-certification / CCB audit {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-128",
+                        "Confirm and record a current baseline re-certification and CCB audit at least every 90 days")
+        if flags["invalid_baseline_tier"]:
+            add_finding("SCM-06", "medium", "SCM-06",
+                        f"{label}: baseline tier is missing or not a recognized baseline tier",
+                        "NIST SP 800-128",
+                        "Set the baseline tier to cis_level1_server, cis_level2_high_sec, "
+                        "gitops_iac_baseline, disa_stig_enclave or "
+                        "immutable_container_baseline")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "config_system_name": name,
+            "baseline_tier": tier,
+            "contract_value_usd": value,
+            "golden_hardened_baseline_cis_disa_alignment_enforced": golden,
+            "formal_ccb_ticket_security_impact_analysis_enforced": ccb,
+            "dual_approval_separation_of_duties_baseline_exceptions_enforced": dual,
+            "automated_drift_detection_remediation_rollback_sla_enforced": drift,
+            "immutable_config_state_inventory_enforced": inventory,
+            "software_service_allowlisting_least_functionality_enforced": allowlist,
+            "managed_config_item_count": items,
+            "open_config_drift_gap_count": gaps,
+            "last_drift_detection_rollback_verification_sweep_date": r.get("last_drift_detection_rollback_verification_sweep_date"),
+            "drift_detection_rollback_verification_sweep_age_days": sweep_age,
+            "last_baseline_recertification_ccb_audit_date": r.get("last_baseline_recertification_ccb_audit_date"),
+            "baseline_recertification_ccb_audit_age_days": ccb_audit_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["baseline_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800128_CIS_CONFIG_MGMT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800128_CIS_CONFIG_MGMT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"baseline_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800128_CIS_CONFIG_MGMT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800128_cis_config_mgmt_markdown(report: dict) -> str:
+    """Render the NIST SP 800-128 and CIS Benchmark security-focused configuration management and baseline change-control audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-128 & CIS Benchmark Security-Focused Configuration Management & Baseline Change-Control Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Configuration system | Baseline tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('config_system_name')} | {x.get('baseline_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800128-cis-config-mgmt-audit")
+def api_contracts_govcon_nist800128_cis_config_mgmt_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800128_cis_config_mgmt_audit(
+        None, org_id, baseline_tier=p.get("baseline_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800128_cis_config_mgmt_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800128-cis-config-mgmt-audit.md"'},
         )
     return JSONResponse(report)

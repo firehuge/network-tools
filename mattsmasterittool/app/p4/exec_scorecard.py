@@ -9221,6 +9221,144 @@ def v58_dnssec_piv_bgp_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V59_MILESTONE = "33.5.0-beta.1"
+V59_FRAMEWORKS_ADDED = [
+    "NIST SP 800-88 Rev 1 and NSA/CSS media sanitization, cryptographic erasure and ITAD asset-disposal programs: sanitization method enforcement (clear, purge, destroy, crypto erase for NVMe/SED), NSA/CSS Evaluated Products List (EPL) degausser and shredder compliance, dual-custody chain-of-custody and tamper-evident bin seals, signed Certificate of Sanitization / Destruction (CoS/CoD) issued within SLA, verified serial-number reconciliation against asset inventory and cloud/virtualized KMS key-shredding verification, and sanitization verification sweep and NAID AAA certified ITAD vendor audit current",
+    "NIST SP 800-111 and FIPS 140-3 endpoint and volume full-disk encryption and BitLocker/LUKS key-escrow programs: full-disk / volume encryption enforcement (BitLocker XTS-AES-256, LUKS2 dm-crypt AES-256, FileVault 2 APFS, SED Opal 2 FIPS), FIPS 140-3 validated crypto module mode (Level 1+), TPM 2.0 + pre-boot PIN / network-bound Tang/Clevis unlock binding, central escrowed unlock-key vaulting (AD/Intune/Vault/Tang) with role-gated audit trail, DMA/Thunderbolt pre-boot protection and cold-boot mitigation, and escrow-rotation / endpoint-attestation sweep and key-escrow vault audit current",
+    "NIST SP 800-128 and CIS Benchmark security-focused configuration management and baseline change-control programs: golden hardened baseline image and CIS/DISA benchmark alignment, formal Change Control Board (CCB) ticket and security impact analysis (SIA) before production changes, dual-approval and separation-of-duties on baseline exceptions and waivers, automated drift detection and auto-remediation / rollback verification within SLA, immutable configuration-state inventory and software/service allowlisting (CM-7 least functionality), and drift-detection / rollback-verification sweep and baseline re-certification / CCB audit current",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V59_TABLES = {
+    "nist80088_nsa_media_sanitization": "k_govcon_nist80088_nsa_media_sanitization_audits",
+    "nist800111_fips140_fde_escrow": "k_govcon_nist800111_fips140_fde_escrow_audits",
+    "nist800128_cis_config_mgmt": "k_govcon_nist800128_cis_config_mgmt_audits",
+}
+V59_BUILDERS = {
+    "nist80088_nsa_media_sanitization": "build_govcon_nist80088_nsa_media_sanitization_audit",
+    "nist800111_fips140_fde_escrow": "build_govcon_nist800111_fips140_fde_escrow_audit",
+    "nist800128_cis_config_mgmt": "build_govcon_nist800128_cis_config_mgmt_audit",
+}
+V59_AUDIT_ENDPOINTS = {
+    "nist80088_nsa_media_sanitization": "/api/v1/contracts/govcon-nist80088-nsa-media-sanitization-audit",
+    "nist800111_fips140_fde_escrow": "/api/v1/contracts/govcon-nist800111-fips140-fde-escrow-audit",
+    "nist800128_cis_config_mgmt": "/api/v1/contracts/govcon-nist800128-cis-config-mgmt-audit",
+}
+# (output key, summary key, kind) per register. The v3810-v3830 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V59_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V59_CONTROL_PREFIXES = {
+    "nist80088_nsa_media_sanitization": "MSN-",
+    "nist800111_fips140_fde_escrow": "FDE-",
+    "nist800128_cis_config_mgmt": "SCM-",
+}
+
+
+def _v59_summary(group, org):
+    """Return the auditor summary for one v59 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V59_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V59_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v59_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v59_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v59_sanitization_fde_config_rollups(org_id=None):
+    """Live 33.5.0-beta.1 rollups for the caller's organization: NIST SP 800-88 Rev 1 and NSA/CSS media sanitization, cryptographic erasure and ITAD asset-disposal programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-111 and FIPS 140-3 endpoint and volume full-disk encryption and BitLocker/LUKS key-escrow programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-128 and CIS Benchmark security-focused configuration management and baseline change-control programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v59_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V59_MILESTONE,
+        "cert_pack_tier": "v59",
+    }
+    blocks = {}
+    for group in V59_TABLES:
+        summ = _v59_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V59_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3810-v3830 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v59_control_counts(summ, V59_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V59_TABLES[group]))
+        block["audit_endpoint"] = V59_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V59_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V59_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v59_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V59_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V59_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V59_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V59_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v59_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V59_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V59_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -9292,6 +9430,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v56 = v56_tls_forensics_keymgmt_rollups(org_id)
     v57 = v57_cti_cui_mesh_rollups(org_id)
     v58 = v58_dnssec_piv_bgp_rollups(org_id)
+    v59 = v59_sanitization_fde_config_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -9386,6 +9525,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v56_milestone": V56_MILESTONE,
         "v57_milestone": V57_MILESTONE,
         "v58_milestone": V58_MILESTONE,
+        "v59_milestone": V59_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -9472,6 +9612,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v56_tls_forensics_keymgmt_rollups": v56,
         "v57_cti_cui_mesh_rollups": v57,
         "v58_dnssec_piv_bgp_rollups": v58,
+        "v59_sanitization_fde_config_rollups": v59,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -10147,7 +10288,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57 and v58 rollups in the Markdown export (v58 follows v57).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58 and v59 rollups in the Markdown export (v59 follows v58).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -10204,6 +10345,11 @@ def render_certification_pack_markdown(rep):
          (("nist80081_dnssec_resilience", "NIST SP 800-81-2 / CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience"),
           ("fips201_nist80073_piv_cac", "FIPS 201-3 / NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge"),
           ("nist800189_manrs_bgp_rpki", "NIST SP 800-189 / MANRS BGP route-origin validation (RPKI/ROA) and autonomous system peering security"))),
+        ("v59", "v59_sanitization_fde_config_rollups",
+         "NIST SP 800-88 Rev 1 / NSA/CSS Media Sanitization, Cryptographic Erasure & ITAD Asset Disposal, NIST SP 800-111 / FIPS 140-3 Endpoint & Volume FDE & BitLocker/LUKS Key-Escrow & NIST SP 800-128 / CIS Benchmark Security-Focused Configuration Management & Baseline Change-Control Rollup",
+         (("nist80088_nsa_media_sanitization", "NIST SP 800-88 Rev 1 / NSA/CSS media sanitization, cryptographic erasure and ITAD asset disposal"),
+          ("nist800111_fips140_fde_escrow", "NIST SP 800-111 / FIPS 140-3 endpoint and volume full-disk encryption and BitLocker/LUKS key-escrow"),
+          ("nist800128_cis_config_mgmt", "NIST SP 800-128 / CIS Benchmark security-focused configuration management and baseline change-control"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:
