@@ -787,6 +787,7 @@ def migrate():
         ensure_govcon_iso27002_arb_waiver_exception_audits_table()
         ensure_govcon_nist800167_app_allowlist_codesign_audits_table()
         ensure_govcon_nist800157_derived_piv_fido2_audits_table()
+        ensure_govcon_nist800121_bluetooth_rf_wireless_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -107639,5 +107640,407 @@ def api_contracts_govcon_nist800157_derived_piv_fido2_audit(request: Request):
             render_govcon_nist800157_derived_piv_fido2_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800157-derived-piv-fido2-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v43.90 GovCon / Enterprise NIST SP 800-121 and CIS enterprise Bluetooth, IoT and short-range RF wireless security auditor ----------------
+GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_TABLE = "k_govcon_nist800121_bluetooth_rf_wireless_audits"
+
+
+GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800121_bluetooth_rf_wireless_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    wireless_name TEXT,
+    wireless_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ble_secure_connections_only_enforced INTEGER DEFAULT 1,
+    restricted_rf_radios_disabled_stealth_enforced INTEGER DEFAULT 1,
+    hardware_device_allowlist_enforced INTEGER DEFAULT 1,
+    wips_rogue_rf_beacon_detection_active INTEGER DEFAULT 1,
+    signed_firmware_zero_default_pin_verified INTEGER DEFAULT 1,
+    managed_endpoint_count REAL NOT NULL DEFAULT 0,
+    rf_device_count REAL NOT NULL DEFAULT 0,
+    last_rf_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800121_bluetooth_rf_wireless_audits_org_key
+    ON k_govcon_nist800121_bluetooth_rf_wireless_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_TIERS = (
+    "federal_scif_rf_restricted", "defense_tactical_rf_enclave",
+    "enterprise_workplace_ble", "clinical_iot_rf_sensor",
+    "industrial_ot_rf_field",
+)
+
+
+GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_CONTROLS = (
+    ("BRF-R01", "Bluetooth LE Secure Connections Only (Security Mode 1 Level 4, FIPS-Approved AES-CCM / ECDH P-256) Enforced with Legacy Just-Works Pairing Disabled",
+     "NIST SP 800-121"),
+    ("BRF-R02", "Strict RF Policy Disables Bluetooth/NFC/UWB Radios by Default in Restricted Facilities and Enforces Stealth Non-Broadcasting Mode on Managed Endpoints",
+     "CIS"),
+    ("BRF-R03", "Hardware-Device Allowlist Enforced via MDM/EDR Restricting USB/Bluetooth Peripheral Classes (HID, Storage, Tethering) to Approved Vendor IDs",
+     "NIST SP 800-121"),
+    ("BRF-R04", "Continuous Wireless Intrusion Prevention (WIPS) and Rogue RF Beacon Detection Active Across Enterprise Campuses and Sensitive Work Areas",
+     "NIST SP 800-121"),
+    ("BRF-R05", "Quarterly Bluetooth/RF Device Inventory, Firmware Patch Baseline, and Rogue-Beacon Sweep Review Completed Within 90 Days and Wireless Tier Checks",
+     "CIS"),
+    ("BRF-R06", "Signed Firmware Update Enforcement and Zero Default-PIN Pairing Verified Across All Deployed BLE, Zigbee, and Short-Range IoT RF Nodes",
+     "CIS"),
+)
+
+GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_CLAUSE_REFS = [
+    "NIST SP 800-121",
+    "CIS",
+]
+
+
+def ensure_govcon_nist800121_bluetooth_rf_wireless_audits_table() -> None:
+    """Create k_govcon_nist800121_bluetooth_rf_wireless_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _brf4390_norm(v) -> str:
+    """Normalize spellings (Federal-Scif-Rf-Restricted, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _brf4390_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _brf4390_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _brf4390_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, wireless_name, wireless_tier, "
+        "contract_value_usd, ble_secure_connections_only_enforced, restricted_rf_radios_disabled_stealth_enforced, hardware_device_allowlist_enforced, "
+        "wips_rogue_rf_beacon_detection_active, signed_firmware_zero_default_pin_verified, managed_endpoint_count, rf_device_count, "
+        "last_rf_review_date, notes, updated_at "
+        "FROM k_govcon_nist800121_bluetooth_rf_wireless_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800121_bluetooth_rf_wireless_audit(s, org_id, *, status=None, wireless_tier=None,
+                                                program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise Bluetooth, IoT and short-range RF wireless security
+    posture across federal SCIF RF restricted, defense tactical RF enclave, enterprise workplace BLE,
+    clinical IoT RF sensor and industrial OT RF field tiers
+    for NIST SP 800-121 Rev 2 Guide to Bluetooth Security
+    and CIS Controls enterprise wireless and IoT device safeguards
+    (public framework IDs and clause references only):
+    BRF-R01 Bluetooth LE Secure Connections Only (Security Mode 1 Level 4, FIPS-approved AES-CCM / ECDH P-256) enforced with legacy Just-Works pairing disabled;
+    BRF-R02 strict RF policy disables Bluetooth/NFC/UWB radios by default in restricted facilities and enforces stealth non-broadcasting mode on managed endpoints;
+    BRF-R03 hardware-device allowlist enforced via MDM/EDR restricting USB/Bluetooth peripheral classes (HID, storage, tethering) to approved vendor IDs;
+    BRF-R04 continuous wireless intrusion prevention (WIPS) and rogue RF beacon detection active across enterprise campuses and sensitive work areas;
+    BRF-R05 quarterly Bluetooth/RF device inventory, firmware patch baseline, and rogue-beacon sweep review completed within 90 days and wireless tier checks;
+    BRF-R06 signed firmware update enforcement and zero default-PIN pairing verified across all deployed BLE, Zigbee, and short-range IoT RF nodes.
+
+    Non-compliant: Bluetooth LE Secure Connections Only (Security Mode 1 Level 4, FIPS-approved AES-CCM / ECDH P-256) is not enforced with legacy Just-Works pairing disabled,
+    strict RF policy does not disable Bluetooth/NFC/UWB radios by default in restricted facilities or enforce stealth non-broadcasting mode on managed endpoints,
+    hardware-device allowlist is not enforced via MDM/EDR restricting USB/Bluetooth peripheral classes (HID, storage, tethering) to approved vendor IDs,
+    continuous wireless intrusion prevention (WIPS) and rogue RF beacon detection is not active across enterprise campuses and sensitive work areas,
+    or signed firmware update enforcement and zero default-PIN pairing are not verified across all deployed BLE, Zigbee, and short-range IoT RF nodes.
+    At risk: last quarterly Bluetooth/RF device inventory, firmware patch baseline, and rogue-beacon sweep review missing or more than 90 days old
+    (rf_review_age_days > 90),
+    or a wireless tier outside federal_scif_rf_restricted/defense_tactical_rf_enclave/
+    enterprise_workplace_ble/clinical_iot_rf_sensor/industrial_ot_rf_field.
+    Optional status, wireless_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _brf4390_norm(wireless_tier)
+    if tier_filter not in GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_TIERS:
+        tier_filter = ""
+    status_filter = _brf4390_norm(status)
+    if status_filter not in GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _brf4390_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _brf4390_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("wireless_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _brf4390_norm(r.get("wireless_tier"))
+        piv_signin = _brf4390_flag(r.get("ble_secure_connections_only_enforced"), 1)
+        enclave_keys = _brf4390_flag(r.get("restricted_rf_radios_disabled_stealth_enforced"), 1)
+        revocation = _brf4390_flag(r.get("hardware_device_allowlist_enforced"), 1)
+        proofing = _brf4390_flag(r.get("wips_rogue_rf_beacon_detection_active"), 1)
+        origin_binding = _brf4390_flag(r.get("signed_firmware_zero_default_pin_verified"), 1)
+        user_n = round(max(0.0, _lof_float(r.get("managed_endpoint_count"))), 2)
+        token_n = round(max(0.0, _lof_float(r.get("rf_device_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_rf_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "ble_secure_connections_only_not_enforced": bool(piv_signin == 0),
+            "restricted_rf_radios_disabled_stealth_not_enforced": bool(enclave_keys == 0),
+            "hardware_device_allowlist_not_enforced": bool(revocation == 0),
+            "wips_rogue_rf_beacon_detection_not_active": bool(proofing == 0),
+            "signed_firmware_zero_default_pin_not_verified": bool(origin_binding == 0),
+            "stale_rf_review": review_stale,
+            "invalid_wireless_tier": bool(tier not in GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_TIERS),
+        }
+        nc_keys = ("ble_secure_connections_only_not_enforced", "restricted_rf_radios_disabled_stealth_not_enforced",
+                   "hardware_device_allowlist_not_enforced", "wips_rogue_rf_beacon_detection_not_active",
+                   "signed_firmware_zero_default_pin_not_verified")
+        ar_keys = ("stale_rf_review", "invalid_wireless_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "BRF-R01": "fail" if flags["ble_secure_connections_only_not_enforced"] else "pass",
+            "BRF-R02": "fail" if flags["restricted_rf_radios_disabled_stealth_not_enforced"] else "pass",
+            "BRF-R03": "fail" if flags["hardware_device_allowlist_not_enforced"] else "pass",
+            "BRF-R04": "fail" if flags["wips_rogue_rf_beacon_detection_not_active"] else "pass",
+            "BRF-R05": ("at_risk" if (flags["stale_rf_review"] or flags["invalid_wireless_tier"]) else "pass"),
+            "BRF-R06": "fail" if flags["signed_firmware_zero_default_pin_not_verified"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "wireless_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ble_secure_connections_only_not_enforced"]:
+            add_finding("BRF-R01", "critical", "BRF-R01",
+                        f"{label}: Bluetooth LE Secure Connections Only (Security Mode 1 Level 4, FIPS-approved AES-CCM / ECDH P-256) is not enforced "
+                        f"with legacy Just-Works pairing disabled "
+                        f"(managed endpoints {user_n}; RF devices {token_n})",
+                        "NIST SP 800-121",
+                        "Enforce Bluetooth LE Secure Connections Only (Security Mode 1 Level 4, FIPS-approved AES-CCM / ECDH P-256) and disable legacy Just-Works pairing")
+        if flags["restricted_rf_radios_disabled_stealth_not_enforced"]:
+            add_finding("BRF-R02", "high", "BRF-R02",
+                        f"{label}: strict RF policy does not disable Bluetooth/NFC/UWB radios by default in restricted facilities "
+                        f"or enforce stealth non-broadcasting mode on managed endpoints",
+                        "CIS",
+                        "Disable Bluetooth/NFC/UWB radios by default in restricted facilities and enforce stealth non-broadcasting mode on managed endpoints")
+        if flags["hardware_device_allowlist_not_enforced"]:
+            add_finding("BRF-R03", "high", "BRF-R03",
+                        f"{label}: hardware-device allowlist via MDM/EDR restricting USB/Bluetooth peripheral classes "
+                        f"(HID, storage, tethering) to approved vendor IDs is not enforced",
+                        "NIST SP 800-121",
+                        "Enforce a hardware-device allowlist via MDM/EDR restricting USB/Bluetooth peripheral classes (HID, storage, tethering) to approved vendor IDs")
+        if flags["wips_rogue_rf_beacon_detection_not_active"]:
+            add_finding("BRF-R04", "high", "BRF-R04",
+                        f"{label}: continuous wireless intrusion prevention (WIPS) and rogue RF beacon detection "
+                        f"are not active across enterprise campuses and sensitive work areas",
+                        "NIST SP 800-121",
+                        "Activate continuous wireless intrusion prevention (WIPS) and rogue RF beacon detection across enterprise campuses and sensitive work areas")
+        if flags["stale_rf_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("BRF-R05", "medium", "BRF-R05",
+                        f"{label}: last quarterly Bluetooth/RF device inventory, firmware patch baseline, and rogue-beacon sweep review {detail} "
+                        f"(limit 90 days)",
+                        "CIS",
+                        "Complete the quarterly Bluetooth/RF device inventory, firmware patch baseline, and rogue-beacon sweep review at least every 90 days")
+        if flags["invalid_wireless_tier"]:
+            add_finding("BRF-R05", "medium", "BRF-R05",
+                        f"{label}: wireless tier is missing or not a recognized wireless tier",
+                        "CIS",
+                        "Set the wireless tier to federal_scif_rf_restricted, defense_tactical_rf_enclave, "
+                        "enterprise_workplace_ble, clinical_iot_rf_sensor or "
+                        "industrial_ot_rf_field")
+        if flags["signed_firmware_zero_default_pin_not_verified"]:
+            add_finding("BRF-R06", "high", "BRF-R06",
+                        f"{label}: signed firmware update enforcement and zero default-PIN pairing are not verified across all deployed BLE, "
+                        f"Zigbee, and short-range IoT RF nodes",
+                        "CIS",
+                        "Enforce signed firmware updates and verify zero default-PIN pairing across all deployed BLE, Zigbee, and short-range IoT RF nodes")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "wireless_name": name,
+            "wireless_tier": tier,
+            "contract_value_usd": value,
+            "ble_secure_connections_only_enforced": piv_signin,
+            "restricted_rf_radios_disabled_stealth_enforced": enclave_keys,
+            "hardware_device_allowlist_enforced": revocation,
+            "wips_rogue_rf_beacon_detection_active": proofing,
+            "signed_firmware_zero_default_pin_verified": origin_binding,
+            "managed_endpoint_count": user_n,
+            "rf_device_count": token_n,
+            "last_rf_review_date": r.get("last_rf_review_date"),
+            "rf_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["wireless_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"wireless_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800121_BLUETOOTH_RF_WIRELESS_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800121_bluetooth_rf_wireless_markdown(report: dict) -> str:
+    """Render the NIST SP 800-121 and CIS enterprise Bluetooth, IoT and short-range RF wireless security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-121 & CIS Enterprise Bluetooth, IoT & Short-Range RF Wireless Security Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Bluetooth/RF wireless program | Wireless tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('wireless_name')} | {x.get('wireless_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800121-bluetooth-rf-wireless-audit")
+def api_contracts_govcon_nist800121_bluetooth_rf_wireless_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800121_bluetooth_rf_wireless_audit(
+        None, org_id, status=p.get("status") or None, wireless_tier=p.get("wireless_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800121_bluetooth_rf_wireless_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800121-bluetooth-rf-wireless-audit.md"'},
         )
     return JSONResponse(report)

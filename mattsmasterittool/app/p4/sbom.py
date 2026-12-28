@@ -9105,3 +9105,255 @@ def audit_aws_rds_backup_s3_logging_kms_state_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3530: Live zero-key Official Julia Runtime release & SHA-256 auditor
+#          + AWS SQS/SNS Wildcard Policy & S3 Object Lock WORM posture (Moto-verified) ─
+_JULIA_ALLOWED_TARGETS = frozenset({
+    ("linux", "x86_64"),
+    ("linux", "aarch64"),
+    ("mac", "aarch64"),
+    ("winnt", "x86_64"),
+})
+
+
+def _julia_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_julia_runtime_release(
+    os_name: str = "linux",
+    arch: str = "x86_64",
+    *,
+    timeout: float = 10.0,
+) -> dict:
+    """Fetch official Julia Language latest stable release and SHA-256 digest for HPC/compute servers.
+
+    Zero-key public endpoint: https://julialang-s3.julialang.org/bin/versions.json
+    SSRF-locked allowlist, follow_redirects=False, 5 MiB bounded.
+    """
+    import httpx
+
+    osn = (os_name or "").strip().lower()
+    arc = (arch or "").strip().lower()
+    if (osn, arc) not in _JULIA_ALLOWED_TARGETS:
+        raise ValueError(f"Unsupported Julia target: {os_name!r}/{arch!r}")
+
+    url = "https://julialang-s3.julialang.org/bin/versions.json"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Julia-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 20.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Julia versions index returned HTTP {resp.status_code}")
+    if len(resp.content) > 5 * 1024 * 1024:
+        raise ValueError("Julia versions index exceeded 5 MiB cap")
+
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected Julia versions index payload shape")
+
+    stables = [str(k) for k, v in data.items() if isinstance(v, dict) and v.get("stable")]
+    if not stables:
+        raise ValueError("No stable Julia releases found in index")
+    stables.sort(key=_julia_ver_tuple)
+    latest = stables[-1]
+    files = data[latest].get("files") if isinstance(data[latest].get("files"), list) else []
+    match = next(
+        (
+            f for f in files
+            if isinstance(f, dict)
+            and str(f.get("os") or "").lower() == osn
+            and str(f.get("arch") or "").lower() == arc
+            and str(f.get("kind") or "").lower() == "archive"
+        ),
+        {},
+    )
+    return {
+        "schema": "mmit.server.julia_release_metadata.v1",
+        "source": url,
+        "target": f"{osn}/{arc}",
+        "latest_version": latest,
+        "sha256": str(match.get("sha256") or ""),
+    }
+
+
+def audit_server_julia_runtimes_drift(
+    installed_hosts: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise HPC/compute servers for Julia runtime drift and SHA-256 digest mismatch."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown-hpc-host")
+        target = str(item.get("target") or "linux/x86_64").strip().lower()
+        installed = str(item.get("version") or "").strip()
+        observed_sha = str(item.get("sha256") or "").strip().lower()
+
+        snap = norm_up.get(target)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "julia_release_metadata_missing",
+                "host": host,
+                "target": target,
+            })
+            continue
+
+        latest = str(snap.get("latest_version") or "").strip()
+        expected_sha = str(snap.get("sha256") or "").strip().lower()
+        if observed_sha and expected_sha and installed == latest and observed_sha != expected_sha:
+            findings.append({
+                "severity": "critical",
+                "type": "julia_runtime_sha256_mismatch",
+                "host": host,
+                "target": target,
+                "version": installed,
+            })
+
+        if not latest or not installed:
+            continue
+        inst_t = _julia_ver_tuple(installed)
+        lat_t = _julia_ver_tuple(latest)
+        if inst_t[0] < lat_t[0] or (inst_t[0] == lat_t[0] and lat_t[1] - inst_t[1] >= 2):
+            findings.append({
+                "severity": "high",
+                "type": "major_julia_runtime_drift",
+                "host": host,
+                "target": target,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_julia_runtime_drift",
+                "host": host,
+                "target": target,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.julia_runtimes_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def _policy_has_unconditioned_wildcard(policy_raw: str) -> bool:
+    import json as _json
+    if not policy_raw:
+        return False
+    try:
+        doc = _json.loads(policy_raw)
+    except Exception:
+        return False
+    stmts = doc.get("Statement") or []
+    if isinstance(stmts, dict):
+        stmts = [stmts]
+    for st in stmts:
+        if str(st.get("Effect") or "").lower() != "allow":
+            continue
+        if st.get("Condition"):
+            continue
+        princ = st.get("Principal")
+        if princ == "*":
+            return True
+        if isinstance(princ, dict):
+            aws_p = princ.get("AWS")
+            if aws_p == "*" or (isinstance(aws_p, list) and "*" in aws_p):
+                return True
+    return False
+
+
+def audit_aws_sqs_sns_wildcard_and_s3_object_lock_posture(
+    *,
+    sqs_client: object,
+    sns_client: object,
+    s3_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS SQS/SNS unconditioned wildcard resource policies and S3 Object Lock WORM protection.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    queues_checked = 0
+    topics_checked = 0
+    buckets_checked = 0
+
+    for qurl in (sqs_client.list_queues() or {}).get("QueueUrls") or []:
+        queues_checked += 1
+        attrs = (sqs_client.get_queue_attributes(QueueUrl=qurl, AttributeNames=["Policy"]) or {}).get("Attributes") or {}
+        if _policy_has_unconditioned_wildcard(str(attrs.get("Policy") or "")):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_sqs_queue_policy_wildcard_principal",
+                "region": region,
+                "resource_id": str(qurl),
+            })
+
+    for top in (sns_client.list_topics() or {}).get("Topics") or []:
+        tarn = str(top.get("TopicArn") or "")
+        if not tarn:
+            continue
+        topics_checked += 1
+        attrs = (sns_client.get_topic_attributes(TopicArn=tarn) or {}).get("Attributes") or {}
+        if _policy_has_unconditioned_wildcard(str(attrs.get("Policy") or "")):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_sns_topic_policy_wildcard_principal",
+                "region": region,
+                "resource_id": tarn,
+            })
+
+    for b in (s3_client.list_buckets() or {}).get("Buckets") or []:
+        bname = str(b.get("Name") or "")
+        if not bname:
+            continue
+        buckets_checked += 1
+        locked = False
+        try:
+            cfg = (s3_client.get_object_lock_configuration(Bucket=bname) or {}).get("ObjectLockConfiguration") or {}
+            locked = str(cfg.get("ObjectLockEnabled") or "").lower() == "enabled"
+        except Exception:
+            locked = False
+        if not locked:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_s3_object_lock_worm_disabled",
+                "region": region,
+                "resource_id": bname,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_sqs_sns_s3lock_posture.v1",
+        "region": region,
+        "queues_checked": queues_checked,
+        "topics_checked": topics_checked,
+        "buckets_checked": buckets_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

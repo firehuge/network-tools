@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [36.5.0-beta.1] - 2026-12-28
+
+### Highlights
+- **Signed landmark release:**
+  - Published the 36.5.0-beta.1 landmark as an Ed25519-signed GitHub prerelease with signed checksums and a signed CycloneDX software bill of materials, and re-ran the upgrade and migration safety gate.
+- **GovCon Bluetooth, IoT and short-range RF wireless auditor:**
+  - Added the NIST SP 800-121 and CIS enterprise Bluetooth, IoT and short-range RF wireless security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v73:**
+  - Refreshed the executive certification pack with application allowlisting and code-signing, derived PIV and FIDO2 token, and Bluetooth and short-range RF wireless rollups.
+- **Server runtime and AWS queue, topic and object-lock posture auditing:**
+  - Added live, keyless official Julia runtime release and SHA-256 digest auditing, with enterprise HPC and compute-server drift and digest mismatch scoring.
+  - Added a Moto AWS SQS queue policy wildcard principal, SNS topic policy wildcard principal, and S3 Object Lock immutability server posture auditor.
+- **Firewall auditors:**
+  - Added FWV245A-FWV245D: live Cloudflare DNS-over-HTTPS SVCB record checks, and AWS SageMaker notebook, DAX cluster and DMS replication perimeter sandbox firewall auditors.
+
 ## [36.4.0-beta.1] - 2026-12-28
 
 ### Highlights

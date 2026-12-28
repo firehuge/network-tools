@@ -11160,6 +11160,145 @@ def v72_seg_paw_arb_rollups(org_id=None):
     return out
 
 
+V73_MILESTONE = "35.6.0-beta.1"
+V73_FRAMEWORKS_ADDED = [
+    "NIST SP 800-167 and CIS enterprise application allowlisting and code-signing integrity programs: default-deny application allowlisting enforced in blocking mode (WDAC, AppLocker or Linux fapolicyd/IMA) across federal civilian app allowlist, defense mission app allowlist, enterprise endpoint app allowlist, server workload app allowlist and OT kiosk app allowlist, cryptographic publisher certificate and SHA-256 hash verification required for all executed binaries, DLLs and scripts, living-off-the-land binary (LOLBin) and unsigned script interpreter restrictions (PowerShell Constrained Language Mode, macro block) enforced, hardware-backed code-signing HSM / FIPS 140-3 key protection with dual-approval release signing for internal enterprise binaries, emergency allowlist override workflow time-bound, logged to immutable SIEM and reconciled with change-control tickets, and quarterly allowlist policy rulebase, publisher-trust list and blocked-execution telemetry review completed within 90 days with allowlist tier checks",
+    "NIST SP 800-157 and FIPS 201-3 derived PIV, smartcard and hardware FIDO2 token lifecycle programs: FIPS 201-3 PIV smartcard or FIPS 140-3 L2+ hardware FIDO2 token enforced for interactive user and privileged sign-in across federal civilian PIV FIDO2, defense CAC PIV FIDO2, enterprise hardware FIDO2, mobile derived PIV enclave and privileged hardware token tier, NIST SP 800-157 derived PIV mobile keys bound to hardware Secure Enclave/StrongBox with non-exportable private keys, real-time OCSP/CRL revocation checking and identity-provider token revocation within 1 hour of offboarding or lost-token report, in-person or verified video identity proofing and dual-factor enrollment binding recorded before issuing derived PIV or hardware FIDO2 tokens, phishing-resistant WebAuthn/FIDO2 origin binding enforced with zero SMS, voice or TOTP fallback allowed for privileged accounts, and quarterly PIV/FIDO2 hardware token inventory, certificate expiry and dormant-token review completed within 90 days with token tier checks",
+    "NIST SP 800-121 and CIS enterprise Bluetooth, IoT and short-range RF wireless security programs: Bluetooth LE Secure Connections Only (Security Mode 1 Level 4, FIPS-approved AES-CCM / ECDH P-256) enforced with legacy Just-Works pairing disabled across federal SCIF RF restricted, defense tactical RF enclave, enterprise workplace BLE, clinical IoT RF sensor and industrial OT RF field, strict RF policy disabling Bluetooth/NFC/UWB radios by default in restricted facilities and enforcing stealth non-broadcasting mode on managed endpoints, hardware-device allowlist enforced via MDM/EDR restricting USB/Bluetooth peripheral classes (HID, storage, tethering) to approved vendor IDs, continuous wireless intrusion prevention (WIPS) and rogue RF beacon detection active across enterprise campuses and sensitive work areas, signed firmware update enforcement and zero default-PIN pairing verified across all deployed BLE, Zigbee and short-range IoT RF nodes, and quarterly Bluetooth/RF device inventory, firmware patch baseline and rogue-beacon sweep review completed within 90 days with wireless tier checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V73_TABLES = {
+    "nist800167_app_allowlist_codesign": "k_govcon_nist800167_app_allowlist_codesign_audits",
+    "nist800157_derived_piv_fido2": "k_govcon_nist800157_derived_piv_fido2_audits",
+    "nist800121_bluetooth_rf_wireless": "k_govcon_nist800121_bluetooth_rf_wireless_audits",
+}
+V73_BUILDERS = {
+    "nist800167_app_allowlist_codesign": "build_govcon_nist800167_app_allowlist_codesign_audit",
+    "nist800157_derived_piv_fido2": "build_govcon_nist800157_derived_piv_fido2_audit",
+    "nist800121_bluetooth_rf_wireless": "build_govcon_nist800121_bluetooth_rf_wireless_audit",
+}
+V73_AUDIT_ENDPOINTS = {
+    "nist800167_app_allowlist_codesign": "/api/v1/contracts/govcon-nist800167-app-allowlist-codesign-audit",
+    "nist800157_derived_piv_fido2": "/api/v1/contracts/govcon-nist800157-derived-piv-fido2-audit",
+    "nist800121_bluetooth_rf_wireless": "/api/v1/contracts/govcon-nist800121-bluetooth-rf-wireless-audit",
+}
+# (output key, summary key, kind) per register. The v4370-v4390 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V73_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V73_CONTROL_PREFIXES = {
+    "nist800167_app_allowlist_codesign": "ALW-",
+    "nist800157_derived_piv_fido2": "PIV-",
+    "nist800121_bluetooth_rf_wireless": "BRF-",
+}
+
+
+def _v73_summary(group, org):
+    """Return the auditor summary for one v73 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V73_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V73_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v73_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v73_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v73_allowlist_piv_rf_rollups(org_id=None):
+    """Live 35.6.0-beta.1 rollups for the caller's organization: NIST SP 800-167 and CIS enterprise application allowlisting and code-signing integrity programs; NIST SP 800-157 and FIPS 201-3 derived PIV, smartcard and hardware FIDO2 token lifecycle programs; and NIST SP 800-121 and CIS enterprise Bluetooth, IoT and short-range RF wireless security programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v73_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V73_MILESTONE,
+        "cert_pack_tier": "v73",
+    }
+    blocks = {}
+    for group in V73_TABLES:
+        summ = _v73_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V73_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4370-v4390 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v73_control_counts(summ, V73_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V73_TABLES[group]))
+        block["audit_endpoint"] = V73_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V73_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V73_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v73_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V73_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V73_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V73_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V73_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v73_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V73_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V73_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -11245,6 +11384,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v70 = v70_rmf_assessment_isa_rollups(org_id)
     v71 = v71_exit_ipv6_boardgov_rollups(org_id)
     v72 = v72_seg_paw_arb_rollups(org_id)
+    v73 = v73_allowlist_piv_rf_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -11353,6 +11493,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v70_milestone": V70_MILESTONE,
         "v71_milestone": V71_MILESTONE,
         "v72_milestone": V72_MILESTONE,
+        "v73_milestone": V73_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -11453,6 +11594,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v70_rmf_assessment_isa_rollups": v70,
         "v71_exit_ipv6_boardgov_rollups": v71,
         "v72_seg_paw_arb_rollups": v72,
+        "v73_allowlist_piv_rf_rollups": v73,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -12128,7 +12270,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71 and v72 rollups in the Markdown export (v72 follows v71).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72 and v73 rollups in the Markdown export (v73 follows v72).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -12255,6 +12397,11 @@ def render_certification_pack_markdown(rep):
          (("iso27033_network_segmentation", "ISO/IEC 27033 / NIST SP 800-53 SC-7 enterprise network segmentation, micro-segmentation and east-west traffic isolation"),
           ("cis_paw_jumphost_oob_mgmt", "NIST SP 800-53 Rev 5 / CIS enterprise privileged workstation (PAW), jump-host and out-of-band management enclave"),
           ("iso27002_arb_waiver_exception", "NIST SP 800-53 Rev 5 / ISO/IEC 27002 enterprise security architecture review board (ARB), exception-waiver and compensating-control"))),
+        ("v73", "v73_allowlist_piv_rf_rollups",
+         "NIST SP 800-167 / CIS Enterprise Application Allowlisting & Code-Signing Integrity, NIST SP 800-157 / FIPS 201-3 Derived PIV, Smartcard & Hardware FIDO2 Token Lifecycle & NIST SP 800-121 / CIS Enterprise Bluetooth, IoT & Short-Range RF Wireless Security Rollup",
+         (("nist800167_app_allowlist_codesign", "NIST SP 800-167 / CIS enterprise application allowlisting and code-signing integrity"),
+          ("nist800157_derived_piv_fido2", "NIST SP 800-157 / FIPS 201-3 derived PIV, smartcard and hardware FIDO2 token lifecycle"),
+          ("nist800121_bluetooth_rf_wireless", "NIST SP 800-121 / CIS enterprise Bluetooth, IoT and short-range RF wireless security"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:
