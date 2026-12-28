@@ -7235,3 +7235,212 @@ def audit_aws_ecs_taskdef_ecr_opensearch_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_rocky_linux_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Rocky Linux release & EOL lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/rocky-linux.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("rocky_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("rocky_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+        }
+
+    return {
+        "schema": "mmit.server.rocky_linux_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_rocky_linux_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit Rocky Linux server fleet against live Rocky Linux release & EOL lifecycle data."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_rocky_linux_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        m = _re.match(r"^(\d+)", ver)
+        cycle = m.group(1) if m else ""
+        info = cycles.get(cycle) if cycle else None
+        if not info:
+            findings.append({
+                "severity": "critical",
+                "type": "rocky_eol_or_unknown_cycle",
+                "host": host,
+                "installed_version": ver,
+                "cycle": cycle,
+            })
+            continue
+        eol_str = str(info.get("eol") or "")
+        is_eol = bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today)
+        if is_eol:
+            findings.append({
+                "severity": "critical",
+                "type": "rocky_eol_release",
+                "host": host,
+                "installed_version": ver,
+                "cycle": cycle,
+                "eol_date": eol_str,
+            })
+            continue
+        latest = str(info.get("latest") or "")
+        if latest:
+            v_nums = tuple(int(x) for x in _re.findall(r"\d+", ver)[:2])
+            l_nums = tuple(int(x) for x in _re.findall(r"\d+", latest)[:2])
+            if v_nums < l_nums:
+                findings.append({
+                    "severity": "medium",
+                    "type": "rocky_minor_release_drift",
+                    "host": host,
+                    "installed_version": ver,
+                    "latest_version": latest,
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.rocky_linux_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_mq_codepipeline_emr_posture(
+    *,
+    mq_client: object,
+    codepipeline_client: object,
+    emr_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS MQ brokers, CodePipeline KMS artifact encryption, and EMR cluster security/logging.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    brokers_checked = 0
+    pipelines_checked = 0
+    emr_clusters_checked = 0
+
+    for b in (mq_client.list_brokers() or {}).get("BrokerSummaries") or []:
+        bid = str(b.get("BrokerId") or "")
+        if not bid:
+            continue
+        brokers_checked += 1
+        det = mq_client.describe_broker(BrokerId=bid) or {}
+        bname = str(det.get("BrokerName") or bid)
+        if bool(det.get("PubliclyAccessible")):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_mq_broker_publicly_accessible",
+                "region": region,
+                "resource_id": bname,
+            })
+        if not bool(det.get("AutoMinorVersionUpgrade")):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_mq_auto_minor_upgrade_disabled",
+                "region": region,
+                "resource_id": bname,
+            })
+        logs_cfg = det.get("Logs") or {}
+        if not bool(logs_cfg.get("Audit")) or not bool(logs_cfg.get("General")):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_mq_audit_or_general_logs_disabled",
+                "region": region,
+                "resource_id": bname,
+            })
+
+    for p in (codepipeline_client.list_pipelines() or {}).get("pipelines") or []:
+        pname = str(p.get("name") or "")
+        if not pname:
+            continue
+        pipelines_checked += 1
+        pipe = (codepipeline_client.get_pipeline(name=pname) or {}).get("pipeline") or {}
+        store = pipe.get("artifactStore") or {}
+        stores = pipe.get("artifactStores") or {}
+        has_kms = bool(store.get("encryptionKey")) or (
+            bool(stores) and all(bool((s or {}).get("encryptionKey")) for s in stores.values())
+        )
+        if not has_kms:
+            findings.append({
+                "severity": "high",
+                "type": "aws_codepipeline_artifact_store_no_kms",
+                "region": region,
+                "resource_id": pname,
+            })
+
+    for cl in (emr_client.list_clusters() or {}).get("Clusters") or []:
+        cid = str(cl.get("Id") or "")
+        if not cid:
+            continue
+        emr_clusters_checked += 1
+        det = (emr_client.describe_cluster(ClusterId=cid) or {}).get("Cluster") or {}
+        cname = str(det.get("Name") or cid)
+        if not det.get("SecurityConfiguration"):
+            findings.append({
+                "severity": "high",
+                "type": "aws_emr_missing_security_configuration",
+                "region": region,
+                "resource_id": cname,
+            })
+        if not det.get("LogUri"):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_emr_missing_s3_log_uri",
+                "region": region,
+                "resource_id": cname,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_mq_codepipeline_emr_posture.v1",
+        "region": region,
+        "brokers_checked": brokers_checked,
+        "pipelines_checked": pipelines_checked,
+        "emr_clusters_checked": emr_clusters_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

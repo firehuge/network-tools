@@ -815,6 +815,8 @@ def migrate():
         ensure_nist800162_abac_policy_engine_audits_table()
         ensure_nist800221_ict_erm_risk_audits_table()
         ensure_nist800226_diff_privacy_audits_table()
+        ensure_nist800223_hpc_enclave_sec_audits_table()
+        ensure_fips203_204_205_pqc_migration_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -120907,5 +120909,974 @@ def api_kcontracts_nist800226_diff_privacy_audits(request: Request):
             render_v4750_nist800226_diff_privacy_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800226-diff-privacy-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v47.70 GovCon / Enterprise NIST SP 800-223 High-Performance Computing (HPC) Security and Research Enclave Auditor ----------------
+NIST800223_HPC_ENCLAVE_SEC_TABLE = "k_govcon_nist800223_hpc_enclave_sec_audits"
+
+
+NIST800223_HPC_ENCLAVE_SEC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800223_hpc_enclave_sec_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    hpc_zone_access_mgmt_isolated INTEGER DEFAULT 1,
+    compute_node_stateless_pxe_verified INTEGER DEFAULT 1,
+    slurm_scheduler_job_isolation_enforced INTEGER DEFAULT 1,
+    parallel_fs_lustre_gpfs_acl_enforced INTEGER DEFAULT 1,
+    infiniband_fabric_pkey_partitioned INTEGER DEFAULT 1,
+    data_transfer_node_dtn_hardened INTEGER DEFAULT 1,
+    gpu_epilogue_mem_scrub_enabled INTEGER DEFAULT 1,
+    bmc_oob_mgmt_network_airgapped INTEGER DEFAULT 1,
+    node_count REAL NOT NULL DEFAULT 0,
+    job_count REAL NOT NULL DEFAULT 0,
+    last_hpc_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800223_hpc_enclave_sec_audits_org_key
+    ON k_govcon_nist800223_hpc_enclave_sec_audits (org_id, audit_key);
+"""
+
+
+NIST800223_HPC_ENCLAVE_SEC_SYSTEM_TYPES = (
+    "federal_civilian_hpc", "defense_mission_hpc",
+    "enterprise_corporate_hpc", "research_center_hpc",
+    "contractor_shared_service_hpc",
+)
+
+
+NIST800223_HPC_ENCLAVE_SEC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800223_HPC_ENCLAVE_SEC_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800223_HPC_ENCLAVE_SEC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800223_HPC_ENCLAVE_SEC_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800223_HPC_ENCLAVE_SEC_CONTROLS = (
+    ("HPC-R01", "Access, Management, Compute and Storage HPC Zones Strictly Segmented",
+     "NIST-800-223-3.1"),
+    ("HPC-R02", "Stateless Compute-Node PXE/Boot Images Cryptographically Signed and Verified on Boot",
+     "NIST-800-223-3.2"),
+    ("HPC-R03", "Workload Scheduler Enforces Cgroup/Namespace Tenant Isolation and Exclusive Node Allocation",
+     "NIST-800-223-4.1"),
+    ("HPC-R04", "Parallel Filesystem Lustre/GPFS Enforces Per-Project POSIX/NFSv4 ACLs and Encryption",
+     "NIST-800-223-4.2"),
+    ("HPC-R05", "InfiniBand / High-Speed Interconnect Partitioned via PKeys with Subnet Manager Hardening",
+     "NIST-800-223-4.3"),
+    ("HPC-R06", "Dedicated Data Transfer Nodes Isolated in Science DMZ with MFA and Rate-Limited Egress",
+     "NIST-800-223-5"),
+    ("HPC-R07", "Post-Job GPU VRAM and Host RAM Epilogue Scrubbing Verified Between Tenant Runs",
+     "NIST-800-223-6"),
+    ("HPC-R08", "Cluster BMC/IPMI Out-of-Band Management Fabric Air-Gapped from User Login/Compute Nodes",
+     "DOE-HPC-SEC"),
+    ("HPC-R09", "Quarterly NIST SP 800-223 High-Performance Computing (HPC) Security and Research Enclave Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-223-6"),
+)
+
+
+NIST800223_HPC_ENCLAVE_SEC_CLAUSE_REFS = [
+    "NIST-800-223-3.1",
+    "NIST-800-223-3.2",
+    "NIST-800-223-4.1",
+    "NIST-800-223-4.2",
+    "NIST-800-223-4.3",
+    "NIST-800-223-5",
+    "NIST-800-223-6",
+    "DOE-HPC-SEC",
+]
+
+
+def ensure_nist800223_hpc_enclave_sec_audits_table() -> None:
+    """Create k_govcon_nist800223_hpc_enclave_sec_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800223_HPC_ENCLAVE_SEC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _hpc4770_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Hpc, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _hpc4770_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _hpc4770_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, hpc_zone_access_mgmt_isolated, compute_node_stateless_pxe_verified, slurm_scheduler_job_isolation_enforced, "
+        "parallel_fs_lustre_gpfs_acl_enforced, infiniband_fabric_pkey_partitioned, data_transfer_node_dtn_hardened, "
+        "gpu_epilogue_mem_scrub_enabled, bmc_oob_mgmt_network_airgapped, node_count, job_count, "
+        "last_hpc_review_date, notes, updated_at "
+        "FROM k_govcon_nist800223_hpc_enclave_sec_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _hpc4770_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4770_nist800223_hpc_enclave_sec_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-223 high-performance computing (HPC) security and research enclave posture across
+    federal civilian hpc, defense mission hpc, enterprise corporate hpc, research center
+    hpc and contractor shared service hpc system types for NIST SP 800-223 high-performance computing security,
+    research enclave segmentation and DOE HPC security guidance (public framework IDs and clause references only):
+    HPC-R01 access, management, compute and storage HPC zones strictly segmented (NIST-800-223-3.1);
+    HPC-R02 stateless compute-node PXE/boot images cryptographically signed and verified on boot (NIST-800-223-3.2);
+    HPC-R03 workload scheduler enforces cgroup/namespace tenant isolation and exclusive node allocation (NIST-800-223-4.1);
+    HPC-R04 parallel filesystem Lustre/GPFS enforces per-project POSIX/NFSv4 ACLs and encryption (NIST-800-223-4.2);
+    HPC-R05 InfiniBand / high-speed interconnect partitioned via PKeys with Subnet Manager hardening (NIST-800-223-4.3);
+    HPC-R06 dedicated data transfer nodes isolated in science DMZ with MFA and rate-limited egress (NIST-800-223-5);
+    HPC-R07 post-job GPU VRAM and host RAM epilogue scrubbing verified between tenant runs (NIST-800-223-6);
+    HPC-R08 cluster BMC/IPMI out-of-band management fabric air-gapped from user login/compute nodes (DOE-HPC-SEC);
+    HPC-R09 quarterly NIST SP 800-223 high-performance computing (HPC) security and research enclave review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of HPC-R01 through HPC-R08 is not isolated, verified, enforced, partitioned, hardened, enabled, or air-gapped.
+    At risk: last quarterly NIST SP 800-223 high-performance computing (HPC) security and research enclave review missing or more than
+    90 days old (hpc_review_age_days > 90), or a system type outside
+    federal_civilian_hpc/defense_mission_hpc/enterprise_corporate_hpc/
+    research_center_hpc/contractor_shared_service_hpc.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _hpc4770_norm(system_type)
+    if type_filter not in NIST800223_HPC_ENCLAVE_SEC_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _hpc4770_norm(status)
+    if status_filter not in NIST800223_HPC_ENCLAVE_SEC_STATUSES:
+        status_filter = ""
+    severity_filter = _hpc4770_norm(severity)
+    if severity_filter not in NIST800223_HPC_ENCLAVE_SEC_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _hpc4770_rows(s, org_filter)
+        if rows:
+            links = _hpc4770_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _hpc4770_norm(r.get("system_type"))
+        pdp = _hpc4770_flag(r.get("hpc_zone_access_mgmt_isolated"), 1)
+        pip = _hpc4770_flag(r.get("compute_node_stateless_pxe_verified"), 1)
+        pap = _hpc4770_flag(r.get("slurm_scheduler_job_isolation_enforced"), 1)
+        deny = _hpc4770_flag(r.get("parallel_fs_lustre_gpfs_acl_enforced"), 1)
+        fresh = _hpc4770_flag(r.get("infiniband_fabric_pkey_partitioned"), 1)
+        unit = _hpc4770_flag(r.get("data_transfer_node_dtn_hardened"), 1)
+        log = _hpc4770_flag(r.get("gpu_epilogue_mem_scrub_enabled"), 1)
+        sod = _hpc4770_flag(r.get("bmc_oob_mgmt_network_airgapped"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("node_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("job_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_hpc_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800223_HPC_ENCLAVE_SEC_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "hpc_zone_access_mgmt_not_isolated": bool(pdp == 0),
+            "compute_node_stateless_pxe_not_verified": bool(pip == 0),
+            "slurm_scheduler_job_isolation_not_enforced": bool(pap == 0),
+            "parallel_fs_lustre_gpfs_acl_not_enforced": bool(deny == 0),
+            "infiniband_fabric_pkey_not_partitioned": bool(fresh == 0),
+            "data_transfer_node_dtn_not_hardened": bool(unit == 0),
+            "gpu_epilogue_mem_scrub_not_enabled": bool(log == 0),
+            "bmc_oob_mgmt_network_not_airgapped": bool(sod == 0),
+            "stale_hpc_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800223_HPC_ENCLAVE_SEC_SYSTEM_TYPES),
+        }
+        nc_keys = ("hpc_zone_access_mgmt_not_isolated", "compute_node_stateless_pxe_not_verified",
+                   "slurm_scheduler_job_isolation_not_enforced", "parallel_fs_lustre_gpfs_acl_not_enforced",
+                   "infiniband_fabric_pkey_not_partitioned", "data_transfer_node_dtn_not_hardened",
+                   "gpu_epilogue_mem_scrub_not_enabled", "bmc_oob_mgmt_network_not_airgapped")
+        ar_keys = ("stale_hpc_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "HPC-R01": "fail" if flags["hpc_zone_access_mgmt_not_isolated"] else "pass",
+            "HPC-R02": "fail" if flags["compute_node_stateless_pxe_not_verified"] else "pass",
+            "HPC-R03": "fail" if flags["slurm_scheduler_job_isolation_not_enforced"] else "pass",
+            "HPC-R04": "fail" if flags["parallel_fs_lustre_gpfs_acl_not_enforced"] else "pass",
+            "HPC-R05": "fail" if flags["infiniband_fabric_pkey_not_partitioned"] else "pass",
+            "HPC-R06": "fail" if flags["data_transfer_node_dtn_not_hardened"] else "pass",
+            "HPC-R07": "fail" if flags["gpu_epilogue_mem_scrub_not_enabled"] else "pass",
+            "HPC-R08": "fail" if flags["bmc_oob_mgmt_network_not_airgapped"] else "pass",
+            "HPC-R09": ("at_risk" if (flags["stale_hpc_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["hpc_zone_access_mgmt_not_isolated"]:
+            add_finding("HPC-R01", "critical", "HPC-R01",
+                        f"{label}: access, management, compute and storage HPC zones are not strictly segmented (NIST-800-223-3.1) (compute nodes {policy_n}; jobs {pdp_n})",
+                        "NIST-800-223-3.1",
+                        "Strictly segment the access, management, compute and storage HPC zones")
+        if flags["compute_node_stateless_pxe_not_verified"]:
+            add_finding("HPC-R02", "high", "HPC-R02",
+                        f"{label}: stateless compute-node PXE/boot images are not "
+                        f"cryptographically signed and verified on boot (NIST-800-223-3.2)",
+                        "NIST-800-223-3.2",
+                        "Cryptographically sign stateless compute-node PXE/boot images and verify them on boot")
+        if flags["slurm_scheduler_job_isolation_not_enforced"]:
+            add_finding("HPC-R03", "critical", "HPC-R03",
+                        f"{label}: workload scheduler does not enforce "
+                        f"cgroup/namespace tenant isolation and exclusive node allocation (NIST-800-223-4.1)",
+                        "NIST-800-223-4.1",
+                        "Enforce workload scheduler cgroup/namespace tenant isolation and exclusive node allocation")
+        if flags["parallel_fs_lustre_gpfs_acl_not_enforced"]:
+            add_finding("HPC-R04", "high", "HPC-R04",
+                        f"{label}: parallel filesystem Lustre/GPFS does not enforce "
+                        f"per-project POSIX/NFSv4 ACLs and encryption (NIST-800-223-4.2)",
+                        "NIST-800-223-4.2",
+                        "Enforce per-project POSIX/NFSv4 ACLs and encryption on the parallel filesystem Lustre/GPFS")
+        if flags["infiniband_fabric_pkey_not_partitioned"]:
+            add_finding("HPC-R05", "high", "HPC-R05",
+                        f"{label}: InfiniBand / high-speed interconnect is not "
+                        f"partitioned via PKeys with Subnet Manager hardening (NIST-800-223-4.3)",
+                        "NIST-800-223-4.3",
+                        "Partition the InfiniBand / high-speed interconnect via PKeys and harden the Subnet Manager")
+        if flags["data_transfer_node_dtn_not_hardened"]:
+            add_finding("HPC-R06", "high", "HPC-R06",
+                        f"{label}: dedicated data transfer nodes are not "
+                        f"isolated in science DMZ with MFA and rate-limited egress (NIST-800-223-5)",
+                        "NIST-800-223-5",
+                        "Isolate dedicated data transfer nodes in the science DMZ with MFA and rate-limited egress")
+        if flags["gpu_epilogue_mem_scrub_not_enabled"]:
+            add_finding("HPC-R07", "high", "HPC-R07",
+                        f"{label}: post-job GPU VRAM and host RAM epilogue "
+                        f"scrubbing is not verified between tenant runs (NIST-800-223-6)",
+                        "NIST-800-223-6",
+                        "Verify post-job GPU VRAM and host RAM epilogue scrubbing between tenant runs")
+        if flags["bmc_oob_mgmt_network_not_airgapped"]:
+            add_finding("HPC-R08", "critical", "HPC-R08",
+                        f"{label}: cluster BMC/IPMI out-of-band management fabric is not "
+                        f"air-gapped from user login/compute nodes (DOE-HPC-SEC)",
+                        "DOE-HPC-SEC",
+                        "Air-gap the cluster BMC/IPMI out-of-band management fabric from user login/compute nodes")
+        if flags["stale_hpc_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("HPC-R09", "medium", "HPC-R09",
+                        f"{label}: last quarterly NIST SP 800-223 high-performance computing (HPC) security and research enclave review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-223-6",
+                        "Complete the quarterly NIST SP 800-223 high-performance computing (HPC) security and research enclave review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("HPC-R09", "medium", "HPC-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-223 high-performance computing (HPC) security and research enclave system type",
+                        "NIST-800-223-6",
+                        "Set the system type to federal_civilian_hpc, defense_mission_hpc, "
+                        "enterprise_corporate_hpc, research_center_hpc or contractor_shared_service_hpc")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "hpc_zone_access_mgmt_isolated": pdp,
+            "compute_node_stateless_pxe_verified": pip,
+            "slurm_scheduler_job_isolation_enforced": pap,
+            "parallel_fs_lustre_gpfs_acl_enforced": deny,
+            "infiniband_fabric_pkey_partitioned": fresh,
+            "data_transfer_node_dtn_hardened": unit,
+            "gpu_epilogue_mem_scrub_enabled": log,
+            "bmc_oob_mgmt_network_airgapped": sod,
+            "node_count": policy_n,
+            "job_count": pdp_n,
+            "last_hpc_review_date": r.get("last_hpc_review_date"),
+            "hpc_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800223_HPC_ENCLAVE_SEC_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800223_HPC_ENCLAVE_SEC_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800223_HPC_ENCLAVE_SEC_CLAUSE_REFS),
+    }
+
+
+def render_v4770_nist800223_hpc_enclave_sec_markdown(report: dict) -> str:
+    """Render the NIST SP 800-223 high-performance computing (HPC) security and research enclave audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-223 High-Performance Computing (HPC) Security & Research Enclave Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800223-hpc-enclave-sec-audits")
+def api_kcontracts_nist800223_hpc_enclave_sec_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4770_nist800223_hpc_enclave_sec_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4770_nist800223_hpc_enclave_sec_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800223-hpc-enclave-sec-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v47.80 GovCon / Enterprise NIST FIPS 203/204/205 (ML-KEM / ML-DSA / SLH-DSA) Enterprise PQC Migration and Hybrid TLS Auditor ----------------
+FIPS203_204_205_PQC_MIGRATION_TABLE = "k_govcon_fips203_204_205_pqc_migration_audits"
+
+
+FIPS203_204_205_PQC_MIGRATION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_fips203_204_205_pqc_migration_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    cbom_crypto_inventory_complete INTEGER DEFAULT 1,
+    ml_kem_fips203_hybrid_tls_enabled INTEGER DEFAULT 1,
+    ml_dsa_fips204_pki_chain_ready INTEGER DEFAULT 1,
+    slh_dsa_fips205_root_anchor_staged INTEGER DEFAULT 1,
+    hndl_long_shelf_data_prioritized INTEGER DEFAULT 1,
+    hsm_fips140_3_pqc_firmware_roadmap INTEGER DEFAULT 1,
+    crypto_agility_abstraction_verified INTEGER DEFAULT 1,
+    legacy_rsa_ecc_deprecation_plan INTEGER DEFAULT 1,
+    key_count REAL NOT NULL DEFAULT 0,
+    cert_count REAL NOT NULL DEFAULT 0,
+    last_pqc_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_fips203_204_205_pqc_migration_audits_org_key
+    ON k_govcon_fips203_204_205_pqc_migration_audits (org_id, audit_key);
+"""
+
+
+FIPS203_204_205_PQC_MIGRATION_SYSTEM_TYPES = (
+    "federal_civilian_pqc", "defense_mission_pqc",
+    "enterprise_corporate_pqc", "healthcare_clinical_pqc",
+    "contractor_shared_service_pqc",
+)
+
+
+FIPS203_204_205_PQC_MIGRATION_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+FIPS203_204_205_PQC_MIGRATION_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+FIPS203_204_205_PQC_MIGRATION_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+FIPS203_204_205_PQC_MIGRATION_REVIEW_MAX_AGE_DAYS = 90
+
+
+FIPS203_204_205_PQC_MIGRATION_CONTROLS = (
+    ("PQC-R01", "Cryptographic Bill of Materials Inventories All RSA/ECDSA/ECDH Keys, Certs and Protocols",
+     "NSM-10"),
+    ("PQC-R02", "TLS 1.3 Key Exchange Uses FIPS 203 ML-KEM-768/1024 Hybrid Groups such as X25519MLKEM768",
+     "FIPS-203"),
+    ("PQC-R03", "Enterprise PKI and Code-Signing CAs Support FIPS 204 ML-DSA-65/87 Certificate Chains",
+     "FIPS-204"),
+    ("PQC-R04", "Stateless Hash-Based FIPS 205 SLH-DSA Root/Offline Anchor Signing Staged for Long-Lived Artifacts",
+     "FIPS-205"),
+    ("PQC-R05", "Harvest-Now-Decrypt-Later High-Shelf-Life Datasets Prioritized for Immediate PQC Transport and Storage Protection",
+     "SP-1800-38"),
+    ("PQC-R06", "HSMs and KMS Modules Have Verified FIPS 140-3 Level 3 PQC Firmware Upgrade Paths",
+     "OMB-M-23-02"),
+    ("PQC-R07", "Applications Decouple Cipher/OID Selection from Code so Algorithms Swap via Config Without Rebuilds",
+     "SP-1800-38"),
+    ("PQC-R08", "Time-Bound Deprecation Schedule Sunsets RSA-2048/ECC-Only Endpoints Ahead of NIST IR 8547 / CNSA 2.0 Dates",
+     "NIST-IR-8547"),
+    ("PQC-R09", "Quarterly NIST FIPS 203/204/205 Enterprise PQC Migration and Hybrid TLS Review Completed Within 90 Days and System Type Checks",
+     "CNSA-2.0"),
+)
+
+
+FIPS203_204_205_PQC_MIGRATION_CLAUSE_REFS = [
+    "FIPS-203",
+    "FIPS-204",
+    "FIPS-205",
+    "NIST-IR-8547",
+    "OMB-M-23-02",
+    "NSM-10",
+    "CNSA-2.0",
+    "SP-1800-38",
+]
+
+
+def ensure_fips203_204_205_pqc_migration_audits_table() -> None:
+    """Create k_govcon_fips203_204_205_pqc_migration_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(FIPS203_204_205_PQC_MIGRATION_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pqc4780_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Pqc, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pqc4780_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pqc4780_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, cbom_crypto_inventory_complete, ml_kem_fips203_hybrid_tls_enabled, ml_dsa_fips204_pki_chain_ready, "
+        "slh_dsa_fips205_root_anchor_staged, hndl_long_shelf_data_prioritized, hsm_fips140_3_pqc_firmware_roadmap, "
+        "crypto_agility_abstraction_verified, legacy_rsa_ecc_deprecation_plan, key_count, cert_count, "
+        "last_pqc_review_date, notes, updated_at "
+        "FROM k_govcon_fips203_204_205_pqc_migration_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _pqc4780_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4780_fips203_204_205_pqc_migration_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST FIPS 203/204/205 (ML-KEM / ML-DSA / SLH-DSA) enterprise PQC migration and hybrid TLS posture across
+    federal civilian pqc, defense mission pqc, enterprise corporate pqc, healthcare clinical
+    pqc and contractor shared service pqc system types for NIST FIPS 203 ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA,
+    NIST IR 8547, OMB M-23-02, NSM-10, CNSA 2.0 and NIST SP 1800-38 migration guidance (public framework IDs and clause references only):
+    PQC-R01 cryptographic bill of materials inventories all RSA/ECDSA/ECDH keys, certs and protocols (NSM-10);
+    PQC-R02 TLS 1.3 key exchange uses FIPS 203 ML-KEM-768/1024 hybrid groups such as X25519MLKEM768 (FIPS-203);
+    PQC-R03 enterprise PKI and code-signing CAs support FIPS 204 ML-DSA-65/87 certificate chains (FIPS-204);
+    PQC-R04 stateless hash-based FIPS 205 SLH-DSA root/offline anchor signing staged for long-lived artifacts (FIPS-205);
+    PQC-R05 harvest-now-decrypt-later high-shelf-life datasets prioritized for immediate PQC transport and storage protection (SP-1800-38);
+    PQC-R06 HSMs and KMS modules have verified FIPS 140-3 Level 3 PQC firmware upgrade paths (OMB-M-23-02);
+    PQC-R07 applications decouple cipher/OID selection from code so algorithms swap via config without rebuilds (SP-1800-38);
+    PQC-R08 time-bound deprecation schedule sunsets RSA-2048/ECC-only endpoints ahead of NIST IR 8547 / CNSA 2.0 dates (NIST-IR-8547);
+    PQC-R09 quarterly NIST FIPS 203/204/205 enterprise PQC migration and hybrid TLS review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of PQC-R01 through PQC-R08 is not complete, enabled, ready, staged, prioritized, verified, or planned.
+    At risk: last quarterly NIST FIPS 203/204/205 enterprise PQC migration and hybrid TLS review missing or more than
+    90 days old (pqc_review_age_days > 90), or a system type outside
+    federal_civilian_pqc/defense_mission_pqc/enterprise_corporate_pqc/
+    healthcare_clinical_pqc/contractor_shared_service_pqc.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _pqc4780_norm(system_type)
+    if type_filter not in FIPS203_204_205_PQC_MIGRATION_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _pqc4780_norm(status)
+    if status_filter not in FIPS203_204_205_PQC_MIGRATION_STATUSES:
+        status_filter = ""
+    severity_filter = _pqc4780_norm(severity)
+    if severity_filter not in FIPS203_204_205_PQC_MIGRATION_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _pqc4780_rows(s, org_filter)
+        if rows:
+            links = _pqc4780_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _pqc4780_norm(r.get("system_type"))
+        pdp = _pqc4780_flag(r.get("cbom_crypto_inventory_complete"), 1)
+        pip = _pqc4780_flag(r.get("ml_kem_fips203_hybrid_tls_enabled"), 1)
+        pap = _pqc4780_flag(r.get("ml_dsa_fips204_pki_chain_ready"), 1)
+        deny = _pqc4780_flag(r.get("slh_dsa_fips205_root_anchor_staged"), 1)
+        fresh = _pqc4780_flag(r.get("hndl_long_shelf_data_prioritized"), 1)
+        unit = _pqc4780_flag(r.get("hsm_fips140_3_pqc_firmware_roadmap"), 1)
+        log = _pqc4780_flag(r.get("crypto_agility_abstraction_verified"), 1)
+        sod = _pqc4780_flag(r.get("legacy_rsa_ecc_deprecation_plan"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("key_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("cert_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_pqc_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > FIPS203_204_205_PQC_MIGRATION_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "cbom_crypto_inventory_incomplete": bool(pdp == 0),
+            "ml_kem_fips203_hybrid_tls_not_enabled": bool(pip == 0),
+            "ml_dsa_fips204_pki_chain_not_ready": bool(pap == 0),
+            "slh_dsa_fips205_root_anchor_not_staged": bool(deny == 0),
+            "hndl_long_shelf_data_not_prioritized": bool(fresh == 0),
+            "hsm_fips140_3_pqc_firmware_roadmap_missing": bool(unit == 0),
+            "crypto_agility_abstraction_not_verified": bool(log == 0),
+            "legacy_rsa_ecc_deprecation_plan_missing": bool(sod == 0),
+            "stale_pqc_review": review_stale,
+            "invalid_system_type": bool(stype not in FIPS203_204_205_PQC_MIGRATION_SYSTEM_TYPES),
+        }
+        nc_keys = ("cbom_crypto_inventory_incomplete", "ml_kem_fips203_hybrid_tls_not_enabled",
+                   "ml_dsa_fips204_pki_chain_not_ready", "slh_dsa_fips205_root_anchor_not_staged",
+                   "hndl_long_shelf_data_not_prioritized", "hsm_fips140_3_pqc_firmware_roadmap_missing",
+                   "crypto_agility_abstraction_not_verified", "legacy_rsa_ecc_deprecation_plan_missing")
+        ar_keys = ("stale_pqc_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PQC-R01": "fail" if flags["cbom_crypto_inventory_incomplete"] else "pass",
+            "PQC-R02": "fail" if flags["ml_kem_fips203_hybrid_tls_not_enabled"] else "pass",
+            "PQC-R03": "fail" if flags["ml_dsa_fips204_pki_chain_not_ready"] else "pass",
+            "PQC-R04": "fail" if flags["slh_dsa_fips205_root_anchor_not_staged"] else "pass",
+            "PQC-R05": "fail" if flags["hndl_long_shelf_data_not_prioritized"] else "pass",
+            "PQC-R06": "fail" if flags["hsm_fips140_3_pqc_firmware_roadmap_missing"] else "pass",
+            "PQC-R07": "fail" if flags["crypto_agility_abstraction_not_verified"] else "pass",
+            "PQC-R08": "fail" if flags["legacy_rsa_ecc_deprecation_plan_missing"] else "pass",
+            "PQC-R09": ("at_risk" if (flags["stale_pqc_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["cbom_crypto_inventory_incomplete"]:
+            add_finding("PQC-R01", "critical", "PQC-R01",
+                        f"{label}: cryptographic bill of materials does not inventory all RSA/ECDSA/ECDH keys, certs and protocols (NSM-10 / OMB-M-23-02) (keys {policy_n}; certs {pdp_n})",
+                        "NSM-10",
+                        "Complete the cryptographic bill of materials inventory of all RSA/ECDSA/ECDH keys, certs and protocols")
+        if flags["ml_kem_fips203_hybrid_tls_not_enabled"]:
+            add_finding("PQC-R02", "high", "PQC-R02",
+                        f"{label}: TLS 1.3 key exchange does not use "
+                        f"FIPS 203 ML-KEM-768/1024 hybrid groups such as X25519MLKEM768 (FIPS-203)",
+                        "FIPS-203",
+                        "Enable TLS 1.3 FIPS 203 ML-KEM-768/1024 hybrid key exchange groups such as X25519MLKEM768")
+        if flags["ml_dsa_fips204_pki_chain_not_ready"]:
+            add_finding("PQC-R03", "critical", "PQC-R03",
+                        f"{label}: enterprise PKI and code-signing CAs do not support "
+                        f"FIPS 204 ML-DSA-65/87 certificate chains (FIPS-204)",
+                        "FIPS-204",
+                        "Prepare enterprise PKI and code-signing CAs for FIPS 204 ML-DSA-65/87 certificate chains")
+        if flags["slh_dsa_fips205_root_anchor_not_staged"]:
+            add_finding("PQC-R04", "high", "PQC-R04",
+                        f"{label}: stateless hash-based FIPS 205 SLH-DSA root/offline anchor signing is not "
+                        f"staged for long-lived artifacts (FIPS-205)",
+                        "FIPS-205",
+                        "Stage stateless hash-based FIPS 205 SLH-DSA root/offline anchor signing for long-lived artifacts")
+        if flags["hndl_long_shelf_data_not_prioritized"]:
+            add_finding("PQC-R05", "high", "PQC-R05",
+                        f"{label}: harvest-now-decrypt-later high-shelf-life datasets are not "
+                        f"prioritized for immediate PQC transport and storage protection (SP-1800-38)",
+                        "SP-1800-38",
+                        "Prioritize harvest-now-decrypt-later high-shelf-life datasets for immediate PQC transport and storage protection")
+        if flags["hsm_fips140_3_pqc_firmware_roadmap_missing"]:
+            add_finding("PQC-R06", "high", "PQC-R06",
+                        f"{label}: HSMs and KMS modules do not have "
+                        f"verified FIPS 140-3 Level 3 PQC firmware upgrade paths (OMB-M-23-02)",
+                        "OMB-M-23-02",
+                        "Verify FIPS 140-3 Level 3 PQC firmware upgrade paths for HSMs and KMS modules")
+        if flags["crypto_agility_abstraction_not_verified"]:
+            add_finding("PQC-R07", "high", "PQC-R07",
+                        f"{label}: applications do not decouple cipher/OID selection from code so "
+                        f"algorithms swap via config without rebuilds (SP-1800-38)",
+                        "SP-1800-38",
+                        "Decouple application cipher/OID selection from code so algorithms swap via config without rebuilds")
+        if flags["legacy_rsa_ecc_deprecation_plan_missing"]:
+            add_finding("PQC-R08", "critical", "PQC-R08",
+                        f"{label}: time-bound deprecation schedule does not sunset "
+                        f"RSA-2048/ECC-only endpoints ahead of NIST IR 8547 / CNSA 2.0 dates (NIST-IR-8547 / CNSA-2.0)",
+                        "NIST-IR-8547",
+                        "Adopt a time-bound deprecation schedule that sunsets RSA-2048/ECC-only endpoints ahead of NIST IR 8547 / CNSA 2.0 dates")
+        if flags["stale_pqc_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PQC-R09", "medium", "PQC-R09",
+                        f"{label}: last quarterly NIST FIPS 203/204/205 enterprise PQC migration and hybrid TLS review "
+                        f"{detail} (limit 90 days)",
+                        "CNSA-2.0",
+                        "Complete the quarterly NIST FIPS 203/204/205 enterprise PQC migration and hybrid TLS review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("PQC-R09", "medium", "PQC-R09",
+                        f"{label}: system type is missing or not a recognized NIST FIPS 203/204/205 enterprise PQC migration and hybrid TLS system type",
+                        "CNSA-2.0",
+                        "Set the system type to federal_civilian_pqc, defense_mission_pqc, "
+                        "enterprise_corporate_pqc, healthcare_clinical_pqc or contractor_shared_service_pqc")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "cbom_crypto_inventory_complete": pdp,
+            "ml_kem_fips203_hybrid_tls_enabled": pip,
+            "ml_dsa_fips204_pki_chain_ready": pap,
+            "slh_dsa_fips205_root_anchor_staged": deny,
+            "hndl_long_shelf_data_prioritized": fresh,
+            "hsm_fips140_3_pqc_firmware_roadmap": unit,
+            "crypto_agility_abstraction_verified": log,
+            "legacy_rsa_ecc_deprecation_plan": sod,
+            "key_count": policy_n,
+            "cert_count": pdp_n,
+            "last_pqc_review_date": r.get("last_pqc_review_date"),
+            "pqc_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (FIPS203_204_205_PQC_MIGRATION_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in FIPS203_204_205_PQC_MIGRATION_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(FIPS203_204_205_PQC_MIGRATION_CLAUSE_REFS),
+    }
+
+
+def render_v4780_fips203_204_205_pqc_migration_markdown(report: dict) -> str:
+    """Render the NIST FIPS 203/204/205 enterprise PQC migration and hybrid TLS audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST FIPS 203/204/205 (ML-KEM / ML-DSA / SLH-DSA) Enterprise PQC Migration & Hybrid TLS Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/fips203-204-205-pqc-migration-audits")
+def api_kcontracts_fips203_204_205_pqc_migration_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4780_fips203_204_205_pqc_migration_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4780_fips203_204_205_pqc_migration_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-fips203-204-205-pqc-migration-audits.md"'},
         )
     return JSONResponse(report)

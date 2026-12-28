@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [38.4.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon HPC enclave security auditor:**
+  - Added the NIST SP 800-223 high-performance computing security and research enclave auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon post-quantum migration auditor:**
+  - Added the NIST FIPS 203, 204 and 205 (ML-KEM, ML-DSA, SLH-DSA) enterprise post-quantum migration and hybrid TLS auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Rocky Linux lifecycle and AWS MQ, CodePipeline and EMR posture auditing:**
+  - Added live, keyless Rocky Linux release lifecycle auditing, with server fleet Rocky Linux end-of-life and minor-release drift scoring.
+  - Added a Moto AWS MQ broker public access, automatic minor version upgrade and audit and general logs, CodePipeline KMS artifact store encryption, and EMR cluster security configuration and S3 log URI posture auditor.
+- **Firewall auditors:**
+  - Added FWV264A-FWV264D: live Cloudflare DNS-over-HTTPS RFC 6742 LP checks, and AWS SNS subscription cleartext webhook and pending subscription exposure, IAM group wildcard inline admin and empty group sprawl, and S3 lifecycle and incomplete multipart upload abort governance sandbox firewall auditors.
+
 ## [38.3.0-beta.1] - 2026-12-28
 
 ### Highlights
