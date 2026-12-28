@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [38.7.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon Apple macOS enterprise endpoint security auditor:**
+  - Added the NIST SP 800-179 Rev 1 guide to securing Apple macOS enterprise endpoints auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v84:**
+  - Added Enterprise Certification Pack v84, rolling up the ISO/IEC 27039 intrusion detection and prevention system selection and tuning, NIST SP 800-215 secure enterprise network landscape, and NIST SP 800-179 Rev 1 Apple macOS enterprise endpoint security programs.
+- **Server Redis lifecycle and AWS security group, S3 versioning and IAM password policy posture auditing:**
+  - Added live, keyless Redis release lifecycle auditing, with server fleet Redis end-of-life and patch drift scoring.
+  - Added a Moto AWS EC2 security group unrestricted administrative and database ingress, S3 bucket versioning and access logging, and IAM account password policy strength posture auditor.
+- **Firewall auditors:**
+  - Added FWV267A-FWV267D: live Cloudflare DNS-over-HTTPS RFC 1183 RT legacy route-through record checks, and AWS SQS dead-letter queue redrive and message retention, DynamoDB point-in-time restore and deletion protection, and CloudWatch alarm actions enabled and missing alarm action sandbox firewall auditors.
+- **Testing matrix:**
+  - Recorded the verified 2026-12-28 live lab pass for 38.5.0-beta.1 in the testing matrix.
+
 ## [38.6.0-beta.1] - 2026-12-28
 
 ### Highlights

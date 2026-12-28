@@ -11994,6 +11994,145 @@ def v78_ssp_ttx_hipaa_rollups(org_id=None):
     return out
 
 
+V84_MILESTONE = "37.3.0-beta.1"
+V84_FRAMEWORKS_ADDED = [
+    "ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning programs: network and host IDPS sensors placed at perimeter, DMZ, east-west core and cloud egress, signature and YARA/Suricata rule feeds cryptographically verified and updated within SLA, behavioral anomaly baselines tuned quarterly to keep false-positive alert fatigue below threshold, inline IPS bypass/fail-open or fail-closed policy tested under sustained peak throughput, TLS inspection or JA4/metadata analysis scope documented with privacy/legal carve-outs, IDPS alerts forwarded over TLS syslog/CEF to SIEM with asset criticality and CVE enrichment, packet fragmentation, TCP stream reassembly and protocol evasion tests executed annually, IDPS management consoles and sensor telemetry planes isolated on dedicated out-of-band VLANs with MFA, and quarterly ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning review completed within 90 days and system type checks",
+    "NIST SP 800-215 secure enterprise network landscape (SENL) programs: on-prem, branch, remote-user and multi-cloud network boundaries inventoried, remote and branch traffic mediated through ZTNA/SASE identity-aware policy brokers instead of flat VPNs, SD-WAN overlays enforce mutual certificate authentication, AEAD encryption and segmented VRFs, data-center and VPC east-west flows governed by identity-based microsegmentation policies, outbound internet egress routed through authenticated secure web gateway, protective DNS and DLP, flow logs, DNS telemetry and proxy logs streamed into a unified SIEM with time sync, external peering enforces RPKI route origin validation, IRR prefix filters and max-prefix limits, router, switch and firewall control planes restricted to out-of-band management bastions with FIDO2 MFA, and quarterly NIST SP 800-215 secure enterprise network landscape (SENL) review completed within 90 days and system type checks",
+    "NIST SP 800-179 Rev 1 Guide to Securing Apple macOS Enterprise Endpoints programs: FileVault full-disk encryption active with personal unlock key escrowed in MDM, System Integrity Protection and Signed System Volume verified enabled on all Apple Silicon and Intel Macs, Gatekeeper and XProtect enforce signed, notarized binaries and block unsigned downloads, Declarative Device Management profiles enforce NIST SP 800-179 and mSCP security baselines, Platform SSO and PIV/FIDO2 smart-card login enforced for local and enterprise accounts, Application Layer Firewall enabled with stealth mode and signed-app allow rules, EndpointSecurity and OpenBSM audit logs streamed in real time to enterprise SIEM, macOS software updates and Rapid Security Responses deployed within federal SLA, and quarterly NIST SP 800-179 Rev 1 Guide to Securing Apple macOS Enterprise Endpoints review completed within 90 days and system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V84_TABLES = {
+    "iso27039_idps_tuning": "k_govcon_iso27039_idps_tuning_audits",
+    "nist800215_senl_net_arch": "k_govcon_nist800215_senl_net_arch_audits",
+    "nist800179_macos_endpoint_sec": "k_govcon_nist800179_macos_endpoint_sec_audits",
+}
+V84_BUILDERS = {
+    "iso27039_idps_tuning": "build_v4810_iso27039_idps_tuning_audits",
+    "nist800215_senl_net_arch": "build_v4820_nist800215_senl_net_arch_audits",
+    "nist800179_macos_endpoint_sec": "build_v4830_nist800179_macos_endpoint_sec_audits",
+}
+V84_AUDIT_ENDPOINTS = {
+    "iso27039_idps_tuning": "/api/v1/kcontracts/iso27039-idps-tuning-audits",
+    "nist800215_senl_net_arch": "/api/v1/kcontracts/nist800215-senl-net-arch-audits",
+    "nist800179_macos_endpoint_sec": "/api/v1/kcontracts/nist800179-macos-endpoint-sec-audits",
+}
+# (output key, summary key, kind) per register. The v4810-v4830 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V84_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V84_CONTROL_PREFIXES = {
+    "iso27039_idps_tuning": "IDP-",
+    "nist800215_senl_net_arch": "SNL-",
+    "nist800179_macos_endpoint_sec": "MAC-",
+}
+
+
+def _v84_summary(group, org):
+    """Return the auditor summary for one v84 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V84_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4810-v4830 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V84_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v84_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v84_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v84_idps_senl_macos_rollups(org_id=None):
+    """Live 37.3.0-beta.1 rollups for the caller organization: ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning programs; NIST SP 800-215 secure enterprise network landscape (SENL) programs; and NIST SP 800-179 Rev 1 Guide to Securing Apple macOS Enterprise Endpoints programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v84_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V84_MILESTONE,
+        "cert_pack_tier": "v84",
+    }
+    blocks = {}
+    for group in V84_TABLES:
+        summ = _v84_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V84_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4810-v4830 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v84_control_counts(summ, V84_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V84_TABLES[group]))
+        block["audit_endpoint"] = V84_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V84_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V84_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v84_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V84_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V84_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V84_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V84_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v84_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V84_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V84_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 V83_MILESTONE = "37.1.0-beta.1"
 V83_FRAMEWORKS_ADDED = [
     "NIST SP 800-223 high-performance computing (HPC) security and research enclave programs: access, management, compute and storage HPC zones strictly segmented, stateless compute-node PXE/boot images cryptographically signed and verified on boot, workload scheduler enforces cgroup/namespace tenant isolation and exclusive node allocation, parallel filesystem Lustre/GPFS enforces per-project POSIX/NFSv4 ACLs and encryption, InfiniBand / high-speed interconnect partitioned via PKeys with subnet manager hardening, dedicated data transfer nodes isolated in science DMZ with MFA and rate-limited egress, post-job GPU VRAM and host RAM epilogue scrubbing verified between tenant runs, cluster BMC/IPMI out-of-band management fabric air-gapped from user login/compute nodes, and quarterly NIST SP 800-223 high-performance computing (HPC) security and research enclave review completed within 90 days and system type checks",
@@ -12785,6 +12924,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v81 = v81_email_pqc_evidence_rollups(org_id)
     v82 = v82_abac_erm_privacy_rollups(org_id)
     v83 = v83_hpc_pqc_incident_rollups(org_id)
+    v84 = v84_idps_senl_macos_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -12904,6 +13044,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v81_milestone": V81_MILESTONE,
         "v82_milestone": V82_MILESTONE,
         "v83_milestone": V83_MILESTONE,
+        "v84_milestone": V84_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -13015,6 +13156,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v81_email_pqc_evidence_rollups": v81,
         "v82_abac_erm_privacy_rollups": v82,
         "v83_hpc_pqc_incident_rollups": v83,
+        "v84_idps_senl_macos_rollups": v84,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -13690,7 +13832,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82 and v83 rollups in the Markdown export (v83 follows v82).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83 and v84 rollups in the Markdown export (v84 follows v83).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -13872,6 +14014,11 @@ def render_certification_pack_markdown(rep):
          (("nist800223_hpc_enclave_sec", "NIST SP 800-223 high-performance computing (HPC) security and research enclave"),
           ("fips203_204_205_pqc_migration", "NIST FIPS 203/204/205 (ML-KEM / ML-DSA / SLH-DSA) enterprise PQC migration and hybrid TLS"),
           ("iso27041_27043_incident_assurance", "ISO/IEC 27041 & ISO/IEC 27043 incident investigation readiness and forensic method assurance"))),
+        ("v84", "v84_idps_senl_macos_rollups",
+         "ISO/IEC 27039 Intrusion Detection & Prevention System (IDPS) Selection & Tuning, NIST SP 800-215 Guide to a Secure Enterprise Network Landscape (SENL) & NIST SP 800-179 Rev 1 Guide to Securing Apple macOS Enterprise Endpoints Rollup",
+         (("iso27039_idps_tuning", "ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning"),
+          ("nist800215_senl_net_arch", "NIST SP 800-215 guide to a secure enterprise network landscape (SENL)"),
+          ("nist800179_macos_endpoint_sec", "NIST SP 800-179 Rev 1 guide to securing Apple macOS enterprise endpoints"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:
