@@ -760,6 +760,7 @@ def migrate():
         ensure_govcon_nist800147b_uefi_bmc_oob_audits_table()
         ensure_govcon_nist80061_cisa_incident_response_audits_table()
         ensure_govcon_nist800125_cis_hypervisor_virt_audits_table()
+        ensure_govcon_nist80083_cisa_edr_ransomware_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -96104,5 +96105,499 @@ def api_contracts_govcon_nist800125_cis_hypervisor_virt_audit(request: Request):
             render_govcon_nist800125_cis_hypervisor_virt_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800125-cis-hypervisor-virt-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v40.30 GovCon / Enterprise NIST SP 800-83 Rev 1 and CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment auditor ----------------
+GOVCON_NIST80083_CISA_EDR_RANSOMWARE_TABLE = "k_govcon_nist80083_cisa_edr_ransomware_audits"
+
+
+GOVCON_NIST80083_CISA_EDR_RANSOMWARE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80083_cisa_edr_ransomware_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    edr_fleet_name TEXT,
+    edr_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    edr_xdr_sensor_deployment_managed_endpoints_enforced INTEGER DEFAULT 1,
+    kernel_tamper_protection_uninstall_token_lock_enforced INTEGER DEFAULT 1,
+    automated_ransomware_containment_host_isolation_process_kill_enforced INTEGER DEFAULT 1,
+    behavioral_heuristic_detection_active INTEGER DEFAULT 1,
+    application_allowlisting_wdac_applocker_fapolicyd_enforced INTEGER DEFAULT 1,
+    lolbin_script_host_powershell_constrained_language_macro_block_enforced INTEGER DEFAULT 1,
+    immutable_offline_air_gapped_backup_vaulting_enforced INTEGER DEFAULT 1,
+    volume_shadow_copy_vss_deletion_protection_enforced INTEGER DEFAULT 1,
+    realtime_siem_soc_telemetry_forwarding_under_5_min_enforced INTEGER DEFAULT 1,
+    mdr_soc_alert_triage_sla_24x7_active INTEGER DEFAULT 1,
+    managed_endpoint_count REAL NOT NULL DEFAULT 0,
+    open_edr_gap_count REAL NOT NULL DEFAULT 0,
+    last_ransomware_containment_drill_date TEXT,
+    last_edr_exclusion_policy_hygiene_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80083_cisa_edr_ransomware_audits_org_key
+    ON k_govcon_nist80083_cisa_edr_ransomware_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80083_CISA_EDR_RANSOMWARE_TIERS = (
+    "defense_cui_endpoint_fleet", "federal_agency_workstation_edr",
+    "enterprise_server_xdr_tier", "ot_ics_allowlist_tier",
+    "cloud_workload_edr_tier",
+)
+
+
+GOVCON_NIST80083_CISA_EDR_RANSOMWARE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80083_CISA_EDR_RANSOMWARE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80083_CISA_EDR_RANSOMWARE_DRILL_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST80083_CISA_EDR_RANSOMWARE_HYGIENE_REVIEW_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST80083_CISA_EDR_RANSOMWARE_CONTROLS = (
+    ("EDR-01", "EDR/XDR Sensor Deployment Across Managed Endpoints with Kernel Tamper-Protection and Uninstall-Token Lock Across Defense CUI Endpoint Fleet, Federal Agency Workstation EDR, Enterprise Server XDR Tier, OT/ICS Allowlist Tier and Cloud Workload EDR Tier",
+     "NIST SP 800-83 Rev 1"),
+    ("EDR-02", "Automated Ransomware Containment (Host Network Isolation and Malicious-Process Kill) with Behavioral / Heuristic Detection Active",
+     "CISA StopRansomware Guide"),
+    ("EDR-03", "Application Allowlisting (WDAC/AppLocker/fapolicyd) and LOLBin / Script-Host (PowerShell Constrained Language, Macro Block) Restriction",
+     "NIST SP 800-167"),
+    ("EDR-04", "Immutable Offline / Air-Gapped Backup Vaulting and Volume Shadow Copy (VSS) Deletion Protection",
+     "NIST SP 800-53 CP-9"),
+    ("EDR-05", "Real-Time SIEM/SOC Telemetry Forwarding (Under 5 Minutes Latency) and 24/7 MDR/SOC Alert Triage SLA",
+     "NIST SP 800-53 SI-4"),
+    ("EDR-06", "Periodic Ransomware Containment Drill, EDR Exclusion / Policy Hygiene Review Currency and EDR Tier Checks",
+     "NIST SP 800-61 Rev 3"),
+)
+
+GOVCON_NIST80083_CISA_EDR_RANSOMWARE_CLAUSE_REFS = [
+    "NIST SP 800-83 Rev 1",
+    "CISA StopRansomware Guide",
+    "NIST SP 800-167",
+    "NIST SP 800-53 CP-9",
+    "NIST SP 800-53 SI-4",
+    "NIST SP 800-61 Rev 3",
+]
+
+
+def ensure_govcon_nist80083_cisa_edr_ransomware_audits_table() -> None:
+    """Create k_govcon_nist80083_cisa_edr_ransomware_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80083_CISA_EDR_RANSOMWARE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _edr4030_norm(v) -> str:
+    """Normalize spellings (Defense-CUI-Endpoint-Fleet, Federal Agency Workstation EDR, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _edr4030_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _edr4030_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _edr4030_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, edr_fleet_name, edr_tier, "
+        "contract_value_usd, edr_xdr_sensor_deployment_managed_endpoints_enforced, "
+        "kernel_tamper_protection_uninstall_token_lock_enforced, "
+        "automated_ransomware_containment_host_isolation_process_kill_enforced, behavioral_heuristic_detection_active, "
+        "application_allowlisting_wdac_applocker_fapolicyd_enforced, lolbin_script_host_powershell_constrained_language_macro_block_enforced, "
+        "immutable_offline_air_gapped_backup_vaulting_enforced, volume_shadow_copy_vss_deletion_protection_enforced, "
+        "realtime_siem_soc_telemetry_forwarding_under_5_min_enforced, mdr_soc_alert_triage_sla_24x7_active, "
+        "managed_endpoint_count, open_edr_gap_count, "
+        "last_ransomware_containment_drill_date, last_edr_exclusion_policy_hygiene_review_date, notes, updated_at "
+        "FROM k_govcon_nist80083_cisa_edr_ransomware_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80083_cisa_edr_ransomware_audit(s, org_id, *, edr_tier=None, status=None,
+                                                     as_of=None) -> dict:
+    """Audit GovCon and enterprise endpoint fleets
+    across defense CUI endpoint fleet, federal agency workstation EDR, enterprise server XDR tier,
+    OT/ICS allowlist tier and cloud workload EDR tier for NIST SP 800-83 Rev 1
+    Guide to Malware Incident Prevention and Handling for Desktops and Laptops, the CISA
+    StopRansomware Guide, NIST SP 800-167 Guide to Application Whitelisting, and NIST SP 800-53
+    CP-9 system backup and SI-4 system monitoring, with NIST SP 800-61 Rev 3 incident response
+    exercise currency (public framework IDs and clause references only):
+    EDR-01 EDR/XDR sensor deployment across managed endpoints with kernel tamper-protection and uninstall-token lock;
+    EDR-02 automated ransomware containment (host network isolation and malicious-process kill) with behavioral / heuristic detection active;
+    EDR-03 application allowlisting (WDAC/AppLocker/fapolicyd) and LOLBin / script-host (PowerShell Constrained Language, macro block) restriction;
+    EDR-04 immutable offline / air-gapped backup vaulting and Volume Shadow Copy (VSS) deletion protection;
+    EDR-05 real-time SIEM/SOC telemetry forwarding (under 5 minutes latency) and 24/7 MDR/SOC alert triage SLA;
+    EDR-06 periodic ransomware containment drill, EDR exclusion / policy hygiene review currency and EDR tier checks.
+
+    Non-compliant: EDR/XDR sensor deployment across managed endpoints not enforced,
+    kernel tamper-protection and uninstall-token lock not enforced,
+    automated ransomware containment (host network isolation and malicious-process kill) not enforced,
+    behavioral / heuristic detection not active,
+    application allowlisting (WDAC/AppLocker/fapolicyd) not enforced,
+    LOLBin / script-host (PowerShell Constrained Language, macro block) restriction not enforced,
+    immutable offline / air-gapped backup vaulting not enforced,
+    Volume Shadow Copy (VSS) deletion protection not enforced,
+    real-time SIEM/SOC telemetry forwarding (under 5 minutes latency) not enforced,
+    or 24/7 MDR/SOC alert triage SLA not active.
+    At risk: last ransomware containment drill missing or more than 180 days old,
+    last EDR exclusion / policy hygiene review missing or more than 365 days old,
+    or an EDR tier outside defense_cui_endpoint_fleet/federal_agency_workstation_edr/
+    enterprise_server_xdr_tier/ot_ics_allowlist_tier/cloud_workload_edr_tier.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _edr4030_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _edr4030_norm(edr_tier)
+    if tier_filter not in GOVCON_NIST80083_CISA_EDR_RANSOMWARE_TIERS:
+        tier_filter = ""
+    status_filter = _edr4030_norm(status)
+    if status_filter not in GOVCON_NIST80083_CISA_EDR_RANSOMWARE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _edr4030_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("edr_fleet_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _edr4030_norm(r.get("edr_tier"))
+        sensor = _edr4030_flag(r.get("edr_xdr_sensor_deployment_managed_endpoints_enforced"), 1)
+        tamper = _edr4030_flag(r.get("kernel_tamper_protection_uninstall_token_lock_enforced"), 1)
+        contain = _edr4030_flag(r.get("automated_ransomware_containment_host_isolation_process_kill_enforced"), 1)
+        behavior = _edr4030_flag(r.get("behavioral_heuristic_detection_active"), 1)
+        allowlist = _edr4030_flag(r.get("application_allowlisting_wdac_applocker_fapolicyd_enforced"), 1)
+        lolbin = _edr4030_flag(r.get("lolbin_script_host_powershell_constrained_language_macro_block_enforced"), 1)
+        vault = _edr4030_flag(r.get("immutable_offline_air_gapped_backup_vaulting_enforced"), 1)
+        vss = _edr4030_flag(r.get("volume_shadow_copy_vss_deletion_protection_enforced"), 1)
+        telemetry = _edr4030_flag(r.get("realtime_siem_soc_telemetry_forwarding_under_5_min_enforced"), 1)
+        triage = _edr4030_flag(r.get("mdr_soc_alert_triage_sla_24x7_active"), 1)
+        endpoints = round(max(0.0, _lof_float(r.get("managed_endpoint_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_edr_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        drill_date = _lof_date(r.get("last_ransomware_containment_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_NIST80083_CISA_EDR_RANSOMWARE_DRILL_MAX_AGE_DAYS)
+        hygiene_date = _lof_date(r.get("last_edr_exclusion_policy_hygiene_review_date"))
+        hygiene_age = (today - hygiene_date).days if hygiene_date is not None else None
+        hygiene_stale = bool(hygiene_date is None
+                             or hygiene_age > GOVCON_NIST80083_CISA_EDR_RANSOMWARE_HYGIENE_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "edr_xdr_sensor_deployment_managed_endpoints_not_enforced": bool(sensor == 0),
+            "kernel_tamper_protection_uninstall_token_lock_not_enforced": bool(tamper == 0),
+            "automated_ransomware_containment_host_isolation_process_kill_not_enforced": bool(contain == 0),
+            "behavioral_heuristic_detection_not_active": bool(behavior == 0),
+            "application_allowlisting_wdac_applocker_fapolicyd_not_enforced": bool(allowlist == 0),
+            "lolbin_script_host_powershell_constrained_language_macro_block_not_enforced": bool(lolbin == 0),
+            "immutable_offline_air_gapped_backup_vaulting_not_enforced": bool(vault == 0),
+            "volume_shadow_copy_vss_deletion_protection_not_enforced": bool(vss == 0),
+            "realtime_siem_soc_telemetry_forwarding_under_5_min_not_enforced": bool(telemetry == 0),
+            "mdr_soc_alert_triage_sla_24x7_not_active": bool(triage == 0),
+            "stale_ransomware_containment_drill": drill_stale,
+            "stale_edr_exclusion_policy_hygiene_review": hygiene_stale,
+            "invalid_edr_tier": bool(tier not in GOVCON_NIST80083_CISA_EDR_RANSOMWARE_TIERS),
+        }
+        nc_keys = (
+            "edr_xdr_sensor_deployment_managed_endpoints_not_enforced",
+            "kernel_tamper_protection_uninstall_token_lock_not_enforced",
+            "automated_ransomware_containment_host_isolation_process_kill_not_enforced",
+            "behavioral_heuristic_detection_not_active",
+            "application_allowlisting_wdac_applocker_fapolicyd_not_enforced",
+            "lolbin_script_host_powershell_constrained_language_macro_block_not_enforced",
+            "immutable_offline_air_gapped_backup_vaulting_not_enforced",
+            "volume_shadow_copy_vss_deletion_protection_not_enforced",
+            "realtime_siem_soc_telemetry_forwarding_under_5_min_not_enforced",
+            "mdr_soc_alert_triage_sla_24x7_not_active",
+        )
+        ar_keys = ("stale_ransomware_containment_drill",
+                   "stale_edr_exclusion_policy_hygiene_review",
+                   "invalid_edr_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "EDR-01": ("fail" if (flags["edr_xdr_sensor_deployment_managed_endpoints_not_enforced"]
+                                  or flags["kernel_tamper_protection_uninstall_token_lock_not_enforced"]) else "pass"),
+            "EDR-02": ("fail" if (flags["automated_ransomware_containment_host_isolation_process_kill_not_enforced"]
+                                  or flags["behavioral_heuristic_detection_not_active"]) else "pass"),
+            "EDR-03": ("fail" if (flags["application_allowlisting_wdac_applocker_fapolicyd_not_enforced"]
+                                  or flags["lolbin_script_host_powershell_constrained_language_macro_block_not_enforced"]) else "pass"),
+            "EDR-04": ("fail" if (flags["immutable_offline_air_gapped_backup_vaulting_not_enforced"]
+                                  or flags["volume_shadow_copy_vss_deletion_protection_not_enforced"]) else "pass"),
+            "EDR-05": ("fail" if (flags["realtime_siem_soc_telemetry_forwarding_under_5_min_not_enforced"]
+                                  or flags["mdr_soc_alert_triage_sla_24x7_not_active"]) else "pass"),
+            "EDR-06": ("at_risk" if (flags["stale_ransomware_containment_drill"]
+                                     or flags["stale_edr_exclusion_policy_hygiene_review"]
+                                     or flags["invalid_edr_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "edr_fleet_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["edr_xdr_sensor_deployment_managed_endpoints_not_enforced"]:
+            add_finding("EDR-01", "critical", "EDR-01",
+                        f"{label}: EDR/XDR sensor deployment across managed endpoints "
+                        f"across defense CUI endpoint fleet, federal agency workstation EDR, enterprise server XDR tier, "
+                        f"OT/ICS allowlist tier and cloud workload EDR tier is not enforced "
+                        f"(managed endpoints {endpoints}; open EDR gaps {gaps})",
+                        "NIST SP 800-83 Rev 1",
+                        "Deploy EDR/XDR sensors to every managed endpoint in the fleet")
+        if flags["kernel_tamper_protection_uninstall_token_lock_not_enforced"]:
+            add_finding("EDR-01", "high", "EDR-01",
+                        f"{label}: kernel tamper-protection and uninstall-token lock "
+                        f"is not enforced",
+                        "NIST SP 800-83 Rev 1",
+                        "Enable kernel tamper-protection and require an uninstall token before EDR/XDR sensor removal")
+        if flags["automated_ransomware_containment_host_isolation_process_kill_not_enforced"]:
+            add_finding("EDR-02", "high", "EDR-02",
+                        f"{label}: automated ransomware containment (host network isolation and malicious-process kill) "
+                        f"is not enforced",
+                        "CISA StopRansomware Guide",
+                        "Enable automated ransomware containment with host network isolation and malicious-process kill")
+        if flags["behavioral_heuristic_detection_not_active"]:
+            add_finding("EDR-02", "high", "EDR-02",
+                        f"{label}: behavioral / heuristic detection "
+                        f"is not active",
+                        "CISA StopRansomware Guide",
+                        "Turn on behavioral and heuristic detection for ransomware and malware activity")
+        if flags["application_allowlisting_wdac_applocker_fapolicyd_not_enforced"]:
+            add_finding("EDR-03", "high", "EDR-03",
+                        f"{label}: application allowlisting (WDAC/AppLocker/fapolicyd) "
+                        f"is not enforced (managed endpoints {endpoints}; open EDR gaps {gaps})",
+                        "NIST SP 800-167",
+                        "Enforce application allowlisting with WDAC, AppLocker or fapolicyd on every managed endpoint")
+        if flags["lolbin_script_host_powershell_constrained_language_macro_block_not_enforced"]:
+            add_finding("EDR-03", "high", "EDR-03",
+                        f"{label}: LOLBin / script-host (PowerShell Constrained Language, macro block) restriction "
+                        f"is not enforced",
+                        "NIST SP 800-167",
+                        "Restrict LOLBins and script hosts with PowerShell Constrained Language Mode and macro blocking")
+        if flags["immutable_offline_air_gapped_backup_vaulting_not_enforced"]:
+            add_finding("EDR-04", "high", "EDR-04",
+                        f"{label}: immutable offline / air-gapped backup vaulting "
+                        f"is not enforced",
+                        "NIST SP 800-53 CP-9",
+                        "Vault immutable backups in offline or air-gapped storage")
+        if flags["volume_shadow_copy_vss_deletion_protection_not_enforced"]:
+            add_finding("EDR-04", "high", "EDR-04",
+                        f"{label}: Volume Shadow Copy (VSS) deletion protection "
+                        f"is not enforced",
+                        "NIST SP 800-53 CP-9",
+                        "Protect Volume Shadow Copies (VSS) against deletion and restrict shadow-copy removal")
+        if flags["realtime_siem_soc_telemetry_forwarding_under_5_min_not_enforced"]:
+            add_finding("EDR-05", "high", "EDR-05",
+                        f"{label}: real-time SIEM/SOC telemetry forwarding (under 5 minutes latency) "
+                        f"is not enforced",
+                        "NIST SP 800-53 SI-4",
+                        "Forward EDR/XDR telemetry to the SIEM/SOC in real time with under 5 minutes latency")
+        if flags["mdr_soc_alert_triage_sla_24x7_not_active"]:
+            add_finding("EDR-05", "high", "EDR-05",
+                        f"{label}: 24/7 MDR/SOC alert triage SLA "
+                        f"is not active",
+                        "NIST SP 800-53 SI-4",
+                        "Put a 24/7 MDR/SOC alert triage SLA in place for every EDR/XDR alert")
+        if flags["stale_ransomware_containment_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("EDR-06", "medium", "EDR-06",
+                        f"{label}: last ransomware containment drill {detail} (limit 180 days)",
+                        "NIST SP 800-61 Rev 3",
+                        "Run and record a ransomware containment drill at least every 180 days")
+        if flags["stale_edr_exclusion_policy_hygiene_review"]:
+            detail = "has no recorded date" if hygiene_age is None else f"was {hygiene_age} days ago"
+            add_finding("EDR-06", "medium", "EDR-06",
+                        f"{label}: last EDR exclusion / policy hygiene review {detail} "
+                        f"(limit 365 days)",
+                        "NIST SP 800-61 Rev 3",
+                        "Review and record EDR exclusions and policy hygiene at least every 365 days")
+        if flags["invalid_edr_tier"]:
+            add_finding("EDR-06", "medium", "EDR-06",
+                        f"{label}: EDR tier is missing or not a recognized EDR tier",
+                        "NIST SP 800-61 Rev 3",
+                        "Set the EDR tier to defense_cui_endpoint_fleet, federal_agency_workstation_edr, "
+                        "enterprise_server_xdr_tier, ot_ics_allowlist_tier or "
+                        "cloud_workload_edr_tier")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "edr_fleet_name": name,
+            "edr_tier": tier,
+            "contract_value_usd": value,
+            "edr_xdr_sensor_deployment_managed_endpoints_enforced": sensor,
+            "kernel_tamper_protection_uninstall_token_lock_enforced": tamper,
+            "automated_ransomware_containment_host_isolation_process_kill_enforced": contain,
+            "behavioral_heuristic_detection_active": behavior,
+            "application_allowlisting_wdac_applocker_fapolicyd_enforced": allowlist,
+            "lolbin_script_host_powershell_constrained_language_macro_block_enforced": lolbin,
+            "immutable_offline_air_gapped_backup_vaulting_enforced": vault,
+            "volume_shadow_copy_vss_deletion_protection_enforced": vss,
+            "realtime_siem_soc_telemetry_forwarding_under_5_min_enforced": telemetry,
+            "mdr_soc_alert_triage_sla_24x7_active": triage,
+            "managed_endpoint_count": endpoints,
+            "open_edr_gap_count": gaps,
+            "last_ransomware_containment_drill_date": r.get("last_ransomware_containment_drill_date"),
+            "ransomware_containment_drill_age_days": drill_age,
+            "last_edr_exclusion_policy_hygiene_review_date": r.get("last_edr_exclusion_policy_hygiene_review_date"),
+            "edr_exclusion_policy_hygiene_review_age_days": hygiene_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["edr_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80083_CISA_EDR_RANSOMWARE_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80083_CISA_EDR_RANSOMWARE_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"edr_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80083_CISA_EDR_RANSOMWARE_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80083_cisa_edr_ransomware_markdown(report: dict) -> str:
+    """Render the NIST SP 800-83 Rev 1 and CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-83 Rev 1 & CISA Enterprise Malware Prevention, EDR/XDR Tamper-Protection & Ransomware Containment Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | EDR fleet | EDR tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('edr_fleet_name')} | {x.get('edr_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80083-cisa-edr-ransomware-audit")
+def api_contracts_govcon_nist80083_cisa_edr_ransomware_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80083_cisa_edr_ransomware_audit(
+        None, org_id, edr_tier=p.get("edr_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80083_cisa_edr_ransomware_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80083-cisa-edr-ransomware-audit.md"'},
         )
     return JSONResponse(report)

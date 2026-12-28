@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [34.7.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon malware prevention, EDR/XDR and ransomware containment auditor:**
+  - Added the NIST SP 800-83 Rev 1 and CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v64:**
+  - Added Certification Pack v64 rollups for the NIST SP 800-61 Rev 3 and CISA cyber incident response playbook, tabletop exercise and 72-hour CIRCIA reporting auditor, the NIST SP 800-125 and CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening auditor, and the NIST SP 800-83 Rev 1 and CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment auditor, and refreshed the backlog and buyer go-to-market documents.
+- **Server Quay.io OCI container tag auditing:**
+  - Added live, keyless Red Hat Quay.io v1 OCI container tag auditing for Kubernetes and OpenShift server images, flagging missing or expired tags, mutable tags without pinned digests, and manifest digest drift.
+- **Firewall auditors:**
+  - Added FWV227A-FWV227D: live Cloudflare DoH DNSKEY (RFC 4034 / RFC 8624) DNSSEC cryptographic hygiene, ChargePoint / ABB Terra / Kempower OCPP 2.0.1 EV charging CSMS mutual-TLS, NICE CXone / Verint / Calabrio contact-center SIPREC (RFC 7866) session-recording, and Thales payShield 10K / Futurex Excrypt / Atalla PCI-PIN payment HSM firewall auditors.
+
 ## [34.6.0-beta.1] - 2026-12-27
 
 ### Highlights

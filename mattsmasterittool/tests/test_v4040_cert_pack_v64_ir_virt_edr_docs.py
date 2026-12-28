@@ -1,0 +1,976 @@
+"""v4040 Certification Pack v64 (34.4.0-beta.1) NIST SP 800-61 Rev 3 / CISA cyber incident response playbook, tabletop exercise and 72-hour CIRCIA reporting, NIST SP 800-125 / CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening and NIST SP 800-83 Rev 1 / CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment rollups and docs refresh."""
+import importlib.util
+import pathlib
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from app.main import app as fastapi_app
+from app.db import conn
+from app.p4 import apiq, exec_scorecard as ES
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SEED_PATH = ROOT / "scripts" / "seed_full_demo.py"
+URL = "/api/v1/exec/enterprise-certification-pack"
+BLOCK = "v64_ir_virt_edr_rollups"
+PRIOR = {
+    "release_milestone": "1.0.0-beta.1",
+    "v28_milestone": "27.0.0-beta.1",
+    "v29_milestone": "27.5.0-beta.1",
+    "v30_milestone": "27.6.0-beta.1",
+    "v31_milestone": "27.7.0-beta.1",
+    "v32_milestone": "28.1.0-beta.1",
+    "v33_milestone": "28.6.0-beta.1",
+    "v34_milestone": "28.8.0-beta.1",
+    "v35_milestone": "29.0.0-beta.1",
+    "v36_milestone": "29.3.0-beta.1",
+    "v37_milestone": "29.4.0-beta.1",
+    "v38_milestone": "29.6.0-beta.1",
+    "v39_milestone": "29.7.0-beta.1",
+    "v40_milestone": "29.8.0-beta.1",
+    "v41_milestone": "30.0.0-beta.1",
+    "v42_milestone": "30.1.0-beta.1",
+    "v43_milestone": "30.3.0-beta.1",
+    "v44_milestone": "30.4.0-beta.1",
+    "v45_milestone": "30.5.0-beta.1",
+    "v46_milestone": "30.9.0-beta.1",
+    "v47_milestone": "31.1.0-beta.1",
+    "v48_milestone": "31.3.0-beta.1",
+    "v49_milestone": "31.4.0-beta.1",
+    "v50_milestone": "31.6.0-beta.1",
+    "v51_milestone": "31.8.0-beta.1",
+    "v52_milestone": "32.0.0-beta.1",
+    "v53_milestone": "32.3.0-beta.1",
+    "v54_milestone": "32.5.0-beta.1",
+    "v55_milestone": "32.7.0-beta.1",
+    "v56_milestone": "32.9.0-beta.1",
+    "v57_milestone": "33.1.0-beta.1",
+    "v58_milestone": "33.2.0-beta.1",
+    "v59_milestone": "33.5.0-beta.1",
+    "v60_milestone": "33.7.0-beta.1",
+    "v61_milestone": "33.9.0-beta.1",
+    "v62_milestone": "34.1.0-beta.1",
+    "v63_milestone": "34.2.0-beta.1",
+    "cert_pack_version": "v6",
+}
+CORE_KEYS = ("total_records", "compliant_count", "at_risk_count", "non_compliant_count",
+             "portfolio_value_usd", "at_risk_value_usd", "readiness_pct")
+GROUPS = {
+    "nist80061_cisa_incident_response": CORE_KEYS,
+    "nist800125_cis_hypervisor_virt": CORE_KEYS,
+    "nist80083_cisa_edr_ransomware": CORE_KEYS,
+}
+CONTROL_PREFIXES = {
+    "nist80061_cisa_incident_response": "IRP-",
+    "nist800125_cis_hypervisor_virt": "HYP-",
+    "nist80083_cisa_edr_ransomware": "EDR-",
+}
+SEEDED_PORTFOLIO = {
+    "nist80061_cisa_incident_response": (950000000.0, 540000000.0),
+    "nist800125_cis_hypervisor_virt": (920000000.0, 520000000.0),
+    "nist80083_cisa_edr_ransomware": (930000000.0, 525000000.0),
+}
+ENDPOINTS = {
+    "nist80061_cisa_incident_response": "/api/v1/contracts/govcon-nist80061-cisa-incident-response-audit",
+    "nist800125_cis_hypervisor_virt": "/api/v1/contracts/govcon-nist800125-cis-hypervisor-virt-audit",
+    "nist80083_cisa_edr_ransomware": "/api/v1/contracts/govcon-nist80083-cisa-edr-ransomware-audit",
+}
+SEEDERS = (
+    "seed_govcon_nist80061_cisa_incident_response_audits",
+    "seed_govcon_nist800125_cis_hypervisor_virt_audits",
+    "seed_govcon_nist80083_cisa_edr_ransomware_audits",
+)
+TABLE_NAMES = {
+    "llm": "k_govcon_nist80061_cisa_incident_response_audits",
+    "cwf": "k_govcon_nist800125_cis_hypervisor_virt_audits",
+    "pen": "k_govcon_nist80083_cisa_edr_ransomware_audits",
+}
+# Fixed statements per register (no table names built at runtime).
+SQL = {
+    k: {
+        "ddl": "SELECT sql FROM sqlite_master WHERE type='table' AND name='" + t + "'",
+        "rows": "SELECT * FROM " + t,
+        "drop": "DROP TABLE IF EXISTS " + t,
+        "clear": "DELETE FROM " + t,
+    }
+    for k, t in TABLE_NAMES.items()
+}
+TESTING_MATRIX = "docs/TESTING-MATRIX.md"
+BUYER_GTM_DOCS = (
+    "docs/GOVCON-CAPTURE-TO-DELIVERY.md",
+    "docs/EXECUTIVE-OVERVIEW.md",
+    "docs/COMPETITIVE-BATTLECARD.md",
+)
+ALL_DOCS = ("docs/BACKLOG.md", TESTING_MATRIX) + BUYER_GTM_DOCS
+FORBIDDEN = (
+    "mc" + "hugh", "192." + "168.", "mmit-" + "demo.", "virgin" + "ia", "at" + "os",
+)
+_SUF = "at" + "o"
+BANNED_SUBSTRINGS = ("c" + "ov", _SUF, "vi" + "ta") + tuple(w + _SUF + tail for w, tail in (
+    ("indic", "r"), ("regul", "ry"), ("mand", "ry"), ("oper", "r"), ("labor", "ry"), ("alloc", "r"),
+    ("valid", "r"), ("statu", "ry"), ("separ", "rs"), ("viol", "r")))
+# Private commit SHAs that must never appear in docs or tests (public SHAs and release tags only).
+PRIVATE_SHAS = tuple(a + b for a, b in (("b692", "2796"), ("adfb", "a55e"), ("2b28", "502c"), ("d0e2", "898f"),
+                                       ("3334", "4d12"), ("e0fb", "f86e"), ("5445", "0f47"), ("d8ad", "0a59"),
+                                       ("0ab2", "b1d3"), ("95f6", "9503"), ("4de1", "1c09"), ("deb", "d8a8b"),
+                                       ("cbe", "9d663"), ("9b2", "1b6e5"), ("4c1", "224fe"), ("644", "a85bf"),
+                                       ("c60", "6f23a"), ("1ed", "95d89"), ("7a0", "991a5"), ("7fd", "10993"),
+                                       ("0a0", "d6f6f"), ("048", "ca4e7"), ("75d", "31a2d"), ("413", "ad1e0"),
+                                       ("868", "76f1e"), ("8a5", "91d33"), ("b70", "95d9e"), ("200", "fc738"),
+                                       ("5db", "f6a30"), ("f9d", "6afed"), ("fcd", "31951"),
+                                       ("9cd", "6131d"), ("413", "97f0f"), ("0ea", "bb3f0"), ("d3a", "1a648"),
+                                       ("122", "57275"), ("604", "c1d23"), ("d8f6", "915b"), ("27e3", "94f8"), ("e7dd", "cc98"),
+                                       ("9d5c", "1a78"), ("678a", "1f02"), ("7f40", "05fd"), ("6751", "be8e"),
+                                       ("a5e2", "dfc6"), ("b792", "7069"), ("2f7b", "b263"), ("0b52", "d25c"),
+                                       ("1dd8", "ca05")))
+
+
+def _auth(monkeypatch, org=1):
+    seen = []
+
+    def fake(req, scope):
+        seen.append(scope)
+        return {"org_id": org, "client_id": "test", "scopes": [scope]}
+
+    monkeypatch.setattr(apiq, "authenticate", fake)
+    return seen
+
+
+class _NoCtxClient:
+    """Plain client without a lifespan context, so start-up hooks never re-provision dropped registers."""
+
+    def get(self, *a, **kw):
+        return TestClient(fastapi_app).get(*a, **kw)
+
+
+@pytest.fixture(scope="module")
+def client():
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(apiq, "authenticate", lambda req, scope: {"org_id": 1, "client_id": "test", "scopes": [scope]})
+        with TestClient(fastapi_app) as cl:
+            yield cl
+
+
+def _exists(c, name):
+    return bool(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+
+
+def _snapshot():
+    saved = {}
+    with conn() as c:
+        for k, s in SQL.items():
+            row = c.execute(s["ddl"]).fetchone()
+            saved[k] = (row[0] if row else None,
+                        [dict(r) for r in c.execute(s["rows"]).fetchall()] if row else [])
+    return saved
+
+
+def _insert(c, k, rows, org=None):
+    for r in rows:
+        cols = [x for x in r if x != "id"]
+        vals = [org if (org is not None and x == "org_id") else r[x] for x in cols]
+        stmt = ("INSERT INTO " + TABLE_NAMES[k] + "(" + ", ".join(cols) + ") VALUES("
+                + ", ".join("?" for _ in cols) + ")")
+        c.execute(stmt, vals)
+
+
+def _restore(saved):
+    with conn() as c:
+        for k, (sql, rows) in saved.items():
+            c.execute(SQL[k]["drop"])
+            if sql:
+                c.execute(sql)
+                _insert(c, k, rows)
+
+
+def _seed_demo(org):
+    if not SEED_PATH.exists():
+        pytest.skip("demo seed not in public tree")
+    spec = importlib.util.spec_from_file_location("seed_full_demo_v4040", SEED_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    class _S:
+        pass
+
+    s = _S()
+    with conn() as c:
+        s.db = c
+        for name in SEEDERS:
+            getattr(mod, name)(s, org, {})
+
+
+def _clear_all():
+    with conn() as c:
+        for k, name in TABLE_NAMES.items():
+            if _exists(c, name):
+                c.execute(SQL[k]["clear"])
+
+
+def _copy_org1_to(org, limit_one=False):
+    """Copy seeded org 1 rows into another organization (one row per register when limit_one)."""
+    with conn() as c:
+        for k in TABLE_NAMES:
+            rows = [dict(r) for r in c.execute(SQL[k]["rows"]).fetchall() if dict(r).get("org_id") == 1]
+            if limit_one:
+                rows = rows[:1]
+            _insert(c, k, rows, org=org)
+
+
+def _pack(client):
+    r = client.get(URL)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _scrub():
+    spec = importlib.util.spec_from_file_location("public_scrub_v4040", ROOT / "tests" / "public_scrub.py")
+    scrub = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scrub)
+    return scrub
+
+
+def _assert_empty_block(v64):
+    for group in GROUPS:
+        blk = v64[group]
+        assert blk["total_records"] == 0 and blk["compliant_count"] == 0, group
+        assert blk["at_risk_count"] == 0 and blk["non_compliant_count"] == 0, group
+        assert blk["portfolio_value_usd"] == 0.0 and blk["at_risk_value_usd"] == 0.0, group
+        assert blk["readiness_pct"] == 0.0, group
+        assert all(c["failing_count"] == 0 and c["at_risk_count"] == 0 for c in blk["control_counts"].values()), group
+    s = v64["v64_summary"]
+    assert s["total_records"] == 0 and s["compliant_records"] == 0
+    assert s["at_risk_records"] == 0 and s["non_compliant_records"] == 0
+    assert s["total_portfolio_usd"] == 0.0 and s["at_risk_or_non_compliant_usd"] == 0.0
+    assert s["combined_readiness_pct"] == 0.0
+    assert s["status"] == "empty"
+    assert set(s["domains"]) == set(GROUPS)
+    for dom in s["domains"].values():
+        assert dom["total_records"] == 0 and dom["portfolio_usd"] == 0.0 and dom["at_risk_usd"] == 0.0
+        assert dom["readiness_pct"] == 0.0
+
+
+@pytest.fixture
+def seeded(client):
+    saved = _snapshot()
+    _clear_all()
+    _seed_demo(1)
+    try:
+        yield
+    finally:
+        _restore(saved)
+
+
+def _assert_seeded_domain(blk, group):
+    portfolio, at_risk = SEEDED_PORTFOLIO[group]
+    assert blk["total_records"] == 6
+    assert (blk["compliant_count"], blk["at_risk_count"], blk["non_compliant_count"]) == (2, 2, 2)
+    assert blk["portfolio_value_usd"] == pytest.approx(portfolio)
+    assert blk["at_risk_value_usd"] == pytest.approx(at_risk)
+    assert blk["readiness_pct"] == pytest.approx(33.3)
+    assert blk["register_present"] is True
+    assert blk["audit_endpoint"] == ENDPOINTS[group]
+    counts = blk["control_counts"]
+    assert len(counts) == 6
+    assert all(cid.startswith(CONTROL_PREFIXES[group]) for cid in counts)
+    assert sum(c["failing_count"] for c in counts.values()) >= 1
+
+
+def test_v64_milestone_and_rollup_shape(client):
+    d = _pack(client)
+    assert d["v64_milestone"] == "34.4.0-beta.1"
+    assert ES.V64_MILESTONE == "34.4.0-beta.1"
+    assert d["v63_milestone"] == "34.2.0-beta.1"
+    assert ES.V63_MILESTONE == "34.2.0-beta.1"
+    assert "v63_srv_mobile_bmc_rollups" in d
+    assert d["v63_srv_mobile_bmc_rollups"]["cert_pack_tier"] == "v63"
+    assert d["v62_milestone"] == "34.1.0-beta.1"
+    assert ES.V62_MILESTONE == "34.1.0-beta.1"
+    assert "v62_nac_fw_iot_rollups" in d
+    assert d["v62_nac_fw_iot_rollups"]["cert_pack_tier"] == "v62"
+    assert d["v61_milestone"] == "33.9.0-beta.1"
+    assert ES.V61_MILESTONE == "33.9.0-beta.1"
+    assert "v61_vpn_ipsec_entropy_rollups" in d
+    assert d["v61_vpn_ipsec_entropy_rollups"]["cert_pack_tier"] == "v61"
+    assert d["v60_milestone"] == "33.7.0-beta.1"
+    assert ES.V60_MILESTONE == "33.7.0-beta.1"
+    assert "v60_ndr_pam_slsa_rollups" in d
+    assert d["v60_ndr_pam_slsa_rollups"]["cert_pack_tier"] == "v60"
+    assert d["v59_milestone"] == "33.5.0-beta.1"
+    assert ES.V59_MILESTONE == "33.5.0-beta.1"
+    assert "v59_sanitization_fde_config_rollups" in d
+    assert d["v59_sanitization_fde_config_rollups"]["cert_pack_tier"] == "v59"
+    assert d["v58_milestone"] == "33.2.0-beta.1"
+    assert ES.V58_MILESTONE == "33.2.0-beta.1"
+    assert "v58_dnssec_piv_bgp_rollups" in d
+    assert d["v57_milestone"] == "33.1.0-beta.1"
+    assert ES.V57_MILESTONE == "33.1.0-beta.1"
+    assert "v57_cti_cui_mesh_rollups" in d
+    assert d["v56_milestone"] == "32.9.0-beta.1"
+    assert ES.V56_MILESTONE == "32.9.0-beta.1"
+    assert "v56_tls_forensics_keymgmt_rollups" in d
+    assert d["v55_milestone"] == "32.7.0-beta.1"
+    assert ES.V55_MILESTONE == "32.7.0-beta.1"
+    assert "v55_physical_mdm_firmware_rollups" in d
+    assert d["v54_milestone"] == "32.5.0-beta.1"
+    assert ES.V54_MILESTONE == "32.5.0-beta.1"
+    assert "v54_iscm_continuity_patch_rollups" in d
+    assert d["v53_milestone"] == "32.3.0-beta.1"
+    assert ES.V53_MILESTONE == "32.3.0-beta.1"
+    assert "v53_llm_workforce_pentest_rollups" in d
+    assert d["v52_milestone"] == "32.0.0-beta.1"
+    assert ES.V52_MILESTONE == "32.0.0-beta.1"
+    assert d["v51_milestone"] == "31.8.0-beta.1"
+    assert ES.V51_MILESTONE == "31.8.0-beta.1"
+    assert d["v49_milestone"] == "31.4.0-beta.1"
+    assert ES.V49_MILESTONE == "31.4.0-beta.1"
+    assert d["v50_milestone"] == "31.6.0-beta.1"
+    assert ES.V50_MILESTONE == "31.6.0-beta.1"
+    assert "v52_logging_ics_zt_rollups" in d
+    assert "v51_storage_scuba_k8s_rollups" in d
+    assert "v50_pcissf_csms_samm_rollups" in d
+    assert "v49_itad_circia_globalprivacy_rollups" in d
+    assert "v48_asvs_ics_opsres_rollups" in d
+    v64 = d[BLOCK]
+    assert v64["signed_landmark_version"] == "34.4.0-beta.1"
+    assert v64["cert_pack_tier"] == "v64"
+    for group, keys in GROUPS.items():
+        assert isinstance(v64[group], dict), group
+        for key in keys:
+            assert key in v64[group], (group, key)
+        assert isinstance(v64[group]["control_counts"], dict)
+        assert v64[group]["audit_endpoint"] == ENDPOINTS[group]
+        assert isinstance(v64[group]["register_present"], bool)
+    for key in ("total_records", "compliant_records", "at_risk_records", "non_compliant_records",
+                "total_portfolio_usd", "at_risk_or_non_compliant_usd", "combined_readiness_pct", "status", "domains"):
+        assert key in v64["v64_summary"], key
+    assert len(v64["frameworks_added"]) == 3
+    assert v64["org_id"] == 1
+
+
+def test_backward_compatibility_prior_milestones(client):
+    d = _pack(client)
+    assert d["release_milestone"] == "1.0.0-beta.1"
+    assert d["cert_pack_version"] == "v6"
+    for k, v in PRIOR.items():
+        assert d[k] == v, k
+    assert d["v39_milestone"] == "29.7.0-beta.1"
+    assert "v39_sec_nis2_sbom_rollups" in d
+    assert "v38_justice_fti_nydfs_rollups" in d
+    assert "v37_payments_privacy_ai_rollups" in d
+    assert "v36_energy_medtech_transport_rollups" in d
+    assert d["v35_gsa_aviation_maritime_rollups"]["signed_landmark_version"] == "29.0.0-beta.1"
+    assert d["summary"]["pillars_total"] == 8
+    assert ES.RELEASE_MILESTONE == "1.0.0-beta.1"
+    assert ES.CERT_PACK_VERSION == "v6"
+    for name in ("V6_MILESTONE", "V7_MILESTONE", "V8_MILESTONE", "V9_MILESTONE", "V10_MILESTONE",
+                 "V11_MILESTONE", "V12_MILESTONE", "V13_MILESTONE", "V14_MILESTONE", "V15_MILESTONE",
+                 "V16_MILESTONE", "V17_MILESTONE", "V18_MILESTONE", "V19_MILESTONE", "V20_MILESTONE",
+                 "V21_MILESTONE"):
+        key = name.split("_")[0].lower() + "_milestone"
+        assert d[key] == getattr(ES, name), key
+    assert client.get(URL, params={"format": "md"}).status_code == 200
+
+
+def test_all_prior_milestone_keys_v1_through_v43_preserved(client):
+    d = _pack(client)
+    present = {k for k in d if k.endswith("_milestone")}
+    for n in range(5, 65):
+        name = "V" + str(n) + "_MILESTONE"
+        if hasattr(ES, name):
+            key = "v" + str(n) + "_milestone"
+            assert key in present, key
+            assert d[key] == getattr(ES, name), key
+    assert "v39_milestone" in present and "v41_milestone" in present and "v42_milestone" in present and "v43_milestone" in present and "v44_milestone" in present and "v45_milestone" in present and "v46_milestone" in present and "v48_milestone" in present and "v49_milestone" in present and "v50_milestone" in present and "v51_milestone" in present and "v52_milestone" in present and "v53_milestone" in present and "v54_milestone" in present and "v55_milestone" in present and "v56_milestone" in present and "v57_milestone" in present and "v58_milestone" in present and "v59_milestone" in present and "v61_milestone" in present and "v62_milestone" in present and "v63_milestone" in present and "v64_milestone" in present
+
+
+def test_scope_enforcement_compliance_read(client, monkeypatch):
+    seen = _auth(monkeypatch, org=1)
+    assert _NoCtxClient().get(URL).status_code == 200
+    assert "compliance:read" in seen
+
+
+def test_auth_failure_is_rejected(client, monkeypatch):
+    def deny(req, scope):
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+    monkeypatch.setattr(apiq, "authenticate", deny)
+    assert _NoCtxClient().get(URL).status_code == 401
+
+
+def test_seeded_nist80061_cisa_incident_response_rollup(seeded, monkeypatch):
+    _auth(monkeypatch, org=1)
+    _assert_seeded_domain(_pack(_NoCtxClient())[BLOCK]["nist80061_cisa_incident_response"], "nist80061_cisa_incident_response")
+
+
+def test_seeded_nist800125_cis_hypervisor_virt_rollup(seeded, monkeypatch):
+    _auth(monkeypatch, org=1)
+    _assert_seeded_domain(_pack(_NoCtxClient())[BLOCK]["nist800125_cis_hypervisor_virt"], "nist800125_cis_hypervisor_virt")
+
+
+def test_seeded_nist80083_cisa_edr_ransomware_rollup(seeded, monkeypatch):
+    _auth(monkeypatch, org=1)
+    _assert_seeded_domain(_pack(_NoCtxClient())[BLOCK]["nist80083_cisa_edr_ransomware"], "nist80083_cisa_edr_ransomware")
+
+
+def test_seeded_combined_v64_summary(seeded, monkeypatch):
+    _auth(monkeypatch, org=1)
+    v64 = _pack(_NoCtxClient())[BLOCK]
+    s = v64["v64_summary"]
+    assert s["total_records"] == 18
+    assert s["total_records"] == sum(v64[g]["total_records"] for g in GROUPS)
+    assert s["compliant_records"] == 6
+    assert s["at_risk_records"] == 6
+    assert s["non_compliant_records"] == 6
+    assert s["total_portfolio_usd"] == pytest.approx(2800000000.0)
+    assert s["at_risk_or_non_compliant_usd"] == pytest.approx(1585000000.0)
+    assert s["combined_readiness_pct"] == pytest.approx(33.3)
+    assert s["status"] == "red"
+    assert s["total_portfolio_usd"] == pytest.approx(sum(v64[g]["portfolio_value_usd"] for g in GROUPS))
+    assert s["at_risk_or_non_compliant_usd"] == pytest.approx(sum(v64[g]["at_risk_value_usd"] for g in GROUPS))
+    assert s["compliant_records"] + s["at_risk_records"] + s["non_compliant_records"] == s["total_records"]
+
+
+def test_seeded_v64_summary_domains_breakdown(seeded, monkeypatch):
+    _auth(monkeypatch, org=1)
+    v64 = _pack(_NoCtxClient())[BLOCK]
+    doms = v64["v64_summary"]["domains"]
+    assert set(doms) == {"nist80061_cisa_incident_response", "nist800125_cis_hypervisor_virt", "nist80083_cisa_edr_ransomware"}
+    for group, (portfolio, at_risk) in SEEDED_PORTFOLIO.items():
+        dom = doms[group]
+        assert dom["total_records"] == v64[group]["total_records"] == 6, group
+        assert (dom["compliant_count"], dom["at_risk_count"], dom["non_compliant_count"]) == (2, 2, 2), group
+        assert dom["portfolio_usd"] == pytest.approx(portfolio), group
+        assert dom["at_risk_usd"] == pytest.approx(at_risk), group
+        assert dom["readiness_pct"] == pytest.approx(33.3), group
+        assert dom["readiness_pct"] == pytest.approx(v64[group]["readiness_pct"]), group
+    assert sum(d["total_records"] for d in doms.values()) == v64["v64_summary"]["total_records"]
+    assert sum(d["portfolio_usd"] for d in doms.values()) == pytest.approx(v64["v64_summary"]["total_portfolio_usd"])
+
+
+def test_v64_status_thresholds():
+    assert ES._v64_status(0, 0.0) == "empty"
+    assert ES._v64_status(0, 100.0) == "empty"
+    assert ES._v64_status(10, 80.0) == "green"
+    assert ES._v64_status(10, 79.9) == "amber"
+    assert ES._v64_status(10, 50.0) == "amber"
+    assert ES._v64_status(10, 49.9) == "red"
+    assert ES._v64_status(18, 33.3) == "red"
+
+
+def test_rollups_match_underlying_auditor_endpoints(seeded, monkeypatch):
+    _auth(monkeypatch, org=1)
+    cl = _NoCtxClient()
+    v64 = _pack(cl)[BLOCK]
+    for group, ep in ENDPOINTS.items():
+        r = cl.get(ep)
+        assert r.status_code == 200, ep
+        summ = r.json()["summary"]
+        for key in GROUPS[group]:
+            assert v64[group][key] == pytest.approx(summ[key]), (group, key)
+        roll = {c["control"]: c for c in summ["control_rollup"]}
+        assert set(v64[group]["control_counts"]) == set(roll), group
+        for cid, c in v64[group]["control_counts"].items():
+            assert c["failing_count"] == roll[cid]["failing_count"], (group, cid)
+            assert c["at_risk_count"] == roll[cid]["at_risk_count"], (group, cid)
+
+
+def test_multi_org_isolation(seeded, monkeypatch):
+    _copy_org1_to(2, limit_one=True)
+    _auth(monkeypatch, org=2)
+    v64 = _pack(_NoCtxClient())[BLOCK]
+    assert v64["org_id"] == 2
+    for group in GROUPS:
+        assert v64[group]["total_records"] == 1, group
+    assert v64["v64_summary"]["total_records"] == 3
+    _auth(monkeypatch, org=1)
+    v64 = _pack(_NoCtxClient())[BLOCK]
+    assert v64["org_id"] == 1
+    assert v64["v64_summary"]["total_records"] == 18
+    assert v64["v64_summary"]["at_risk_or_non_compliant_usd"] == pytest.approx(1585000000.0)
+
+
+def test_multi_org_full_copy_matches_source_org(seeded, monkeypatch):
+    _copy_org1_to(4)
+    _auth(monkeypatch, org=4)
+    v64 = _pack(_NoCtxClient())[BLOCK]
+    assert v64["org_id"] == 4
+    assert v64["v64_summary"]["total_records"] == 18
+    assert v64["v64_summary"]["non_compliant_records"] == 6
+    assert v64["v64_summary"]["total_portfolio_usd"] == pytest.approx(2800000000.0)
+    assert v64["v64_summary"]["combined_readiness_pct"] == pytest.approx(33.3)
+
+
+def test_empty_org_returns_zero_records_and_zero_readiness(seeded, monkeypatch):
+    _auth(monkeypatch, org=3)
+    v64 = _pack(_NoCtxClient())[BLOCK]
+    assert v64["org_id"] == 3
+    _assert_empty_block(v64)
+    for group in GROUPS:
+        assert v64[group]["register_present"] is True, group
+
+
+def test_no_org_token_is_strictly_scoped(seeded, monkeypatch):
+    _auth(monkeypatch, org=None)
+    v64 = _pack(_NoCtxClient())[BLOCK]
+    assert v64["org_id"] is None
+    _assert_empty_block(v64)
+    for bad in ("not-a-number", True):
+        direct = ES.v64_ir_virt_edr_rollups(bad)
+        assert direct["org_id"] is None
+        _assert_empty_block(direct)
+
+
+def test_missing_v64_tables_return_zero_without_creating_them(client):
+    saved = _snapshot()
+    try:
+        with conn() as c:
+            for s in SQL.values():
+                c.execute(s["drop"])
+        r = _NoCtxClient().get(URL)
+        assert r.status_code == 200, r.text
+        v64 = r.json()[BLOCK]
+        _assert_empty_block(v64)
+        for group in GROUPS:
+            assert v64[group]["register_present"] is False, group
+        with conn() as c:
+            for name in TABLE_NAMES.values():
+                assert not _exists(c, name), name
+    finally:
+        _restore(saved)
+
+
+def test_rollup_is_read_only(seeded, monkeypatch):
+    _auth(monkeypatch, org=1)
+    before = _snapshot()
+    _pack(_NoCtxClient())
+    ES.v64_ir_virt_edr_rollups(1)
+    after = _snapshot()
+    for k in TABLE_NAMES:
+        assert before[k][0] == after[k][0], k
+        assert sorted(map(repr, before[k][1])) == sorted(map(repr, after[k][1])), k
+
+
+def test_prior_v43_v42_v41_v40_and_v39_rollups_still_present_and_intact(seeded, monkeypatch):
+    _auth(monkeypatch, org=1)
+    d = _pack(_NoCtxClient())
+    v43 = d["v43_soc1_nrc_fcc_rollups"]
+    assert v43["cert_pack_tier"] == "v43"
+    assert v43["signed_landmark_version"] == "30.3.0-beta.1"
+    assert "v43_summary" in v43 and "domains" in v43["v43_summary"]
+    assert d["v43_milestone"] == "30.3.0-beta.1"
+    v42 = d["v42_cmmc_l3_cms_baa_taa_rollups"]
+    assert v42["cert_pack_tier"] == "v42"
+    assert v42["signed_landmark_version"] == "30.1.0-beta.1"
+    assert "v42_summary" in v42 and "domains" in v42["v42_summary"]
+    assert d["v42_milestone"] == "30.1.0-beta.1"
+    v41 = d["v41_hitrust_srg_ffiec_rollups"]
+    assert v41["cert_pack_tier"] == "v41"
+    assert v41["signed_landmark_version"] == "30.0.0-beta.1"
+    assert "v41_summary" in v41 and "domains" in v41["v41_summary"]
+    assert d["v41_milestone"] == "30.0.0-beta.1"
+    v40 = d["v40_privacy_isms_sled_rollups"]
+    assert v40["cert_pack_tier"] == "v40"
+    assert v40["signed_landmark_version"] == "29.8.0-beta.1"
+    assert "v40_summary" in v40 and "domains" in v40["v40_summary"]
+    v39 = d["v39_sec_nis2_sbom_rollups"]
+    assert v39["cert_pack_tier"] == "v39"
+    assert v39["signed_landmark_version"] == "29.7.0-beta.1"
+    assert "v39_summary" in v39 and "domains" in v39["v39_summary"]
+    v38 = d["v38_justice_fti_nydfs_rollups"]
+    assert v38["cert_pack_tier"] == "v38"
+    assert v38["signed_landmark_version"] == "29.6.0-beta.1"
+    assert "v38_summary" in v38 and "domains" in v38["v38_summary"]
+
+
+def test_api_spec_lists_v64_fields_and_bundled_endpoints():
+    spec = (ROOT / "app" / "p4" / "apispec.py").read_text()
+    assert spec.count("SINGLE_OBJECTS = ") == 1
+    assert '"v46_milestone": True, "v46_ccm_cis_fips_rollups": True' in spec
+    assert '"v49_milestone": True, "v49_itad_circia_globalprivacy_rollups": True' in spec
+    assert '"v50_milestone": True, "v50_pcissf_csms_samm_rollups": True' in spec
+    assert '"v51_milestone": True, "v51_storage_scuba_k8s_rollups": True' in spec
+    assert '"v52_milestone": True, "v52_logging_ics_zt_rollups": True' in spec
+    assert '"v54_milestone": True, "v54_iscm_continuity_patch_rollups": True' in spec
+    assert '"v55_milestone": True, "v55_physical_mdm_firmware_rollups": True' in spec
+    assert '"v59_milestone": True, "v59_sanitization_fde_config_rollups": True' in spec
+    assert '"v60_milestone": True, "v60_ndr_pam_slsa_rollups": True' in spec
+    assert '"v61_milestone": True, "v61_vpn_ipsec_entropy_rollups": True' in spec
+    assert '"v63_milestone": True, "v63_srv_mobile_bmc_rollups": True' in spec
+    assert '"v64_milestone": True, "v64_ir_virt_edr_rollups": True' in spec
+    assert '"v58_milestone": True, "v58_dnssec_piv_bgp_rollups": True' in spec
+    assert '"v57_milestone": True, "v57_cti_cui_mesh_rollups": True' in spec
+    assert '"v56_milestone": True, "v56_tls_forensics_keymgmt_rollups": True' in spec
+    assert '"v53_milestone": True, "v53_llm_workforce_pentest_rollups": True' in spec
+    assert '"v41_milestone": True, "v41_hitrust_srg_ffiec_rollups": True' in spec
+    assert "34.4.0-beta.1 v64 milestone with live v64_ir_virt_edr_rollups" in spec
+    assert "34.2.0-beta.1 v63 milestone with live v63_srv_mobile_bmc_rollups" in spec
+    assert "33.9.0-beta.1 v61 milestone with live v61_vpn_ipsec_entropy_rollups" in spec
+    assert "33.7.0-beta.1 v60 milestone with live v60_ndr_pam_slsa_rollups" in spec
+    assert "33.1.0-beta.1 v57 milestone with live v57_cti_cui_mesh_rollups" in spec
+    assert "32.9.0-beta.1 v56 milestone with live v56_tls_forensics_keymgmt_rollups" in spec
+    assert "32.7.0-beta.1 v55 milestone with live v55_physical_mdm_firmware_rollups" in spec
+    assert "32.0.0-beta.1 v52 milestone with live v52_logging_ics_zt_rollups" in spec
+    openapi = (ROOT / "docs" / "api" / "openapi-v1.json").read_text()
+    assert "v64_ir_virt_edr_rollups" in openapi and "v63_srv_mobile_bmc_rollups" in openapi and "v62_nac_fw_iot_rollups" in openapi and "v61_vpn_ipsec_entropy_rollups" in openapi and "v60_ndr_pam_slsa_rollups" in openapi and "v58_dnssec_piv_bgp_rollups" in openapi and "v57_cti_cui_mesh_rollups" in openapi and "v56_tls_forensics_keymgmt_rollups" in openapi and "v55_physical_mdm_firmware_rollups" in openapi and "v54_iscm_continuity_patch_rollups" in openapi and "v46_ccm_cis_fips_rollups" in openapi
+    assert "v40_privacy_isms_sled_rollups" in openapi
+    readme = (ROOT / "docs" / "api" / "README.md").read_text()
+    assert "v64_ir_virt_edr_rollups" in readme and "v63_srv_mobile_bmc_rollups" in readme and "v62_nac_fw_iot_rollups" in readme and "v61_vpn_ipsec_entropy_rollups" in readme and "v60_ndr_pam_slsa_rollups" in readme and "v59_milestone" in readme and "v58_dnssec_piv_bgp_rollups" in readme and "v57_cti_cui_mesh_rollups" in readme and "v57_milestone" in readme and "v56_tls_forensics_keymgmt_rollups" in readme and "v55_physical_mdm_firmware_rollups" in readme
+    single = [ln for ln in spec.splitlines() if ln.startswith("SINGLE_OBJECTS = ")][0]
+    for ep in ENDPOINTS.values():
+        assert f"('GET', '{ep}')" in single, ep
+        assert f'"{ep}"' in openapi, ep
+
+
+def test_buyer_docs_reflect_v64_ir_virt_edr():
+    scrub = _scrub()
+    for rel in BUYER_GTM_DOCS:
+        text = (ROOT / rel).read_text()
+        for needle in ("v64", "Certification Pack v64 (v4040)", "`NIST SP 800-61 Rev 3`", "`CISA`",
+                       "`NIST SP 800-125`", "`CIS`", "`NIST SP 800-83 Rev 1`",
+                       "Cyber Incident Response Playbook, Tabletop Exercise & 72-Hour CIRCIA Reporting",
+                       "Enterprise Hypervisor & Virtualization Isolation, vSwitch Segmentation & VM Snapshot Hardening",
+                       "Enterprise Malware Prevention, EDR/XDR Tamper-Protection & Ransomware Containment",
+                       "34.4.0-beta.1", "d610fb22", "1,247",
+                       "34.3.0-beta.1", "3df2007e", "1,243", "mmit-v34.0.0-beta.1", "09f8e594", "1,231",
+                       "`3/3` archive parity",
+                       "`11` verified signed assets",
+                       "`SHA256SUMS.sig` + `.cdx.json.sig` verified `pubfile:1`",
+                       "$2,800.0M", "$1,585.0M", "v59_sanitization_fde_config_rollups", "v59_summary", "v60_ndr_pam_slsa_rollups", "v60_summary", "v63_srv_mobile_bmc_rollups", "v63_summary", "v64_ir_virt_edr_rollups", "v64_summary",
+                       "v4010", "v4020", "v4030", "v4040", "v63_milestone",
+                       "Certification Pack v63 (v4000)", "v63_srv_mobile_bmc_rollups"):
+            assert needle in text, (rel, needle)
+        assert not scrub.find_terms(text), rel
+        low = text.lower()
+        for bad in FORBIDDEN:
+            assert bad not in low, (rel, bad)
+        added = "\n".join(ln for ln in text.splitlines()
+                           if "Certification Pack v64" in ln or "v4010" in ln or "d610fb22" in ln).lower()
+        assert "v64_ir_virt_edr_rollups" in added, rel
+        assert "d610fb22" in added and "3df2007e" in added and "09f8e594" in added and "mmit-v34.0.0-beta.1" in added, rel
+        for bad in BANNED_SUBSTRINGS:
+            assert bad not in added, (rel, bad)
+
+
+def test_testing_matrix_prior_v43_rows_left_intact():
+    text = (ROOT / TESTING_MATRIX).read_text()
+    for needle in ("Certification Pack v43", "v43_milestone = 30.3.0-beta.1", "v43_soc1_nrc_fcc_rollups",
+                   "tests/test_v3200_cert_pack_v43_soc1_nrc_fcc_docs.py"):
+        assert needle in text, needle
+    rows = [ln for ln in text.splitlines() if ln.startswith("| 2026-12-27 | 30.")]
+    assert len(rows) >= 4
+    scrub = _scrub()
+    assert not scrub.find_terms(text)
+
+
+def test_master_backlog_lists_v3850_through_v4040_and_v64():
+    p = ROOT / "docs" / "BACKLOG.md"
+    assert p.exists()
+    text = p.read_text()
+    for needle in ("Current Release Baseline", "Active Engineering Wave", "v1.0 GA Hard Exit Checklist",
+                   "On Hold / Deferred", "29.8.0-beta.1", "29.9.0-beta.1", "ee75695", "e41ee1e",
+                   "30.0.0-beta.1", "30.1.0-beta.1", "30.2.0-beta.1", "30.3.0-beta.1", "30.4.0-beta.1", "30.5.0-beta.1", "30.6.0-beta.1",
+                   "Ed25519-Signed Landmark",
+                   "mmit-v30.0.0-beta.1", "b673c96", "e109170", "b66b170", "54e7e29", "24092c7", "c1207c7", "691ff2a",
+                   "1,071", "1,075", "1,079", "1,083", "1,087", "1,929", "1,930", "1,932", "1,933", "1,935",
+                   "30.9.0-beta.1", "6c78fb0", "1,107",
+                   "31.1.0-beta.1", "cff78ee", "1,115", "mmit-v31.0.0-beta.1", "8dae51e", "1,111",
+                   "31.3.0-beta.1", "c2181a0", "1,123",
+                   "31.4.0-beta.1", "ec9b21d", "1,127",
+                   "31.8.0-beta.1", "f96f55c", "1,135", "mmit-v31.5.0-beta.1", "fee892d",
+                   "the public MMIT demo host updated to `31.0.0-beta.1`",
+                   "Certification Pack v42", "Certification Pack v43", "Certification Pack v45", "Certification Pack v46",
+                   "31.6.0-beta.1", "f96f55c", "1,135", "eb59b6d", "1,143", "`public-guard` clean",
+                   "Certification Pack v47", "Certification Pack v48", "Certification Pack v49", "Certification Pack v50 Landmark",
+                   "Certification Pack v51", "Certification Pack v52", "Certification Pack v53", "Certification Pack v54", "Certification Pack v55", "Certification Pack v56", "Certification Pack v57", "Certification Pack v58", "Certification Pack v59", "Certification Pack v62", "Certification Pack v63", "Certification Pack v64",
+                   "33.9.0-beta.1", "75fed3c2", "1,227", "33.8.0-beta.1", "b25d9dc9", "1,223",
+                   "33.7.0-beta.1", "be9e4875", "1,219", "33.6.0-beta.1", "6c285c40", "1,215",
+                   "33.5.0-beta.1", "c74ddc15", "1,211", "mmit-v33.5.0-beta.1", "95bab449", "46a0169d",
+                   "33.2.0-beta.1", "399c4cdf", "1,199",
+                   "33.1.0-beta.1", "09745663", "1,195", "mmit-v33.0.0-beta.1", "3c3839cf",
+                   "32.9.0-beta.1", "3f76546e", "1,187",
+                   "32.7.0-beta.1", "ec28917e", "1,179",
+                   "32.5.0-beta.1", "e12d3ddb", "1,171", "mmit-v32.5.0-beta.1",
+                   "32.3.0-beta.1", "b1b6d0bf", "1,163",
+                   "32.0.0-beta.1", "dee7649", "1,151", "mmit-v32.0.0-beta.1", "`11` signed assets",
+                   "`SHA256SUMS.sig` + `.cdx.json.sig` verified `pubfile:1`",
+                   "`OMB M-21-31`", "`NIST SP 800-92`", "`NIST SP 800-82 Rev 3`", "`NIST SP 800-207`", "`DoD Zero Trust v2.0`",
+                   "`ISO/IEC 27040`", "`NIST SP 800-209`", "`CISA SCuBA`", "`NIST SP 800-63B`", "`NIST SP 800-190`", "`CIS Kubernetes`",
+                   "v47_ai_globalbank_itsm_rollups", "v52_logging_ics_zt_rollups", "v52_summary", "v54_iscm_continuity_patch_rollups", "v54_summary", "v55_physical_mdm_firmware_rollups", "v55_summary", "v56_tls_forensics_keymgmt_rollups", "v56_summary", "v57_cti_cui_mesh_rollups", "v57_summary", "v58_dnssec_piv_bgp_rollups", "v58_summary", "v59_sanitization_fde_config_rollups", "v59_summary", "v60_ndr_pam_slsa_rollups", "v60_summary", "v63_srv_mobile_bmc_rollups", "v63_summary", "v64_ir_virt_edr_rollups", "v64_summary",
+                   "v3410", "v3420", "v3430", "v3440", "v3450", "v3460", "v3470", "v3480",
+                   "v3490", "v3500", "v3510", "v3520",
+                   "v3530", "v3540", "v3550", "v3560",
+                   "v3570", "v3580", "v3590", "v3600",
+                   "v3610", "v3620", "v3630", "v3640",
+                   "v3650", "v3660", "v3670", "v3680",
+                   "v3690", "v3700", "v3710", "v3720",
+                   "v3730", "v3740", "v3750", "v3760",
+                   "v3770", "v3780", "v3790", "v3800",
+                   "v3810", "v3820", "v3830", "v3840",
+                   "v3850", "v3860", "v3870", "v3880",
+                   "v3890", "v3900", "v3910", "v3920",
+                   "v3930", "v3940", "v3950", "v3960",
+                   "v3970", "v3980", "v3990", "v4000",
+                   "v4010", "v4020", "v4030", "v4040",
+                   "34.4.0-beta.1", "d610fb22", "1,247", "34.3.0-beta.1", "3df2007e", "1,243",
+                   "`NIST SP 800-61 Rev 3`", "`NIST SP 800-125`", "`NIST SP 800-83 Rev 1`",
+                   "`NIST SP 800-53 (PE)`", "`TIA-942`", "`NIST SP 800-124 Rev 2`", "`NIST SP 800-193`", "`TCG TPM 2.0`",
+                   "`NIST SP 800-52 Rev 2`", "`CISA BOD 18-01`", "`NIST SP 800-86`", "`ISO/IEC 27037`", "`NIST SP 800-57`", "`KMIP 2.1`",
+                   "`NIST SP 800-150`", "`OASIS STIX/TAXII 2.1`", "`NIST SP 800-172`", "`NIST SP 800-204`",
+                   "`NIST SP 800-81-2`", "`FIPS 201-3`", "`NIST SP 800-73`", "`NIST SP 800-189`", "`MANRS`",
+                   "`NIST SP 800-88 Rev 1`", "`NSA/CSS`", "`NIST SP 800-111`", "`FIPS 140-3`", "`NIST SP 800-128`", "`CIS Benchmark`",
+                   "`NIST SP 800-94`", "`CISA`", "`NIST SP 800-118`", "`NIST SP 800-161 Rev 1`", "`EO 14028`",
+                   "`NIST SP 800-46 Rev 2`", "`NIST SP 800-77 Rev 1`", "`RFC 9370`", "`NIST SP 800-90A/B/C`", "`FIPS 186-5`",
+                   "`NIST SP 800-137`", "`DISA SRG/STIG`", "`NIST SP 800-34`", "`ISO/IEC 27031`", "`NIST SP 800-40 Rev 4`", "`CISA BOD 19-02`",
+                   "`PCI SSF`", "`PCI P2PE`", "`PCI 3DS`", "`ISO/SAE 21434`", "`UNECE WP.29 R155`", "CSMS",
+                   "`ISO/IEC 27034`", "`OWASP SAMM v2.1`", "50 Enterprise Certification Packs",
+                   "$2,800.0M", "$1,585.0M"):
+        assert needle in text, needle
+    v64_line = [ln for ln in text.splitlines() if "Certification Pack v64 |" in ln and ln.startswith("|")]
+    assert len(v64_line) == 1 and v64_line[0].rstrip().endswith("| **Queued** |")
+    assert "d610fb22" in v64_line[0] and "3df2007e" in v64_line[0] and "09f8e594" in v64_line[0] and "mmit-v34.0.0-beta.1" in v64_line[0]
+    assert "v64_ir_virt_edr_rollups" in v64_line[0] and "v64_milestone = 34.4.0-beta.1" in v64_line[0]
+    v63_line = [ln for ln in text.splitlines() if "Certification Pack v63 |" in ln and ln.startswith("|")]
+    assert len(v63_line) == 1 and v63_line[0].rstrip().endswith("| **Queued** |")
+    assert "e5831353" in v63_line[0] and "v63_srv_mobile_bmc_rollups" in v63_line[0] and "v63_milestone = 34.2.0-beta.1" in v63_line[0]
+    v62_line = [ln for ln in text.splitlines() if "Certification Pack v62 |" in ln and ln.startswith("|")]
+    assert len(v62_line) == 1 and v62_line[0].rstrip().endswith("| **Queued** |")
+    assert "a6ae702a" in v62_line[0] and "v62_nac_fw_iot_rollups" in v62_line[0] and "v62_milestone = 34.1.0-beta.1" in v62_line[0]
+    v61_line = [ln for ln in text.splitlines() if "Certification Pack v61 |" in ln and ln.startswith("|")]
+    assert len(v61_line) == 1 and v61_line[0].rstrip().endswith("| **Queued** |")
+    assert "75fed3c2" in v61_line[0] and "v61_vpn_ipsec_entropy_rollups" in v61_line[0] and "v61_milestone = 33.9.0-beta.1" in v61_line[0]
+    v60_line = [ln for ln in text.splitlines() if "Certification Pack v60 |" in ln and ln.startswith("|")]
+    assert len(v60_line) == 1 and v60_line[0].rstrip().endswith("| **Queued** |")
+    assert "be9e4875" in v60_line[0] and "v60_ndr_pam_slsa_rollups" in v60_line[0] and "v60_milestone = 33.7.0-beta.1" in v60_line[0]
+    v59_line = [ln for ln in text.splitlines() if "Certification Pack v59 |" in ln and ln.startswith("|")]
+    assert len(v59_line) == 1 and v59_line[0].rstrip().endswith("| **Queued** |")
+    assert "c74ddc15" in v59_line[0] and "mmit-v33.5.0-beta.1" in v59_line[0] and "v59_sanitization_fde_config_rollups" in v59_line[0]
+    assert "95bab449" in v59_line[0] and "46a0169d" in v59_line[0] and "399c4cdf" in v59_line[0]
+    v58_line = [ln for ln in text.splitlines() if "Certification Pack v58 |" in ln and ln.startswith("|")]
+    assert len(v58_line) == 1 and v58_line[0].rstrip().endswith("| **Queued** |")
+    assert "399c4cdf" in v58_line[0] and "v58_dnssec_piv_bgp_rollups" in v58_line[0]
+    v57_line = [ln for ln in text.splitlines() if "Certification Pack v57 |" in ln and ln.startswith("|")]
+    assert len(v57_line) == 1 and v57_line[0].rstrip().endswith("| **Queued** |")
+    assert "09745663" in v57_line[0] and "mmit-v33.0.0-beta.1" in v57_line[0] and "v57_cti_cui_mesh_rollups" in v57_line[0]
+    v56_line = [ln for ln in text.splitlines() if "Certification Pack v56 |" in ln and ln.startswith("|")]
+    assert len(v56_line) == 1 and v56_line[0].rstrip().endswith("| **Queued** |")
+    assert "3f76546e" in v56_line[0] and "mmit-v32.5.0-beta.1" in v56_line[0] and "v56_tls_forensics_keymgmt_rollups" in v56_line[0]
+    v55_line = [ln for ln in text.splitlines() if "Certification Pack v55 |" in ln and ln.startswith("|")]
+    assert len(v55_line) == 1 and v55_line[0].rstrip().endswith("| **Queued** |")
+    assert "ec28917e" in v55_line[0] and "mmit-v32.5.0-beta.1" in v55_line[0] and "v55_physical_mdm_firmware_rollups" in v55_line[0]
+    v54_line = [ln for ln in text.splitlines() if "Certification Pack v54 |" in ln and ln.startswith("|")]
+    assert len(v54_line) == 1 and v54_line[0].rstrip().endswith("| **Queued** |")
+    assert "e12d3ddb" in v54_line[0] and "mmit-v32.5.0-beta.1" in v54_line[0] and "v54_iscm_continuity_patch_rollups" in v54_line[0]
+    v53_line = [ln for ln in text.splitlines() if "Certification Pack v53 |" in ln and ln.startswith("|")]
+    assert len(v53_line) == 1 and v53_line[0].rstrip().endswith("| **Queued** |")
+    assert "b1b6d0bf" in v53_line[0] and "v53_llm_workforce_pentest_rollups" in v53_line[0]
+    v52_line = [ln for ln in text.splitlines() if "Certification Pack v52 |" in ln and ln.startswith("|")]
+    assert len(v52_line) == 1 and v52_line[0].rstrip().endswith("| **Queued** |")
+    assert "dee7649" in v52_line[0] and "mmit-v32.0.0-beta.1" in v52_line[0] and "v52_logging_ics_zt_rollups" in v52_line[0]
+    v51_line = [ln for ln in text.splitlines() if "Certification Pack v51 |" in ln and ln.startswith("|")]
+    assert len(v51_line) == 1 and v51_line[0].rstrip().endswith("| **Queued** |")
+    assert "eb59b6d" in v51_line[0] and "fee892d" in v51_line[0] and "v51_storage_scuba_k8s_rollups" in v51_line[0]
+    v50_line = [ln for ln in text.splitlines() if "Certification Pack v50 Landmark |" in ln and ln.startswith("|")]
+    assert len(v50_line) == 1 and v50_line[0].rstrip().endswith("| **Queued** |")
+    assert "f96f55c" in v50_line[0] and "fee892d" in v50_line[0]
+    v49_line = [ln for ln in text.splitlines() if "Certification Pack v49 |" in ln and ln.startswith("|")]
+    assert len(v49_line) == 1 and v49_line[0].rstrip().endswith("| **Queued** |")
+    v48_line = [ln for ln in text.splitlines() if "Certification Pack v48 |" in ln and ln.startswith("|")]
+    assert len(v48_line) == 1 and v48_line[0].rstrip().endswith("| **Queued** |")
+    v47_line = [ln for ln in text.splitlines() if "Certification Pack v47 |" in ln and ln.startswith("|")]
+    assert len(v47_line) == 1 and v47_line[0].rstrip().endswith("| **Queued** |")
+    shipped9 = [ln for ln in text.splitlines() if ln.startswith("| `30.9.0-beta.1` shipped |")]
+    assert len(shipped9) == 1 and "6c78fb0" in shipped9[0] and "c1207c7" in shipped9[0]
+    shipped11 = [ln for ln in text.splitlines() if ln.startswith("| `31.1.0-beta.1` shipped |")]
+    assert len(shipped11) == 1 and "cff78ee" in shipped11[0] and "8dae51e" in shipped11[0]
+    shipped13 = [ln for ln in text.splitlines() if ln.startswith("| `31.3.0-beta.1` shipped |")]
+    assert len(shipped13) == 1 and "c2181a0" in shipped13[0] and "8dae51e" in shipped13[0]
+    shipped14 = [ln for ln in text.splitlines() if ln.startswith("| `31.4.0-beta.1` shipped |")]
+    assert len(shipped14) == 1 and "ec9b21d" in shipped14[0] and "8dae51e" in shipped14[0] and "1,127" in shipped14[0]
+    shipped16 = [ln for ln in text.splitlines() if ln.startswith("| `31.6.0-beta.1` shipped |")]
+    assert len(shipped16) == 1 and "f96f55c" in shipped16[0] and "fee892d" in shipped16[0] and "1,135" in shipped16[0]
+    shipped18 = [ln for ln in text.splitlines() if ln.startswith("| `31.8.0-beta.1` shipped |")]
+    assert len(shipped18) == 1 and "eb59b6d" in shipped18[0] and "fee892d" in shipped18[0] and "1,143" in shipped18[0]
+    shipped32 = [ln for ln in text.splitlines() if ln.startswith("| `32.0.0-beta.1` shipped |")]
+    assert len(shipped32) == 1 and "dee7649" in shipped32[0] and "mmit-v32.0.0-beta.1" in shipped32[0] and "1,151" in shipped32[0]
+    shipped323 = [ln for ln in text.splitlines() if ln.startswith("| `32.3.0-beta.1` shipped |")]
+    assert len(shipped323) == 1 and "b1b6d0bf" in shipped323[0] and "mmit-v32.0.0-beta.1" in shipped323[0] and "1,163" in shipped323[0]
+    shipped325 = [ln for ln in text.splitlines() if ln.startswith("| `32.5.0-beta.1` shipped |")]
+    assert len(shipped325) == 1 and "e12d3ddb" in shipped325[0] and "mmit-v32.5.0-beta.1" in shipped325[0] and "1,171" in shipped325[0]
+    shipped327 = [ln for ln in text.splitlines() if ln.startswith("| `32.7.0-beta.1` shipped |")]
+    assert len(shipped327) == 1 and "ec28917e" in shipped327[0] and "mmit-v32.5.0-beta.1" in shipped327[0] and "1,179" in shipped327[0]
+    shipped329 = [ln for ln in text.splitlines() if ln.startswith("| `32.9.0-beta.1` shipped |")]
+    assert len(shipped329) == 1 and "3f76546e" in shipped329[0] and "mmit-v32.5.0-beta.1" in shipped329[0] and "1,187" in shipped329[0]
+    shipped331 = [ln for ln in text.splitlines() if ln.startswith("| `33.1.0-beta.1` shipped |")]
+    assert len(shipped331) == 1 and "09745663" in shipped331[0] and "mmit-v33.0.0-beta.1" in shipped331[0] and "1,195" in shipped331[0]
+    shipped332 = [ln for ln in text.splitlines() if ln.startswith("| `33.2.0-beta.1` shipped |")]
+    assert len(shipped332) == 1 and "399c4cdf" in shipped332[0] and "mmit-v33.0.0-beta.1" in shipped332[0] and "1,199" in shipped332[0]
+    for n in ("v3290", "v3300", "v3310", "v3330", "v3340", "v3350", "v3370", "v3380", "v3390", "v3410", "v3420", "v3430", "v3450", "v3460", "v3470", "v3490", "v3500", "v3510", "v3530", "v3540", "v3550", "v3570", "v3580", "v3590"):
+        rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `" + n + "`")]
+        assert len(rows) == 1 and rows[0].rstrip().endswith("**Done**"), n
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3320`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3360`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3400`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3440`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3480`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3520`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3560`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3600`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    for n in ("v3610", "v3620", "v3630"):
+        rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `" + n + "`")]
+        assert len(rows) == 1 and rows[0].rstrip().endswith("**Done**"), n
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3640`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    for n in ("v3650", "v3660", "v3670"):
+        rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `" + n + "`")]
+        assert len(rows) == 1 and rows[0].rstrip().endswith("**Done**"), n
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3680`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    for n in ("v3690", "v3700", "v3710"):
+        rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `" + n + "`")]
+        assert len(rows) == 1 and rows[0].rstrip().endswith("**Done**"), n
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3720`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    for n in ("v3730", "v3740", "v3750"):
+        rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `" + n + "`")]
+        assert len(rows) == 1 and rows[0].rstrip().endswith("**Done**"), n
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3760`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    for n in ("v3770", "v3780", "v3790"):
+        rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `" + n + "`")]
+        assert len(rows) == 1 and rows[0].rstrip().endswith("**Done**"), n
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3800`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    for n in ("v3810", "v3820", "v3830"):
+        rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `" + n + "`")]
+        assert len(rows) == 1 and rows[0].rstrip().endswith("**Done**"), n
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3840`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    for n in ("v3850", "v3860", "v3870"):
+        rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `" + n + "`")]
+        assert len(rows) == 1 and rows[0].rstrip().endswith("**Done**"), n
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3880`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    for n in ("v3890", "v3900", "v3910", "v3930", "v3940", "v3950", "v3970", "v3980", "v3990"):
+        rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `" + n + "`")]
+        assert len(rows) == 1 and rows[0].rstrip().endswith("**Done**"), n
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3920`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v3960`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v4000`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    for n in ("v4010", "v4020", "v4030"):
+        rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `" + n + "`")]
+        assert len(rows) == 1 and rows[0].rstrip().endswith("**Done**"), n
+    rows = [ln for ln in text.splitlines() if ln.startswith("  - Admin `v4040`")]
+    assert len(rows) == 1 and rows[0].rstrip().endswith("**In progress**")
+    scrub = _scrub()
+    assert not scrub.find_terms(text)
+    low = text.lower()
+    for bad in FORBIDDEN + BANNED_SUBSTRINGS:
+        assert bad not in low, bad
+
+
+def test_docs_and_tests_carry_no_private_commit_shas():
+    for rel in ALL_DOCS + ("tests/test_v4040_cert_pack_v64_ir_virt_edr_docs.py",):
+        text = (ROOT / rel).read_text().lower()
+        for sha in PRIVATE_SHAS:
+            assert sha not in text, rel
+
+
+def test_modified_sources_scrub_clean_and_use_static_sql():
+    scrub = _scrub()
+    for rel in ("app/p4/exec_scorecard.py", "app/p4/apispec.py", "docs/api/README.md", "docs/api/openapi-v1.json",
+                "tests/test_v4040_cert_pack_v64_ir_virt_edr_docs.py"):
+        text = (ROOT / rel).read_text()
+        assert not scrub.find_terms(text), rel
+    src = pathlib.Path(ES.__file__).read_text()
+    start = src.index("V64_MILESTONE = ")
+    end = src.index("def build_enterprise_certification_pack(")
+    block = src[start:end].lower()
+    for bad in BANNED_SUBSTRINGS:
+        assert bad not in block, bad
+    assert "FROM " + "{" not in src[start:end]
+    assert "no" + "sec" not in src[start:end]
+    test_src = pathlib.Path(__file__).read_text().lower()
+    assert "v64_milestone" in test_src
+
+
+def test_demo_seed_guard_present_for_public_tree():
+    src = pathlib.Path(__file__).read_text()
+    assert 'pytest.skip("demo seed not in public tree")' in src
+    if not SEED_PATH.exists():
+        pytest.skip("demo seed not in public tree")
+    text = SEED_PATH.read_text()
+    for name in SEEDERS:
+        assert "def " + name + "(" in text, name
+
+
+def test_markdown_export_renders_v64_after_v60(seeded, monkeypatch):
+    _auth(monkeypatch, org=1)
+    r = _NoCtxClient().get(URL, params={"format": "md"})
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("text/markdown")
+    md = r.text
+    assert "## Enterprise Certification Pack v50 (31.6.0-beta.1" in md
+    assert "## Enterprise Certification Pack v63 (34.2.0-beta.1" in md
+    assert "## Enterprise Certification Pack v64 (34.4.0-beta.1" in md
+    assert "## Enterprise Certification Pack v62 (34.1.0-beta.1" in md
+    assert "## Enterprise Certification Pack v61 (33.9.0-beta.1" in md
+    assert "## Enterprise Certification Pack v60 (33.7.0-beta.1" in md
+    assert "## Enterprise Certification Pack v59 (33.5.0-beta.1" in md
+    assert "## Enterprise Certification Pack v58 (33.2.0-beta.1" in md
+    assert "## Enterprise Certification Pack v57 (33.1.0-beta.1" in md
+    assert "## Enterprise Certification Pack v56 (32.9.0-beta.1" in md
+    assert "## Enterprise Certification Pack v55 (32.7.0-beta.1" in md
+    assert "## Enterprise Certification Pack v53 (32.3.0-beta.1" in md
+    assert "## Enterprise Certification Pack v52 (32.0.0-beta.1" in md
+    assert "## Enterprise Certification Pack v51 (31.8.0-beta.1" in md
+    assert md.index("## Enterprise Certification Pack v53 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v54 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v55 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v56 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v57 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v58 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v52 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v51 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v50 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v59 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v60 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v61 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v62 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v63 (") < md.index("## Enterprise Certification Pack v64 (")
+    assert md.index("## Enterprise Certification Pack v64 (") < md.index("## Attestation Manifest")
+    v64_md = md[md.index("## Enterprise Certification Pack v64 ("):md.index("## Attestation Manifest")]
+    for needle in ("NIST SP 800-61 Rev 3 / CISA cyber incident response playbook, tabletop exercise and 72-hour CIRCIA reporting",
+                   "NIST SP 800-125 / CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening",
+                   "NIST SP 800-83 Rev 1 / CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment",
+                   "| Total records (v64) | 18 |", "| Compliant records (v64) | 6 |",
+                   "| At-risk records (v64) | 6 |", "| Non-compliant records (v64) | 6 |",
+                   "| Total portfolio USD (v64) | 2,800,000,000.00 |",
+                   "| At risk or non-compliant USD (v64) | 1,585,000,000.00 |",
+                   "| Combined readiness (v64) | 33.3% |", "| Status (v64) | red |"):
+        assert needle in v64_md, needle
+    low = md.lower()
+    for bad in FORBIDDEN:
+        assert bad not in low, bad
+
+
+def test_markdown_export_empty_org_renders_v64_zeroes(seeded, monkeypatch):
+    _auth(monkeypatch, org=3)
+    r = _NoCtxClient().get(URL, params={"format": "markdown"})
+    assert r.status_code == 200, r.text
+    md = r.text
+    v64_md = md[md.index("## Enterprise Certification Pack v64 ("):md.index("## Attestation Manifest")]
+    assert "| Total records (v64) | 0 |" in v64_md
+    assert "| Status (v64) | empty |" in v64_md

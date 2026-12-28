@@ -9911,6 +9911,144 @@ def v63_srv_mobile_bmc_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V64_MILESTONE = "34.4.0-beta.1"
+V64_FRAMEWORKS_ADDED = [
+    "NIST SP 800-61 Rev 3 and CISA Cyber Incident Response Playbook, Tabletop Exercise and 72-Hour CIRCIA Reporting programs: formal NIST SP 800-61 Rev 3 incident response plan and CISA-aligned containment/eradication/restoration playbooks with a named 24x7 CSIRT on-call roster and executive escalation tree across defense CUI SOC, federal civilian agency, critical infrastructure OT, cloud SaaS enterprise and healthcare HIPAA IR tiers, 72-hour CIRCIA / DFARS 252.204-7012 cyber-incident reporting workflow and 24-hour ransomware-payment notification SLA pre-wired to legal/CISA portals, out-of-band encrypted war-room comms (isolated from corporate AD/email) and pre-staged immutable forensic evidence preservation (memory/disk/log chain-of-custody), automated SOAR host-isolation / account-revocation runbooks tested end-to-end with external DFIR retainer SLA (<=4h), formal post-incident lessons-learned review and root-cause CAPA tracking within 15 business days of every Sev-1/Sev-2 event, and periodic CSIRT tabletop exercise and IR playbook recertification current",
+    "NIST SP 800-125 and CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening programs: hypervisor lockdown mode, Secure Boot / TPM 2.0 attestation and management-plane isolation across defense classified virt, federal CUI VDI cluster, enterprise ESXi/KVM core, DMZ edge hypervisor and dev/test sandbox virt tiers, vSwitch / VLAN / micro-segmentation isolation with promiscuous-mode and MAC-spoof / forged-transmit blocking, VM escape mitigation, CPU side-channel mitigations (L1TF/MDS/Spectre) and disabled host-guest clipboard / device passthrough, VM snapshot encryption, immutable backup / off-host storage and stale snapshot retention blocking (over 7 days or unencrypted), hypervisor patch currency (critical patches within 30 days) and centralized syslog / audit forwarding, and periodic CIS hypervisor benchmark assessment, vCenter / cluster RBAC and MFA review current",
+    "NIST SP 800-83 Rev 1 and CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment programs: EDR/XDR sensor deployment across managed endpoints with kernel tamper-protection and uninstall-token lock across defense CUI endpoint fleet, federal agency workstation EDR, enterprise server XDR tier, OT/ICS allowlist tier and cloud workload EDR tier, automated ransomware containment (host network isolation and malicious-process kill) with behavioral / heuristic detection active, application allowlisting (WDAC/AppLocker/fapolicyd) and LOLBin / script-host (PowerShell Constrained Language, macro block) restriction, immutable offline / air-gapped backup vaulting and volume shadow copy (VSS) deletion protection, real-time SIEM/SOC telemetry forwarding (under 5 minutes latency) and 24/7 MDR/SOC alert triage SLA, and periodic ransomware containment drill, EDR exclusion / policy hygiene review current",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V64_TABLES = {
+    "nist80061_cisa_incident_response": "k_govcon_nist80061_cisa_incident_response_audits",
+    "nist800125_cis_hypervisor_virt": "k_govcon_nist800125_cis_hypervisor_virt_audits",
+    "nist80083_cisa_edr_ransomware": "k_govcon_nist80083_cisa_edr_ransomware_audits",
+}
+V64_BUILDERS = {
+    "nist80061_cisa_incident_response": "build_govcon_nist80061_cisa_incident_response_audit",
+    "nist800125_cis_hypervisor_virt": "build_govcon_nist800125_cis_hypervisor_virt_audit",
+    "nist80083_cisa_edr_ransomware": "build_govcon_nist80083_cisa_edr_ransomware_audit",
+}
+V64_AUDIT_ENDPOINTS = {
+    "nist80061_cisa_incident_response": "/api/v1/contracts/govcon-nist80061-cisa-incident-response-audit",
+    "nist800125_cis_hypervisor_virt": "/api/v1/contracts/govcon-nist800125-cis-hypervisor-virt-audit",
+    "nist80083_cisa_edr_ransomware": "/api/v1/contracts/govcon-nist80083-cisa-edr-ransomware-audit",
+}
+# (output key, summary key, kind) per register. The v4010-v4030 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V64_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V64_CONTROL_PREFIXES = {
+    "nist80061_cisa_incident_response": "IRP-",
+    "nist800125_cis_hypervisor_virt": "HYP-",
+    "nist80083_cisa_edr_ransomware": "EDR-",
+}
+
+
+def _v64_summary(group, org):
+    """Return the auditor summary for one v64 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V64_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V64_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v64_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v64_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v64_ir_virt_edr_rollups(org_id=None):
+    """Live 34.4.0-beta.1 rollups for the caller's organization: NIST SP 800-61 Rev 3 and CISA Cyber Incident Response Playbook, Tabletop Exercise and 72-Hour CIRCIA Reporting programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-125 and CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-83 Rev 1 and CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v64_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V64_MILESTONE,
+        "cert_pack_tier": "v64",
+    }
+    blocks = {}
+    for group in V64_TABLES:
+        summ = _v64_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V64_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4010-v4030 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v64_control_counts(summ, V64_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V64_TABLES[group]))
+        block["audit_endpoint"] = V64_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V64_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V64_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v64_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V64_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V64_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V64_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V64_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v64_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V64_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V64_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -9987,6 +10125,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v61 = v61_vpn_ipsec_entropy_rollups(org_id)
     v62 = v62_nac_fw_iot_rollups(org_id)
     v63 = v63_srv_mobile_bmc_rollups(org_id)
+    v64 = v64_ir_virt_edr_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -10086,6 +10225,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v61_milestone": V61_MILESTONE,
         "v62_milestone": V62_MILESTONE,
         "v63_milestone": V63_MILESTONE,
+        "v64_milestone": V64_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -10177,6 +10317,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v61_vpn_ipsec_entropy_rollups": v61,
         "v62_nac_fw_iot_rollups": v62,
         "v63_srv_mobile_bmc_rollups": v63,
+        "v64_ir_virt_edr_rollups": v64,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -10852,7 +10993,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62 and v63 rollups in the Markdown export (v63 follows v62).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63 and v64 rollups in the Markdown export (v64 follows v63).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -10934,6 +11075,11 @@ def render_certification_pack_markdown(rep):
          (("nist800123_cis_server_hardening", "NIST SP 800-123 / CIS enterprise general server hardening, minimal-package and SSH/kernel baseline"),
           ("nist800163_masvs_mobile_app_vetting", "NIST SP 800-163 Rev 1 / OWASP MASVS enterprise mobile application vetting, code-signing and SDK privacy"),
           ("nist800147b_uefi_bmc_oob", "NIST SP 800-147B / UEFI Secure Boot enterprise server BIOS/UEFI protection and BMC/Redfish out-of-band hardening"))),
+        ("v64", "v64_ir_virt_edr_rollups",
+         "NIST SP 800-61 Rev 3 / CISA Cyber Incident Response Playbook, Tabletop Exercise & 72-Hour CIRCIA Reporting, NIST SP 800-125 / CIS Enterprise Hypervisor & Virtualization Isolation, vSwitch Segmentation & VM Snapshot Hardening & NIST SP 800-83 Rev 1 / CISA Enterprise Malware Prevention, EDR/XDR Tamper-Protection & Ransomware Containment Rollup",
+         (("nist80061_cisa_incident_response", "NIST SP 800-61 Rev 3 / CISA cyber incident response playbook, tabletop exercise and 72-hour CIRCIA reporting"),
+          ("nist800125_cis_hypervisor_virt", "NIST SP 800-125 / CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening"),
+          ("nist80083_cisa_edr_ransomware", "NIST SP 800-83 Rev 1 / CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

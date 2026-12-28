@@ -7252,3 +7252,123 @@ def audit_linux_endpoint_flathub_apps_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ---------------------------------------------------------------------------
+# v3350: Live Zero-Key Official Red Hat Quay.io v1 OCI Container Tag Auditor
+# ---------------------------------------------------------------------------
+
+QUAYIO_REPO_TAGS_URL_TEMPLATE = "https://quay.io/api/v1/repository/{namespace}/{repo}/tag/"
+_QUAY_IDENT_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,127}$"
+
+
+def fetch_quayio_repository_tags(
+    namespace: str,
+    repo: str,
+    *,
+    limit: int = 10,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official Red Hat Quay.io v1 active tag & digest metadata."""
+    import json
+    import re
+    import httpx
+
+    ns = str(namespace or "").strip().lower()
+    rp = str(repo or "").strip().lower()
+    if not re.match(_QUAY_IDENT_PATTERN, ns) or not re.match(_QUAY_IDENT_PATTERN, rp):
+        raise ValueError(f"Invalid Quay.io repository: {namespace!r}/{repo!r}")
+    if ".." in ns or ".." in rp:
+        raise ValueError(f"Invalid Quay.io repository: {namespace!r}/{repo!r}")
+    capped = max(1, min(int(limit or 10), 50))
+    url = QUAYIO_REPO_TAGS_URL_TEMPLATE.format(namespace=ns, repo=rp)
+    resp = httpx.get(
+        url,
+        params={"limit": str(capped), "onlyActiveTags": "true"},
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 512 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("tags"), list):
+        raise ValueError(f"Unexpected Quay.io payload for {ns}/{rp}")
+    tag_digests: dict = {}
+    for entry in data.get("tags") or []:
+        if not isinstance(entry, dict):
+            continue
+        tname = str(entry.get("name") or "").strip()
+        digest = str(entry.get("manifest_digest") or "").strip()
+        if tname and digest:
+            tag_digests[tname] = {
+                "manifest_digest": digest,
+                "last_modified": str(entry.get("last_modified") or ""),
+                "is_manifest_list": bool(entry.get("is_manifest_list", False)),
+            }
+    return {
+        "schema": "mmit.server.quayio_repo_tags.v1",
+        "source": url,
+        "repository": f"{ns}/{rp}",
+        "tags_count": len(tag_digests),
+        "tag_digests": tag_digests,
+    }
+
+
+def audit_server_quayio_oci_images_drift(
+    deployed_images: list[dict],
+    quay_snapshots: dict,
+) -> dict:
+    """Audit Kubernetes/OpenShift server Quay.io images for mutable tags, unpinned digests, and digest drift."""
+    findings: list[dict] = []
+    snaps = quay_snapshots or {}
+    mutable_tags = {"latest", "main", "master", "edge", "nightly"}
+    for item in deployed_images or []:
+        repo = str(item.get("repository") or "").strip().lower()
+        tag = str(item.get("tag") or "").strip()
+        deployed_digest = str(item.get("digest") or "").strip()
+        host = str(item.get("host") or "k8s-node-01")
+        if tag.lower() in mutable_tags and not deployed_digest:
+            findings.append({
+                "severity": "high",
+                "type": "mutable_unpinned_quayio_image_tag",
+                "host": host,
+                "repository": repo,
+                "tag": tag,
+            })
+        snap = snaps.get(repo) or {}
+        tag_map = snap.get("tag_digests") or {}
+        upstream = tag_map.get(tag)
+        if not upstream:
+            findings.append({
+                "severity": "high",
+                "type": "quayio_image_tag_missing_or_expired",
+                "host": host,
+                "repository": repo,
+                "tag": tag,
+            })
+            continue
+        up_digest = str(upstream.get("manifest_digest") or "").strip()
+        if deployed_digest and up_digest and deployed_digest != up_digest:
+            findings.append({
+                "severity": "medium",
+                "type": "quayio_oci_manifest_digest_drift",
+                "host": host,
+                "repository": repo,
+                "tag": tag,
+                "deployed_digest": deployed_digest,
+                "upstream_digest": up_digest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.quayio_oci_drift.v1",
+        "images_audited": len(deployed_images or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
