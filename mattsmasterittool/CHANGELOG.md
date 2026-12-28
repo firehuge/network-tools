@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [36.7.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon digital redaction, FOIA release and controlled-data sanitization auditor:**
+  - Added the ISO/IEC 27038 and NIST SP 800-53 enterprise digital redaction, FOIA release and controlled-data sanitization auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v74:**
+  - Refreshed the Enterprise Certification Pack to v74, rolling up the NIST SP 800-113 SSL/TLS VPN and zero-trust remote access gateway, NIST SP 800-44 public web server and WAF hardening, and ISO/IEC 27038 digital redaction and FOIA release auditors.
+- **Server container-host and AWS logging, network and key posture auditing:**
+  - Added live, keyless official Flatcar Container Linux release channel auditing, with container-host release drift scoring.
+  - Added a Moto AWS CloudWatch log group retention, EC2 security group world-open SSH/RDP, and KMS customer managed key policy server posture auditor.
+- **Firewall auditors:**
+  - Added FWV247A-FWV247D: live Cloudflare DNS-over-HTTPS CDNSKEY record checks, and AWS RAM external share, GuardDuty detector and Config recorder perimeter sandbox firewall auditors.
+
 ## [36.6.0-beta.1] - 2026-12-28
 
 ### Highlights

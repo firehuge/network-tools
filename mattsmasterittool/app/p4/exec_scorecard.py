@@ -11299,6 +11299,145 @@ def v73_allowlist_piv_rf_rollups(org_id=None):
     return out
 
 
+V74_MILESTONE = "35.8.0-beta.1"
+V74_FRAMEWORKS_ADDED = [
+    "NIST SP 800-113 and CISA ZTMM enterprise SSL/TLS VPN and zero-trust remote access gateway programs: FIPS 140-3 TLS 1.3 cipher enforcement with legacy SSLv3/TLS 1.0/1.1 disabled and rapid CVE patch SLA (<=48h for KEV) on all edge remote-access appliances across federal civilian ZTNA gateway, defense mission ZTNA gateway, enterprise remote SSL VPN, partner ZTNA broker and OT vendor remote gateway, phishing-resistant FIDO2/PIV hardware MFA plus mutual-TLS device certificate posture check enforced prior to tunnel or ZTNA session grant, per-application least-privilege ZTNA brokering enforced with full-subnet L3 VPN tunneling and split-tunneling disabled for managed corporate endpoints, continuous endpoint compliance check (EDR health, disk encryption, OS patch level) and idle-session timeout enforced on active remote sessions, management plane isolated from public internet ingress with full session telemetry, GeoIP/ASN anomaly blocking and immutable SIEM forwarding verified, and quarterly remote-access gateway firmware, certificate-chain and ZTNA access-policy review completed within 90 days with gateway tier checks",
+    "NIST SP 800-44 and OWASP enterprise public web server, reverse-proxy and WAF hardening programs: inline web application firewall (WAF) enforced in blocking mode with OWASP Core Rule Set (CRS) against SQLi, XSS, SSRF and path traversal across federal public portal WAF, defense DMZ reverse proxy, enterprise customer edge WAF, API ingress reverse proxy and internal intranet web server, strict HTTP security headers enforced (HSTS preload, CSP, X-Content-Type-Options, Referrer-Policy) with server version banners and directory listing disabled, reverse-proxy origin shielding enforced so backend web servers accept ingress only from verified WAF/load-balancer IPs or mTLS origin certs, L7 rate limiting, bot mitigation and DDoS volumetric/slowloris thresholds configured and tested across public endpoints, least-privilege non-root web daemon execution, read-only document roots and immutable WAF block/access logs forwarded to SIEM verified, and quarterly WAF rulebase tuning, false-positive suppression and HTTP security header compliance review completed within 90 days with web server tier checks",
+    "ISO/IEC 27038 and NIST SP 800-53 enterprise digital redaction, FOIA release and controlled-data sanitization programs: true irreversible redaction enforced via ISO/IEC 27038 content stripping and raster/object flattening rather than visual black-box overlay on selectable text across federal FOIA / Privacy Act, defense CUI controlled release, enterprise legal litigation, healthcare PHI de-identification release and financial customer export, hidden document layers stripped before release, including XMP/EXIF metadata, revision history, embedded fonts, comments and hidden spreadsheet tabs, dual-reviewer quality-assurance sign-off and secondary text-extraction verification pass confirming zero residual PII/CUI tokens, FOIA exemption / Privacy Act / CUI legal-basis code tagging and immutable release-ledger logging enforced for every external document package, original unredacted source records preserved in WORM/access-controlled vault with strict role separation from public release distribution channels, and quarterly redaction toolchain review, sample leakage audit and FOIA release SLA review completed within 90 days with redaction tier checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V74_TABLES = {
+    "nist800113_sslvpn_ztna_gateway": "k_govcon_nist800113_sslvpn_ztna_gateway_audits",
+    "nist80044_webserver_waf_hardening": "k_govcon_nist80044_webserver_waf_hardening_audits",
+    "iso27038_digital_redaction_foia": "k_govcon_iso27038_digital_redaction_foia_audits",
+}
+V74_BUILDERS = {
+    "nist800113_sslvpn_ztna_gateway": "build_govcon_nist800113_sslvpn_ztna_gateway_audit",
+    "nist80044_webserver_waf_hardening": "build_govcon_nist80044_webserver_waf_hardening_audit",
+    "iso27038_digital_redaction_foia": "build_govcon_iso27038_digital_redaction_foia_audit",
+}
+V74_AUDIT_ENDPOINTS = {
+    "nist800113_sslvpn_ztna_gateway": "/api/v1/contracts/govcon-nist800113-sslvpn-ztna-gateway-audit",
+    "nist80044_webserver_waf_hardening": "/api/v1/contracts/govcon-nist80044-webserver-waf-hardening-audit",
+    "iso27038_digital_redaction_foia": "/api/v1/contracts/govcon-iso27038-digital-redaction-foia-audit",
+}
+# (output key, summary key, kind) per register. The v4410-v4430 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V74_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V74_CONTROL_PREFIXES = {
+    "nist800113_sslvpn_ztna_gateway": "ZTN-",
+    "nist80044_webserver_waf_hardening": "WAF-",
+    "iso27038_digital_redaction_foia": "RED-",
+}
+
+
+def _v74_summary(group, org):
+    """Return the auditor summary for one v74 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V74_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V74_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v74_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v74_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v74_ztna_waf_redaction_rollups(org_id=None):
+    """Live 35.8.0-beta.1 rollups for the caller's organization: NIST SP 800-113 and CISA ZTMM enterprise SSL/TLS VPN and zero-trust remote access gateway programs; NIST SP 800-44 and OWASP enterprise public web server, reverse-proxy and WAF hardening programs; and ISO/IEC 27038 and NIST SP 800-53 enterprise digital redaction, FOIA release and controlled-data sanitization programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v74_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V74_MILESTONE,
+        "cert_pack_tier": "v74",
+    }
+    blocks = {}
+    for group in V74_TABLES:
+        summ = _v74_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V74_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4410-v4430 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v74_control_counts(summ, V74_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V74_TABLES[group]))
+        block["audit_endpoint"] = V74_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V74_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V74_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v74_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V74_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V74_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V74_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V74_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v74_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V74_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V74_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -11385,6 +11524,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v71 = v71_exit_ipv6_boardgov_rollups(org_id)
     v72 = v72_seg_paw_arb_rollups(org_id)
     v73 = v73_allowlist_piv_rf_rollups(org_id)
+    v74 = v74_ztna_waf_redaction_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -11494,6 +11634,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v71_milestone": V71_MILESTONE,
         "v72_milestone": V72_MILESTONE,
         "v73_milestone": V73_MILESTONE,
+        "v74_milestone": V74_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -11595,6 +11736,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v71_exit_ipv6_boardgov_rollups": v71,
         "v72_seg_paw_arb_rollups": v72,
         "v73_allowlist_piv_rf_rollups": v73,
+        "v74_ztna_waf_redaction_rollups": v74,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -12270,7 +12412,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72 and v73 rollups in the Markdown export (v73 follows v72).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73 and v74 rollups in the Markdown export (v74 follows v73).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -12402,6 +12544,11 @@ def render_certification_pack_markdown(rep):
          (("nist800167_app_allowlist_codesign", "NIST SP 800-167 / CIS enterprise application allowlisting and code-signing integrity"),
           ("nist800157_derived_piv_fido2", "NIST SP 800-157 / FIPS 201-3 derived PIV, smartcard and hardware FIDO2 token lifecycle"),
           ("nist800121_bluetooth_rf_wireless", "NIST SP 800-121 / CIS enterprise Bluetooth, IoT and short-range RF wireless security"))),
+        ("v74", "v74_ztna_waf_redaction_rollups",
+         "NIST SP 800-113 / CISA ZTMM Enterprise SSL/TLS VPN & Zero-Trust Remote Access Gateway, NIST SP 800-44 / OWASP Enterprise Public Web Server, Reverse-Proxy & WAF Hardening & ISO/IEC 27038 / NIST SP 800-53 Enterprise Digital Redaction, FOIA Release & Controlled-Data Sanitization Rollup",
+         (("nist800113_sslvpn_ztna_gateway", "NIST SP 800-113 / CISA ZTMM enterprise SSL/TLS VPN and zero-trust remote access gateway"),
+          ("nist80044_webserver_waf_hardening", "NIST SP 800-44 / OWASP enterprise public web server, reverse-proxy and WAF hardening"),
+          ("iso27038_digital_redaction_foia", "ISO/IEC 27038 / NIST SP 800-53 enterprise digital redaction, FOIA release and controlled-data sanitization"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

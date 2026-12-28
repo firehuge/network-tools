@@ -9357,3 +9357,223 @@ def audit_aws_sqs_sns_wildcard_and_s3_object_lock_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3550: Live zero-key Official Flatcar Container Linux release channel auditor
+#          + AWS CloudWatch Log Retention, EC2 SG Open Admin Ports & KMS Policy Wildcard posture (Moto-verified) ─
+_FLATCAR_ALLOWED_CHANNELS = frozenset({"stable", "beta", "alpha", "lts"})
+
+
+def _flatcar_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_flatcar_linux_channel(
+    channel: str = "stable",
+    *,
+    timeout: float = 10.0,
+) -> dict:
+    """Fetch official Flatcar Container Linux release channel metadata (version, kernel, containerd).
+
+    Zero-key public endpoint: https://www.flatcar.org/releases-json/releases-{channel}.json
+    SSRF-locked allowlist, follow_redirects=False, 4 MiB bounded.
+    """
+    import httpx
+
+    chan = (channel or "").strip().lower()
+    if chan not in _FLATCAR_ALLOWED_CHANNELS:
+        raise ValueError(f"Unsupported Flatcar channel: {channel!r}")
+
+    url = f"https://www.flatcar.org/releases-json/releases-{chan}.json"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Flatcar-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 20.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Flatcar releases API returned HTTP {resp.status_code} for {chan}")
+    if len(resp.content) > 4 * 1024 * 1024:
+        raise ValueError("Flatcar releases response exceeded 4 MiB cap")
+
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected Flatcar releases payload shape")
+
+    vers = [str(k) for k in data.keys() if k != "current"]
+    if not vers:
+        raise ValueError(f"No Flatcar versions returned for {chan}")
+    vers.sort(key=_flatcar_ver_tuple)
+    latest = vers[-1]
+    cur = data.get("current") if isinstance(data.get("current"), dict) else {}
+    sw = cur.get("major_software") if isinstance(cur.get("major_software"), dict) else {}
+    kernel = (sw.get("kernel") or [""])[0] if isinstance(sw.get("kernel"), list) else ""
+    containerd = (sw.get("containerd") or [""])[0] if isinstance(sw.get("containerd"), list) else ""
+    return {
+        "schema": "mmit.server.flatcar_channel_metadata.v1",
+        "source": url,
+        "channel": chan,
+        "latest_version": latest,
+        "release_date": str(cur.get("release_date") or ""),
+        "kernel_version": str(kernel),
+        "containerd_version": str(containerd),
+    }
+
+
+def audit_server_flatcar_hosts_drift(
+    installed_hosts: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise Flatcar Container Linux hosts for OS release drift."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown-flatcar-host")
+        chan = str(item.get("channel") or "stable").strip().lower()
+        installed = str(item.get("version") or "").strip()
+
+        snap = norm_up.get(chan)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "flatcar_channel_metadata_missing",
+                "host": host,
+                "channel": chan,
+            })
+            continue
+
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _flatcar_ver_tuple(installed)
+        lat_t = _flatcar_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_flatcar_release_drift",
+                "host": host,
+                "channel": chan,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_flatcar_release_drift",
+                "host": host,
+                "channel": chan,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.flatcar_hosts_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def _port_in_rule(port: int, perm: dict) -> bool:
+    proto = str(perm.get("IpProtocol") or "").lower()
+    if proto == "-1":
+        return True
+    if proto != "tcp":
+        return False
+    fp = perm.get("FromPort")
+    tp = perm.get("ToPort")
+    if fp is None or tp is None:
+        return True
+    return int(fp) <= port <= int(tp)
+
+
+def audit_aws_logs_retention_sg_admin_kms_policy_posture(
+    *,
+    logs_client: object,
+    ec2_client: object,
+    kms_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS CloudWatch Log retention, EC2 SG open SSH/RDP (CIS 5.2/5.3), and KMS wildcard key policies.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    log_groups_checked = 0
+    sgs_checked = 0
+    keys_checked = 0
+
+    for lg in (logs_client.describe_log_groups() or {}).get("logGroups") or []:
+        log_groups_checked += 1
+        if not lg.get("retentionInDays"):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_cloudwatch_log_group_no_retention_policy",
+                "region": region,
+                "resource_id": str(lg.get("logGroupName") or ""),
+            })
+
+    for sg in (ec2_client.describe_security_groups() or {}).get("SecurityGroups") or []:
+        sgs_checked += 1
+        gid = str(sg.get("GroupId") or "")
+        for perm in sg.get("IpPermissions") or []:
+            open_v4 = any(str(r.get("CidrIp") or "") == "0.0.0.0/0" for r in (perm.get("IpRanges") or []))
+            open_v6 = any(str(r.get("CidrIpv6") or "") == "::/0" for r in (perm.get("Ipv6Ranges") or []))
+            if not (open_v4 or open_v6):
+                continue
+            for admin_port in (22, 3389):
+                if _port_in_rule(admin_port, perm):
+                    findings.append({
+                        "severity": "critical",
+                        "type": "aws_ec2_sg_open_admin_port_world",
+                        "region": region,
+                        "resource_id": gid,
+                        "port": admin_port,
+                    })
+
+    for k in (kms_client.list_keys() or {}).get("Keys") or []:
+        kid = str(k.get("KeyId") or "")
+        if not kid:
+            continue
+        meta = (kms_client.describe_key(KeyId=kid) or {}).get("KeyMetadata") or {}
+        if str(meta.get("KeyManager") or "").upper() != "CUSTOMER":
+            continue
+        keys_checked += 1
+        try:
+            pol_raw = str((kms_client.get_key_policy(KeyId=kid, PolicyName="default") or {}).get("Policy") or "")
+        except Exception:
+            pol_raw = ""
+        if _policy_has_unconditioned_wildcard(pol_raw):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_kms_key_policy_wildcard_principal",
+                "region": region,
+                "resource_id": kid,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_logs_ret_sg_admin_kms_pol_posture.v1",
+        "region": region,
+        "log_groups_checked": log_groups_checked,
+        "sgs_checked": sgs_checked,
+        "keys_checked": keys_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
