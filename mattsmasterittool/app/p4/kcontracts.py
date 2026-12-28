@@ -830,6 +830,8 @@ def migrate():
         ensure_nist800228_cloud_api_prot_audits_table()
         ensure_iso27070_vrot_confidential_vm_audits_table()
         ensure_iso29100_pii_consent_privacy_audits_table()
+        ensure_nist800204c_devsecops_cicd_audits_table()
+        ensure_iso29134_privacy_impact_pia_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -128205,5 +128207,978 @@ def api_kcontracts_iso29100_pii_consent_privacy_audits(request: Request):
             render_v4950_iso29100_pii_consent_privacy_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iso29100-pii-consent-privacy-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v49.70 GovCon / Enterprise NIST SP 800-204C DevSecOps Primitives & Microservice CI/CD Attestation Auditor ----------------
+NIST800204C_DEVSECOPS_CICD_TABLE = "k_govcon_nist800204c_devsecops_cicd_audits"
+
+
+NIST800204C_DEVSECOPS_CICD_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800204c_devsecops_cicd_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ephemeral_build_runner_isolation_enforced INTEGER DEFAULT 1,
+    signed_commit_branch_protection_active INTEGER DEFAULT 1,
+    sast_sca_secret_scan_pr_gate_enforced INTEGER DEFAULT 1,
+    slsa_provenance_sbom_attested INTEGER DEFAULT 1,
+    admission_controller_sig_verify_enforced INTEGER DEFAULT 1,
+    iac_policy_as_code_drift_checked INTEGER DEFAULT 1,
+    short_lived_oidc_pipeline_tokens_used INTEGER DEFAULT 1,
+    immutable_cd_audit_log_archived INTEGER DEFAULT 1,
+    pipeline_count REAL NOT NULL DEFAULT 0,
+    microservice_count REAL NOT NULL DEFAULT 0,
+    last_devsecops_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800204c_devsecops_cicd_audits_org_key
+    ON k_govcon_nist800204c_devsecops_cicd_audits (org_id, audit_key);
+"""
+
+
+NIST800204C_DEVSECOPS_CICD_SYSTEM_TYPES = (
+    "federal_civilian_devsecops_cicd", "defense_mission_devsecops_cicd",
+    "enterprise_corporate_devsecops_cicd", "healthcare_clinical_devsecops_cicd",
+    "contractor_shared_service_devsecops_cicd",
+)
+
+
+NIST800204C_DEVSECOPS_CICD_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800204C_DEVSECOPS_CICD_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800204C_DEVSECOPS_CICD_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800204C_DEVSECOPS_CICD_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800204C_DEVSECOPS_CICD_CONTROLS = (
+    ("DSO-R01", "CI/CD Builds Execute Inside Ephemeral Single-Use Isolated Runners With Zero Persistent State",
+     "NIST-800-204C-S2"),
+    ("DSO-R02", "Source Repositories Require Cryptographically Signed Commits, Peer Review and Immutable Release Tags",
+     "NIST-800-204C-S3"),
+    ("DSO-R03", "Every Pull Request Passes Deterministic SAST, Dependency SCA and Secret-Leak Gates Before Merge",
+     "NIST-800-204C-S4"),
+    ("DSO-R04", "Every Container Image and Artifact Ships With Signed SLSA Build Provenance and CycloneDX/SPDX SBOM",
+     "SLSA-L3"),
+    ("DSO-R05", "Cluster Admission Controllers Reject Unsigned or Unattested Container Digests at Deploy Time",
+     "NIST-800-204C-S5"),
+    ("DSO-R06", "Terraform/Helm Manifests Pass Policy-as-Code Checks in CI With Continuous Runtime Drift Detection",
+     "NIST-800-53-CM-3"),
+    ("DSO-R07", "CI/CD Pipelines Authenticate to Registries and Clouds With Short-Lived OIDC Workload Tokens and Zero Static Keys",
+     "NIST-800-218-SSDF"),
+    ("DSO-R08", "All Build Logs, Promotion Approvals and Deployment Digests Archived to WORM Tamper-Evident Storage",
+     "NIST-800-53-SA-10"),
+    ("DSO-R09", "Quarterly NIST SP 800-204C DevSecOps Primitives and Microservice CI/CD Attestation Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-204C-S2"),
+)
+
+
+NIST800204C_DEVSECOPS_CICD_CLAUSE_REFS = [
+    "NIST-800-204C-S2",
+    "NIST-800-204C-S3",
+    "NIST-800-204C-S4",
+    "NIST-800-204C-S5",
+    "SLSA-L3",
+    "NIST-800-218-SSDF",
+    "NIST-800-53-SA-10",
+    "NIST-800-53-CM-3",
+]
+
+
+def ensure_nist800204c_devsecops_cicd_audits_table() -> None:
+    """Create k_govcon_nist800204c_devsecops_cicd_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800204C_DEVSECOPS_CICD_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dso4970_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Devsecops-Cicd, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _dso4970_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _dso4970_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, ephemeral_build_runner_isolation_enforced, signed_commit_branch_protection_active, sast_sca_secret_scan_pr_gate_enforced, "
+        "slsa_provenance_sbom_attested, admission_controller_sig_verify_enforced, iac_policy_as_code_drift_checked, "
+        "short_lived_oidc_pipeline_tokens_used, immutable_cd_audit_log_archived, pipeline_count, microservice_count, "
+        "last_devsecops_review_date, notes, updated_at "
+        "FROM k_govcon_nist800204c_devsecops_cicd_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _dso4970_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4970_nist800204c_devsecops_cicd_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-204C DevSecOps primitives and
+    microservice CI/CD attestation posture across federal civilian DevSecOps CI/CD, defense mission DevSecOps CI/CD, enterprise
+    corporate DevSecOps CI/CD, healthcare clinical DevSecOps CI/CD and contractor shared service DevSecOps CI/CD system
+    types for NIST SP 800-204C, SLSA Level 3, NIST SP 800-218 SSDF and NIST SP 800-53 SA-10 and CM-3 (public framework IDs and
+    clause references only):
+    DSO-R01 CI/CD builds execute inside ephemeral, single-use isolated runners with zero persistent state per NIST SP 800-204C (NIST-800-204C-S2);
+    DSO-R02 source repositories require cryptographically signed commits, peer review and immutable release tags (NIST-800-204C-S3);
+    DSO-R03 every pull request passes deterministic SAST, dependency SCA and secret-leak gates before merge (NIST-800-204C-S4);
+    DSO-R04 every container image and artifact ships with signed SLSA build provenance and CycloneDX/SPDX SBOM (SLSA-L3);
+    DSO-R05 cluster admission controllers reject unsigned or unattested container digests at deploy time (NIST-800-204C-S5);
+    DSO-R06 Terraform/Helm manifests pass policy-as-code checks in CI with continuous runtime drift detection (NIST-800-53-CM-3);
+    DSO-R07 CI/CD pipelines authenticate to registries and clouds with short-lived OIDC workload tokens, zero static keys (NIST-800-218-SSDF);
+    DSO-R08 all build logs, promotion approvals and deployment digests archived to WORM tamper-evident storage (NIST-800-53-SA-10);
+    DSO-R09 quarterly NIST SP 800-204C DevSecOps primitives and microservice CI/CD attestation review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of DSO-R01 through DSO-R08 is not enforced, active, attested, checked, used,
+    or archived.
+    At risk: last quarterly NIST SP 800-204C DevSecOps primitives and microservice CI/CD attestation review missing or more than
+    90 days old (devsecops_review_age_days > 90), or a system type outside
+    federal_civilian_devsecops_cicd/defense_mission_devsecops_cicd/enterprise_corporate_devsecops_cicd/
+    healthcare_clinical_devsecops_cicd/contractor_shared_service_devsecops_cicd.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _dso4970_norm(system_type)
+    if type_filter not in NIST800204C_DEVSECOPS_CICD_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _dso4970_norm(status)
+    if status_filter not in NIST800204C_DEVSECOPS_CICD_STATUSES:
+        status_filter = ""
+    severity_filter = _dso4970_norm(severity)
+    if severity_filter not in NIST800204C_DEVSECOPS_CICD_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _dso4970_rows(s, org_filter)
+        if rows:
+            links = _dso4970_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _dso4970_norm(r.get("system_type"))
+        inventory = _dso4970_flag(r.get("ephemeral_build_runner_isolation_enforced"), 1)
+        dfd = _dso4970_flag(r.get("signed_commit_branch_protection_active"), 1)
+        vectors = _dso4970_flag(r.get("sast_sca_secret_scan_pr_gate_enforced"), 1)
+        mapping = _dso4970_flag(r.get("slsa_provenance_sbom_attested"), 1)
+        residual = _dso4970_flag(r.get("admission_controller_sig_verify_enforced"), 1)
+        gate = _dso4970_flag(r.get("iac_policy_as_code_drift_checked"), 1)
+        third_party = _dso4970_flag(r.get("short_lived_oidc_pipeline_tokens_used"), 1)
+        feedback = _dso4970_flag(r.get("immutable_cd_audit_log_archived"), 1)
+        flow_n = round(max(0.0, _lof_float(r.get("pipeline_count"))), 2)
+        vector_n = round(max(0.0, _lof_float(r.get("microservice_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_devsecops_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800204C_DEVSECOPS_CICD_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "ephemeral_build_runner_isolation_not_enforced": bool(inventory == 0),
+            "signed_commit_branch_protection_not_active": bool(dfd == 0),
+            "sast_sca_secret_scan_pr_gate_not_enforced": bool(vectors == 0),
+            "slsa_provenance_sbom_not_attested": bool(mapping == 0),
+            "admission_controller_sig_verify_not_enforced": bool(residual == 0),
+            "iac_policy_as_code_drift_not_checked": bool(gate == 0),
+            "short_lived_oidc_pipeline_tokens_not_used": bool(third_party == 0),
+            "immutable_cd_audit_log_not_archived": bool(feedback == 0),
+            "stale_devsecops_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800204C_DEVSECOPS_CICD_SYSTEM_TYPES),
+        }
+        nc_keys = ("ephemeral_build_runner_isolation_not_enforced", "signed_commit_branch_protection_not_active",
+                   "sast_sca_secret_scan_pr_gate_not_enforced", "slsa_provenance_sbom_not_attested",
+                   "admission_controller_sig_verify_not_enforced", "iac_policy_as_code_drift_not_checked",
+                   "short_lived_oidc_pipeline_tokens_not_used", "immutable_cd_audit_log_not_archived")
+        ar_keys = ("stale_devsecops_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "DSO-R01": "fail" if flags["ephemeral_build_runner_isolation_not_enforced"] else "pass",
+            "DSO-R02": "fail" if flags["signed_commit_branch_protection_not_active"] else "pass",
+            "DSO-R03": "fail" if flags["sast_sca_secret_scan_pr_gate_not_enforced"] else "pass",
+            "DSO-R04": "fail" if flags["slsa_provenance_sbom_not_attested"] else "pass",
+            "DSO-R05": "fail" if flags["admission_controller_sig_verify_not_enforced"] else "pass",
+            "DSO-R06": "fail" if flags["iac_policy_as_code_drift_not_checked"] else "pass",
+            "DSO-R07": "fail" if flags["short_lived_oidc_pipeline_tokens_not_used"] else "pass",
+            "DSO-R08": "fail" if flags["immutable_cd_audit_log_not_archived"] else "pass",
+            "DSO-R09": ("at_risk" if (flags["stale_devsecops_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ephemeral_build_runner_isolation_not_enforced"]:
+            add_finding("DSO-R01", "critical", "DSO-R01",
+                        f"{label}: CI/CD builds do not execute inside ephemeral, single-use isolated runners with zero persistent state per NIST SP 800-204C (NIST-800-204C-S2) (pipelines {flow_n}; microservices {vector_n})",
+                        "NIST-800-204C-S2",
+                        "Run CI/CD builds inside ephemeral, single-use isolated runners with zero persistent state")
+        if flags["signed_commit_branch_protection_not_active"]:
+            add_finding("DSO-R02", "high", "DSO-R02",
+                        f"{label}: source repositories do not "
+                        f"require cryptographically signed commits, peer review and immutable release tags (NIST-800-204C-S3)",
+                        "NIST-800-204C-S3",
+                        "Require cryptographically signed commits, peer review and immutable release tags in source repositories")
+        if flags["sast_sca_secret_scan_pr_gate_not_enforced"]:
+            add_finding("DSO-R03", "critical", "DSO-R03",
+                        f"{label}: every pull request does not "
+                        f"pass deterministic SAST, dependency SCA and secret-leak gates before merge (NIST-800-204C-S4)",
+                        "NIST-800-204C-S4",
+                        "Gate every pull request on deterministic SAST, dependency SCA and secret-leak scans before merge")
+        if flags["slsa_provenance_sbom_not_attested"]:
+            add_finding("DSO-R04", "high", "DSO-R04",
+                        f"{label}: container images and artifacts do not "
+                        f"ship with signed SLSA build provenance and CycloneDX/SPDX SBOM (SLSA-L3)",
+                        "SLSA-L3",
+                        "Ship every container image and artifact with signed SLSA build provenance and CycloneDX/SPDX SBOM")
+        if flags["admission_controller_sig_verify_not_enforced"]:
+            add_finding("DSO-R05", "high", "DSO-R05",
+                        f"{label}: cluster admission controllers do not "
+                        f"reject unsigned or unattested container digests at deploy time (NIST-800-204C-S5)",
+                        "NIST-800-204C-S5",
+                        "Configure cluster admission controllers to reject unsigned or unattested container digests at deploy time")
+        if flags["iac_policy_as_code_drift_not_checked"]:
+            add_finding("DSO-R06", "high", "DSO-R06",
+                        f"{label}: Terraform/Helm manifests do not "
+                        f"pass policy-as-code checks in CI with continuous runtime drift detection (NIST-800-53-CM-3)",
+                        "NIST-800-53-CM-3",
+                        "Run policy-as-code checks on Terraform/Helm manifests in CI with continuous runtime drift detection")
+        if flags["short_lived_oidc_pipeline_tokens_not_used"]:
+            add_finding("DSO-R07", "high", "DSO-R07",
+                        f"{label}: CI/CD pipelines do not "
+                        f"authenticate to registries and clouds with short-lived OIDC workload tokens, zero static keys (NIST-800-218-SSDF)",
+                        "NIST-800-218-SSDF",
+                        "Authenticate CI/CD pipelines to registries and clouds with short-lived OIDC workload tokens and zero static keys")
+        if flags["immutable_cd_audit_log_not_archived"]:
+            add_finding("DSO-R08", "critical", "DSO-R08",
+                        f"{label}: build logs, promotion approvals and deployment digests are not "
+                        f"archived to WORM tamper-evident storage (NIST-800-53-SA-10)",
+                        "NIST-800-53-SA-10",
+                        "Archive all build logs, promotion approvals and deployment digests to WORM tamper-evident storage")
+        if flags["stale_devsecops_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("DSO-R09", "medium", "DSO-R09",
+                        f"{label}: last quarterly NIST SP 800-204C DevSecOps primitives and microservice CI/CD attestation review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-204C-S2",
+                        "Complete the quarterly NIST SP 800-204C DevSecOps primitives and microservice CI/CD attestation review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("DSO-R09", "medium", "DSO-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-204C DevSecOps CI/CD system type",
+                        "NIST-800-204C-S2",
+                        "Set the system type to federal_civilian_devsecops_cicd, defense_mission_devsecops_cicd, "
+                        "enterprise_corporate_devsecops_cicd, healthcare_clinical_devsecops_cicd or contractor_shared_service_devsecops_cicd")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "ephemeral_build_runner_isolation_enforced": inventory,
+            "signed_commit_branch_protection_active": dfd,
+            "sast_sca_secret_scan_pr_gate_enforced": vectors,
+            "slsa_provenance_sbom_attested": mapping,
+            "admission_controller_sig_verify_enforced": residual,
+            "iac_policy_as_code_drift_checked": gate,
+            "short_lived_oidc_pipeline_tokens_used": third_party,
+            "immutable_cd_audit_log_archived": feedback,
+            "pipeline_count": flow_n,
+            "microservice_count": vector_n,
+            "last_devsecops_review_date": r.get("last_devsecops_review_date"),
+            "devsecops_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800204C_DEVSECOPS_CICD_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800204C_DEVSECOPS_CICD_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800204C_DEVSECOPS_CICD_CLAUSE_REFS),
+    }
+
+
+def render_v4970_nist800204c_devsecops_cicd_markdown(report: dict) -> str:
+    """Render the NIST SP 800-204C DevSecOps primitives and microservice CI/CD attestation audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-204C DevSecOps Primitives and Microservice CI/CD Attestation Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800204c-devsecops-cicd-audits")
+def api_kcontracts_nist800204c_devsecops_cicd_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4970_nist800204c_devsecops_cicd_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4970_nist800204c_devsecops_cicd_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800204c-devsecops-cicd-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v49.80 GovCon / Enterprise ISO/IEC 29134 Privacy Impact Assessment (PIA) Methodology & Governance Auditor ----------------
+ISO29134_PRIVACY_IMPACT_PIA_TABLE = "k_govcon_iso29134_privacy_impact_pia_audits"
+
+
+ISO29134_PRIVACY_IMPACT_PIA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso29134_privacy_impact_pia_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    threshold_screening_trigger_documented INTEGER DEFAULT 1,
+    pii_data_flow_lineage_mapped INTEGER DEFAULT 1,
+    stakeholder_consultation_recorded INTEGER DEFAULT 1,
+    privacy_risk_likelihood_impact_scored INTEGER DEFAULT 1,
+    privacy_enhancing_controls_assigned INTEGER DEFAULT 1,
+    dpo_executive_approval_signed INTEGER DEFAULT 1,
+    public_pia_summary_published INTEGER DEFAULT 1,
+    annual_change_reassessment_scheduled INTEGER DEFAULT 1,
+    pia_assessment_count REAL NOT NULL DEFAULT 0,
+    pii_data_flow_count REAL NOT NULL DEFAULT 0,
+    last_pia_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso29134_privacy_impact_pia_audits_org_key
+    ON k_govcon_iso29134_privacy_impact_pia_audits (org_id, audit_key);
+"""
+
+
+ISO29134_PRIVACY_IMPACT_PIA_SYSTEM_TYPES = (
+    "federal_civilian_privacy_impact_pia", "defense_mission_privacy_impact_pia",
+    "enterprise_corporate_privacy_impact_pia", "healthcare_clinical_privacy_impact_pia",
+    "contractor_shared_service_privacy_impact_pia",
+)
+
+
+ISO29134_PRIVACY_IMPACT_PIA_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO29134_PRIVACY_IMPACT_PIA_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO29134_PRIVACY_IMPACT_PIA_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO29134_PRIVACY_IMPACT_PIA_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO29134_PRIVACY_IMPACT_PIA_CONTROLS = (
+    ("PIA-R01", "Formal Threshold Screening Defines When New Systems or Major PII Changes Trigger a Full PIA per ISO/IEC 29134",
+     "ISO-29134-6.2"),
+    ("PIA-R02", "End-to-End PII Collection, Storage, Transfer, and Disposal Flows Are Mapped Before System Launch",
+     "ISO-29134-6.3"),
+    ("PIA-R03", "Affected PII Principals, Privacy Counsel, and Security Teams Are Consulted with Findings Logged",
+     "ISO-29134-6.4"),
+    ("PIA-R04", "Privacy Harms to Individuals Are Scored for Likelihood and Severity with Residual Risk Thresholds",
+     "ISO-29134-6.5"),
+    ("PIA-R05", "Risk-Treatment Plans Assign Named Owners, Deadlines, and Privacy-Enhancing Controls Such as Pseudonymization",
+     "ISO-29134-6.6"),
+    ("PIA-R06", "Completed PIA Reports Receive Formal Data Protection Officer and Executive Sponsor Approval Before Go-Live",
+     "OMB-M-03-22"),
+    ("PIA-R07", "Sanitized PIA Executive Summaries Are Published for Transparency in Line with Federal E-Government Act Section 208",
+     "EGOV-ACT-S208"),
+    ("PIA-R08", "PIAs Are Reviewed Annually and Re-Run Whenever Processing Scope, Third-Party Sharing, or Retention Changes",
+     "NIST-800-53-PT-2"),
+    ("PIA-R09", "Quarterly ISO/IEC 29134 Privacy Impact Assessment Methodology and Governance Review Completed Within 90 Days and System Type Checks",
+     "ISO-29134-6.2"),
+)
+
+
+ISO29134_PRIVACY_IMPACT_PIA_CLAUSE_REFS = [
+    "ISO-29134-6.2",
+    "ISO-29134-6.3",
+    "ISO-29134-6.4",
+    "ISO-29134-6.5",
+    "ISO-29134-6.6",
+    "EGOV-ACT-S208",
+    "OMB-M-03-22",
+    "NIST-800-53-PT-2",
+]
+
+
+def ensure_iso29134_privacy_impact_pia_audits_table() -> None:
+    """Create k_govcon_iso29134_privacy_impact_pia_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO29134_PRIVACY_IMPACT_PIA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pia4980_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Privacy-Impact-Pia, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pia4980_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pia4980_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, threshold_screening_trigger_documented, pii_data_flow_lineage_mapped, stakeholder_consultation_recorded, "
+        "privacy_risk_likelihood_impact_scored, privacy_enhancing_controls_assigned, dpo_executive_approval_signed, "
+        "public_pia_summary_published, annual_change_reassessment_scheduled, pia_assessment_count, pii_data_flow_count, "
+        "last_pia_review_date, notes, updated_at "
+        "FROM k_govcon_iso29134_privacy_impact_pia_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _pia4980_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4980_iso29134_privacy_impact_pia_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 29134 privacy impact assessment (PIA) methodology and governance posture across
+    federal civilian privacy impact PIA, defense mission privacy impact PIA, enterprise corporate privacy impact PIA, healthcare clinical
+    privacy impact PIA and contractor shared service privacy impact PIA system types for ISO/IEC 29134 privacy impact assessment guidance,
+    the federal E-Government Act Section 208, OMB M-03-22 and NIST SP 800-53 PT-2 (public framework IDs and clause references only):
+    PIA-R01 formal threshold screening defines when new systems or major PII changes trigger a full PIA per ISO/IEC 29134 (ISO-29134-6.2);
+    PIA-R02 end-to-end PII collection, storage, transfer, and disposal flows are mapped before system launch (ISO-29134-6.3);
+    PIA-R03 affected PII principals, privacy counsel, and security teams are consulted with findings logged (ISO-29134-6.4);
+    PIA-R04 privacy harms to individuals are scored for likelihood and severity with residual risk thresholds (ISO-29134-6.5);
+    PIA-R05 risk-treatment plans assign named owners, deadlines, and privacy-enhancing controls such as pseudonymization (ISO-29134-6.6);
+    PIA-R06 completed PIA reports receive formal Data Protection Officer and executive sponsor approval before go-live (OMB-M-03-22);
+    PIA-R07 sanitized PIA executive summaries are published for transparency in line with federal E-Government Act Section 208 (EGOV-ACT-S208);
+    PIA-R08 PIAs are reviewed annually and re-run whenever processing scope, third-party sharing, or retention changes (NIST-800-53-PT-2);
+    PIA-R09 quarterly ISO/IEC 29134 privacy impact assessment methodology and governance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of PIA-R01 through PIA-R08 is not documented, mapped, recorded, scored, assigned, signed, published, or scheduled.
+    At risk: last quarterly ISO/IEC 29134 privacy impact assessment methodology and governance review missing or more than
+    90 days old (pia_review_age_days > 90), or a system type outside
+    federal_civilian_privacy_impact_pia/defense_mission_privacy_impact_pia/enterprise_corporate_privacy_impact_pia/
+    healthcare_clinical_privacy_impact_pia/contractor_shared_service_privacy_impact_pia.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _pia4980_norm(system_type)
+    if type_filter not in ISO29134_PRIVACY_IMPACT_PIA_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _pia4980_norm(status)
+    if status_filter not in ISO29134_PRIVACY_IMPACT_PIA_STATUSES:
+        status_filter = ""
+    severity_filter = _pia4980_norm(severity)
+    if severity_filter not in ISO29134_PRIVACY_IMPACT_PIA_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _pia4980_rows(s, org_filter)
+        if rows:
+            links = _pia4980_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _pia4980_norm(r.get("system_type"))
+        pdp = _pia4980_flag(r.get("threshold_screening_trigger_documented"), 1)
+        pip = _pia4980_flag(r.get("pii_data_flow_lineage_mapped"), 1)
+        pap = _pia4980_flag(r.get("stakeholder_consultation_recorded"), 1)
+        deny = _pia4980_flag(r.get("privacy_risk_likelihood_impact_scored"), 1)
+        fresh = _pia4980_flag(r.get("privacy_enhancing_controls_assigned"), 1)
+        unit = _pia4980_flag(r.get("dpo_executive_approval_signed"), 1)
+        log = _pia4980_flag(r.get("public_pia_summary_published"), 1)
+        sod = _pia4980_flag(r.get("annual_change_reassessment_scheduled"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("pia_assessment_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("pii_data_flow_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_pia_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO29134_PRIVACY_IMPACT_PIA_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "threshold_screening_trigger_not_documented": bool(pdp == 0),
+            "pii_data_flow_lineage_not_mapped": bool(pip == 0),
+            "stakeholder_consultation_not_recorded": bool(pap == 0),
+            "privacy_risk_likelihood_impact_not_scored": bool(deny == 0),
+            "privacy_enhancing_controls_not_assigned": bool(fresh == 0),
+            "dpo_executive_approval_not_signed": bool(unit == 0),
+            "public_pia_summary_not_published": bool(log == 0),
+            "annual_change_reassessment_not_scheduled": bool(sod == 0),
+            "stale_pia_review": review_stale,
+            "invalid_system_type": bool(stype not in ISO29134_PRIVACY_IMPACT_PIA_SYSTEM_TYPES),
+        }
+        nc_keys = ("threshold_screening_trigger_not_documented", "pii_data_flow_lineage_not_mapped",
+                   "stakeholder_consultation_not_recorded", "privacy_risk_likelihood_impact_not_scored",
+                   "privacy_enhancing_controls_not_assigned", "dpo_executive_approval_not_signed",
+                   "public_pia_summary_not_published", "annual_change_reassessment_not_scheduled")
+        ar_keys = ("stale_pia_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PIA-R01": "fail" if flags["threshold_screening_trigger_not_documented"] else "pass",
+            "PIA-R02": "fail" if flags["pii_data_flow_lineage_not_mapped"] else "pass",
+            "PIA-R03": "fail" if flags["stakeholder_consultation_not_recorded"] else "pass",
+            "PIA-R04": "fail" if flags["privacy_risk_likelihood_impact_not_scored"] else "pass",
+            "PIA-R05": "fail" if flags["privacy_enhancing_controls_not_assigned"] else "pass",
+            "PIA-R06": "fail" if flags["dpo_executive_approval_not_signed"] else "pass",
+            "PIA-R07": "fail" if flags["public_pia_summary_not_published"] else "pass",
+            "PIA-R08": "fail" if flags["annual_change_reassessment_not_scheduled"] else "pass",
+            "PIA-R09": ("at_risk" if (flags["stale_pia_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["threshold_screening_trigger_not_documented"]:
+            add_finding("PIA-R01", "critical", "PIA-R01",
+                        f"{label}: formal threshold screening does not define when new systems or major PII changes trigger a full PIA per ISO/IEC 29134 (ISO-29134-6.2) (PIA assessments {policy_n}; PII data flows {pdp_n})",
+                        "ISO-29134-6.2",
+                        "Document formal threshold screening that defines when new systems or major PII changes trigger a full PIA per ISO/IEC 29134")
+        if flags["pii_data_flow_lineage_not_mapped"]:
+            add_finding("PIA-R02", "high", "PIA-R02",
+                        f"{label}: end-to-end PII collection, storage, transfer, and disposal flows are not "
+                        f"mapped before system launch (ISO-29134-6.3)",
+                        "ISO-29134-6.3",
+                        "Map end-to-end PII collection, storage, transfer, and disposal flows before system launch")
+        if flags["stakeholder_consultation_not_recorded"]:
+            add_finding("PIA-R03", "critical", "PIA-R03",
+                        f"{label}: affected PII principals, privacy counsel, and security teams are not "
+                        f"consulted with findings logged (ISO-29134-6.4)",
+                        "ISO-29134-6.4",
+                        "Consult affected PII principals, privacy counsel, and security teams and log the findings")
+        if flags["privacy_risk_likelihood_impact_not_scored"]:
+            add_finding("PIA-R04", "high", "PIA-R04",
+                        f"{label}: privacy harms to individuals are not "
+                        f"scored for likelihood and severity with residual risk thresholds (ISO-29134-6.5)",
+                        "ISO-29134-6.5",
+                        "Score privacy harms to individuals for likelihood and severity with residual risk thresholds")
+        if flags["privacy_enhancing_controls_not_assigned"]:
+            add_finding("PIA-R05", "high", "PIA-R05",
+                        f"{label}: risk-treatment plans do not "
+                        f"assign named owners, deadlines, and privacy-enhancing controls such as pseudonymization (ISO-29134-6.6)",
+                        "ISO-29134-6.6",
+                        "Assign named owners, deadlines, and privacy-enhancing controls such as pseudonymization in risk-treatment plans")
+        if flags["dpo_executive_approval_not_signed"]:
+            add_finding("PIA-R06", "high", "PIA-R06",
+                        f"{label}: completed PIA reports do not "
+                        f"receive formal Data Protection Officer and executive sponsor approval before go-live (OMB-M-03-22)",
+                        "OMB-M-03-22",
+                        "Obtain formal Data Protection Officer and executive sponsor approval of completed PIA reports before go-live")
+        if flags["public_pia_summary_not_published"]:
+            add_finding("PIA-R07", "high", "PIA-R07",
+                        f"{label}: sanitized PIA executive summaries are not "
+                        f"published for transparency in line with federal E-Government Act Section 208 (EGOV-ACT-S208)",
+                        "EGOV-ACT-S208",
+                        "Publish sanitized PIA executive summaries for transparency in line with federal E-Government Act Section 208")
+        if flags["annual_change_reassessment_not_scheduled"]:
+            add_finding("PIA-R08", "critical", "PIA-R08",
+                        f"{label}: PIAs are not "
+                        f"reviewed annually and re-run whenever processing scope, third-party sharing, or retention changes (NIST-800-53-PT-2)",
+                        "NIST-800-53-PT-2",
+                        "Schedule annual PIA reviews and re-run PIAs whenever processing scope, third-party sharing, or retention changes")
+        if flags["stale_pia_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PIA-R09", "medium", "PIA-R09",
+                        f"{label}: last quarterly ISO/IEC 29134 privacy impact assessment methodology and governance review "
+                        f"{detail} (limit 90 days)",
+                        "ISO-29134-6.2",
+                        "Complete the quarterly ISO/IEC 29134 privacy impact assessment methodology and governance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("PIA-R09", "medium", "PIA-R09",
+                        f"{label}: system type is missing or not a recognized ISO/IEC 29134 privacy impact assessment methodology and governance system type",
+                        "ISO-29134-6.2",
+                        "Set the system type to federal_civilian_privacy_impact_pia, defense_mission_privacy_impact_pia, "
+                        "enterprise_corporate_privacy_impact_pia, healthcare_clinical_privacy_impact_pia or contractor_shared_service_privacy_impact_pia")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "threshold_screening_trigger_documented": pdp,
+            "pii_data_flow_lineage_mapped": pip,
+            "stakeholder_consultation_recorded": pap,
+            "privacy_risk_likelihood_impact_scored": deny,
+            "privacy_enhancing_controls_assigned": fresh,
+            "dpo_executive_approval_signed": unit,
+            "public_pia_summary_published": log,
+            "annual_change_reassessment_scheduled": sod,
+            "pia_assessment_count": policy_n,
+            "pii_data_flow_count": pdp_n,
+            "last_pia_review_date": r.get("last_pia_review_date"),
+            "pia_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO29134_PRIVACY_IMPACT_PIA_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO29134_PRIVACY_IMPACT_PIA_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO29134_PRIVACY_IMPACT_PIA_CLAUSE_REFS),
+    }
+
+
+def render_v4980_iso29134_privacy_impact_pia_markdown(report: dict) -> str:
+    """Render the ISO/IEC 29134 privacy impact assessment methodology and governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 29134 Privacy Impact Assessment Methodology and Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso29134-privacy-impact-pia-audits")
+def api_kcontracts_iso29134_privacy_impact_pia_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4980_iso29134_privacy_impact_pia_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4980_iso29134_privacy_impact_pia_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso29134-privacy-impact-pia-audits.md"'},
         )
     return JSONResponse(report)

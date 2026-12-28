@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [39.4.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon DevSecOps and microservice CI/CD attestation auditor:**
+  - Added the NIST SP 800-204C DevSecOps primitives and microservice CI/CD attestation auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon privacy impact assessment auditor:**
+  - Added the ISO/IEC 29134 privacy impact assessment methodology and governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Varnish lifecycle and AWS RDS storage autoscaling, EC2 shutdown behavior and EC2 instance metadata tags posture auditing:**
+  - Added live, keyless Varnish release lifecycle auditing, with cache fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS RDS storage autoscaling, EC2 shutdown behavior, and EC2 instance metadata tags posture auditor.
+- **Firewall auditors:**
+  - Added FWV274A-FWV274D: live Cloudflare DNS-over-HTTPS WKS record checks, and AWS Macie status, MediaConnect source whitelist, and IVS channel authorization sandbox firewall auditors.
+
 ## [39.3.0-beta.1] - 2026-12-28
 
 ### Highlights
