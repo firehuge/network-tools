@@ -773,6 +773,8 @@ def migrate():
         ensure_govcon_nist800131a_fips140_crypto_sunset_audits_table()
         ensure_govcon_nist800122_omb_m1712_pii_privacy_audits_table()
         ensure_govcon_nist80070_disa_scap_checklist_audits_table()
+        ensure_govcon_nist80030_iso27005_risk_assessment_audits_table()
+        ensure_govcon_nist80060_fips199_hva_categorization_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -101999,5 +102001,811 @@ def api_contracts_govcon_nist80070_disa_scap_checklist_audit(request: Request):
             render_govcon_nist80070_disa_scap_checklist_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80070-disa-scap-checklist-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v42.10 GovCon / Enterprise NIST SP 800-30 Rev 1 and ISO/IEC 27005 enterprise threat-modeling, risk-register scoring and residual-risk acceptance auditor ----------------
+GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_TABLE = "k_govcon_nist80030_iso27005_risk_assessment_audits"
+
+
+GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80030_iso27005_risk_assessment_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    risk_assessment_program_name TEXT,
+    risk_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    threat_catalog_mapped INTEGER DEFAULT 1,
+    risk_scoring_enforced INTEGER DEFAULT 1,
+    residual_risk_signed INTEGER DEFAULT 1,
+    risk_register_linked INTEGER DEFAULT 1,
+    risk_appetite_reporting_active INTEGER DEFAULT 1,
+    assessed_system_count REAL NOT NULL DEFAULT 0,
+    open_risk_count REAL NOT NULL DEFAULT 0,
+    last_risk_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80030_iso27005_risk_assessment_audits_org_key
+    ON k_govcon_nist80030_iso27005_risk_assessment_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_TIERS = (
+    "federal_enterprise_risk_assessment", "defense_mission_risk_assessment",
+    "enterprise_it_risk_assessment", "cloud_service_risk_assessment",
+    "critical_infrastructure_risk_assessment",
+)
+
+
+GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_CONTROLS = (
+    ("RSK-R01", "Threat-Source and Adversarial TTP Catalog Mapped to System Boundary",
+     "NIST SP 800-30 Rev 1"),
+    ("RSK-R02", "Likelihood-by-Impact Quantitative or Semi-Quantitative Risk Scoring Methodology Enforced",
+     "NIST SP 800-30 Rev 1"),
+    ("RSK-R03", "High/Critical Residual Risks Carry Executive Sign-Off and Time-Boxed Treatment Plan",
+     "ISO/IEC 27005"),
+    ("RSK-R04", "Enterprise Risk Register Linked to POA&M Milestones and Compensating Controls",
+     "ISO/IEC 27005"),
+    ("RSK-R05", "Risk-Assessment Refresh and Threat-Landscape Review Within 90 Days and Risk Tier Checks",
+     "NIST SP 800-30 Rev 1"),
+    ("RSK-R06", "Board/CISO Quarterly Risk-Appetite Threshold Reporting and Escalation Active",
+     "NIST SP 800-30 Rev 1"),
+)
+
+GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_CLAUSE_REFS = [
+    "NIST SP 800-30 Rev 1",
+    "ISO/IEC 27005",
+]
+
+
+def ensure_govcon_nist80030_iso27005_risk_assessment_audits_table() -> None:
+    """Create k_govcon_nist80030_iso27005_risk_assessment_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _rsk4210_norm(v) -> str:
+    """Normalize spellings (Federal-Enterprise-Risk-Assessment, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _rsk4210_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _rsk4210_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _rsk4210_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, risk_assessment_program_name, risk_tier, "
+        "contract_value_usd, threat_catalog_mapped, risk_scoring_enforced, residual_risk_signed, "
+        "risk_register_linked, risk_appetite_reporting_active, assessed_system_count, open_risk_count, "
+        "last_risk_review_date, notes, updated_at "
+        "FROM k_govcon_nist80030_iso27005_risk_assessment_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80030_iso27005_risk_assessment_audit(s, org_id, *, status=None, risk_tier=None,
+                                                       program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise threat-modeling, risk-register scoring and
+    residual-risk acceptance across federal enterprise risk assessment, defense mission risk assessment,
+    enterprise IT risk assessment, cloud service risk assessment and critical infrastructure
+    risk assessment tiers for NIST SP 800-30 Rev 1 and ISO/IEC 27005
+    (public framework IDs and clause references only):
+    RSK-R01 threat-source and adversarial TTP catalog mapped to system boundary;
+    RSK-R02 likelihood-by-impact quantitative or semi-quantitative risk scoring methodology enforced;
+    RSK-R03 high/critical residual risks carry executive sign-off and time-boxed treatment plan;
+    RSK-R04 enterprise risk register linked to POA&M milestones and compensating controls;
+    RSK-R05 risk-assessment refresh and threat-landscape review within 90 days and risk tier checks;
+    RSK-R06 board/CISO quarterly risk-appetite threshold reporting and escalation active.
+
+    Non-compliant: threat-source and adversarial TTP catalog not mapped to system boundary,
+    likelihood-by-impact quantitative or semi-quantitative risk scoring methodology not enforced,
+    high/critical residual risks missing executive sign-off or time-boxed treatment plan,
+    enterprise risk register not linked to POA&M milestones and compensating controls,
+    or board/CISO quarterly risk-appetite threshold reporting and escalation not active.
+    At risk: last risk-assessment refresh and threat-landscape review missing or more than 90 days old
+    (risk_review_age_days > 90),
+    or a risk tier outside federal_enterprise_risk_assessment/defense_mission_risk_assessment/
+    enterprise_it_risk_assessment/cloud_service_risk_assessment/critical_infrastructure_risk_assessment.
+    Optional status, risk_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _rsk4210_norm(risk_tier)
+    if tier_filter not in GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_TIERS:
+        tier_filter = ""
+    status_filter = _rsk4210_norm(status)
+    if status_filter not in GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _rsk4210_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _rsk4210_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("risk_assessment_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _rsk4210_norm(r.get("risk_tier"))
+        threat = _rsk4210_flag(r.get("threat_catalog_mapped"), 1)
+        scan = _rsk4210_flag(r.get("risk_scoring_enforced"), 1)
+        cat1 = _rsk4210_flag(r.get("residual_risk_signed"), 1)
+        register = _rsk4210_flag(r.get("risk_register_linked"), 1)
+        evidence = _rsk4210_flag(r.get("risk_appetite_reporting_active"), 1)
+        hosts_n = round(max(0.0, _lof_float(r.get("assessed_system_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_risk_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_risk_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "threat_catalog_not_mapped": bool(threat == 0),
+            "risk_scoring_not_enforced": bool(scan == 0),
+            "residual_risk_not_signed": bool(cat1 == 0),
+            "risk_register_not_linked": bool(register == 0),
+            "risk_appetite_reporting_not_active": bool(evidence == 0),
+            "stale_risk_review": review_stale,
+            "invalid_risk_tier": bool(tier not in GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_TIERS),
+        }
+        nc_keys = ("threat_catalog_not_mapped", "risk_scoring_not_enforced",
+                   "residual_risk_not_signed", "risk_register_not_linked",
+                   "risk_appetite_reporting_not_active")
+        ar_keys = ("stale_risk_review", "invalid_risk_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "RSK-R01": "fail" if flags["threat_catalog_not_mapped"] else "pass",
+            "RSK-R02": "fail" if flags["risk_scoring_not_enforced"] else "pass",
+            "RSK-R03": "fail" if flags["residual_risk_not_signed"] else "pass",
+            "RSK-R04": "fail" if flags["risk_register_not_linked"] else "pass",
+            "RSK-R05": ("at_risk" if (flags["stale_risk_review"] or flags["invalid_risk_tier"]) else "pass"),
+            "RSK-R06": "fail" if flags["risk_appetite_reporting_not_active"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "risk_assessment_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["threat_catalog_not_mapped"]:
+            add_finding("RSK-R01", "critical", "RSK-R01",
+                        f"{label}: threat-source and adversarial TTP catalog is not mapped "
+                        f"to the system boundary (assessed systems {hosts_n}; open risks {gaps})",
+                        "NIST SP 800-30 Rev 1",
+                        "Map the threat-source and adversarial TTP catalog to the system boundary")
+        if flags["risk_scoring_not_enforced"]:
+            add_finding("RSK-R02", "high", "RSK-R02",
+                        f"{label}: likelihood-by-impact quantitative or semi-quantitative risk scoring methodology "
+                        f"is not enforced",
+                        "NIST SP 800-30 Rev 1",
+                        "Enforce the likelihood-by-impact quantitative or semi-quantitative risk scoring methodology")
+        if flags["residual_risk_not_signed"]:
+            add_finding("RSK-R03", "high", "RSK-R03",
+                        f"{label}: high/critical residual risks do not carry executive sign-off "
+                        f"and a time-boxed treatment plan",
+                        "ISO/IEC 27005",
+                        "Obtain executive sign-off and a time-boxed treatment plan for every high/critical residual risk")
+        if flags["risk_register_not_linked"]:
+            add_finding("RSK-R04", "high", "RSK-R04",
+                        f"{label}: enterprise risk register is not linked to POA&M milestones "
+                        f"and compensating controls",
+                        "ISO/IEC 27005",
+                        "Link every enterprise risk register entry to POA&M milestones and compensating controls")
+        if flags["stale_risk_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("RSK-R05", "medium", "RSK-R05",
+                        f"{label}: last risk-assessment refresh and threat-landscape review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-30 Rev 1",
+                        "Refresh the risk assessment and review the threat landscape at least every 90 days")
+        if flags["invalid_risk_tier"]:
+            add_finding("RSK-R05", "medium", "RSK-R05",
+                        f"{label}: risk tier is missing or not a recognized risk tier",
+                        "NIST SP 800-30 Rev 1",
+                        "Set the risk tier to federal_enterprise_risk_assessment, defense_mission_risk_assessment, "
+                        "enterprise_it_risk_assessment, cloud_service_risk_assessment or "
+                        "critical_infrastructure_risk_assessment")
+        if flags["risk_appetite_reporting_not_active"]:
+            add_finding("RSK-R06", "high", "RSK-R06",
+                        f"{label}: board/CISO quarterly risk-appetite threshold reporting "
+                        f"and escalation is not active",
+                        "NIST SP 800-30 Rev 1",
+                        "Activate board/CISO quarterly risk-appetite threshold reporting and escalation")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "risk_assessment_program_name": name,
+            "risk_tier": tier,
+            "contract_value_usd": value,
+            "threat_catalog_mapped": threat,
+            "risk_scoring_enforced": scan,
+            "residual_risk_signed": cat1,
+            "risk_register_linked": register,
+            "risk_appetite_reporting_active": evidence,
+            "assessed_system_count": hosts_n,
+            "open_risk_count": gaps,
+            "last_risk_review_date": r.get("last_risk_review_date"),
+            "risk_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["risk_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"risk_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80030_ISO27005_RISK_ASSESSMENT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80030_iso27005_risk_assessment_markdown(report: dict) -> str:
+    """Render the NIST SP 800-30 Rev 1 and ISO/IEC 27005 enterprise threat-modeling, risk-register scoring and residual-risk acceptance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-30 Rev 1 & ISO/IEC 27005 Enterprise Threat-Modeling, Risk-Register Scoring & Residual-Risk Acceptance Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Risk assessment program | Risk tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('risk_assessment_program_name')} | {x.get('risk_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80030-iso27005-risk-assessment-audit")
+def api_contracts_govcon_nist80030_iso27005_risk_assessment_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80030_iso27005_risk_assessment_audit(
+        None, org_id, status=p.get("status") or None, risk_tier=p.get("risk_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80030_iso27005_risk_assessment_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80030-iso27005-risk-assessment-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v42.20 GovCon / Enterprise NIST SP 800-60 Vol 1 and FIPS 199 enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary auditor ----------------
+GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_TABLE = "k_govcon_nist80060_fips199_hva_categorization_audits"
+
+
+GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80060_fips199_hva_categorization_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    hva_categorization_program_name TEXT,
+    impact_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    info_types_mapped INTEGER DEFAULT 1,
+    fips199_watermark_signed INTEGER DEFAULT 1,
+    boundary_isa_current INTEGER DEFAULT 1,
+    hva_overlay_enforced INTEGER DEFAULT 1,
+    data_flow_labeling_active INTEGER DEFAULT 1,
+    categorized_system_count REAL NOT NULL DEFAULT 0,
+    open_gap_count REAL NOT NULL DEFAULT 0,
+    last_boundary_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80060_fips199_hva_categorization_audits_org_key
+    ON k_govcon_nist80060_fips199_hva_categorization_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_TIERS = (
+    "federal_civilian_hva_categorization", "defense_mission_hva_categorization",
+    "enterprise_it_hva_categorization", "cloud_service_hva_categorization",
+    "critical_infrastructure_hva_categorization",
+)
+
+
+GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_CONTROLS = (
+    ("HVA-R01", "Information Types Mapped to NIST SP 800-60 Vol 2 Catalog and Business-Mission Function",
+     "NIST SP 800-60 Vol 2"),
+    ("HVA-R02", "FIPS 199 Confidentiality/Integrity/Availability High-Water-Mark Baseline Signed",
+     "FIPS 199"),
+    ("HVA-R03", "System-Boundary Diagram and External-Interconnection ISA/MOU Agreements Current",
+     "NIST SP 800-60 Vol 1"),
+    ("HVA-R04", "High-Value Asset (HVA) Tiering and CISA BOD 18-02 Critical-Remediation Overlay Enforced",
+     "CISA BOD 18-02"),
+    ("HVA-R05", "Impact-Level and System-Boundary Recertification Review Within 90 Days and Impact Tier Checks",
+     "FIPS 199"),
+    ("HVA-R06", "Data-Flow Tagging and Cross-Domain Security-Label Guardrails Active",
+     "NIST SP 800-60 Vol 1"),
+)
+
+GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_CLAUSE_REFS = [
+    "NIST SP 800-60 Vol 1",
+    "NIST SP 800-60 Vol 2",
+    "FIPS 199",
+    "CISA BOD 18-02",
+]
+
+
+def ensure_govcon_nist80060_fips199_hva_categorization_audits_table() -> None:
+    """Create k_govcon_nist80060_fips199_hva_categorization_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_SCHEMA)
+    except Exception:
+        pass
+
+
+def _hva4220_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-HVA-Categorization, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _hva4220_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _hva4220_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _hva4220_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, hva_categorization_program_name, impact_tier, "
+        "contract_value_usd, info_types_mapped, fips199_watermark_signed, boundary_isa_current, "
+        "hva_overlay_enforced, data_flow_labeling_active, categorized_system_count, open_gap_count, "
+        "last_boundary_review_date, notes, updated_at "
+        "FROM k_govcon_nist80060_fips199_hva_categorization_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80060_fips199_hva_categorization_audit(s, org_id, *, status=None, impact_tier=None,
+                                                       program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise information-type mapping, CIA impact categorization and
+    High-Value Asset (HVA) boundary posture across federal civilian HVA categorization, defense mission HVA categorization,
+    enterprise IT HVA categorization, cloud service HVA categorization and critical infrastructure
+    HVA categorization tiers for NIST SP 800-60 Vol 1, NIST SP 800-60 Vol 2, FIPS 199 and CISA BOD 18-02
+    (public framework IDs and clause references only):
+    HVA-R01 information types mapped to NIST SP 800-60 Vol 2 catalog and business-mission function;
+    HVA-R02 FIPS 199 confidentiality/integrity/availability high-water-mark baseline signed;
+    HVA-R03 system-boundary diagram and external-interconnection ISA/MOU agreements current;
+    HVA-R04 High-Value Asset (HVA) tiering and CISA BOD 18-02 critical-remediation overlay enforced;
+    HVA-R05 impact-level and system-boundary recertification review within 90 days and impact tier checks;
+    HVA-R06 data-flow tagging and cross-domain security-label guardrails active.
+
+    Non-compliant: information types not mapped to NIST SP 800-60 Vol 2 catalog and business-mission function,
+    FIPS 199 confidentiality/integrity/availability high-water-mark baseline not signed,
+    system-boundary diagram or external-interconnection ISA/MOU agreements not current,
+    High-Value Asset (HVA) tiering and CISA BOD 18-02 critical-remediation overlay not enforced,
+    or data-flow tagging and cross-domain security-label guardrails not active.
+    At risk: last impact-level and system-boundary recertification review missing or more than 90 days old
+    (boundary_review_age_days > 90),
+    or an impact tier outside federal_civilian_hva_categorization/defense_mission_hva_categorization/
+    enterprise_it_hva_categorization/cloud_service_hva_categorization/critical_infrastructure_hva_categorization.
+    Optional status, impact_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _hva4220_norm(impact_tier)
+    if tier_filter not in GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_TIERS:
+        tier_filter = ""
+    status_filter = _hva4220_norm(status)
+    if status_filter not in GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _hva4220_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _hva4220_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("hva_categorization_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _hva4220_norm(r.get("impact_tier"))
+        info_types = _hva4220_flag(r.get("info_types_mapped"), 1)
+        watermark = _hva4220_flag(r.get("fips199_watermark_signed"), 1)
+        boundary = _hva4220_flag(r.get("boundary_isa_current"), 1)
+        overlay = _hva4220_flag(r.get("hva_overlay_enforced"), 1)
+        labeling = _hva4220_flag(r.get("data_flow_labeling_active"), 1)
+        systems_n = round(max(0.0, _lof_float(r.get("categorized_system_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_boundary_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "info_types_not_mapped": bool(info_types == 0),
+            "fips199_watermark_not_signed": bool(watermark == 0),
+            "boundary_isa_not_current": bool(boundary == 0),
+            "hva_overlay_not_enforced": bool(overlay == 0),
+            "data_flow_labeling_not_active": bool(labeling == 0),
+            "stale_boundary_review": review_stale,
+            "invalid_impact_tier": bool(tier not in GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_TIERS),
+        }
+        nc_keys = ("info_types_not_mapped", "fips199_watermark_not_signed",
+                   "boundary_isa_not_current", "hva_overlay_not_enforced",
+                   "data_flow_labeling_not_active")
+        ar_keys = ("stale_boundary_review", "invalid_impact_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "HVA-R01": "fail" if flags["info_types_not_mapped"] else "pass",
+            "HVA-R02": "fail" if flags["fips199_watermark_not_signed"] else "pass",
+            "HVA-R03": "fail" if flags["boundary_isa_not_current"] else "pass",
+            "HVA-R04": "fail" if flags["hva_overlay_not_enforced"] else "pass",
+            "HVA-R05": ("at_risk" if (flags["stale_boundary_review"] or flags["invalid_impact_tier"]) else "pass"),
+            "HVA-R06": "fail" if flags["data_flow_labeling_not_active"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "hva_categorization_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["info_types_not_mapped"]:
+            add_finding("HVA-R01", "critical", "HVA-R01",
+                        f"{label}: information types are not mapped to the NIST SP 800-60 Vol 2 catalog "
+                        f"and business-mission function (categorized systems {systems_n}; open gaps {gaps})",
+                        "NIST SP 800-60 Vol 2",
+                        "Map every information type to the NIST SP 800-60 Vol 2 catalog and its business-mission function")
+        if flags["fips199_watermark_not_signed"]:
+            add_finding("HVA-R02", "high", "HVA-R02",
+                        f"{label}: FIPS 199 confidentiality/integrity/availability high-water-mark baseline "
+                        f"is not signed",
+                        "FIPS 199",
+                        "Sign the FIPS 199 confidentiality/integrity/availability high-water-mark baseline")
+        if flags["boundary_isa_not_current"]:
+            add_finding("HVA-R03", "high", "HVA-R03",
+                        f"{label}: system-boundary diagram and external-interconnection ISA/MOU agreements "
+                        f"are not current",
+                        "NIST SP 800-60 Vol 1",
+                        "Update the system-boundary diagram and renew every external-interconnection ISA/MOU agreement")
+        if flags["hva_overlay_not_enforced"]:
+            add_finding("HVA-R04", "high", "HVA-R04",
+                        f"{label}: High-Value Asset (HVA) tiering and CISA BOD 18-02 critical-remediation overlay "
+                        f"is not enforced",
+                        "CISA BOD 18-02",
+                        "Enforce High-Value Asset (HVA) tiering and the CISA BOD 18-02 critical-remediation overlay")
+        if flags["stale_boundary_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("HVA-R05", "medium", "HVA-R05",
+                        f"{label}: last impact-level and system-boundary recertification review {detail} "
+                        f"(limit 90 days)",
+                        "FIPS 199",
+                        "Recertify the impact level and system boundary at least every 90 days")
+        if flags["invalid_impact_tier"]:
+            add_finding("HVA-R05", "medium", "HVA-R05",
+                        f"{label}: impact tier is missing or not a recognized impact tier",
+                        "FIPS 199",
+                        "Set the impact tier to federal_civilian_hva_categorization, defense_mission_hva_categorization, "
+                        "enterprise_it_hva_categorization, cloud_service_hva_categorization or "
+                        "critical_infrastructure_hva_categorization")
+        if flags["data_flow_labeling_not_active"]:
+            add_finding("HVA-R06", "high", "HVA-R06",
+                        f"{label}: data-flow tagging and cross-domain security-label guardrails "
+                        f"are not active",
+                        "NIST SP 800-60 Vol 1",
+                        "Activate data-flow tagging and cross-domain security-label guardrails")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "hva_categorization_program_name": name,
+            "impact_tier": tier,
+            "contract_value_usd": value,
+            "info_types_mapped": info_types,
+            "fips199_watermark_signed": watermark,
+            "boundary_isa_current": boundary,
+            "hva_overlay_enforced": overlay,
+            "data_flow_labeling_active": labeling,
+            "categorized_system_count": systems_n,
+            "open_gap_count": gaps,
+            "last_boundary_review_date": r.get("last_boundary_review_date"),
+            "boundary_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["impact_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"impact_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80060_FIPS199_HVA_CATEGORIZATION_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80060_fips199_hva_categorization_markdown(report: dict) -> str:
+    """Render the NIST SP 800-60 Vol 1 and FIPS 199 enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-60 Vol 1 & FIPS 199 Enterprise Information-Type Mapping, CIA Impact Categorization & High-Value Asset (HVA) Boundary Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | HVA categorization program | Impact tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('hva_categorization_program_name')} | {x.get('impact_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80060-fips199-hva-categorization-audit")
+def api_contracts_govcon_nist80060_fips199_hva_categorization_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80060_fips199_hva_categorization_audit(
+        None, org_id, status=p.get("status") or None, impact_tier=p.get("impact_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80060_fips199_hva_categorization_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80060-fips199-hva-categorization-audit.md"'},
         )
     return JSONResponse(report)

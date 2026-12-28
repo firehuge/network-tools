@@ -4162,3 +4162,230 @@ def audit_aws_sfn_and_codebuild_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3440: Live zero-key Official Microsoft PowerShell Gallery v2 Windows Server module auditor
+#          + AWS Config / Cognito User Pool server compliance & IAM posture (Moto-verified) ─
+_PSGALLERY_MOD_PAT = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+
+
+def fetch_psgallery_module_metadata(
+    module_name: str,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Microsoft PowerShell Gallery v2 metadata for a Windows Server PowerShell module.
+
+    Zero-key public endpoint: https://www.powershellgallery.com/api/v2/FindPackagesById()
+    SSRF-locked, follow_redirects=False, 512 KiB bounded, regex-extracted (XXE-free).
+    """
+    import re as _re
+    import httpx
+
+    clean = (module_name or "").strip()
+    if not _re.match(_PSGALLERY_MOD_PAT, clean) or ".." in clean:
+        raise ValueError(f"Invalid PowerShell Gallery module name: {module_name!r}")
+
+    url = (
+        "https://www.powershellgallery.com/api/v2/FindPackagesById()"
+        f"?id=%27{clean}%27&$orderby=Version%20desc&$top=10"
+    )
+    resp = httpx.get(
+        url,
+        headers={"User-Agent": "MMIT-Server-PSGallery-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"PowerShell Gallery API returned HTTP {resp.status_code} for {clean}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("PowerShell Gallery response exceeded 512 KiB cap")
+
+    text = resp.text
+    entries = _re.findall(r"<entry\b[^>]*>(.*?)</entry>", text, flags=_re.DOTALL)
+    versions: list[str] = []
+    latest_version = ""
+    authors = ""
+    for entry in entries:
+        vm = _re.search(r"<d:Version[^>]*>([^<]+)</d:Version>", entry)
+        if not vm:
+            continue
+        ver = vm.group(1).strip()
+        versions.append(ver)
+        is_latest = bool(_re.search(r"<d:IsLatestVersion[^>]*>true</d:IsLatestVersion>", entry, flags=_re.IGNORECASE))
+        if is_latest and not latest_version:
+            latest_version = ver
+        if not authors:
+            am = _re.search(r"<d:Authors[^>]*>([^<]+)</d:Authors>", entry)
+            if am:
+                authors = am.group(1).strip()
+
+    if not latest_version and versions:
+        stable = [v for v in versions if "-" not in v]
+        latest_version = stable[0] if stable else versions[0]
+
+    return {
+        "schema": "mmit.server.psgallery_metadata.v1",
+        "source": url,
+        "module": clean,
+        "latest_version": latest_version,
+        "versions_sampled": len(versions),
+        "authors": authors,
+    }
+
+
+def _psgallery_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_psgallery_modules_drift(
+    installed_modules: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit Windows Server PowerShell Gallery modules for prerelease installs and version drift."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_modules or []:
+        host = str(item.get("host") or "unknown-win-server")
+        mod = str(item.get("module") or "").strip()
+        installed = str(item.get("version") or "").strip()
+
+        if any(tag in installed.lower() for tag in ("-alpha", "-beta", "-preview", "-rc")):
+            findings.append({
+                "severity": "medium",
+                "type": "psgallery_prerelease_installed",
+                "host": host,
+                "module": mod,
+                "installed_version": installed,
+            })
+
+        snap = norm_up.get(mod.lower())
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "psgallery_metadata_missing",
+                "host": host,
+                "module": mod,
+            })
+            continue
+
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _psgallery_ver_tuple(installed)
+        lat_t = _psgallery_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_psgallery_module_drift",
+                "host": host,
+                "module": mod,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_psgallery_module_drift",
+                "host": host,
+                "module": mod,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.psgallery_drift.v1",
+        "modules_audited": len(installed_modules or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_config_events_cloudwatch_server_posture(
+    *,
+    config_client: object,
+    events_client: object,
+    cloudwatch_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS Config recorder status, EventBridge rule state, and CloudWatch Alarm notification actions.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    recorders_checked = 0
+    rules_checked = 0
+    alarms_checked = 0
+
+    recorders = (config_client.describe_configuration_recorders() or {}).get("ConfigurationRecorders") or []
+    if not recorders:
+        findings.append({
+            "severity": "high",
+            "type": "aws_config_recorder_missing",
+            "region": region,
+            "resource_id": f"config:{region}",
+        })
+    else:
+        statuses = {
+            str(s.get("name") or ""): bool(s.get("recording", False))
+            for s in ((config_client.describe_configuration_recorder_status() or {}).get("ConfigurationRecordersStatus") or [])
+        }
+        for rec in recorders:
+            recorders_checked += 1
+            rname = str(rec.get("name") or "")
+            if not statuses.get(rname, False):
+                findings.append({
+                    "severity": "high",
+                    "type": "aws_config_recorder_stopped",
+                    "region": region,
+                    "resource_id": rname,
+                })
+
+    for rule in (events_client.list_rules() or {}).get("Rules") or []:
+        rules_checked += 1
+        rname = str(rule.get("Name") or "")
+        if str(rule.get("State") or "").upper() != "ENABLED":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_eventbridge_rule_disabled",
+                "region": region,
+                "resource_id": rname,
+            })
+
+    for alarm in (cloudwatch_client.describe_alarms() or {}).get("MetricAlarms") or []:
+        alarms_checked += 1
+        aname = str(alarm.get("AlarmName") or "")
+        if not (alarm.get("AlarmActions") or []):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_cloudwatch_alarm_no_actions",
+                "region": region,
+                "resource_id": aname,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_config_events_cw_posture.v1",
+        "region": region,
+        "recorders_checked": recorders_checked,
+        "rules_checked": rules_checked,
+        "alarms_checked": alarms_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

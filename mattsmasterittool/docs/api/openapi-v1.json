@@ -166514,6 +166514,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist80030-iso27005-risk-assessment-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80030_iso27005_risk_assessment_audits records from the caller organization for NIST SP 800-30 Rev 1 Guide for Conducting Risk Assessments and ISO/IEC 27005 information security risk management enterprise threat-modeling, risk-register scoring and residual-risk acceptance posture across federal_enterprise_risk_assessment, defense_mission_risk_assessment, enterprise_it_risk_assessment, cloud_service_risk_assessment and critical_infrastructure_risk_assessment tiers: threat-source and adversarial TTP catalog not mapped to the system boundary (NIST SP 800-30 Rev 1), likelihood-by-impact quantitative or semi-quantitative risk scoring methodology not enforced (NIST SP 800-30 Rev 1), high/critical residual risks missing executive sign-off or a time-boxed treatment plan (ISO/IEC 27005), enterprise risk register not linked to POA&M milestones and compensating controls (ISO/IEC 27005), or board/CISO quarterly risk-appetite threshold reporting and escalation not active (ISO/IEC 27005) are non-compliant; last risk-assessment refresh and threat-landscape review missing or older than 90 days, or a risk tier outside the recognized risk tiers are at risk (NIST SP 800-30 Rev 1). Optional risk_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist80030Iso27005RiskAssessmentAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-30 Rev 1 & ISO/IEC 27005 Enterprise Threat-Modeling, Risk-Register Scoring & Residual-Risk Acceptance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist80034-iso27031-ict-continuity-audit": {
       "get": {
         "description": "Audits k_govcon_nist80034_iso27031_ict_continuity_audits records from the caller organization for NIST SP 800-34 and ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity readiness across federal_mission_essential_ict_continuity, enterprise_datacenter_failover_continuity, cloud_region_failover_continuity, alternate_site_warm_standby_continuity and saas_critical_service_continuity continuity tiers: business impact analysis missing, not current or not reviewed (NIST SP 800-34 Rev 1 Sec 3.2 & ISO/IEC 27031), RTO and RPO restoration SLA not met (NIST SP 800-34 Rev 1 Sec 3.2-3.4), alternate processing site not ready for failover (NIST SP 800-34 Rev 1 Sec 3.4), or out-of-band crisis communications and call-tree not verified (NIST SP 800-34 Rev 1 Sec 3.5 & ISO/IEC 27031) are non-compliant; last immutable off-site backup restoration drill missing or older than 180 days, last full failover exercise missing or older than 365 days, or a continuity tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional continuity_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
@@ -167189,6 +167257,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-57 & KMIP 2.1 Enterprise Cryptographic Key-Management, HSM Quorum & Dual-Control Escrow Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist80060-fips199-hva-categorization-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80060_fips199_hva_categorization_audits records from the caller organization for NIST SP 800-60 Vol 1 Guide for Mapping Types of Information and Information Systems to Security Categories, NIST SP 800-60 Vol 2 and FIPS 199 Standards for Security Categorization of Federal Information and Information Systems enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary posture across federal_civilian_hva_categorization, defense_mission_hva_categorization, enterprise_it_hva_categorization, cloud_service_hva_categorization and critical_infrastructure_hva_categorization tiers: information types not mapped to NIST SP 800-60 Vol 2 catalog and business-mission function (NIST SP 800-60 Vol 2), FIPS 199 confidentiality/integrity/availability high-water-mark baseline not signed (FIPS 199), system-boundary diagram or external-interconnection ISA/MOU agreements not current (NIST SP 800-60 Vol 1), High-Value Asset (HVA) tiering and CISA BOD 18-02 critical-remediation overlay not enforced (CISA BOD 18-02), or data-flow tagging and cross-domain security-label guardrails not active (NIST SP 800-60 Vol 1) are non-compliant; last impact-level and system-boundary recertification review missing or older than 90 days, or an impact tier outside the recognized impact tiers are at risk (FIPS 199). Optional impact_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist80060Fips199HvaCategorizationAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-60 Vol 1 & FIPS 199 Enterprise Information-Type Mapping, CIA Impact Categorization & High-Value Asset (HVA) Boundary Auditor",
         "tags": [
           "Contracts"
         ]
@@ -201379,6 +201515,111 @@
         ]
       }
     },
+    "/api/v1/network/aws-rds-perimeter-sandbox/audit": {
+      "post": {
+        "operationId": "auditAwsRdsPerimeterSandbox",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "db_count": {
+                      "description": "Total RDS DB instances inspected",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Number of RDS network/perimeter findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "mode": {
+                      "description": "Execution mode (sandbox/live/offline)",
+                      "type": "string"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk level (pass/low/medium/high/critical)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS RDS Public Exposure, Multi-AZ and Encryption via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-route-table-sandbox/audit": {
       "post": {
         "operationId": "auditAwsRouteTableSandbox",
@@ -201601,6 +201842,111 @@
         ]
       }
     },
+    "/api/v1/network/aws-s3-perimeter-sandbox/audit": {
+      "post": {
+        "operationId": "auditAwsS3PerimeterSandbox",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bucket_count": {
+                      "description": "Total S3 buckets inspected",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Number of S3 network perimeter findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "mode": {
+                      "description": "Execution mode (sandbox/live/offline)",
+                      "type": "string"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk level (pass/low/medium/high/critical)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS S3 Public Access Block and TLS Bucket Policies via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-site2site-vpn-sandbox/audit": {
       "post": {
         "operationId": "auditAwsSite2SiteVpnSandbox",
@@ -201701,6 +202047,111 @@
           }
         ],
         "summary": "Audit AWS Site-to-Site IPSec VPN HA and Crypto via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-sqs-perimeter-sandbox/audit": {
+      "post": {
+        "operationId": "auditAwsSqsPerimeterSandbox",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of SQS perimeter/policy findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "mode": {
+                      "description": "Execution mode (sandbox/live/offline)",
+                      "type": "string"
+                    },
+                    "queue_count": {
+                      "description": "Total SQS queues inspected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk level (pass/low/medium/high/critical)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS SQS Queue Wildcard Resource Policy and TLS via boto3 Sandbox",
         "tags": [
           "Firewall"
         ]
@@ -212611,6 +213062,115 @@
           }
         ],
         "summary": "Live Cloudflare DoH CAA RFC 8659 iodef FW Audit",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-cname-takeover/audit": {
+      "post": {
+        "operationId": "auditCfDohCnameTakeover",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cname_hops": {
+                      "description": "Number of CNAME hops observed",
+                      "type": "integer"
+                    },
+                    "cname_targets": {
+                      "description": "Comma-separated CNAME targets",
+                      "type": "string"
+                    },
+                    "finding_count": {
+                      "description": "Number of dangling/chain CNAME findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "qname": {
+                      "description": "Queried hostname",
+                      "type": "string"
+                    },
+                    "rcode": {
+                      "description": "DNS response status code (0=NOERROR, 3=NXDOMAIN)",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk level (pass/low/medium/high/critical)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Cloudflare DoH CNAME Dangling Subdomain Takeover and Chain Depth",
         "tags": [
           "Firewall"
         ]

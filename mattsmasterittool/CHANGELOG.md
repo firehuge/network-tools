@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [35.6.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon risk assessment auditor:**
+  - Added the NIST SP 800-30 Rev 1 and ISO/IEC 27005 enterprise threat-modeling, risk-register scoring and residual-risk acceptance auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon information categorization auditor:**
+  - Added the NIST SP 800-60 Vol 1 and FIPS 199 enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server package auditing:**
+  - Added live, keyless official Microsoft PowerShell Gallery v2 Windows server module auditing, flagging prerelease installs, missing metadata, and major, minor or patch version drift.
+  - Added a Moto AWS Config, EventBridge and CloudWatch alarms server compliance and observability posture auditor that checks AWS Config recorder presence and running state, disabled EventBridge rules, and CloudWatch metric alarms missing alarm actions.
+- **Firewall auditors:**
+  - Added FWV236A-FWV236D: live Cloudflare DNS-over-HTTPS CNAME dangling takeover checks, and AWS RDS subnet public access and SSL, S3 bucket public policy and TLS, and SQS VPC endpoint policy sandbox firewall auditors.
+
 ## [35.5.0-beta.1] - 2026-12-28
 
 ### Highlights
