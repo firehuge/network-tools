@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [37.7.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon Windows workstation and Active Directory GPO hardening auditor:**
+  - Added the NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v79:**
+  - Refreshed the Enterprise Certification Pack to v79, rolling up the NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance, NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance, and NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening auditors.
+- **Server Kubernetes lifecycle and AWS logging, object storage and IAM role posture auditing:**
+  - Added live, keyless official Kubernetes release schedule auditing, with cluster fleet lifecycle and patch-drift scoring.
+  - Added a Moto AWS CloudTrail logging and KMS encryption, S3 bucket lifecycle hygiene, and IAM role inline wildcard admin policy server posture auditor.
+- **Firewall auditors:**
+  - Added FWV257A-FWV257D: live Cloudflare DNS-over-HTTPS RFC 1183 AFSDB checks, and AWS S3 Public Access Block and versioning, RDS Multi-AZ, deletion protection, backup and storage encryption, and SQS KMS encryption and wildcard policy sandbox firewall auditors.
+
 ## [37.6.0-beta.1] - 2026-12-28
 
 ### Highlights

@@ -11994,6 +11994,145 @@ def v78_ssp_ttx_hipaa_rollups(org_id=None):
     return out
 
 
+V79_MILESTONE = "36.6.0-beta.1"
+V79_FRAMEWORKS_ADDED = [
+    "NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance programs: all production cryptographic modules carry active NIST CMVP FIPS 140-3 certificates in FIPS-approved mode, AES-256-GCM / XTS symmetric encryption and SHA-256/SHA-384/SHA-3 hashing enforced with zero MD5/SHA-1/3DES, digital signatures use FIPS 186-5 RSA-3072+/ECDSA P-384/Ed25519 or FIPS 204 ML-DSA with verified timestamping, CA roots, code-signing keys and KEKs generated and held inside FIPS 140-3 Level 3 HSMs with M-of-N quorum, NIST SP 800-57 cryptoperiods enforced for symmetric, signing and TLS leaf keys with zero expired keys in use, strict cryptographic key separation between encryption, signing, MAC and KEK roles across dev/test/prod, crypto bill of materials (CBOM) tracks quantum-vulnerable algorithms against CNSA 2.0 / NIST IR 8547 targets, decommissioned HSMs, key material and retired certs zeroized per FIPS 140-3 with signed destruction logs, and quarterly NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance review completed within 90 days with system type checks",
+    "NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance programs: IaaS/PaaS/SaaS shared-responsibility matrix formally signed with each cloud service provider and mapped to internal owners, multi-tenant compute, network and storage isolation controls verified with dedicated VPC/VNet and zero cross-tenant leaks, geographic region-pinning policy enforced via cloud org guardrails keeping federal/enterprise data inside approved US regions, customer-managed encryption keys (CMK/BYOK) with customer-controlled revocation enforced on all cloud storage and DB tiers, cloud SLA specifies uptime, breach-notification windows, forensic log access and independent audit attestation rights, control-plane API logs and flow logs streamed tamper-evidently into customer-owned SIEM with 1-year retention, root accounts locked with hardware MFA, organization service control policies active and zero wildcard *:* policies, annual data-egress and multi-cloud/on-prem portability drill tested to prevent CSP lock-in, and quarterly NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance review completed within 90 days with system type checks",
+    "NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening programs: Windows HVCI, virtualization-based security (VBS), UEFI Secure Boot and LSA protection (RunAsPPL) enabled across workstations, Windows LAPS enforced for unique, encrypted, 30-day rotating local admin passwords with zero shared local admin hashes, BitLocker XTS-AES-256 with TPM 2.0 + PIN enforced and unlock escrow keys backed up in AD/Intune, Windows Defender Application Control / AppLocker and PowerShell Constrained Language Mode + script block logging active, SMBv1, LLMNR, mDNS and NetBIOS-NS disabled via GPO with SMB signing and LDAP channel binding required, NTLMv1/LM and WDigest plaintext caching disabled and Kerberos AES-256 enforced across domain members, Windows Advanced Audit Policy + Sysmon telemetry forwarded via WEF/TLS into central SIEM, DISA STIG / CIS Windows GPO baseline verified via SCAP/GPO drift scan within 30 days with zero unapproved exceptions, and quarterly NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening review completed within 90 days with system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V79_TABLES = {
+    "nist800175b_fips140_crypto_sig": "k_govcon_nist800175b_fips140_crypto_sig_audits",
+    "nist800144_cloud_shared_resp": "k_govcon_nist800144_cloud_shared_resp_audits",
+    "nist80068_stig_windows_gpo": "k_govcon_nist80068_stig_windows_gpo_audits",
+}
+V79_BUILDERS = {
+    "nist800175b_fips140_crypto_sig": "build_v4610_nist800175b_fips140_crypto_sig_audits",
+    "nist800144_cloud_shared_resp": "build_v4620_nist800144_cloud_shared_resp_audits",
+    "nist80068_stig_windows_gpo": "build_v4630_nist80068_stig_windows_gpo_audits",
+}
+V79_AUDIT_ENDPOINTS = {
+    "nist800175b_fips140_crypto_sig": "/api/v1/kcontracts/nist800175b-fips140-crypto-sig-audits",
+    "nist800144_cloud_shared_resp": "/api/v1/kcontracts/nist800144-cloud-shared-resp-audits",
+    "nist80068_stig_windows_gpo": "/api/v1/kcontracts/nist80068-stig-windows-gpo-audits",
+}
+# (output key, summary key, kind) per register. The v4610-v4630 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V79_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V79_CONTROL_PREFIXES = {
+    "nist800175b_fips140_crypto_sig": "CRYP-",
+    "nist800144_cloud_shared_resp": "CSRG-",
+    "nist80068_stig_windows_gpo": "WING-",
+}
+
+
+def _v79_summary(group, org):
+    """Return the auditor summary for one v79 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V79_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4610-v4630 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V79_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v79_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v79_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v79_crypto_cloud_windows_rollups(org_id=None):
+    """Live 36.6.0-beta.1 rollups for the caller organization: NIST SP 800-175B and FIPS 140-3 cryptographic module and digital signature assurance programs; NIST SP 800-144 and OMB Cloud Smart public cloud shared-responsibility governance programs; and NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v79_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V79_MILESTONE,
+        "cert_pack_tier": "v79",
+    }
+    blocks = {}
+    for group in V79_TABLES:
+        summ = _v79_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V79_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4610-v4630 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v79_control_counts(summ, V79_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V79_TABLES[group]))
+        block["audit_endpoint"] = V79_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V79_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V79_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v79_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V79_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V79_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V79_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V79_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v79_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V79_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V79_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -12085,6 +12224,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v76 = v76_piv_ra_facility_peripheral_rollups(org_id)
     v77 = v77_metrics_ial_fal_rollups(org_id)
     v78 = v78_ssp_ttx_hipaa_rollups(org_id)
+    v79 = v79_crypto_cloud_windows_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -12199,6 +12339,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v76_milestone": V76_MILESTONE,
         "v77_milestone": V77_MILESTONE,
         "v78_milestone": V78_MILESTONE,
+        "v79_milestone": V79_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -12305,6 +12446,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v76_piv_ra_facility_peripheral_rollups": v76,
         "v77_metrics_ial_fal_rollups": v77,
         "v78_ssp_ttx_hipaa_rollups": v78,
+        "v79_crypto_cloud_windows_rollups": v79,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -12980,7 +13122,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77 and v78 rollups in the Markdown export (v78 follows v77).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78 and v79 rollups in the Markdown export (v79 follows v78).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -13137,6 +13279,11 @@ def render_certification_pack_markdown(rep):
          (("nist80018_ssp_boundary_governance", "NIST SP 800-18 / OMB A-130 system security plan (SSP) and boundary governance"),
           ("nist80084_cisa_tabletop_drill", "NIST SP 800-84 / CISA tabletop exercise (TTX) and cyber drill readiness"),
           ("nist80066_ocr_hipaa_safeguards", "NIST SP 800-66 Rev 2 / OCR HIPAA Security Rule safeguards"))),
+        ("v79", "v79_crypto_cloud_windows_rollups",
+         "NIST SP 800-175B & FIPS 140-3 Cryptographic Module & Digital Signature Assurance, NIST SP 800-144 & OMB Cloud Smart Public Cloud Shared-Responsibility Governance & NIST SP 800-68 & DISA STIG Windows Enterprise Workstation & AD GPO Hardening Rollup",
+         (("nist800175b_fips140_crypto_sig", "NIST SP 800-175B & FIPS 140-3 cryptographic module and digital signature assurance"),
+          ("nist800144_cloud_shared_resp", "NIST SP 800-144 & OMB Cloud Smart public cloud shared-responsibility governance"),
+          ("nist80068_stig_windows_gpo", "NIST SP 800-68 & DISA STIG Windows enterprise workstation and AD GPO hardening"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

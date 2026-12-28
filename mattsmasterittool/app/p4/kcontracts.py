@@ -805,6 +805,7 @@ def migrate():
         ensure_nist80066_ocr_hipaa_safeguards_audits_table()
         ensure_nist800175b_fips140_crypto_sig_audits_table()
         ensure_nist800144_cloud_shared_resp_audits_table()
+        ensure_nist80068_stig_windows_gpo_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -116048,5 +116049,489 @@ def api_kcontracts_nist800144_cloud_shared_resp_audits(request: Request):
             render_v4620_nist800144_cloud_shared_resp_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800144-cloud-shared-resp-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v46.30 GovCon / Enterprise NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening auditor ----------------
+NIST80068_STIG_WINDOWS_GPO_TABLE = "k_govcon_nist80068_stig_windows_gpo_audits"
+
+
+NIST80068_STIG_WINDOWS_GPO_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80068_stig_windows_gpo_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    hvci_vbs_lsa_protection_enabled INTEGER DEFAULT 1,
+    windows_laps_local_admin_rotated INTEGER DEFAULT 1,
+    bitlocker_tpm2_escrow_enforced INTEGER DEFAULT 1,
+    wdac_applocker_script_signing_enforced INTEGER DEFAULT 1,
+    smbv1_llmnr_netbios_disabled INTEGER DEFAULT 1,
+    ntlmv1_wdigest_disabled_kerberos_aes INTEGER DEFAULT 1,
+    audit_policy_wef_siem_forwarded INTEGER DEFAULT 1,
+    stig_gpo_baseline_drift_checked INTEGER DEFAULT 1,
+    workstation_count REAL NOT NULL DEFAULT 0,
+    gpo_baseline_count REAL NOT NULL DEFAULT 0,
+    last_windows_gpo_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist80068_stig_windows_gpo_audits_org_key
+    ON k_govcon_nist80068_stig_windows_gpo_audits (org_id, audit_key);
+"""
+
+
+NIST80068_STIG_WINDOWS_GPO_SYSTEM_TYPES = (
+    "federal_civilian_windows_gpo", "defense_mission_windows_gpo",
+    "enterprise_corporate_windows_gpo", "healthcare_clinical_windows_gpo",
+    "contractor_shared_service_windows_gpo",
+)
+
+
+NIST80068_STIG_WINDOWS_GPO_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST80068_STIG_WINDOWS_GPO_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST80068_STIG_WINDOWS_GPO_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST80068_STIG_WINDOWS_GPO_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST80068_STIG_WINDOWS_GPO_CONTROLS = (
+    ("WING-R01", "Windows HVCI, Virtualization-Based Security (VBS), UEFI Secure Boot and LSA Protection (RunAsPPL) Enabled Across Workstations",
+     "NIST SP 800-68"),
+    ("WING-R02", "Windows LAPS Enforced for Unique, Encrypted, 30-Day Rotating Local Admin Passwords with Zero Shared Local Admin Hashes",
+     "DISA STIG"),
+    ("WING-R03", "BitLocker XTS-AES-256 with TPM 2.0 + PIN Enforced and Unlock Escrow Keys Backed Up in AD/Intune",
+     "NIST SP 800-68"),
+    ("WING-R04", "Windows Defender Application Control / AppLocker and PowerShell Constrained Language Mode + Script Block Logging Active",
+     "DISA STIG"),
+    ("WING-R05", "SMBv1, LLMNR, mDNS and NetBIOS-NS Disabled via GPO with SMB Signing and LDAP Channel Binding Required",
+     "DISA STIG"),
+    ("WING-R06", "NTLMv1/LM and WDigest Plaintext Caching Disabled and Kerberos AES-256 Enforced Across Domain Members",
+     "DISA STIG"),
+    ("WING-R07", "Windows Advanced Audit Policy + Sysmon Telemetry Forwarded via WEF/TLS into Central SIEM",
+     "NIST SP 800-68"),
+    ("WING-R08", "DISA STIG / CIS Windows GPO Baseline Verified via SCAP/GPO Drift Scan Within 30 Days with Zero Unapproved Exceptions",
+     "DISA STIG"),
+    ("WING-R09", "Quarterly NIST SP 800-68 and DISA STIG Windows Enterprise Workstation and AD GPO Hardening Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-68"),
+)
+
+
+NIST80068_STIG_WINDOWS_GPO_CLAUSE_REFS = [
+    "NIST SP 800-68",
+    "DISA STIG",
+    "NIST SP 800-53 Rev 5",
+    "NIST SP 800-171 Rev 3",
+    "CISA",
+]
+
+
+def ensure_nist80068_stig_windows_gpo_audits_table() -> None:
+    """Create k_govcon_nist80068_stig_windows_gpo_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST80068_STIG_WINDOWS_GPO_SCHEMA)
+    except Exception:
+        pass
+
+
+def _wing4630_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Windows-GPO, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _wing4630_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _wing4630_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, hvci_vbs_lsa_protection_enabled, windows_laps_local_admin_rotated, bitlocker_tpm2_escrow_enforced, "
+        "wdac_applocker_script_signing_enforced, smbv1_llmnr_netbios_disabled, ntlmv1_wdigest_disabled_kerberos_aes, "
+        "audit_policy_wef_siem_forwarded, stig_gpo_baseline_drift_checked, workstation_count, gpo_baseline_count, "
+        "last_windows_gpo_review_date, notes, updated_at "
+        "FROM k_govcon_nist80068_stig_windows_gpo_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _wing4630_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4630_nist80068_stig_windows_gpo_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                    system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening posture across
+    federal civilian windows gpo, defense mission windows gpo, enterprise corporate windows gpo, healthcare clinical
+    windows gpo and contractor shared service windows gpo system types for NIST SP 800-68 Guide to Securing
+    Windows systems and the DISA Windows and Active Directory Security Technical Implementation Guides, with
+    NIST SP 800-53 Rev. 5, NIST SP 800-171 Rev. 3 and CISA (public framework IDs and clause references only):
+    WING-R01 Windows HVCI, Virtualization-Based Security (VBS), UEFI Secure Boot and LSA Protection (RunAsPPL) enabled across workstations (NIST SP 800-68);
+    WING-R02 Windows LAPS enforced for unique, encrypted, 30-day rotating local admin passwords with zero shared local admin hashes (DISA STIG);
+    WING-R03 BitLocker XTS-AES-256 with TPM 2.0 + PIN enforced and unlock escrow keys backed up in AD/Intune (NIST SP 800-68);
+    WING-R04 Windows Defender Application Control / AppLocker and PowerShell Constrained Language Mode + script block logging active (DISA STIG);
+    WING-R05 SMBv1, LLMNR, mDNS and NetBIOS-NS disabled via GPO with SMB signing and LDAP channel binding required (DISA STIG);
+    WING-R06 NTLMv1/LM and WDigest plaintext caching disabled and Kerberos AES-256 enforced across domain members (DISA STIG);
+    WING-R07 Windows Advanced Audit Policy + Sysmon telemetry forwarded via WEF/TLS into central SIEM (NIST SP 800-68);
+    WING-R08 DISA STIG / CIS Windows GPO baseline verified via SCAP/GPO drift scan within 30 days with zero unapproved exceptions (DISA STIG);
+    WING-R09 quarterly NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of WING-R01 through WING-R08 is not enabled, rotated, enforced, active, disabled, forwarded or checked.
+    At risk: last quarterly NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening review missing or more than
+    90 days old (windows_gpo_review_age_days > 90), or a system type outside
+    federal_civilian_windows_gpo/defense_mission_windows_gpo/enterprise_corporate_windows_gpo/
+    healthcare_clinical_windows_gpo/contractor_shared_service_windows_gpo.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _wing4630_norm(system_type)
+    if type_filter not in NIST80068_STIG_WINDOWS_GPO_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _wing4630_norm(status)
+    if status_filter not in NIST80068_STIG_WINDOWS_GPO_STATUSES:
+        status_filter = ""
+    severity_filter = _wing4630_norm(severity)
+    if severity_filter not in NIST80068_STIG_WINDOWS_GPO_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _wing4630_rows(s, org_filter)
+        if rows:
+            links = _wing4630_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _wing4630_norm(r.get("system_type"))
+        sc = _wing4630_flag(r.get("hvci_vbs_lsa_protection_enabled"), 1)
+        vlan = _wing4630_flag(r.get("windows_laps_local_admin_rotated"), 1)
+        vendor = _wing4630_flag(r.get("bitlocker_tpm2_escrow_enforced"), 1)
+        field = _wing4630_flag(r.get("wdac_applocker_script_signing_enforced"), 1)
+        fw = _wing4630_flag(r.get("smbv1_llmnr_netbios_disabled"), 1)
+        life = _wing4630_flag(r.get("ntlmv1_wdigest_disabled_kerberos_aes"), 1)
+        passive = _wing4630_flag(r.get("audit_policy_wef_siem_forwarded"), 1)
+        manual = _wing4630_flag(r.get("stig_gpo_baseline_drift_checked"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("workstation_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("gpo_baseline_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_windows_gpo_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST80068_STIG_WINDOWS_GPO_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "hvci_vbs_lsa_protection_not_enabled": bool(sc == 0),
+            "windows_laps_local_admin_not_rotated": bool(vlan == 0),
+            "bitlocker_tpm2_escrow_not_enforced": bool(vendor == 0),
+            "wdac_applocker_script_signing_not_enforced": bool(field == 0),
+            "smbv1_llmnr_netbios_not_disabled": bool(fw == 0),
+            "ntlmv1_wdigest_kerberos_aes_not_enforced": bool(life == 0),
+            "audit_policy_wef_siem_not_forwarded": bool(passive == 0),
+            "stig_gpo_baseline_drift_not_checked": bool(manual == 0),
+            "stale_windows_gpo_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST80068_STIG_WINDOWS_GPO_SYSTEM_TYPES),
+        }
+        nc_keys = ("hvci_vbs_lsa_protection_not_enabled", "windows_laps_local_admin_not_rotated",
+                   "bitlocker_tpm2_escrow_not_enforced", "wdac_applocker_script_signing_not_enforced",
+                   "smbv1_llmnr_netbios_not_disabled", "ntlmv1_wdigest_kerberos_aes_not_enforced",
+                   "audit_policy_wef_siem_not_forwarded", "stig_gpo_baseline_drift_not_checked")
+        ar_keys = ("stale_windows_gpo_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "WING-R01": "fail" if flags["hvci_vbs_lsa_protection_not_enabled"] else "pass",
+            "WING-R02": "fail" if flags["windows_laps_local_admin_not_rotated"] else "pass",
+            "WING-R03": "fail" if flags["bitlocker_tpm2_escrow_not_enforced"] else "pass",
+            "WING-R04": "fail" if flags["wdac_applocker_script_signing_not_enforced"] else "pass",
+            "WING-R05": "fail" if flags["smbv1_llmnr_netbios_not_disabled"] else "pass",
+            "WING-R06": "fail" if flags["ntlmv1_wdigest_kerberos_aes_not_enforced"] else "pass",
+            "WING-R07": "fail" if flags["audit_policy_wef_siem_not_forwarded"] else "pass",
+            "WING-R08": "fail" if flags["stig_gpo_baseline_drift_not_checked"] else "pass",
+            "WING-R09": ("at_risk" if (flags["stale_windows_gpo_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["hvci_vbs_lsa_protection_not_enabled"]:
+            add_finding("WING-R01", "critical", "WING-R01",
+                        f"{label}: Windows HVCI, Virtualization-Based Security (VBS), UEFI Secure Boot and LSA Protection (RunAsPPL) "
+                        f"are not enabled across workstations (NIST SP 800-68) (workstations {device_n}; GPO baselines {site_n})",
+                        "NIST SP 800-68",
+                        "Enable Windows HVCI, Virtualization-Based Security (VBS), UEFI Secure Boot and LSA Protection (RunAsPPL) across workstations")
+        if flags["windows_laps_local_admin_not_rotated"]:
+            add_finding("WING-R02", "high", "WING-R02",
+                        f"{label}: Windows LAPS is not enforced for unique, encrypted, 30-day rotating local admin passwords "
+                        f"with zero shared local admin hashes (DISA STIG)",
+                        "DISA STIG",
+                        "Enforce Windows LAPS for unique, encrypted, 30-day rotating local admin passwords with zero shared local admin hashes")
+        if flags["bitlocker_tpm2_escrow_not_enforced"]:
+            add_finding("WING-R03", "critical", "WING-R03",
+                        f"{label}: BitLocker XTS-AES-256 with TPM 2.0 + PIN is not enforced or unlock escrow keys "
+                        f"are not backed up in AD/Intune (NIST SP 800-68)",
+                        "NIST SP 800-68",
+                        "Enforce BitLocker XTS-AES-256 with TPM 2.0 + PIN and back up unlock escrow keys in AD/Intune")
+        if flags["wdac_applocker_script_signing_not_enforced"]:
+            add_finding("WING-R04", "high", "WING-R04",
+                        f"{label}: Windows Defender Application Control / AppLocker and PowerShell Constrained Language Mode "
+                        f"+ script block logging are not active (DISA STIG)",
+                        "DISA STIG",
+                        "Activate Windows Defender Application Control / AppLocker and PowerShell Constrained Language Mode + script block logging")
+        if flags["smbv1_llmnr_netbios_not_disabled"]:
+            add_finding("WING-R05", "high", "WING-R05",
+                        f"{label}: SMBv1, LLMNR, mDNS and NetBIOS-NS are not disabled via GPO, or SMB signing "
+                        f"and LDAP channel binding are not required (DISA STIG)",
+                        "DISA STIG",
+                        "Disable SMBv1, LLMNR, mDNS and NetBIOS-NS via GPO and require SMB signing and LDAP channel binding")
+        if flags["ntlmv1_wdigest_kerberos_aes_not_enforced"]:
+            add_finding("WING-R06", "high", "WING-R06",
+                        f"{label}: NTLMv1/LM or WDigest plaintext caching is not disabled, or Kerberos AES-256 "
+                        f"is not enforced across domain members (DISA STIG)",
+                        "DISA STIG",
+                        "Disable NTLMv1/LM and WDigest plaintext caching and enforce Kerberos AES-256 across domain members")
+        if flags["audit_policy_wef_siem_not_forwarded"]:
+            add_finding("WING-R07", "high", "WING-R07",
+                        f"{label}: Windows Advanced Audit Policy + Sysmon telemetry is not forwarded via WEF/TLS "
+                        f"into a central SIEM (NIST SP 800-68)",
+                        "NIST SP 800-68",
+                        "Forward Windows Advanced Audit Policy + Sysmon telemetry via WEF/TLS into a central SIEM")
+        if flags["stig_gpo_baseline_drift_not_checked"]:
+            add_finding("WING-R08", "critical", "WING-R08",
+                        f"{label}: DISA STIG / CIS Windows GPO baseline is not verified via SCAP/GPO drift scan "
+                        f"within 30 days with zero unapproved exceptions (DISA STIG)",
+                        "DISA STIG",
+                        "Verify the DISA STIG / CIS Windows GPO baseline via SCAP/GPO drift scan within 30 days with zero unapproved exceptions")
+        if flags["stale_windows_gpo_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("WING-R09", "medium", "WING-R09",
+                        f"{label}: last quarterly NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-68",
+                        "Complete the quarterly NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("WING-R09", "medium", "WING-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening system type",
+                        "NIST SP 800-68",
+                        "Set the system type to federal_civilian_windows_gpo, defense_mission_windows_gpo, "
+                        "enterprise_corporate_windows_gpo, healthcare_clinical_windows_gpo or contractor_shared_service_windows_gpo")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "hvci_vbs_lsa_protection_enabled": sc,
+            "windows_laps_local_admin_rotated": vlan,
+            "bitlocker_tpm2_escrow_enforced": vendor,
+            "wdac_applocker_script_signing_enforced": field,
+            "smbv1_llmnr_netbios_disabled": fw,
+            "ntlmv1_wdigest_disabled_kerberos_aes": life,
+            "audit_policy_wef_siem_forwarded": passive,
+            "stig_gpo_baseline_drift_checked": manual,
+            "workstation_count": device_n,
+            "gpo_baseline_count": site_n,
+            "last_windows_gpo_review_date": r.get("last_windows_gpo_review_date"),
+            "windows_gpo_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST80068_STIG_WINDOWS_GPO_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST80068_STIG_WINDOWS_GPO_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST80068_STIG_WINDOWS_GPO_CLAUSE_REFS),
+    }
+
+
+def render_v4630_nist80068_stig_windows_gpo_markdown(report: dict) -> str:
+    """Render the NIST SP 800-68 and DISA STIG Windows enterprise workstation and AD GPO hardening audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-68 & DISA STIG Windows Enterprise Workstation & AD GPO Hardening Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist80068-stig-windows-gpo-audits")
+def api_kcontracts_nist80068_stig_windows_gpo_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4630_nist80068_stig_windows_gpo_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4630_nist80068_stig_windows_gpo_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist80068-stig-windows-gpo-audits.md"'},
         )
     return JSONResponse(report)

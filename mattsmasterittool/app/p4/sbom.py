@@ -10459,3 +10459,245 @@ def audit_aws_ssm_asg_athena_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def _k8s_ver_parts(v: str) -> tuple[int, int, int]:
+    import re as _re
+    s = str(v or "").strip().lstrip("vV")
+    nums = [int(x) for x in _re.findall(r"\d+", s)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_kubernetes_release_schedule(
+    *,
+    timeout_s: float = 12.0,
+    max_bytes: int = 128 * 1024,
+    transport: object = None,
+) -> dict:
+    """Fetch official zero-key Kubernetes active release schedule & EOL metadata from kubernetes/website."""
+    import httpx
+    import yaml
+
+    url = "https://raw.githubusercontent.com/kubernetes/website/main/data/releases/schedule.yaml"
+    headers = {
+        "User-Agent": "MMIT-Server-Auditor/1.0",
+        "Accept": "text/plain",
+    }
+    if transport is not None:
+        with httpx.Client(transport=transport, timeout=float(timeout_s), follow_redirects=False) as client:
+            resp = client.get(url, headers=headers)
+    else:
+        resp = httpx.get(url, timeout=float(timeout_s), follow_redirects=False, headers=headers)
+
+    resp.raise_for_status()
+    raw = resp.content
+    if len(raw) > int(max_bytes):
+        raise ValueError(f"Kubernetes schedule response exceeds {max_bytes} bytes")
+    data = yaml.safe_load(raw.decode("utf-8", errors="replace"))
+    scheds = data.get("schedules") if isinstance(data, dict) else None
+    if not isinstance(scheds, list) or not scheds:
+        raise ValueError("unexpected Kubernetes schedule payload")
+
+    by_minor: dict[str, dict] = {}
+    latest_minor = ""
+    for row in scheds:
+        if not isinstance(row, dict) or not row.get("release"):
+            continue
+        rel = str(row.get("release") or "").strip()
+        prev = row.get("previousPatches") if isinstance(row.get("previousPatches"), list) else []
+        latest_patch = str(prev[0].get("release") or "") if prev and isinstance(prev[0], dict) else f"{rel}.0"
+        by_minor[rel] = {
+            "minor": rel,
+            "latest_patch": latest_patch,
+            "release_date": str(row.get("releaseDate") or ""),
+            "maintenance_start": str(row.get("maintenanceModeStartDate") or ""),
+            "eol_date": str(row.get("endOfLifeDate") or ""),
+        }
+        if not latest_minor or _k8s_ver_parts(rel) > _k8s_ver_parts(latest_minor):
+            latest_minor = rel
+
+    return {
+        "schema": "mmit.server.kubernetes_release_schedule.v1",
+        "active_minor_count": len(by_minor),
+        "latest_minor": latest_minor,
+        "by_minor": by_minor,
+    }
+
+
+def audit_kubernetes_cluster_fleet_lifecycle(
+    clusters: list[dict],
+    *,
+    by_minor: dict[str, dict],
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit Kubernetes control-plane & node clusters against official active minor/patch & EOL dates."""
+    findings: list[dict] = []
+    today = str(as_of_date or "2026-12-28")[:10]
+
+    for item in clusters or []:
+        cname = str(item.get("cluster") or item.get("host") or "unknown")
+        installed = str(item.get("installed_version") or "").strip()
+        maj, minor, patch = _k8s_ver_parts(installed)
+        mkey = f"{maj}.{minor}"
+        info = (by_minor or {}).get(mkey)
+        if not isinstance(info, dict):
+            findings.append({
+                "severity": "critical",
+                "type": "eol_kubernetes_minor_version",
+                "cluster": cname,
+                "minor": mkey,
+                "installed_version": installed,
+            })
+            continue
+
+        eol_d = str(info.get("eol_date") or "")
+        maint_d = str(info.get("maintenance_start") or "")
+        latest_patch = str(info.get("latest_patch") or f"{mkey}.0")
+        _, _, lat_p = _k8s_ver_parts(latest_patch)
+        if eol_d and today > eol_d:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_kubernetes_minor_version",
+                "cluster": cname,
+                "minor": mkey,
+                "installed_version": installed,
+                "eol_date": eol_d,
+            })
+        elif patch < lat_p:
+            gap = lat_p - patch
+            findings.append({
+                "severity": "high" if gap >= 3 else "medium",
+                "type": "kubernetes_patch_drift",
+                "cluster": cname,
+                "minor": mkey,
+                "installed_version": installed,
+                "latest_patch": latest_patch,
+                "patch_gap": gap,
+            })
+        if maint_d and today >= maint_d and (not eol_d or today <= eol_d):
+            findings.append({
+                "severity": "medium",
+                "type": "kubernetes_maintenance_mode_minor",
+                "cluster": cname,
+                "minor": mkey,
+                "eol_date": eol_d,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.kubernetes_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "clusters_audited": len(clusters or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_cloudtrail_s3lc_iam_inline_posture(
+    *,
+    cloudtrail_client: object,
+    s3_client: object,
+    iam_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS CloudTrail logging/KMS, S3 bucket lifecycle hygiene, and IAM role wildcard inline policies.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    import json as _json
+
+    findings: list[dict] = []
+    trails_checked = 0
+    buckets_checked = 0
+    roles_checked = 0
+
+    for tr in (cloudtrail_client.describe_trails() or {}).get("trailList") or []:
+        trails_checked += 1
+        tname = str(tr.get("Name") or tr.get("TrailARN") or "")
+        try:
+            st = cloudtrail_client.get_trail_status(Name=tname) or {}
+            is_logging = bool(st.get("IsLogging"))
+        except Exception:
+            is_logging = False
+        if not is_logging:
+            findings.append({
+                "severity": "critical",
+                "type": "aws_cloudtrail_not_logging",
+                "region": region,
+                "resource_id": tname,
+            })
+        if not tr.get("KmsKeyId"):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_cloudtrail_missing_kms_encryption",
+                "region": region,
+                "resource_id": tname,
+            })
+
+    for b in (s3_client.list_buckets() or {}).get("Buckets") or []:
+        bname = str(b.get("Name") or "")
+        if not bname:
+            continue
+        buckets_checked += 1
+        try:
+            lc = s3_client.get_bucket_lifecycle_configuration(Bucket=bname) or {}
+            has_lc = bool(lc.get("Rules"))
+        except Exception:
+            has_lc = False
+        if not has_lc:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_s3_bucket_missing_lifecycle_config",
+                "region": region,
+                "resource_id": bname,
+            })
+
+    for role in (iam_client.list_roles() or {}).get("Roles") or []:
+        rname = str(role.get("RoleName") or "")
+        if not rname or str(role.get("Path") or "").startswith("/aws-service-role/"):
+            continue
+        roles_checked += 1
+        for pname in (iam_client.list_role_policies(RoleName=rname) or {}).get("PolicyNames") or []:
+            raw_doc = (iam_client.get_role_policy(RoleName=rname, PolicyName=pname) or {}).get("PolicyDocument")
+            doc = _json.loads(raw_doc) if isinstance(raw_doc, str) else (raw_doc if isinstance(raw_doc, dict) else {})
+            stmts = doc.get("Statement") if isinstance(doc, dict) else []
+            if isinstance(stmts, dict):
+                stmts = [stmts]
+            for st in stmts or []:
+                if not isinstance(st, dict) or str(st.get("Effect") or "").lower() != "allow":
+                    continue
+                act = st.get("Action")
+                res = st.get("Resource")
+                act_star = act == "*" or (isinstance(act, list) and "*" in act)
+                res_star = res == "*" or (isinstance(res, list) and "*" in res)
+                if act_star and res_star:
+                    findings.append({
+                        "severity": "critical",
+                        "type": "aws_iam_role_inline_admin_wildcard",
+                        "region": region,
+                        "resource_id": f"{rname}/{pname}",
+                    })
+                    break
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_cloudtrail_s3lc_iam_inline_posture.v1",
+        "region": region,
+        "trails_checked": trails_checked,
+        "buckets_checked": buckets_checked,
+        "roles_checked": roles_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
