@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [39.1.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon enterprise 5G private network security auditor:**
+  - Added the NIST SP 800-217 enterprise 5G private network and network-slicing security auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v86:**
+  - Added Enterprise Certification Pack v86, rolling up the NIST SP 800-154 data-centric system threat modeling, ISO/IEC 27044 SIEM operations and detection engineering, and NIST SP 800-217 enterprise 5G private network security programs.
+- **Server OpenSSL lifecycle and AWS SQS, SNS and Kinesis encryption posture auditing:**
+  - Added live, keyless OpenSSL release lifecycle auditing, with cryptographic-library fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS SQS server-side encryption, SNS customer-managed KMS key, and Kinesis stream encryption posture auditor.
+- **Firewall auditors:**
+  - Added FWV271A-FWV271D: live Cloudflare DNS-over-HTTPS PX record checks, and AWS IoT Core policy wildcard, Directory Service MFA and SSO, and CodeDeploy rollback sandbox firewall auditors.
+
 ## [39.0.0-beta.1] - 2026-12-28
 
 ### Highlights

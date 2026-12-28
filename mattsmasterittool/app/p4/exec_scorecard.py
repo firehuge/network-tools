@@ -12967,6 +12967,145 @@ def v85_rfid_esi_policy_rollups(org_id=None):
     return out
 
 
+V86_MILESTONE = "37.7.0-beta.1"
+V86_FRAMEWORKS_ADDED = [
+    "NIST SP 800-154 Data-Centric System Threat Modeling & Attack-Vector Governance programs: high-value data assets, CUI stores and trust zones cataloged with sensitivity labels, data-flow diagrams map ingress, egress, transit and trust-boundary crossings across services, data-centric attack vectors and adversary abuse paths modeled against each trust boundary, each ranked attack vector mapped to concrete preventive and detective security controls, residual data-exposure risk formally scored and signed off by system owner and risk lead, architecture changes and new APIs trigger threat-model updates before production release, third-party SaaS, subprocessor and external integration data paths included in attack trees, penetration-test and incident findings fed back into threat-model revisions and control tests, and quarterly NIST SP 800-154 data-centric system threat modeling and attack-vector governance review completed within 90 days and system type checks",
+    "ISO/IEC 27044 SIEM Operations & Detection Engineering Governance programs: critical identity, network, cloud and endpoint log sources onboarded with health heartbeats, ingested telemetry normalized to canonical fields with UTC time sync and parser-drop alerts, Sigma/SIEM detection rules version-controlled in Git and mapped to ATT&CK tactics and techniques, high-noise rules reviewed and tuned weekly so SOC alert false-positive rates stay within SLA, hot/warm/cold SIEM archives protected with WORM immutability, hash chains and strict RBAC, SIEM-to-ticketing and SOAR triage playbooks tested end-to-end with verified escalation paths, quarterly adversary-emulation replay tests confirm active SIEM rules fire on real telemetry, ingestion EPS headroom, cold-archive retention windows and query SLA verified against audit rules, and quarterly ISO/IEC 27044 SIEM operations and detection engineering governance review completed within 90 days and system type checks",
+    "NIST SP 800-217 Enterprise 5G Private Network & Network-Slicing Security programs: 5G SUPI concealed as encrypted SUCI over the radio interface using home-network public keys per NIST SP 800-217, mission, OT and guest 5G network slices enforced with strict NSSAI/UPF/VRF plane isolation, 5G core service-based architecture NFs enforce mutual TLS 1.3 and OAuth 2.0 tokens via NRF registry, gNodeB fronthaul, N2 control-plane and N3 user-plane backhaul links protected with IPsec/TLS, multi-access edge computing UPF breakout nodes enforce zero-trust firewalling and micro-segmentation, enterprise devices use 5G-AKA or EAP-AKA prime mutual auth with tamper-resistant eSIM/USIM key modules, inter-PLMN roaming and carrier interconnects terminate at SEPP proxies with JSON schema filtering, AMF/SMF/UPF/NRF security logs and rogue base-station alerts streamed to enterprise SOC SIEM, and quarterly NIST SP 800-217 enterprise 5G private network and network-slicing security review completed within 90 days and system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V86_TABLES = {
+    "nist800154_data_threat_model": "k_govcon_nist800154_data_threat_model_audits",
+    "iso27044_siem_detection_ops": "k_govcon_iso27044_siem_detection_ops_audits",
+    "nist800217_5g_private_net": "k_govcon_nist800217_5g_private_net_audits",
+}
+V86_BUILDERS = {
+    "nist800154_data_threat_model": "build_v4890_nist800154_data_threat_model_audits",
+    "iso27044_siem_detection_ops": "build_v4900_iso27044_siem_detection_ops_audits",
+    "nist800217_5g_private_net": "build_v4910_nist800217_5g_private_net_audits",
+}
+V86_AUDIT_ENDPOINTS = {
+    "nist800154_data_threat_model": "/api/v1/kcontracts/nist800154-data-threat-model-audits",
+    "iso27044_siem_detection_ops": "/api/v1/kcontracts/iso27044-siem-detection-ops-audits",
+    "nist800217_5g_private_net": "/api/v1/kcontracts/nist800217-5g-private-net-audits",
+}
+# (output key, summary key, kind) per register. The v4890-v4910 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V86_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V86_CONTROL_PREFIXES = {
+    "nist800154_data_threat_model": "DTM-",
+    "iso27044_siem_detection_ops": "SDM-",
+    "nist800217_5g_private_net": "FGN-",
+}
+
+
+def _v86_summary(group, org):
+    """Return the auditor summary for one v86 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V86_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4890-v4910 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V86_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v86_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v86_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v86_threat_siem_5g_rollups(org_id=None):
+    """Live 37.7.0-beta.1 rollups for the caller organization: NIST SP 800-154 Data-Centric System Threat Modeling & Attack-Vector Governance programs; ISO/IEC 27044 SIEM Operations & Detection Engineering Governance programs; and NIST SP 800-217 Enterprise 5G Private Network & Network-Slicing Security programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v86_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V86_MILESTONE,
+        "cert_pack_tier": "v86",
+    }
+    blocks = {}
+    for group in V86_TABLES:
+        summ = _v86_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V86_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4890-v4910 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v86_control_counts(summ, V86_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V86_TABLES[group]))
+        block["audit_endpoint"] = V86_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V86_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V86_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v86_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V86_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V86_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V86_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V86_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v86_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V86_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V86_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -13065,6 +13204,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v83 = v83_hpc_pqc_incident_rollups(org_id)
     v84 = v84_idps_senl_macos_rollups(org_id)
     v85 = v85_rfid_esi_policy_rollups(org_id)
+    v86 = v86_threat_siem_5g_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -13186,6 +13326,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v83_milestone": V83_MILESTONE,
         "v84_milestone": V84_MILESTONE,
         "v85_milestone": V85_MILESTONE,
+        "v86_milestone": V86_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -13299,6 +13440,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v83_hpc_pqc_incident_rollups": v83,
         "v84_idps_senl_macos_rollups": v84,
         "v85_rfid_esi_policy_rollups": v85,
+        "v86_threat_siem_5g_rollups": v86,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -13974,7 +14116,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84 and v85 rollups in the Markdown export (v85 follows v84).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84, v85 and v86 rollups in the Markdown export (v86 follows v85).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -14166,6 +14308,11 @@ def render_certification_pack_markdown(rep):
          (("nist80098_rfid_supply_chain", "NIST SP 800-98 guidelines for securing radio frequency identification (RFID) systems and defense asset-tracking"),
           ("iso27050_legal_hold_esi", "ISO/IEC 27050 electronic evidence preservation and legal-hold governance"),
           ("nist800192_access_policy_test", "NIST SP 800-192 verification and test methods for access control policies"))),
+        ("v86", "v86_threat_siem_5g_rollups",
+         "NIST SP 800-154 Data-Centric System Threat Modeling & Attack-Vector Governance, ISO/IEC 27044 SIEM Operations & Detection Engineering Governance & NIST SP 800-217 Enterprise 5G Private Network & Network-Slicing Security Rollup",
+         (("nist800154_data_threat_model", "NIST SP 800-154 data-centric system threat modeling and attack-vector governance"),
+          ("iso27044_siem_detection_ops", "ISO/IEC 27044 SIEM operations and detection engineering governance"),
+          ("nist800217_5g_private_net", "NIST SP 800-217 enterprise 5G private network and network-slicing security"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:
