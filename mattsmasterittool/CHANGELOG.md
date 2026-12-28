@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [38.8.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon RFID supply chain security auditor:**
+  - Added the NIST SP 800-98 guidelines for securing radio frequency identification (RFID) systems and defense asset-tracking auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon ESI legal hold auditor:**
+  - Added the ISO/IEC 27050 electronic evidence preservation and ESI legal hold governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server HAProxy lifecycle and AWS KMS rotation, Secrets Manager rotation and EC2 IMDSv2 posture auditing:**
+  - Added live, keyless HAProxy release lifecycle auditing, with load-balancer fleet end-of-life, patch drift and non-LTS branch scoring.
+  - Added a Moto AWS KMS customer-managed key rotation, Secrets Manager rotation, and EC2 IMDSv2 enforcement posture auditor.
+- **Firewall auditors:**
+  - Added FWV268A-FWV268D: live Cloudflare DNS-over-HTTPS RFC 1183 X25 legacy PSDN record checks, and AWS DocumentDB cluster storage encryption and deletion protection, Neptune graph database cluster storage encryption and deletion protection, and FSx file system customer-managed KMS encryption and VPC subnet placement sandbox firewall auditors.
+
 ## [38.7.0-beta.1] - 2026-12-28
 
 ### Highlights

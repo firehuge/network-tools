@@ -821,6 +821,8 @@ def migrate():
         ensure_iso27039_idps_tuning_audits_table()
         ensure_nist800215_senl_net_arch_audits_table()
         ensure_nist800179_macos_endpoint_sec_audits_table()
+        ensure_nist80098_rfid_supply_chain_audits_table()
+        ensure_iso27050_legal_hold_esi_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -123821,5 +123823,978 @@ def api_kcontracts_nist800179_macos_endpoint_sec_audits(request: Request):
             render_v4830_nist800179_macos_endpoint_sec_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800179-macos-endpoint-sec-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v48.50 GovCon / Enterprise NIST SP 800-98 Guidelines for Securing Radio Frequency Identification (RFID) Systems & Defense Asset-Tracking Auditor ----------------
+NIST80098_RFID_SUPPLY_CHAIN_TABLE = "k_govcon_nist80098_rfid_supply_chain_audits"
+
+
+NIST80098_RFID_SUPPLY_CHAIN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80098_rfid_supply_chain_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    rfid_rf_shielding_read_zone_bounded INTEGER DEFAULT 1,
+    tag_crypto_auth_anti_cloning_enabled INTEGER DEFAULT 1,
+    tag_data_minimization_no_pii_stored INTEGER DEFAULT 1,
+    reader_middleware_tls_mtls_enforced INTEGER DEFAULT 1,
+    tag_kill_lock_decommission_verified INTEGER DEFAULT 1,
+    rogue_reader_jamming_rf_monitored INTEGER DEFAULT 1,
+    reader_firmware_signed_patched_sla INTEGER DEFAULT 1,
+    rfid_event_siem_audit_trail_synced INTEGER DEFAULT 1,
+    reader_count REAL NOT NULL DEFAULT 0,
+    tag_count REAL NOT NULL DEFAULT 0,
+    last_rfid_supply_chain_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist80098_rfid_supply_chain_audits_org_key
+    ON k_govcon_nist80098_rfid_supply_chain_audits (org_id, audit_key);
+"""
+
+
+NIST80098_RFID_SUPPLY_CHAIN_SYSTEM_TYPES = (
+    "federal_civilian_rfid_supply_chain", "defense_depot_rfid_asset_tracking",
+    "enterprise_warehouse_rfid_supply_chain", "defense_logistics_rfid_supply_chain",
+    "contractor_shared_service_rfid_supply_chain",
+)
+
+
+NIST80098_RFID_SUPPLY_CHAIN_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST80098_RFID_SUPPLY_CHAIN_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST80098_RFID_SUPPLY_CHAIN_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST80098_RFID_SUPPLY_CHAIN_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST80098_RFID_SUPPLY_CHAIN_CONTROLS = (
+    ("RFD-R01", "RF Shielding, Directional Antennas and Power-Level Tuning Bound Reader Interrogation Zones",
+     "NIST-800-98-3"),
+    ("RFD-R02", "Cryptographic Tag-to-Reader Challenge-Response Auth and Gen2v2 Anti-Cloning Enabled on Sensitive Assets",
+     "GS1-EPC-GEN2V2"),
+    ("RFD-R03", "RFID Tags Carry Opaque EPC/UID Identifiers Only with Zero Plaintext PII, CUI or Item Descriptions",
+     "NIST-800-98-4"),
+    ("RFD-R04", "RFID Readers and Edge Middleware Communicate over Mutually Authenticated TLS on Segmented VLANs",
+     "NIST-800-98-5"),
+    ("RFD-R05", "Permanent Tag Kill/Lock and Password-Protected Write-Lock Verified at Asset Transfer or Disposal",
+     "ISO-18000-63"),
+    ("RFD-R06", "Spectrum Monitoring Detects Unauthorized RFID Readers, Relay Attacks and RF Jamming in Depot and Warehouse Zones",
+     "NIST-800-98-6"),
+    ("RFD-R07", "RFID Reader Firmware Cryptographically Signed and Patched Within Enterprise Vulnerability SLA",
+     "DFARS-252.211-7006"),
+    ("RFD-R08", "Tag Read/Write Anomalies, Lock Changes and Reader Auth Events Streamed to SIEM with NTP Sync",
+     "MIL-STD-129"),
+    ("RFD-R09", "Quarterly NIST SP 800-98 Guidelines for Securing RFID Systems and Defense Asset-Tracking Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-98-3"),
+)
+
+
+NIST80098_RFID_SUPPLY_CHAIN_CLAUSE_REFS = [
+    "NIST-800-98-3",
+    "NIST-800-98-4",
+    "NIST-800-98-5",
+    "NIST-800-98-6",
+    "ISO-18000-63",
+    "GS1-EPC-GEN2V2",
+    "DFARS-252.211-7006",
+    "MIL-STD-129",
+]
+
+
+def ensure_nist80098_rfid_supply_chain_audits_table() -> None:
+    """Create k_govcon_nist80098_rfid_supply_chain_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST80098_RFID_SUPPLY_CHAIN_SCHEMA)
+    except Exception:
+        pass
+
+
+def _rfd4850_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Rfid-Supply-Chain, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _rfd4850_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _rfd4850_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, rfid_rf_shielding_read_zone_bounded, tag_crypto_auth_anti_cloning_enabled, tag_data_minimization_no_pii_stored, "
+        "reader_middleware_tls_mtls_enforced, tag_kill_lock_decommission_verified, rogue_reader_jamming_rf_monitored, "
+        "reader_firmware_signed_patched_sla, rfid_event_siem_audit_trail_synced, reader_count, tag_count, "
+        "last_rfid_supply_chain_review_date, notes, updated_at "
+        "FROM k_govcon_nist80098_rfid_supply_chain_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _rfd4850_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4850_nist80098_rfid_supply_chain_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-98 Guidelines for Securing Radio Frequency Identification (RFID) Systems and
+    defense asset-tracking posture across federal civilian rfid supply chain, defense depot rfid asset tracking, enterprise
+    warehouse rfid supply chain, defense logistics rfid supply chain and contractor shared service rfid supply chain system
+    types for NIST SP 800-98, ISO/IEC 18000-63, GS1 EPC Gen2v2, DFARS 252.211-7006 and MIL-STD-129 (public framework IDs and
+    clause references only):
+    RFD-R01 RF shielding, directional antennas and power-level tuning bound reader interrogation zones (NIST-800-98-3);
+    RFD-R02 cryptographic tag-to-reader challenge-response auth and Gen2v2 anti-cloning enabled on sensitive assets (GS1-EPC-GEN2V2);
+    RFD-R03 RFID tags carry opaque EPC/UID identifiers only with zero plaintext PII, CUI or item descriptions (NIST-800-98-4);
+    RFD-R04 RFID readers and edge middleware communicate over mutually authenticated TLS on segmented VLANs (NIST-800-98-5);
+    RFD-R05 permanent tag kill/lock and password-protected write-lock verified at asset transfer or disposal (ISO-18000-63);
+    RFD-R06 spectrum monitoring detects unauthorized RFID readers, relay attacks and RF jamming in depot and warehouse zones (NIST-800-98-6);
+    RFD-R07 RFID reader firmware cryptographically signed and patched within enterprise vulnerability SLA (DFARS-252.211-7006);
+    RFD-R08 tag read/write anomalies, lock changes and reader auth events streamed to SIEM with NTP sync (MIL-STD-129);
+    RFD-R09 quarterly NIST SP 800-98 Guidelines for Securing RFID Systems and defense asset-tracking review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of RFD-R01 through RFD-R08 is not bounded, enabled, stored safely, enforced, verified, monitored,
+    patched within SLA, or synced.
+    At risk: last quarterly NIST SP 800-98 Guidelines for Securing RFID Systems and defense asset-tracking review missing or more than
+    90 days old (rfid_supply_chain_review_age_days > 90), or a system type outside
+    federal_civilian_rfid_supply_chain/defense_depot_rfid_asset_tracking/enterprise_warehouse_rfid_supply_chain/
+    defense_logistics_rfid_supply_chain/contractor_shared_service_rfid_supply_chain.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _rfd4850_norm(system_type)
+    if type_filter not in NIST80098_RFID_SUPPLY_CHAIN_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _rfd4850_norm(status)
+    if status_filter not in NIST80098_RFID_SUPPLY_CHAIN_STATUSES:
+        status_filter = ""
+    severity_filter = _rfd4850_norm(severity)
+    if severity_filter not in NIST80098_RFID_SUPPLY_CHAIN_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _rfd4850_rows(s, org_filter)
+        if rows:
+            links = _rfd4850_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _rfd4850_norm(r.get("system_type"))
+        shield = _rfd4850_flag(r.get("rfid_rf_shielding_read_zone_bounded"), 1)
+        crypto = _rfd4850_flag(r.get("tag_crypto_auth_anti_cloning_enabled"), 1)
+        minim = _rfd4850_flag(r.get("tag_data_minimization_no_pii_stored"), 1)
+        mtls = _rfd4850_flag(r.get("reader_middleware_tls_mtls_enforced"), 1)
+        kill = _rfd4850_flag(r.get("tag_kill_lock_decommission_verified"), 1)
+        rogue = _rfd4850_flag(r.get("rogue_reader_jamming_rf_monitored"), 1)
+        firmware = _rfd4850_flag(r.get("reader_firmware_signed_patched_sla"), 1)
+        siem = _rfd4850_flag(r.get("rfid_event_siem_audit_trail_synced"), 1)
+        reader_n = round(max(0.0, _lof_float(r.get("reader_count"))), 2)
+        tag_n = round(max(0.0, _lof_float(r.get("tag_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_rfid_supply_chain_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST80098_RFID_SUPPLY_CHAIN_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "rfid_rf_shielding_read_zone_not_bounded": bool(shield == 0),
+            "tag_crypto_auth_anti_cloning_not_enabled": bool(crypto == 0),
+            "tag_data_minimization_no_pii_not_stored": bool(minim == 0),
+            "reader_middleware_tls_mtls_not_enforced": bool(mtls == 0),
+            "tag_kill_lock_decommission_not_verified": bool(kill == 0),
+            "rogue_reader_jamming_rf_not_monitored": bool(rogue == 0),
+            "reader_firmware_signed_patched_sla_not_met": bool(firmware == 0),
+            "rfid_event_siem_audit_trail_not_synced": bool(siem == 0),
+            "stale_rfid_supply_chain_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST80098_RFID_SUPPLY_CHAIN_SYSTEM_TYPES),
+        }
+        nc_keys = ("rfid_rf_shielding_read_zone_not_bounded", "tag_crypto_auth_anti_cloning_not_enabled",
+                   "tag_data_minimization_no_pii_not_stored", "reader_middleware_tls_mtls_not_enforced",
+                   "tag_kill_lock_decommission_not_verified", "rogue_reader_jamming_rf_not_monitored",
+                   "reader_firmware_signed_patched_sla_not_met", "rfid_event_siem_audit_trail_not_synced")
+        ar_keys = ("stale_rfid_supply_chain_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "RFD-R01": "fail" if flags["rfid_rf_shielding_read_zone_not_bounded"] else "pass",
+            "RFD-R02": "fail" if flags["tag_crypto_auth_anti_cloning_not_enabled"] else "pass",
+            "RFD-R03": "fail" if flags["tag_data_minimization_no_pii_not_stored"] else "pass",
+            "RFD-R04": "fail" if flags["reader_middleware_tls_mtls_not_enforced"] else "pass",
+            "RFD-R05": "fail" if flags["tag_kill_lock_decommission_not_verified"] else "pass",
+            "RFD-R06": "fail" if flags["rogue_reader_jamming_rf_not_monitored"] else "pass",
+            "RFD-R07": "fail" if flags["reader_firmware_signed_patched_sla_not_met"] else "pass",
+            "RFD-R08": "fail" if flags["rfid_event_siem_audit_trail_not_synced"] else "pass",
+            "RFD-R09": ("at_risk" if (flags["stale_rfid_supply_chain_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["rfid_rf_shielding_read_zone_not_bounded"]:
+            add_finding("RFD-R01", "critical", "RFD-R01",
+                        f"{label}: RF shielding, directional antennas and power-level tuning do not bound reader interrogation zones per SP 800-98 (NIST-800-98-3) (readers {reader_n}; tags {tag_n})",
+                        "NIST-800-98-3",
+                        "Bound reader interrogation zones with RF shielding, directional antennas and power-level tuning")
+        if flags["tag_crypto_auth_anti_cloning_not_enabled"]:
+            add_finding("RFD-R02", "high", "RFD-R02",
+                        f"{label}: cryptographic tag-to-reader challenge-response auth and Gen2v2 anti-cloning are not "
+                        f"enabled on sensitive assets (GS1-EPC-GEN2V2)",
+                        "GS1-EPC-GEN2V2",
+                        "Enable cryptographic tag-to-reader challenge-response auth and Gen2v2 anti-cloning on sensitive assets")
+        if flags["tag_data_minimization_no_pii_not_stored"]:
+            add_finding("RFD-R03", "critical", "RFD-R03",
+                        f"{label}: RFID tags do not "
+                        f"carry opaque EPC/UID identifiers only, or store plaintext PII, CUI or item descriptions (NIST-800-98-4)",
+                        "NIST-800-98-4",
+                        "Store opaque EPC/UID identifiers only on RFID tags with zero plaintext PII, CUI or item descriptions")
+        if flags["reader_middleware_tls_mtls_not_enforced"]:
+            add_finding("RFD-R04", "high", "RFD-R04",
+                        f"{label}: RFID readers and edge middleware do not "
+                        f"communicate over mutually authenticated TLS on segmented VLANs (NIST-800-98-5)",
+                        "NIST-800-98-5",
+                        "Enforce mutually authenticated TLS between RFID readers and edge middleware on segmented VLANs")
+        if flags["tag_kill_lock_decommission_not_verified"]:
+            add_finding("RFD-R05", "high", "RFD-R05",
+                        f"{label}: permanent tag kill/lock and password-protected write-lock are not "
+                        f"verified at asset transfer or disposal (ISO-18000-63)",
+                        "ISO-18000-63",
+                        "Verify permanent tag kill/lock and password-protected write-lock at asset transfer or disposal")
+        if flags["rogue_reader_jamming_rf_not_monitored"]:
+            add_finding("RFD-R06", "high", "RFD-R06",
+                        f"{label}: spectrum monitoring does not "
+                        f"detect unauthorized RFID readers, relay attacks and RF jamming in depot and warehouse zones (NIST-800-98-6)",
+                        "NIST-800-98-6",
+                        "Monitor the spectrum for unauthorized RFID readers, relay attacks and RF jamming in depot and warehouse zones")
+        if flags["reader_firmware_signed_patched_sla_not_met"]:
+            add_finding("RFD-R07", "high", "RFD-R07",
+                        f"{label}: RFID reader firmware is not "
+                        f"cryptographically signed and patched within the enterprise vulnerability SLA (DFARS-252.211-7006)",
+                        "DFARS-252.211-7006",
+                        "Sign RFID reader firmware cryptographically and patch it within the enterprise vulnerability SLA")
+        if flags["rfid_event_siem_audit_trail_not_synced"]:
+            add_finding("RFD-R08", "critical", "RFD-R08",
+                        f"{label}: tag read/write anomalies, lock changes and reader auth events are not "
+                        f"streamed to the SIEM with NTP sync (MIL-STD-129)",
+                        "MIL-STD-129",
+                        "Stream tag read/write anomalies, lock changes and reader auth events to the SIEM with NTP sync")
+        if flags["stale_rfid_supply_chain_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("RFD-R09", "medium", "RFD-R09",
+                        f"{label}: last quarterly NIST SP 800-98 Guidelines for Securing RFID Systems and defense asset-tracking review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-98-3",
+                        "Complete the quarterly NIST SP 800-98 Guidelines for Securing RFID Systems and defense asset-tracking review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("RFD-R09", "medium", "RFD-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-98 RFID systems and defense asset-tracking system type",
+                        "NIST-800-98-3",
+                        "Set the system type to federal_civilian_rfid_supply_chain, defense_depot_rfid_asset_tracking, "
+                        "enterprise_warehouse_rfid_supply_chain, defense_logistics_rfid_supply_chain or contractor_shared_service_rfid_supply_chain")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "rfid_rf_shielding_read_zone_bounded": shield,
+            "tag_crypto_auth_anti_cloning_enabled": crypto,
+            "tag_data_minimization_no_pii_stored": minim,
+            "reader_middleware_tls_mtls_enforced": mtls,
+            "tag_kill_lock_decommission_verified": kill,
+            "rogue_reader_jamming_rf_monitored": rogue,
+            "reader_firmware_signed_patched_sla": firmware,
+            "rfid_event_siem_audit_trail_synced": siem,
+            "reader_count": reader_n,
+            "tag_count": tag_n,
+            "last_rfid_supply_chain_review_date": r.get("last_rfid_supply_chain_review_date"),
+            "rfid_supply_chain_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST80098_RFID_SUPPLY_CHAIN_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST80098_RFID_SUPPLY_CHAIN_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST80098_RFID_SUPPLY_CHAIN_CLAUSE_REFS),
+    }
+
+
+def render_v4850_nist80098_rfid_supply_chain_markdown(report: dict) -> str:
+    """Render the NIST SP 800-98 Guidelines for Securing RFID Systems and defense asset-tracking audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-98 Guidelines for Securing RFID Systems and Defense Asset-Tracking Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist80098-rfid-supply-chain-audits")
+def api_kcontracts_nist80098_rfid_supply_chain_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4850_nist80098_rfid_supply_chain_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4850_nist80098_rfid_supply_chain_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist80098-rfid-supply-chain-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v48.60 GovCon / Enterprise ISO/IEC 27050 Electronic Evidence Preservation & Legal-Hold Governance Auditor ----------------
+ISO27050_LEGAL_HOLD_ESI_TABLE = "k_govcon_iso27050_legal_hold_esi_audits"
+
+
+ISO27050_LEGAL_HOLD_ESI_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27050_legal_hold_esi_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    esi_data_map_custodian_inventory_current INTEGER DEFAULT 1,
+    legal_hold_notice_ack_tracked INTEGER DEFAULT 1,
+    spoliation_retention_suspend_enforced INTEGER DEFAULT 1,
+    forensic_esi_collection_hashed INTEGER DEFAULT 1,
+    privilege_pii_redaction_qc_verified INTEGER DEFAULT 1,
+    production_loadfile_bates_validated INTEGER DEFAULT 1,
+    cross_border_privacy_transfer_checked INTEGER DEFAULT 1,
+    hold_release_defensible_disposition_logged INTEGER DEFAULT 1,
+    custodian_count REAL NOT NULL DEFAULT 0,
+    hold_count REAL NOT NULL DEFAULT 0,
+    last_legal_hold_esi_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso27050_legal_hold_esi_audits_org_key
+    ON k_govcon_iso27050_legal_hold_esi_audits (org_id, audit_key);
+"""
+
+
+ISO27050_LEGAL_HOLD_ESI_SYSTEM_TYPES = (
+    "federal_civilian_legal_hold_esi", "defense_mission_legal_hold_esi",
+    "enterprise_corporate_legal_hold_esi", "healthcare_clinical_legal_hold_esi",
+    "contractor_shared_service_legal_hold_esi",
+)
+
+
+ISO27050_LEGAL_HOLD_ESI_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO27050_LEGAL_HOLD_ESI_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO27050_LEGAL_HOLD_ESI_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO27050_LEGAL_HOLD_ESI_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO27050_LEGAL_HOLD_ESI_CONTROLS = (
+    ("ESI-R01", "ESI Data Map and Custodian Inventory Current for Mail, Chat, Cloud Drives and Backup Custodians",
+     "ISO-27050-1"),
+    ("ESI-R02", "Written Legal-Hold Notices Issued with Tracked Custodian Acknowledgements and Scheduled Reminder Escalations",
+     "ISO-27050-3"),
+    ("ESI-R03", "Auto-Purge and Lifecycle Deletion Jobs Suspended Across Mailbox, Slack/Teams and Cloud Storage Under Active Hold",
+     "FRCP-37E"),
+    ("ESI-R04", "ESI Collected with SHA-256 Hash Manifests, Metadata Preservation and Repeatable Extraction Logs",
+     "FRE-902-14"),
+    ("ESI-R05", "Attorney-Client Privilege, CUI and PII Redactions Pass Dual-Reviewer Quality Checks Before Production",
+     "ISO-27050-3"),
+    ("ESI-R06", "Production Sets Exported with Bates Numbering, Native/TIFF Integrity Checks and Standard Load Files",
+     "ISO-27050-2"),
+    ("ESI-R07", "Cross-Border ESI Transfers Verified Against GDPR and Data-Localization Rules Before Export",
+     "ISO-27050-4"),
+    ("ESI-R08", "Post-Matter Hold Release and Defensible Disposition Logged with Counsel Sign-Off and Audit Trail",
+     "NARA-M-19-21"),
+    ("ESI-R09", "Quarterly ISO/IEC 27050 Electronic Evidence Preservation and Legal-Hold Governance Review Completed Within 90 Days and System Type Checks",
+     "FAR-4.703"),
+)
+
+
+ISO27050_LEGAL_HOLD_ESI_CLAUSE_REFS = [
+    "ISO-27050-1",
+    "ISO-27050-2",
+    "ISO-27050-3",
+    "ISO-27050-4",
+    "FRCP-37E",
+    "FRE-902-14",
+    "FAR-4.703",
+    "NARA-M-19-21",
+]
+
+
+def ensure_iso27050_legal_hold_esi_audits_table() -> None:
+    """Create k_govcon_iso27050_legal_hold_esi_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO27050_LEGAL_HOLD_ESI_SCHEMA)
+    except Exception:
+        pass
+
+
+def _esi4860_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Legal-Hold-Esi, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _esi4860_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _esi4860_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, esi_data_map_custodian_inventory_current, legal_hold_notice_ack_tracked, spoliation_retention_suspend_enforced, "
+        "forensic_esi_collection_hashed, privilege_pii_redaction_qc_verified, production_loadfile_bates_validated, "
+        "cross_border_privacy_transfer_checked, hold_release_defensible_disposition_logged, custodian_count, hold_count, "
+        "last_legal_hold_esi_review_date, notes, updated_at "
+        "FROM k_govcon_iso27050_legal_hold_esi_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _esi4860_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4860_iso27050_legal_hold_esi_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 27050 electronic evidence preservation and legal-hold governance posture across
+    federal civilian legal hold ESI, defense mission legal hold ESI, enterprise corporate legal hold ESI, healthcare clinical
+    legal hold ESI and contractor shared service legal hold ESI system types for ISO/IEC 27050-1 through 27050-4 electronic
+    evidence guidance, FRCP 37(e), FRE 902(14), FAR 4.703 and NARA M-19-21 (public framework IDs and clause references only):
+    ESI-R01 ESI data map and custodian inventory current for mail, chat, cloud drives and backup custodians (ISO-27050-1);
+    ESI-R02 written legal-hold notices issued with tracked custodian acknowledgements and scheduled reminder escalations (ISO-27050-3);
+    ESI-R03 auto-purge and lifecycle deletion jobs suspended across mailbox, Slack/Teams and cloud storage under active hold (FRCP-37E);
+    ESI-R04 ESI collected with SHA-256 hash manifests, metadata preservation and repeatable extraction logs (FRE-902-14);
+    ESI-R05 attorney-client privilege, CUI and PII redactions pass dual-reviewer quality checks before production (ISO-27050-3);
+    ESI-R06 production sets exported with Bates numbering, native/TIFF integrity checks and standard load files (ISO-27050-2);
+    ESI-R07 cross-border ESI transfers verified against GDPR and data-localization rules before export (ISO-27050-4);
+    ESI-R08 post-matter hold release and defensible disposition logged with counsel sign-off and audit trail (NARA-M-19-21);
+    ESI-R09 quarterly ISO/IEC 27050 electronic evidence preservation and legal-hold governance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of ESI-R01 through ESI-R08 is not current, tracked, enforced, hashed, verified, validated, checked, or logged.
+    At risk: last quarterly ISO/IEC 27050 electronic evidence preservation and legal-hold governance review missing or more than
+    90 days old (legal_hold_esi_review_age_days > 90), or a system type outside
+    federal_civilian_legal_hold_esi/defense_mission_legal_hold_esi/enterprise_corporate_legal_hold_esi/
+    healthcare_clinical_legal_hold_esi/contractor_shared_service_legal_hold_esi.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _esi4860_norm(system_type)
+    if type_filter not in ISO27050_LEGAL_HOLD_ESI_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _esi4860_norm(status)
+    if status_filter not in ISO27050_LEGAL_HOLD_ESI_STATUSES:
+        status_filter = ""
+    severity_filter = _esi4860_norm(severity)
+    if severity_filter not in ISO27050_LEGAL_HOLD_ESI_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _esi4860_rows(s, org_filter)
+        if rows:
+            links = _esi4860_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _esi4860_norm(r.get("system_type"))
+        pdp = _esi4860_flag(r.get("esi_data_map_custodian_inventory_current"), 1)
+        pip = _esi4860_flag(r.get("legal_hold_notice_ack_tracked"), 1)
+        pap = _esi4860_flag(r.get("spoliation_retention_suspend_enforced"), 1)
+        deny = _esi4860_flag(r.get("forensic_esi_collection_hashed"), 1)
+        fresh = _esi4860_flag(r.get("privilege_pii_redaction_qc_verified"), 1)
+        unit = _esi4860_flag(r.get("production_loadfile_bates_validated"), 1)
+        log = _esi4860_flag(r.get("cross_border_privacy_transfer_checked"), 1)
+        sod = _esi4860_flag(r.get("hold_release_defensible_disposition_logged"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("custodian_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("hold_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_legal_hold_esi_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO27050_LEGAL_HOLD_ESI_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "esi_data_map_custodian_inventory_not_current": bool(pdp == 0),
+            "legal_hold_notice_ack_not_tracked": bool(pip == 0),
+            "spoliation_retention_suspend_not_enforced": bool(pap == 0),
+            "forensic_esi_collection_not_hashed": bool(deny == 0),
+            "privilege_pii_redaction_qc_not_verified": bool(fresh == 0),
+            "production_loadfile_bates_not_validated": bool(unit == 0),
+            "cross_border_privacy_transfer_not_checked": bool(log == 0),
+            "hold_release_defensible_disposition_not_logged": bool(sod == 0),
+            "stale_legal_hold_esi_review": review_stale,
+            "invalid_system_type": bool(stype not in ISO27050_LEGAL_HOLD_ESI_SYSTEM_TYPES),
+        }
+        nc_keys = ("esi_data_map_custodian_inventory_not_current", "legal_hold_notice_ack_not_tracked",
+                   "spoliation_retention_suspend_not_enforced", "forensic_esi_collection_not_hashed",
+                   "privilege_pii_redaction_qc_not_verified", "production_loadfile_bates_not_validated",
+                   "cross_border_privacy_transfer_not_checked", "hold_release_defensible_disposition_not_logged")
+        ar_keys = ("stale_legal_hold_esi_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ESI-R01": "fail" if flags["esi_data_map_custodian_inventory_not_current"] else "pass",
+            "ESI-R02": "fail" if flags["legal_hold_notice_ack_not_tracked"] else "pass",
+            "ESI-R03": "fail" if flags["spoliation_retention_suspend_not_enforced"] else "pass",
+            "ESI-R04": "fail" if flags["forensic_esi_collection_not_hashed"] else "pass",
+            "ESI-R05": "fail" if flags["privilege_pii_redaction_qc_not_verified"] else "pass",
+            "ESI-R06": "fail" if flags["production_loadfile_bates_not_validated"] else "pass",
+            "ESI-R07": "fail" if flags["cross_border_privacy_transfer_not_checked"] else "pass",
+            "ESI-R08": "fail" if flags["hold_release_defensible_disposition_not_logged"] else "pass",
+            "ESI-R09": ("at_risk" if (flags["stale_legal_hold_esi_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["esi_data_map_custodian_inventory_not_current"]:
+            add_finding("ESI-R01", "critical", "ESI-R01",
+                        f"{label}: ESI data map and custodian inventory is not current for mail, chat, cloud drives and backup custodians per ISO/IEC 27050 (ISO-27050-1) (custodians {policy_n}; holds {pdp_n})",
+                        "ISO-27050-1",
+                        "Keep the ESI data map and custodian inventory current for mail, chat, cloud drives and backup custodians")
+        if flags["legal_hold_notice_ack_not_tracked"]:
+            add_finding("ESI-R02", "high", "ESI-R02",
+                        f"{label}: written legal-hold notices are not "
+                        f"issued with tracked custodian acknowledgements and scheduled reminder escalations (ISO-27050-3)",
+                        "ISO-27050-3",
+                        "Issue written legal-hold notices with tracked custodian acknowledgements and scheduled reminder escalations")
+        if flags["spoliation_retention_suspend_not_enforced"]:
+            add_finding("ESI-R03", "critical", "ESI-R03",
+                        f"{label}: auto-purge and lifecycle deletion jobs are not "
+                        f"suspended across mailbox, Slack/Teams and cloud storage under active hold (FRCP-37E)",
+                        "FRCP-37E",
+                        "Suspend auto-purge and lifecycle deletion jobs across mailbox, Slack/Teams and cloud storage under active hold")
+        if flags["forensic_esi_collection_not_hashed"]:
+            add_finding("ESI-R04", "high", "ESI-R04",
+                        f"{label}: ESI is not "
+                        f"collected with SHA-256 hash manifests, metadata preservation and repeatable extraction logs (FRE-902-14)",
+                        "FRE-902-14",
+                        "Collect ESI with SHA-256 hash manifests, metadata preservation and repeatable extraction logs")
+        if flags["privilege_pii_redaction_qc_not_verified"]:
+            add_finding("ESI-R05", "high", "ESI-R05",
+                        f"{label}: attorney-client privilege, CUI and PII redactions do not "
+                        f"pass dual-reviewer quality checks before production (ISO-27050-3)",
+                        "ISO-27050-3",
+                        "Pass attorney-client privilege, CUI and PII redactions through dual-reviewer quality checks before production")
+        if flags["production_loadfile_bates_not_validated"]:
+            add_finding("ESI-R06", "high", "ESI-R06",
+                        f"{label}: production sets are not "
+                        f"exported with Bates numbering, native/TIFF integrity checks and standard load files (ISO-27050-2)",
+                        "ISO-27050-2",
+                        "Export production sets with Bates numbering, native/TIFF integrity checks and standard load files")
+        if flags["cross_border_privacy_transfer_not_checked"]:
+            add_finding("ESI-R07", "high", "ESI-R07",
+                        f"{label}: cross-border ESI transfers are not verified against GDPR and "
+                        f"data-localization rules before export (ISO-27050-4)",
+                        "ISO-27050-4",
+                        "Verify cross-border ESI transfers against GDPR and data-localization rules before export")
+        if flags["hold_release_defensible_disposition_not_logged"]:
+            add_finding("ESI-R08", "critical", "ESI-R08",
+                        f"{label}: post-matter hold release and defensible disposition are not "
+                        f"logged with counsel sign-off and audit trail (NARA-M-19-21)",
+                        "NARA-M-19-21",
+                        "Log post-matter hold release and defensible disposition with counsel sign-off and audit trail")
+        if flags["stale_legal_hold_esi_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("ESI-R09", "medium", "ESI-R09",
+                        f"{label}: last quarterly ISO/IEC 27050 electronic evidence preservation and legal-hold governance review "
+                        f"{detail} (limit 90 days)",
+                        "FAR-4.703",
+                        "Complete the quarterly ISO/IEC 27050 electronic evidence preservation and legal-hold governance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("ESI-R09", "medium", "ESI-R09",
+                        f"{label}: system type is missing or not a recognized ISO/IEC 27050 electronic evidence preservation and legal-hold governance system type",
+                        "FAR-4.703",
+                        "Set the system type to federal_civilian_legal_hold_esi, defense_mission_legal_hold_esi, "
+                        "enterprise_corporate_legal_hold_esi, healthcare_clinical_legal_hold_esi or contractor_shared_service_legal_hold_esi")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "esi_data_map_custodian_inventory_current": pdp,
+            "legal_hold_notice_ack_tracked": pip,
+            "spoliation_retention_suspend_enforced": pap,
+            "forensic_esi_collection_hashed": deny,
+            "privilege_pii_redaction_qc_verified": fresh,
+            "production_loadfile_bates_validated": unit,
+            "cross_border_privacy_transfer_checked": log,
+            "hold_release_defensible_disposition_logged": sod,
+            "custodian_count": policy_n,
+            "hold_count": pdp_n,
+            "last_legal_hold_esi_review_date": r.get("last_legal_hold_esi_review_date"),
+            "legal_hold_esi_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO27050_LEGAL_HOLD_ESI_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO27050_LEGAL_HOLD_ESI_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO27050_LEGAL_HOLD_ESI_CLAUSE_REFS),
+    }
+
+
+def render_v4860_iso27050_legal_hold_esi_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27050 electronic evidence preservation and legal-hold governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27050 Electronic Evidence Preservation and Legal-Hold Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso27050-legal-hold-esi-audits")
+def api_kcontracts_iso27050_legal_hold_esi_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4860_iso27050_legal_hold_esi_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4860_iso27050_legal_hold_esi_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27050-legal-hold-esi-audits.md"'},
         )
     return JSONResponse(report)

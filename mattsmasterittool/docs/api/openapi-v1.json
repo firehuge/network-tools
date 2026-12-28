@@ -193017,6 +193017,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/iso27050-legal-hold-esi-audits": {
+      "get": {
+        "description": "Audits k_govcon_iso27050_legal_hold_esi_audits records from the caller organization for ISO/IEC 27050 electronic evidence preservation and legal-hold governance posture across federal_civilian_legal_hold_esi, defense_mission_legal_hold_esi, enterprise_corporate_legal_hold_esi, healthcare_clinical_legal_hold_esi and contractor_shared_service_legal_hold_esi system types: ESI data map and custodian inventory not current for mail, chat, cloud drives and backup custodians per ISO/IEC 27050 (ISO-27050-1), written legal-hold notices not issued with tracked custodian acknowledgements and scheduled reminder escalations (ISO-27050-3), auto-purge and lifecycle deletion jobs not suspended across mailbox, Slack/Teams and cloud storage under active hold (FRCP-37E), ESI not collected with SHA-256 hash manifests, metadata preservation and repeatable extraction logs (FRE-902-14), attorney-client privilege, CUI and PII redactions not passing dual-reviewer quality checks before production (ISO-27050-3), production sets not exported with Bates numbering, native/TIFF integrity checks and standard load files (ISO-27050-2), cross-border ESI transfers not verified against GDPR and data-localization rules before export (ISO-27050-4), or post-matter hold release and defensible disposition not logged with counsel sign-off and audit trail (NARA-M-19-21) are non-compliant; last quarterly ISO/IEC 27050 electronic evidence preservation and legal-hold governance review missing or older than 90 days, or a system type outside the recognized system types are at risk (FAR-4.703). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsIso27050LegalHoldEsiAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ISO/IEC 27050 Electronic Evidence Preservation & Legal-Hold Governance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/kcontracts/nist800100-iso27004-sec-metrics-audits": {
       "get": {
         "description": "Audits k_govcon_nist800100_iso27004_sec_metrics_audits records from the caller organization for NIST SP 800-100 Information Security Handbook: A Guide for Managers, NIST SP 800-55 Performance Measurement Guide for Information Security and ISO/IEC 27004 information security management monitoring, measurement, analysis and evaluation information security governance, metrics and measurement program posture across federal_civilian_security_program, defense_mission_security_program, enterprise_cyber_metrics_office, healthcare_clinical_security_program and contractor_shared_service_security_program system types: enterprise information security program charter, CISO authority or annual strategy not signed by executive leadership (NIST SP 800-100), ISO/IEC 27004 KPI/KRI catalog with formulas, targets, thresholds and NIST SP 800-53 control mappings not maintained (ISO/IEC 27004), metric source feeds not verified for completeness, timestamp integrity and tamper-evident collection (NIST SP 800-55), MTTD, MTTR and KEV/critical vulnerability remediation SLA metrics not tracked monthly per business unit (NIST SP 800-55), quarterly executive risk committee and board cyber scorecard briefings not delivered with trend history (NIST SP 800-100), cybersecurity budget, CPIC/FinOps spend and risk-reduction ROI not aligned to enterprise investment planning (NIST SP 800-100), open audit findings, POA&M aging and overdue corrective action burn-down not tracked against SLA targets (NIST SP 800-55), or independent annual review of metric relevance, threshold calibration and false-positive drift not completed (ISO/IEC 27004) are non-compliant; last quarterly information security governance, metrics and measurement program review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-100). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -194712,6 +194780,74 @@
           }
         ],
         "summary": "NIST SP 800-84 & CISA Tabletop Exercise (TTX) & Cyber Drill Readiness Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist80098-rfid-supply-chain-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist80098_rfid_supply_chain_audits records from the caller organization for NIST SP 800-98 Guidelines for Securing Radio Frequency Identification (RFID) Systems and defense asset-tracking posture across federal_civilian_rfid_supply_chain, defense_depot_rfid_asset_tracking, enterprise_warehouse_rfid_supply_chain, defense_logistics_rfid_supply_chain and contractor_shared_service_rfid_supply_chain system types: RF shielding, directional antennas and power-level tuning not bounding reader interrogation zones per SP 800-98 (NIST-800-98-3), cryptographic tag-to-reader challenge-response auth and Gen2v2 anti-cloning not enabled on sensitive assets (GS1-EPC-GEN2V2), RFID tags not carrying opaque EPC/UID identifiers only or storing plaintext PII, CUI or item descriptions (NIST-800-98-4), RFID readers and edge middleware not communicating over mutually authenticated TLS on segmented VLANs (NIST-800-98-5), permanent tag kill/lock and password-protected write-lock not verified at asset transfer or disposal (ISO-18000-63), spectrum monitoring not detecting unauthorized RFID readers, relay attacks and RF jamming in depot and warehouse zones (NIST-800-98-6), RFID reader firmware not cryptographically signed and patched within enterprise vulnerability SLA (DFARS-252.211-7006), or tag read/write anomalies, lock changes and reader auth events not streamed to SIEM with NTP sync (MIL-STD-129) are non-compliant; last quarterly NIST SP 800-98 Guidelines for Securing RFID Systems and defense asset-tracking review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST-800-98-3). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist80098RfidSupplyChainAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-98 Guidelines for Securing Radio Frequency Identification (RFID) Systems & Defense Asset-Tracking Auditor",
         "tags": [
           "Contracts"
         ]
@@ -205515,6 +205651,111 @@
         ]
       }
     },
+    "/api/v1/network/aws-docdb-cluster-enc/audit": {
+      "post": {
+        "operationId": "auditAwsDocdbClusterEnc",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "backup_retention_days": {
+                      "description": "Automated backup retention period in days",
+                      "type": "integer"
+                    },
+                    "cluster_id": {
+                      "description": "DocumentDB cluster identifier",
+                      "type": "string"
+                    },
+                    "deletion_protection": {
+                      "description": "Whether cluster deletion protection is enabled",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of DocumentDB cluster posture findings",
+                      "type": "array"
+                    },
+                    "risk_level": {
+                      "description": "Overall DocumentDB cluster security risk level",
+                      "type": "string"
+                    },
+                    "storage_encrypted": {
+                      "description": "Whether DocumentDB storage encryption at rest is enabled",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS DocumentDB cluster storage encryption and deletion protection (sandbox)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-dynamodb-perimeter/audit": {
       "post": {
         "operationId": "auditAwsDynamoDbPerimeter",
@@ -210403,6 +210644,111 @@
         ]
       }
     },
+    "/api/v1/network/aws-fsx-kms-enc/audit": {
+      "post": {
+        "operationId": "auditAwsFsxKmsEnc",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "file_system_id": {
+                      "description": "Amazon FSx file system ID",
+                      "type": "string"
+                    },
+                    "file_system_type": {
+                      "description": "FSx engine type (LUSTRE, WINDOWS, ONTAP, OPENZFS)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of FSx KMS encryption and subnet findings",
+                      "type": "array"
+                    },
+                    "has_kms_key": {
+                      "description": "Whether a KMS key ARN/ID is configured on the file system",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Overall FSx file system security risk level",
+                      "type": "string"
+                    },
+                    "subnet_count": {
+                      "description": "Number of VPC subnets attached to the file system",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS FSx file system KMS encryption and VPC subnet placement (sandbox)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-glacier-vault-lock/audit": {
       "post": {
         "operationId": "auditAwsGlacierVaultLock",
@@ -211932,6 +212278,111 @@
           }
         ],
         "summary": "Audit AWS NAT Gateway Multi-AZ HA and IGW Orphans via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-neptune-cluster-enc/audit": {
+      "post": {
+        "operationId": "auditAwsNeptuneClusterEnc",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "backup_retention_days": {
+                      "description": "Automated backup retention period in days",
+                      "type": "integer"
+                    },
+                    "cluster_id": {
+                      "description": "Neptune cluster identifier",
+                      "type": "string"
+                    },
+                    "deletion_protection": {
+                      "description": "Whether Neptune deletion protection is enabled",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of Neptune cluster security findings",
+                      "type": "array"
+                    },
+                    "risk_level": {
+                      "description": "Overall Neptune cluster security risk level",
+                      "type": "string"
+                    },
+                    "storage_encrypted": {
+                      "description": "Whether Neptune storage encryption at rest is enabled",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Neptune cluster storage encryption and deletion protection (sandbox)",
         "tags": [
           "Firewall"
         ]
@@ -230876,6 +231327,111 @@
           }
         ],
         "summary": "Audit domain RFC 7553 URI plaintext scheme exposure via live Cloudflare DoH",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-x25/audit": {
+      "post": {
+        "operationId": "auditCfDohX25",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dns_status": {
+                      "description": "DNS RCODE status integer (0=NOERROR)",
+                      "type": "integer"
+                    },
+                    "dnssec_ad": {
+                      "description": "Whether DNSSEC Authenticated Data (AD) flag is set",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited DNS domain name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of X25 record and DNSSEC findings",
+                      "type": "array"
+                    },
+                    "risk_level": {
+                      "description": "Overall legacy X25 DNS hygiene risk level",
+                      "type": "string"
+                    },
+                    "x25_record_count": {
+                      "description": "Number of RFC 1183 X25 (type 19) records returned",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit legacy RFC 1183 X25 records and DNSSEC AD via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]
