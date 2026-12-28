@@ -818,6 +818,8 @@ def migrate():
         ensure_nist800223_hpc_enclave_sec_audits_table()
         ensure_fips203_204_205_pqc_migration_audits_table()
         ensure_iso27041_27043_incident_assurance_audits_table()
+        ensure_iso27039_idps_tuning_audits_table()
+        ensure_nist800215_senl_net_arch_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -122363,5 +122365,975 @@ def api_kcontracts_iso27041_27043_incident_assurance_audits(request: Request):
             render_v4790_iso27041_27043_incident_assurance_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iso27041-27043-incident-assurance-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v48.10 GovCon / Enterprise ISO/IEC 27039 Intrusion Detection & Prevention System (IDPS) Selection & Tuning Auditor ----------------
+ISO27039_IDPS_TUNING_TABLE = "k_govcon_iso27039_idps_tuning_audits"
+
+
+ISO27039_IDPS_TUNING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27039_idps_tuning_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    sensor_placement_visibility_mapped INTEGER DEFAULT 1,
+    signature_rule_feed_verified_current INTEGER DEFAULT 1,
+    anomaly_baseline_threshold_tuned INTEGER DEFAULT 1,
+    inline_ips_fail_open_policy_tested INTEGER DEFAULT 1,
+    encrypted_tls_inspection_scope_defined INTEGER DEFAULT 1,
+    siem_soar_alert_enrichment_wired INTEGER DEFAULT 1,
+    evasion_fragmentation_test_passed INTEGER DEFAULT 1,
+    sensor_mgmt_plane_hardened_isolated INTEGER DEFAULT 1,
+    sensor_count REAL NOT NULL DEFAULT 0,
+    alert_count REAL NOT NULL DEFAULT 0,
+    last_idps_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso27039_idps_tuning_audits_org_key
+    ON k_govcon_iso27039_idps_tuning_audits (org_id, audit_key);
+"""
+
+
+ISO27039_IDPS_TUNING_SYSTEM_TYPES = (
+    "federal_civilian_idps", "defense_mission_idps",
+    "enterprise_corporate_idps", "cloud_workload_idps",
+    "contractor_shared_service_idps",
+)
+
+
+ISO27039_IDPS_TUNING_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO27039_IDPS_TUNING_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO27039_IDPS_TUNING_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO27039_IDPS_TUNING_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO27039_IDPS_TUNING_CONTROLS = (
+    ("IDP-R01", "Network and Host IDPS Sensors Placed at Perimeter, DMZ, East-West Core and Cloud Egress",
+     "ISO-27039-6"),
+    ("IDP-R02", "Signature and YARA/Suricata Rule Feeds Cryptographically Verified and Updated Within SLA",
+     "ISO-27039-7"),
+    ("IDP-R03", "Behavioral Anomaly Baselines Tuned Quarterly to Keep False-Positive Alert Fatigue Below Threshold",
+     "ISO-27039-8"),
+    ("IDP-R04", "Inline IPS Bypass/Fail-Open or Fail-Closed Policy Tested Under Sustained Peak Throughput",
+     "ISO-27039-9"),
+    ("IDP-R05", "TLS Inspection or JA4/Metadata Analysis Scope Documented with Privacy/Legal Carve-Outs",
+     "ISO-27039-10"),
+    ("IDP-R06", "IDPS Alerts Forwarded over TLS Syslog/CEF to SIEM with Asset Criticality and CVE Enrichment",
+     "NIST-800-94"),
+    ("IDP-R07", "Packet Fragmentation, TCP Stream Reassembly and Protocol Evasion Tests Executed Annually",
+     "MITRE-ATTACK"),
+    ("IDP-R08", "IDPS Management Consoles and Sensor Telemetry Planes Isolated on Dedicated Out-of-Band VLANs with MFA",
+     "CISA-IDPS"),
+    ("IDP-R09", "Quarterly ISO/IEC 27039 Intrusion Detection and Prevention System (IDPS) Selection and Tuning Review Completed Within 90 Days and System Type Checks",
+     "ISO-27039-6"),
+)
+
+
+ISO27039_IDPS_TUNING_CLAUSE_REFS = [
+    "ISO-27039-6",
+    "ISO-27039-7",
+    "ISO-27039-8",
+    "ISO-27039-9",
+    "ISO-27039-10",
+    "NIST-800-94",
+    "CISA-IDPS",
+    "MITRE-ATTACK",
+]
+
+
+def ensure_iso27039_idps_tuning_audits_table() -> None:
+    """Create k_govcon_iso27039_idps_tuning_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO27039_IDPS_TUNING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _idp4810_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Idps, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _idp4810_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _idp4810_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, sensor_placement_visibility_mapped, signature_rule_feed_verified_current, anomaly_baseline_threshold_tuned, "
+        "inline_ips_fail_open_policy_tested, encrypted_tls_inspection_scope_defined, siem_soar_alert_enrichment_wired, "
+        "evasion_fragmentation_test_passed, sensor_mgmt_plane_hardened_isolated, sensor_count, alert_count, "
+        "last_idps_review_date, notes, updated_at "
+        "FROM k_govcon_iso27039_idps_tuning_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _idp4810_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4810_iso27039_idps_tuning_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning posture across
+    federal civilian idps, defense mission idps, enterprise corporate idps, cloud workload
+    idps and contractor shared service idps system types for ISO/IEC 27039 IDPS selection, deployment and operations,
+    NIST SP 800-94 IDPS guidance and CISA IDPS guidance (public framework IDs and clause references only):
+    IDP-R01 network and host IDPS sensors placed at perimeter, DMZ, east-west core and cloud egress (ISO-27039-6);
+    IDP-R02 signature and YARA/Suricata rule feeds cryptographically verified and updated within SLA (ISO-27039-7);
+    IDP-R03 behavioral anomaly baselines tuned quarterly to keep false-positive alert fatigue below threshold (ISO-27039-8);
+    IDP-R04 inline IPS bypass/fail-open or fail-closed policy tested under sustained peak throughput (ISO-27039-9);
+    IDP-R05 TLS inspection or JA4/metadata analysis scope documented with privacy/legal carve-outs (ISO-27039-10);
+    IDP-R06 IDPS alerts forwarded over TLS syslog/CEF to SIEM with asset criticality and CVE enrichment (NIST-800-94);
+    IDP-R07 packet fragmentation, TCP stream reassembly and protocol evasion tests executed annually (MITRE-ATTACK);
+    IDP-R08 IDPS management consoles and sensor telemetry planes isolated on dedicated out-of-band VLANs with MFA (CISA-IDPS);
+    IDP-R09 quarterly ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of IDP-R01 through IDP-R08 is not mapped, verified, tuned, tested, defined, wired, passed, or isolated.
+    At risk: last quarterly ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning review missing or more than
+    90 days old (idps_review_age_days > 90), or a system type outside
+    federal_civilian_idps/defense_mission_idps/enterprise_corporate_idps/
+    cloud_workload_idps/contractor_shared_service_idps.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _idp4810_norm(system_type)
+    if type_filter not in ISO27039_IDPS_TUNING_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _idp4810_norm(status)
+    if status_filter not in ISO27039_IDPS_TUNING_STATUSES:
+        status_filter = ""
+    severity_filter = _idp4810_norm(severity)
+    if severity_filter not in ISO27039_IDPS_TUNING_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _idp4810_rows(s, org_filter)
+        if rows:
+            links = _idp4810_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _idp4810_norm(r.get("system_type"))
+        pdp = _idp4810_flag(r.get("sensor_placement_visibility_mapped"), 1)
+        pip = _idp4810_flag(r.get("signature_rule_feed_verified_current"), 1)
+        pap = _idp4810_flag(r.get("anomaly_baseline_threshold_tuned"), 1)
+        deny = _idp4810_flag(r.get("inline_ips_fail_open_policy_tested"), 1)
+        fresh = _idp4810_flag(r.get("encrypted_tls_inspection_scope_defined"), 1)
+        unit = _idp4810_flag(r.get("siem_soar_alert_enrichment_wired"), 1)
+        log = _idp4810_flag(r.get("evasion_fragmentation_test_passed"), 1)
+        sod = _idp4810_flag(r.get("sensor_mgmt_plane_hardened_isolated"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("sensor_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("alert_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_idps_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO27039_IDPS_TUNING_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "sensor_placement_visibility_not_mapped": bool(pdp == 0),
+            "signature_rule_feed_not_verified_current": bool(pip == 0),
+            "anomaly_baseline_threshold_not_tuned": bool(pap == 0),
+            "inline_ips_fail_open_policy_not_tested": bool(deny == 0),
+            "encrypted_tls_inspection_scope_not_defined": bool(fresh == 0),
+            "siem_soar_alert_enrichment_not_wired": bool(unit == 0),
+            "evasion_fragmentation_test_not_passed": bool(log == 0),
+            "sensor_mgmt_plane_not_hardened_isolated": bool(sod == 0),
+            "stale_idps_review": review_stale,
+            "invalid_system_type": bool(stype not in ISO27039_IDPS_TUNING_SYSTEM_TYPES),
+        }
+        nc_keys = ("sensor_placement_visibility_not_mapped", "signature_rule_feed_not_verified_current",
+                   "anomaly_baseline_threshold_not_tuned", "inline_ips_fail_open_policy_not_tested",
+                   "encrypted_tls_inspection_scope_not_defined", "siem_soar_alert_enrichment_not_wired",
+                   "evasion_fragmentation_test_not_passed", "sensor_mgmt_plane_not_hardened_isolated")
+        ar_keys = ("stale_idps_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "IDP-R01": "fail" if flags["sensor_placement_visibility_not_mapped"] else "pass",
+            "IDP-R02": "fail" if flags["signature_rule_feed_not_verified_current"] else "pass",
+            "IDP-R03": "fail" if flags["anomaly_baseline_threshold_not_tuned"] else "pass",
+            "IDP-R04": "fail" if flags["inline_ips_fail_open_policy_not_tested"] else "pass",
+            "IDP-R05": "fail" if flags["encrypted_tls_inspection_scope_not_defined"] else "pass",
+            "IDP-R06": "fail" if flags["siem_soar_alert_enrichment_not_wired"] else "pass",
+            "IDP-R07": "fail" if flags["evasion_fragmentation_test_not_passed"] else "pass",
+            "IDP-R08": "fail" if flags["sensor_mgmt_plane_not_hardened_isolated"] else "pass",
+            "IDP-R09": ("at_risk" if (flags["stale_idps_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["sensor_placement_visibility_not_mapped"]:
+            add_finding("IDP-R01", "critical", "IDP-R01",
+                        f"{label}: network and host IDPS sensors are not placed at perimeter, DMZ, east-west core and cloud egress (ISO-27039-6) (sensors {policy_n}; alerts {pdp_n})",
+                        "ISO-27039-6",
+                        "Place network and host IDPS sensors at the perimeter, DMZ, east-west core and cloud egress")
+        if flags["signature_rule_feed_not_verified_current"]:
+            add_finding("IDP-R02", "high", "IDP-R02",
+                        f"{label}: signature and YARA/Suricata rule feeds are not "
+                        f"cryptographically verified and updated within SLA (ISO-27039-7)",
+                        "ISO-27039-7",
+                        "Cryptographically verify signature and YARA/Suricata rule feeds and update them within SLA")
+        if flags["anomaly_baseline_threshold_not_tuned"]:
+            add_finding("IDP-R03", "critical", "IDP-R03",
+                        f"{label}: behavioral anomaly baselines are not "
+                        f"tuned quarterly to keep false-positive alert fatigue below threshold (ISO-27039-8)",
+                        "ISO-27039-8",
+                        "Tune behavioral anomaly baselines quarterly to keep false-positive alert fatigue below threshold")
+        if flags["inline_ips_fail_open_policy_not_tested"]:
+            add_finding("IDP-R04", "high", "IDP-R04",
+                        f"{label}: inline IPS bypass/fail-open or fail-closed policy is not "
+                        f"tested under sustained peak throughput (ISO-27039-9)",
+                        "ISO-27039-9",
+                        "Test the inline IPS bypass/fail-open or fail-closed policy under sustained peak throughput")
+        if flags["encrypted_tls_inspection_scope_not_defined"]:
+            add_finding("IDP-R05", "high", "IDP-R05",
+                        f"{label}: TLS inspection or JA4/metadata analysis scope is not "
+                        f"documented with privacy/legal carve-outs (ISO-27039-10)",
+                        "ISO-27039-10",
+                        "Document the TLS inspection or JA4/metadata analysis scope with privacy/legal carve-outs")
+        if flags["siem_soar_alert_enrichment_not_wired"]:
+            add_finding("IDP-R06", "high", "IDP-R06",
+                        f"{label}: IDPS alerts are not "
+                        f"forwarded over TLS syslog/CEF to SIEM with asset criticality and CVE enrichment (NIST-800-94)",
+                        "NIST-800-94",
+                        "Forward IDPS alerts over TLS syslog/CEF to the SIEM with asset criticality and CVE enrichment")
+        if flags["evasion_fragmentation_test_not_passed"]:
+            add_finding("IDP-R07", "high", "IDP-R07",
+                        f"{label}: packet fragmentation, TCP stream reassembly and protocol evasion "
+                        f"tests are not executed annually (MITRE-ATTACK)",
+                        "MITRE-ATTACK",
+                        "Execute packet fragmentation, TCP stream reassembly and protocol evasion tests annually")
+        if flags["sensor_mgmt_plane_not_hardened_isolated"]:
+            add_finding("IDP-R08", "critical", "IDP-R08",
+                        f"{label}: IDPS management consoles and sensor telemetry planes are not "
+                        f"isolated on dedicated out-of-band VLANs with MFA (CISA-IDPS)",
+                        "CISA-IDPS",
+                        "Isolate IDPS management consoles and sensor telemetry planes on dedicated out-of-band VLANs with MFA")
+        if flags["stale_idps_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("IDP-R09", "medium", "IDP-R09",
+                        f"{label}: last quarterly ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning review "
+                        f"{detail} (limit 90 days)",
+                        "ISO-27039-6",
+                        "Complete the quarterly ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("IDP-R09", "medium", "IDP-R09",
+                        f"{label}: system type is missing or not a recognized ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning system type",
+                        "ISO-27039-6",
+                        "Set the system type to federal_civilian_idps, defense_mission_idps, "
+                        "enterprise_corporate_idps, cloud_workload_idps or contractor_shared_service_idps")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "sensor_placement_visibility_mapped": pdp,
+            "signature_rule_feed_verified_current": pip,
+            "anomaly_baseline_threshold_tuned": pap,
+            "inline_ips_fail_open_policy_tested": deny,
+            "encrypted_tls_inspection_scope_defined": fresh,
+            "siem_soar_alert_enrichment_wired": unit,
+            "evasion_fragmentation_test_passed": log,
+            "sensor_mgmt_plane_hardened_isolated": sod,
+            "sensor_count": policy_n,
+            "alert_count": pdp_n,
+            "last_idps_review_date": r.get("last_idps_review_date"),
+            "idps_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO27039_IDPS_TUNING_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO27039_IDPS_TUNING_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO27039_IDPS_TUNING_CLAUSE_REFS),
+    }
+
+
+def render_v4810_iso27039_idps_tuning_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27039 Intrusion Detection & Prevention System (IDPS) Selection & Tuning Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso27039-idps-tuning-audits")
+def api_kcontracts_iso27039_idps_tuning_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4810_iso27039_idps_tuning_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4810_iso27039_idps_tuning_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27039-idps-tuning-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v48.20 GovCon / Enterprise NIST SP 800-215 Guide to a Secure Enterprise Network Landscape (SENL) Auditor ----------------
+NIST800215_SENL_NET_ARCH_TABLE = "k_govcon_nist800215_senl_net_arch_audits"
+
+
+NIST800215_SENL_NET_ARCH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800215_senl_net_arch_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    hybrid_cloud_onprem_boundary_mapped INTEGER DEFAULT 1,
+    ztna_sase_policy_broker_enforced INTEGER DEFAULT 1,
+    sdwan_overlay_ipsec_authenticated INTEGER DEFAULT 1,
+    east_west_microseg_workload_policy INTEGER DEFAULT 1,
+    egress_dns_proxy_dlp_controlled INTEGER DEFAULT 1,
+    netflow_telemetry_unified_siem INTEGER DEFAULT 1,
+    bgp_rpki_route_origin_verified INTEGER DEFAULT 1,
+    oob_net_mgmt_bastion_mfa_enforced INTEGER DEFAULT 1,
+    site_count REAL NOT NULL DEFAULT 0,
+    segment_count REAL NOT NULL DEFAULT 0,
+    last_senl_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800215_senl_net_arch_audits_org_key
+    ON k_govcon_nist800215_senl_net_arch_audits (org_id, audit_key);
+"""
+
+
+NIST800215_SENL_NET_ARCH_SYSTEM_TYPES = (
+    "federal_civilian_senl", "defense_mission_senl",
+    "enterprise_corporate_senl", "healthcare_clinical_senl",
+    "contractor_shared_service_senl",
+)
+
+
+NIST800215_SENL_NET_ARCH_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800215_SENL_NET_ARCH_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800215_SENL_NET_ARCH_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800215_SENL_NET_ARCH_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800215_SENL_NET_ARCH_CONTROLS = (
+    ("SNL-R01", "On-Prem, Branch, Remote-User and Multi-Cloud Network Boundaries Inventoried",
+     "NIST-800-215-2"),
+    ("SNL-R02", "Remote and Branch Traffic Mediated Through ZTNA/SASE Identity-Aware Policy Brokers Instead of Flat VPNs",
+     "NIST-800-215-3"),
+    ("SNL-R03", "SD-WAN Overlays Enforce Mutual Certificate Authentication, AEAD Encryption and Segmented VRFs",
+     "NIST-800-215-4"),
+    ("SNL-R04", "Data-Center and VPC East-West Flows Governed by Identity-Based Microsegmentation Policies",
+     "NIST-800-215-5"),
+    ("SNL-R05", "Outbound Internet Egress Routed Through Authenticated Secure Web Gateway, Protective DNS and DLP",
+     "NIST-800-215-6"),
+    ("SNL-R06", "Flow Logs, DNS Telemetry and Proxy Logs Streamed into a Unified SIEM with Time Sync",
+     "NIST-800-207"),
+    ("SNL-R07", "External Peering Enforces RPKI Route Origin Validation, IRR Prefix Filters and Max-Prefix Limits",
+     "CISA-TIC-3.0"),
+    ("SNL-R08", "Router, Switch and Firewall Control Planes Restricted to Out-of-Band Management Bastions with FIDO2 MFA",
+     "OMB-M-22-09"),
+    ("SNL-R09", "Quarterly NIST SP 800-215 Secure Enterprise Network Landscape (SENL) Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-215-2"),
+)
+
+
+NIST800215_SENL_NET_ARCH_CLAUSE_REFS = [
+    "NIST-800-215-2",
+    "NIST-800-215-3",
+    "NIST-800-215-4",
+    "NIST-800-215-5",
+    "NIST-800-215-6",
+    "NIST-800-207",
+    "CISA-TIC-3.0",
+    "OMB-M-22-09",
+]
+
+
+def ensure_nist800215_senl_net_arch_audits_table() -> None:
+    """Create k_govcon_nist800215_senl_net_arch_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800215_SENL_NET_ARCH_SCHEMA)
+    except Exception:
+        pass
+
+
+def _snl4820_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Senl, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _snl4820_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _snl4820_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, hybrid_cloud_onprem_boundary_mapped, ztna_sase_policy_broker_enforced, sdwan_overlay_ipsec_authenticated, "
+        "east_west_microseg_workload_policy, egress_dns_proxy_dlp_controlled, netflow_telemetry_unified_siem, "
+        "bgp_rpki_route_origin_verified, oob_net_mgmt_bastion_mfa_enforced, site_count, segment_count, "
+        "last_senl_review_date, notes, updated_at "
+        "FROM k_govcon_nist800215_senl_net_arch_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _snl4820_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4820_nist800215_senl_net_arch_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-215 secure enterprise network landscape (SENL) posture across
+    federal civilian senl, defense mission senl, enterprise corporate senl, healthcare clinical
+    senl and contractor shared service senl system types for NIST SP 800-215 secure enterprise network landscape guidance,
+    NIST SP 800-207 zero trust architecture, CISA TIC 3.0 and OMB M-22-09 (public framework IDs and clause references only):
+    SNL-R01 on-prem, branch, remote-user and multi-cloud network boundaries inventoried (NIST-800-215-2);
+    SNL-R02 remote and branch traffic mediated through ZTNA/SASE identity-aware policy brokers instead of flat VPNs (NIST-800-215-3);
+    SNL-R03 SD-WAN overlays enforce mutual certificate authentication, AEAD encryption and segmented VRFs (NIST-800-215-4);
+    SNL-R04 data-center and VPC east-west flows governed by identity-based microsegmentation policies (NIST-800-215-5);
+    SNL-R05 outbound internet egress routed through authenticated secure web gateway, protective DNS and DLP (NIST-800-215-6);
+    SNL-R06 flow logs, DNS telemetry and proxy logs streamed into a unified SIEM with time sync (NIST-800-207);
+    SNL-R07 external peering enforces RPKI route origin validation, IRR prefix filters and max-prefix limits (CISA-TIC-3.0);
+    SNL-R08 router, switch and firewall control planes restricted to out-of-band management bastions with FIDO2 MFA (OMB-M-22-09);
+    SNL-R09 quarterly NIST SP 800-215 secure enterprise network landscape (SENL) review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of SNL-R01 through SNL-R08 is not mapped, enforced, authenticated, governed, controlled, streamed, verified, or restricted.
+    At risk: last quarterly NIST SP 800-215 secure enterprise network landscape (SENL) review missing or more than
+    90 days old (senl_review_age_days > 90), or a system type outside
+    federal_civilian_senl/defense_mission_senl/enterprise_corporate_senl/
+    healthcare_clinical_senl/contractor_shared_service_senl.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _snl4820_norm(system_type)
+    if type_filter not in NIST800215_SENL_NET_ARCH_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _snl4820_norm(status)
+    if status_filter not in NIST800215_SENL_NET_ARCH_STATUSES:
+        status_filter = ""
+    severity_filter = _snl4820_norm(severity)
+    if severity_filter not in NIST800215_SENL_NET_ARCH_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _snl4820_rows(s, org_filter)
+        if rows:
+            links = _snl4820_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _snl4820_norm(r.get("system_type"))
+        pdp = _snl4820_flag(r.get("hybrid_cloud_onprem_boundary_mapped"), 1)
+        pip = _snl4820_flag(r.get("ztna_sase_policy_broker_enforced"), 1)
+        pap = _snl4820_flag(r.get("sdwan_overlay_ipsec_authenticated"), 1)
+        deny = _snl4820_flag(r.get("east_west_microseg_workload_policy"), 1)
+        fresh = _snl4820_flag(r.get("egress_dns_proxy_dlp_controlled"), 1)
+        unit = _snl4820_flag(r.get("netflow_telemetry_unified_siem"), 1)
+        log = _snl4820_flag(r.get("bgp_rpki_route_origin_verified"), 1)
+        sod = _snl4820_flag(r.get("oob_net_mgmt_bastion_mfa_enforced"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("site_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("segment_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_senl_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800215_SENL_NET_ARCH_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "hybrid_cloud_onprem_boundary_not_mapped": bool(pdp == 0),
+            "ztna_sase_policy_broker_not_enforced": bool(pip == 0),
+            "sdwan_overlay_ipsec_not_authenticated": bool(pap == 0),
+            "east_west_microseg_workload_policy_not_governed": bool(deny == 0),
+            "egress_dns_proxy_dlp_not_controlled": bool(fresh == 0),
+            "netflow_telemetry_not_unified_siem": bool(unit == 0),
+            "bgp_rpki_route_origin_not_verified": bool(log == 0),
+            "oob_net_mgmt_bastion_mfa_not_enforced": bool(sod == 0),
+            "stale_senl_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800215_SENL_NET_ARCH_SYSTEM_TYPES),
+        }
+        nc_keys = ("hybrid_cloud_onprem_boundary_not_mapped", "ztna_sase_policy_broker_not_enforced",
+                   "sdwan_overlay_ipsec_not_authenticated", "east_west_microseg_workload_policy_not_governed",
+                   "egress_dns_proxy_dlp_not_controlled", "netflow_telemetry_not_unified_siem",
+                   "bgp_rpki_route_origin_not_verified", "oob_net_mgmt_bastion_mfa_not_enforced")
+        ar_keys = ("stale_senl_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SNL-R01": "fail" if flags["hybrid_cloud_onprem_boundary_not_mapped"] else "pass",
+            "SNL-R02": "fail" if flags["ztna_sase_policy_broker_not_enforced"] else "pass",
+            "SNL-R03": "fail" if flags["sdwan_overlay_ipsec_not_authenticated"] else "pass",
+            "SNL-R04": "fail" if flags["east_west_microseg_workload_policy_not_governed"] else "pass",
+            "SNL-R05": "fail" if flags["egress_dns_proxy_dlp_not_controlled"] else "pass",
+            "SNL-R06": "fail" if flags["netflow_telemetry_not_unified_siem"] else "pass",
+            "SNL-R07": "fail" if flags["bgp_rpki_route_origin_not_verified"] else "pass",
+            "SNL-R08": "fail" if flags["oob_net_mgmt_bastion_mfa_not_enforced"] else "pass",
+            "SNL-R09": ("at_risk" if (flags["stale_senl_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["hybrid_cloud_onprem_boundary_not_mapped"]:
+            add_finding("SNL-R01", "critical", "SNL-R01",
+                        f"{label}: on-prem, branch, remote-user and multi-cloud network boundaries are not inventoried (NIST-800-215-2) (sites {policy_n}; segments {pdp_n})",
+                        "NIST-800-215-2",
+                        "Inventory on-prem, branch, remote-user and multi-cloud network boundaries")
+        if flags["ztna_sase_policy_broker_not_enforced"]:
+            add_finding("SNL-R02", "high", "SNL-R02",
+                        f"{label}: remote and branch traffic is not "
+                        f"mediated through ZTNA/SASE identity-aware policy brokers instead of flat VPNs (NIST-800-215-3)",
+                        "NIST-800-215-3",
+                        "Mediate remote and branch traffic through ZTNA/SASE identity-aware policy brokers instead of flat VPNs")
+        if flags["sdwan_overlay_ipsec_not_authenticated"]:
+            add_finding("SNL-R03", "critical", "SNL-R03",
+                        f"{label}: SD-WAN overlays do not "
+                        f"enforce mutual certificate authentication, AEAD encryption and segmented VRFs (NIST-800-215-4)",
+                        "NIST-800-215-4",
+                        "Enforce mutual certificate authentication, AEAD encryption and segmented VRFs on SD-WAN overlays")
+        if flags["east_west_microseg_workload_policy_not_governed"]:
+            add_finding("SNL-R04", "high", "SNL-R04",
+                        f"{label}: data-center and VPC east-west flows are not "
+                        f"governed by identity-based microsegmentation policies (NIST-800-215-5)",
+                        "NIST-800-215-5",
+                        "Govern data-center and VPC east-west flows with identity-based microsegmentation policies")
+        if flags["egress_dns_proxy_dlp_not_controlled"]:
+            add_finding("SNL-R05", "high", "SNL-R05",
+                        f"{label}: outbound internet egress is not "
+                        f"routed through authenticated secure web gateway, protective DNS and DLP (NIST-800-215-6)",
+                        "NIST-800-215-6",
+                        "Route outbound internet egress through an authenticated secure web gateway, protective DNS and DLP")
+        if flags["netflow_telemetry_not_unified_siem"]:
+            add_finding("SNL-R06", "high", "SNL-R06",
+                        f"{label}: flow logs, DNS telemetry and proxy logs are not "
+                        f"streamed into a unified SIEM with time sync (NIST-800-207)",
+                        "NIST-800-207",
+                        "Stream flow logs, DNS telemetry and proxy logs into a unified SIEM with time sync")
+        if flags["bgp_rpki_route_origin_not_verified"]:
+            add_finding("SNL-R07", "high", "SNL-R07",
+                        f"{label}: external peering does not enforce RPKI route origin validation, "
+                        f"IRR prefix filters and max-prefix limits (CISA-TIC-3.0)",
+                        "CISA-TIC-3.0",
+                        "Enforce RPKI route origin validation, IRR prefix filters and max-prefix limits on external peering")
+        if flags["oob_net_mgmt_bastion_mfa_not_enforced"]:
+            add_finding("SNL-R08", "critical", "SNL-R08",
+                        f"{label}: router, switch and firewall control planes are not "
+                        f"restricted to out-of-band management bastions with FIDO2 MFA (OMB-M-22-09)",
+                        "OMB-M-22-09",
+                        "Restrict router, switch and firewall control planes to out-of-band management bastions with FIDO2 MFA")
+        if flags["stale_senl_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("SNL-R09", "medium", "SNL-R09",
+                        f"{label}: last quarterly NIST SP 800-215 secure enterprise network landscape (SENL) review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-215-2",
+                        "Complete the quarterly NIST SP 800-215 secure enterprise network landscape (SENL) review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("SNL-R09", "medium", "SNL-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-215 secure enterprise network landscape (SENL) system type",
+                        "NIST-800-215-2",
+                        "Set the system type to federal_civilian_senl, defense_mission_senl, "
+                        "enterprise_corporate_senl, healthcare_clinical_senl or contractor_shared_service_senl")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "hybrid_cloud_onprem_boundary_mapped": pdp,
+            "ztna_sase_policy_broker_enforced": pip,
+            "sdwan_overlay_ipsec_authenticated": pap,
+            "east_west_microseg_workload_policy": deny,
+            "egress_dns_proxy_dlp_controlled": fresh,
+            "netflow_telemetry_unified_siem": unit,
+            "bgp_rpki_route_origin_verified": log,
+            "oob_net_mgmt_bastion_mfa_enforced": sod,
+            "site_count": policy_n,
+            "segment_count": pdp_n,
+            "last_senl_review_date": r.get("last_senl_review_date"),
+            "senl_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800215_SENL_NET_ARCH_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800215_SENL_NET_ARCH_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800215_SENL_NET_ARCH_CLAUSE_REFS),
+    }
+
+
+def render_v4820_nist800215_senl_net_arch_markdown(report: dict) -> str:
+    """Render the NIST SP 800-215 secure enterprise network landscape (SENL) audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-215 Guide to a Secure Enterprise Network Landscape (SENL) Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800215-senl-net-arch-audits")
+def api_kcontracts_nist800215_senl_net_arch_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4820_nist800215_senl_net_arch_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4820_nist800215_senl_net_arch_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800215-senl-net-arch-audits.md"'},
         )
     return JSONResponse(report)

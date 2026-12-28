@@ -192813,6 +192813,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/iso27039-idps-tuning-audits": {
+      "get": {
+        "description": "Audits k_govcon_iso27039_idps_tuning_audits records from the caller organization for ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning posture across federal_civilian_idps, defense_mission_idps, enterprise_corporate_idps, cloud_workload_idps and contractor_shared_service_idps system types: network and host IDPS sensors not placed at perimeter, DMZ, east-west core and cloud egress (ISO-27039-6), signature and YARA/Suricata rule feeds not cryptographically verified and updated within SLA (ISO-27039-7), behavioral anomaly baselines not tuned quarterly to keep false-positive alert fatigue below threshold (ISO-27039-8), inline IPS bypass/fail-open or fail-closed policy not tested under sustained peak throughput (ISO-27039-9), TLS inspection or JA4/metadata analysis scope not documented with privacy/legal carve-outs (ISO-27039-10), IDPS alerts not forwarded over TLS syslog/CEF to SIEM with asset criticality and CVE enrichment (NIST-800-94), packet fragmentation, TCP stream reassembly and protocol evasion tests not executed annually (MITRE-ATTACK), or IDPS management consoles and sensor telemetry planes not isolated on dedicated out-of-band VLANs with MFA (CISA-IDPS) are non-compliant; last quarterly ISO/IEC 27039 intrusion detection and prevention system (IDPS) selection and tuning review missing or older than 90 days, or a system type outside the recognized system types are at risk (ISO-27039-6). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsIso27039IdpsTuningAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ISO/IEC 27039 Intrusion Detection & Prevention System (IDPS) Selection & Tuning Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/kcontracts/iso27041-27043-incident-assurance-audits": {
       "get": {
         "description": "Audits k_govcon_iso27041_27043_incident_assurance_audits records from the caller organization for ISO/IEC 27041 and ISO/IEC 27043 incident investigation readiness and forensic method assurance posture across federal_civilian_incident_assurance, defense_mission_incident_assurance, enterprise_corporate_incident_assurance, healthcare_clinical_incident_assurance and contractor_shared_service_incident_assurance system types: pre-incident readiness processes, telemetry retention and legal-hold scenarios not defined (ISO-27043-6), investigative methods and forensic tools not verified for suitability and adequacy (ISO-27041-5), forensic acquisition and parsing tools not passing repeatable benchmark testing before case use (ISO-27041-6), incident detection, first-responder triage and formal authorization not recorded with UTC timestamps (ISO-27043-7), concurrent principles (chain of custody, authorization, documentation and information flow) not enforced end-to-end (ISO-27043-8), disk, memory and cloud-log acquisitions not protected with SHA-256 dual-hash manifests and write-blocking (NIST-800-86), examiner training records, proficiency tests and blind peer review not verified before final reporting (ISO-27041-7), or case closure, evidence disposition or return and readiness-plan feedback loop not completed after every incident (ISO-27043-9) are non-compliant; last quarterly ISO/IEC 27041 and ISO/IEC 27043 incident investigation readiness and forensic method assurance review missing or older than 90 days, or a system type outside the recognized system types are at risk (ISO-27043-6). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -193828,6 +193896,74 @@
           }
         ],
         "summary": "NIST SP 800-208 Stateful Hash-Based Signatures (LMS/XMSS) & PQC Firmware Code-Signing Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist800215-senl-net-arch-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist800215_senl_net_arch_audits records from the caller organization for NIST SP 800-215 secure enterprise network landscape (SENL) posture across federal_civilian_senl, defense_mission_senl, enterprise_corporate_senl, healthcare_clinical_senl and contractor_shared_service_senl system types: on-prem, branch, remote-user and multi-cloud network boundaries not inventoried (NIST-800-215-2), remote and branch traffic not mediated through ZTNA/SASE identity-aware policy brokers instead of flat VPNs (NIST-800-215-3), SD-WAN overlays not enforcing mutual certificate authentication, AEAD encryption and segmented VRFs (NIST-800-215-4), data-center and VPC east-west flows not governed by identity-based microsegmentation policies (NIST-800-215-5), outbound internet egress not routed through authenticated secure web gateway, protective DNS and DLP (NIST-800-215-6), flow logs, DNS telemetry and proxy logs not streamed into a unified SIEM with time sync (NIST-800-207), external peering not enforcing RPKI route origin validation, IRR prefix filters and max-prefix limits (CISA-TIC-3.0), or router, switch and firewall control planes not restricted to out-of-band management bastions with FIDO2 MFA (OMB-M-22-09) are non-compliant; last quarterly NIST SP 800-215 secure enterprise network landscape (SENL) review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST-800-215-2). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist800215SenlNetArchAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-215 Guide to a Secure Enterprise Network Landscape (SENL) Auditor",
         "tags": [
           "Contracts"
         ]
@@ -205763,6 +205899,115 @@
         ]
       }
     },
+    "/api/v1/network/aws-ec2-ebs-kms-cmk/audit": {
+      "post": {
+        "operationId": "auditAwsEc2EbsKmsCmk",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "encrypted": {
+                      "description": "Whether EBS volume is encrypted",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of EBS CMK ownership findings",
+                      "type": "array"
+                    },
+                    "key_manager": {
+                      "description": "KMS key manager (CUSTOMER, AWS, or NONE)",
+                      "type": "string"
+                    },
+                    "kms_key_id": {
+                      "description": "KMS Key ARN/ID",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall EBS KMS key governance risk level",
+                      "type": "string"
+                    },
+                    "uses_cmk": {
+                      "description": "Whether volume is protected by a customer-managed KMS key",
+                      "type": "boolean"
+                    },
+                    "volume_id": {
+                      "description": "EC2 EBS Volume ID",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS EC2 EBS volumes for customer-managed KMS key ownership (sandbox Moto)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-ec2-ebs-volume/audit": {
       "post": {
         "operationId": "auditAwsEc2EbsVolume",
@@ -211951,6 +212196,115 @@
         ]
       }
     },
+    "/api/v1/network/aws-rds-param-group-tls/audit": {
+      "post": {
+        "operationId": "auditAwsRdsParamGroupTls",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audit_logging_enabled": {
+                      "description": "Whether connection/audit logging parameter is enabled",
+                      "type": "boolean"
+                    },
+                    "family": {
+                      "description": "RDS engine parameter group family",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of RDS parameter group TLS and logging findings",
+                      "type": "array"
+                    },
+                    "parameter_group_name": {
+                      "description": "RDS DB Parameter Group name",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall RDS parameter group security risk level",
+                      "type": "string"
+                    },
+                    "tls_enforced": {
+                      "description": "Whether rds.force_ssl=1 or require_secure_transport=ON is configured",
+                      "type": "boolean"
+                    },
+                    "tls_param_value": {
+                      "description": "Observed TLS enforcement parameter value",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS RDS DB parameter groups for forced TLS and audit logging (sandbox Moto)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-rds-perimeter-sandbox/audit": {
       "post": {
         "operationId": "auditAwsRdsPerimeterSandbox",
@@ -212277,6 +212631,119 @@
           }
         ],
         "summary": "Audit AWS VPC Route Tables for Main IGW and Blackhole Routes via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-route53-caa-dmarc/audit": {
+      "post": {
+        "operationId": "auditAwsRoute53CaaDmarc",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "List of missing CAA/DMARC posture findings",
+                      "type": "array"
+                    },
+                    "has_caa": {
+                      "description": "Whether at least one CAA record is published",
+                      "type": "boolean"
+                    },
+                    "has_dmarc": {
+                      "description": "Whether a _dmarc TXT record with v=DMARC1 is published",
+                      "type": "boolean"
+                    },
+                    "hosted_zone_id": {
+                      "description": "Route 53 Hosted Zone ID",
+                      "type": "string"
+                    },
+                    "is_private_zone": {
+                      "description": "Whether hosted zone is VPC-private",
+                      "type": "boolean"
+                    },
+                    "record_set_count": {
+                      "description": "Total resource record sets in the hosted zone",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Overall public zone CAA/DMARC posture risk level",
+                      "type": "string"
+                    },
+                    "zone_name": {
+                      "description": "DNS hosted zone name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Route 53 public hosted zones for CAA and DMARC coverage (sandbox Moto)",
         "tags": [
           "Firewall"
         ]
@@ -227044,6 +227511,123 @@
           }
         ],
         "summary": "Audit live Cloudflare DoH RFC 7043 EUI64 64-bit hardware identifier exposure",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-gpos/audit": {
+      "post": {
+        "operationId": "auditCfDohGpos",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dns_status": {
+                      "description": "DNS RCODE (0=NOERROR, 3=NXDOMAIN)",
+                      "type": "integer"
+                    },
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data (AD) flag",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Queried DNS domain name",
+                      "type": "string"
+                    },
+                    "exposed_gpos_count": {
+                      "description": "Number of RFC 1712 GPOS coordinate records published",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "List of GPOS exposure and DNSSEC findings",
+                      "type": "array"
+                    },
+                    "high_precision_count": {
+                      "description": "GPOS records exposing >=3 decimal places (~111m facility precision)",
+                      "type": "integer"
+                    },
+                    "http_status": {
+                      "description": "Cloudflare DoH HTTP status code",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Overall GPOS physical-location OPSEC risk level",
+                      "type": "string"
+                    },
+                    "rrtype": {
+                      "description": "DNS RRTYPE queried (GPOS / 27)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit legacy RFC 1712 GPOS physical coordinate DNS exposure via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]

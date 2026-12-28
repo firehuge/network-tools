@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [38.6.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon intrusion detection and prevention tuning auditor:**
+  - Added the ISO/IEC 27039 intrusion detection and prevention system selection and tuning auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon secure enterprise network landscape auditor:**
+  - Added the NIST SP 800-215 guide to a secure enterprise network landscape auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Nginx lifecycle and AWS subnet, Lambda and RDS monitoring posture auditing:**
+  - Added live, keyless Nginx release lifecycle auditing, with server fleet Nginx end-of-life and patch drift scoring.
+  - Added a Moto AWS EC2 subnet auto-assign public IP, Lambda sensitive environment variable KMS encryption, and RDS automatic minor version upgrade, snapshot tag copy and enhanced monitoring posture auditor.
+- **Firewall auditors:**
+  - Added FWV266A-FWV266D: live Cloudflare DNS-over-HTTPS RFC 1712 GPOS physical-coordinate exposure checks, and AWS RDS DB parameter group forced TLS and connection audit logging, EC2 EBS customer-managed KMS key ownership, and Route 53 public hosted zone CAA and DMARC record sandbox firewall auditors.
+
 ## [38.5.0-beta.1] - 2026-12-28
 
 ### Highlights
