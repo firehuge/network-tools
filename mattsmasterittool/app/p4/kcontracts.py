@@ -743,6 +743,8 @@ def migrate():
         ensure_govcon_nist80081_dnssec_resilience_audits_table()
         ensure_govcon_fips201_nist80073_piv_cac_audits_table()
         ensure_govcon_nist800189_manrs_bgp_rpki_audits_table()
+        ensure_govcon_nist80088_nsa_media_sanitization_audits_table()
+        ensure_govcon_nist800111_fips140_fde_escrow_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -87968,5 +87970,883 @@ def api_contracts_govcon_nist800189_manrs_bgp_rpki_audit(request: Request):
             render_govcon_nist800189_manrs_bgp_rpki_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800189-manrs-bgp-rpki-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v38.10 GovCon / Enterprise NIST SP 800-88 Rev 1 and NSA/CSS media sanitization, cryptographic erasure and ITAD asset-disposal auditor ----------------
+GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_TABLE = "k_govcon_nist80088_nsa_media_sanitization_audits"
+
+
+GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80088_nsa_media_sanitization_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    media_system_name TEXT,
+    media_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    sanitization_method_clear_purge_destroy_crypto_erase_nvme_sed_enforced INTEGER DEFAULT 1,
+    nsa_css_epl_degausser_shredder_compliance_enforced INTEGER DEFAULT 1,
+    dual_custody_chain_of_custody_tamper_evident_bin_seals_enforced INTEGER DEFAULT 1,
+    signed_certificate_of_sanitization_destruction_cos_cod_within_sla_enforced INTEGER DEFAULT 1,
+    verified_serial_number_reconciliation_against_asset_inventory_enforced INTEGER DEFAULT 1,
+    cloud_virtualized_kms_key_shredding_verification_enforced INTEGER DEFAULT 1,
+    media_asset_count REAL NOT NULL DEFAULT 0,
+    open_sanitization_gap_count REAL NOT NULL DEFAULT 0,
+    last_sanitization_verification_serial_reconciliation_sweep_date TEXT,
+    last_naid_aaa_certified_itad_vendor_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80088_nsa_media_sanitization_audits_org_key
+    ON k_govcon_nist80088_nsa_media_sanitization_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_TIERS = (
+    "federal_endpoint_and_laptop_media", "data_center_server_storage_media",
+    "nvme_sed_crypto_erase_media", "cloud_virtualized_kms_storage",
+    "itad_vendor_disposition_facility",
+)
+
+
+GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_VENDOR_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_CONTROLS = (
+    ("MSN-01", "Sanitization Method Enforcement (Clear, Purge, Destroy, Crypto Erase for NVMe/SED)",
+     "NIST SP 800-88 Rev 1"),
+    ("MSN-02", "NSA/CSS Evaluated Products List (EPL) Degausser and Shredder Compliance",
+     "NSA/CSS EPL"),
+    ("MSN-03", "Dual-Custody Chain-of-Custody and Tamper-Evident Bin Seals",
+     "NAID AAA / NIST SP 800-53 MP-6"),
+    ("MSN-04", "Signed Certificate of Sanitization / Destruction (CoS/CoD) Issued within SLA",
+     "NIST SP 800-88 Rev 1 / NIST SP 800-53 MP-6"),
+    ("MSN-05", "Verified Serial-Number Reconciliation against Asset Inventory and Cloud/Virtualized KMS Key-Shredding Verification",
+     "NIST SP 800-88 Rev 1"),
+    ("MSN-06", "Sanitization Verification Sweep and NAID AAA Certified ITAD Vendor Audit Current",
+     "NAID AAA / NIST SP 800-53 MP-6"),
+)
+
+GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_CLAUSE_REFS = [
+    "NIST SP 800-88 Rev 1",
+    "NSA/CSS EPL",
+    "NAID AAA / NIST SP 800-53 MP-6",
+    "NIST SP 800-88 Rev 1 / NIST SP 800-53 MP-6",
+]
+
+
+def ensure_govcon_nist80088_nsa_media_sanitization_audits_table() -> None:
+    """Create k_govcon_nist80088_nsa_media_sanitization_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_SCHEMA)
+    except Exception:
+        pass
+
+
+def _msn3810_norm(v) -> str:
+    """Normalize spellings (Federal-Endpoint-and-Laptop-Media, NVMe SED Crypto Erase Media, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _msn3810_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _msn3810_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _msn3810_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, media_system_name, media_tier, "
+        "contract_value_usd, sanitization_method_clear_purge_destroy_crypto_erase_nvme_sed_enforced, nsa_css_epl_degausser_shredder_compliance_enforced, "
+        "dual_custody_chain_of_custody_tamper_evident_bin_seals_enforced, signed_certificate_of_sanitization_destruction_cos_cod_within_sla_enforced, "
+        "verified_serial_number_reconciliation_against_asset_inventory_enforced, cloud_virtualized_kms_key_shredding_verification_enforced, "
+        "media_asset_count, open_sanitization_gap_count, "
+        "last_sanitization_verification_serial_reconciliation_sweep_date, last_naid_aaa_certified_itad_vendor_audit_date, notes, updated_at "
+        "FROM k_govcon_nist80088_nsa_media_sanitization_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80088_nsa_media_sanitization_audit(s, org_id, *, media_tier=None, status=None,
+                                                        as_of=None) -> dict:
+    """Audit GovCon and enterprise media sanitization and ITAD asset-disposal programs
+    across federal endpoint and laptop media, data center server storage media,
+    NVMe/SED crypto erase media, cloud virtualized KMS storage
+    and ITAD vendor disposition facility tiers for NIST SP 800-88 Rev 1 and
+    NSA/CSS media sanitization, cryptographic erasure and ITAD asset disposal
+    (public framework IDs and clause references only):
+    MSN-01 sanitization method enforcement (clear, purge, destroy, crypto erase for NVMe/SED);
+    MSN-02 NSA/CSS Evaluated Products List (EPL) degausser and shredder compliance;
+    MSN-03 dual-custody chain-of-custody and tamper-evident bin seals;
+    MSN-04 signed Certificate of Sanitization / Destruction (CoS/CoD) issued within SLA;
+    MSN-05 verified serial-number reconciliation against asset inventory and cloud/virtualized KMS key-shredding verification;
+    MSN-06 sanitization verification sweep and NAID AAA certified ITAD vendor audit current.
+
+    Non-compliant: sanitization method enforcement (clear, purge, destroy, crypto erase for NVMe/SED) not enforced,
+    NSA/CSS EPL degausser and shredder compliance not enforced,
+    dual-custody chain-of-custody and tamper-evident bin seals not enforced,
+    signed Certificate of Sanitization / Destruction (CoS/CoD) within SLA not enforced,
+    verified serial-number reconciliation against asset inventory not enforced,
+    or cloud/virtualized KMS key-shredding verification not enforced.
+    At risk: last sanitization verification and serial reconciliation sweep missing or more than 30 days old,
+    last NAID AAA certified ITAD vendor audit missing or more than 90 days old,
+    or a media tier outside federal_endpoint_and_laptop_media/data_center_server_storage_media/
+    nvme_sed_crypto_erase_media/cloud_virtualized_kms_storage/itad_vendor_disposition_facility.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _msn3810_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _msn3810_norm(media_tier)
+    if tier_filter not in GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_TIERS:
+        tier_filter = ""
+    status_filter = _msn3810_norm(status)
+    if status_filter not in GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _msn3810_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("media_system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _msn3810_norm(r.get("media_tier"))
+        method = _msn3810_flag(r.get("sanitization_method_clear_purge_destroy_crypto_erase_nvme_sed_enforced"), 1)
+        epl = _msn3810_flag(r.get("nsa_css_epl_degausser_shredder_compliance_enforced"), 1)
+        custody = _msn3810_flag(r.get("dual_custody_chain_of_custody_tamper_evident_bin_seals_enforced"), 1)
+        certificate = _msn3810_flag(r.get("signed_certificate_of_sanitization_destruction_cos_cod_within_sla_enforced"), 1)
+        serial = _msn3810_flag(r.get("verified_serial_number_reconciliation_against_asset_inventory_enforced"), 1)
+        kms = _msn3810_flag(r.get("cloud_virtualized_kms_key_shredding_verification_enforced"), 1)
+        media_assets = round(max(0.0, _lof_float(r.get("media_asset_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_sanitization_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_sanitization_verification_serial_reconciliation_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_SWEEP_MAX_AGE_DAYS)
+        vendor_date = _lof_date(r.get("last_naid_aaa_certified_itad_vendor_audit_date"))
+        vendor_age = (today - vendor_date).days if vendor_date is not None else None
+        vendor_stale = bool(vendor_date is None
+                            or vendor_age > GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_VENDOR_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "sanitization_method_clear_purge_destroy_crypto_erase_nvme_sed_not_enforced": bool(method == 0),
+            "nsa_css_epl_degausser_shredder_compliance_not_enforced": bool(epl == 0),
+            "dual_custody_chain_of_custody_tamper_evident_bin_seals_not_enforced": bool(custody == 0),
+            "signed_certificate_of_sanitization_destruction_cos_cod_within_sla_not_enforced": bool(certificate == 0),
+            "verified_serial_number_reconciliation_against_asset_inventory_not_enforced": bool(serial == 0),
+            "cloud_virtualized_kms_key_shredding_verification_not_enforced": bool(kms == 0),
+            "stale_sanitization_verification_serial_reconciliation_sweep": sweep_stale,
+            "stale_naid_aaa_certified_itad_vendor_audit": vendor_stale,
+            "invalid_media_tier": bool(tier not in GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_TIERS),
+        }
+        nc_keys = (
+            "sanitization_method_clear_purge_destroy_crypto_erase_nvme_sed_not_enforced",
+            "nsa_css_epl_degausser_shredder_compliance_not_enforced",
+            "dual_custody_chain_of_custody_tamper_evident_bin_seals_not_enforced",
+            "signed_certificate_of_sanitization_destruction_cos_cod_within_sla_not_enforced",
+            "verified_serial_number_reconciliation_against_asset_inventory_not_enforced",
+            "cloud_virtualized_kms_key_shredding_verification_not_enforced",
+        )
+        ar_keys = ("stale_sanitization_verification_serial_reconciliation_sweep",
+                   "stale_naid_aaa_certified_itad_vendor_audit",
+                   "invalid_media_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "MSN-01": "fail" if flags["sanitization_method_clear_purge_destroy_crypto_erase_nvme_sed_not_enforced"] else "pass",
+            "MSN-02": "fail" if flags["nsa_css_epl_degausser_shredder_compliance_not_enforced"] else "pass",
+            "MSN-03": "fail" if flags["dual_custody_chain_of_custody_tamper_evident_bin_seals_not_enforced"] else "pass",
+            "MSN-04": "fail" if flags["signed_certificate_of_sanitization_destruction_cos_cod_within_sla_not_enforced"] else "pass",
+            "MSN-05": ("fail" if (flags["verified_serial_number_reconciliation_against_asset_inventory_not_enforced"]
+                                  or flags["cloud_virtualized_kms_key_shredding_verification_not_enforced"]) else "pass"),
+            "MSN-06": ("at_risk" if (flags["stale_sanitization_verification_serial_reconciliation_sweep"]
+                                     or flags["stale_naid_aaa_certified_itad_vendor_audit"]
+                                     or flags["invalid_media_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "media_system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["sanitization_method_clear_purge_destroy_crypto_erase_nvme_sed_not_enforced"]:
+            add_finding("MSN-01", "critical", "MSN-01",
+                        f"{label}: sanitization method enforcement (clear, purge, destroy, crypto erase for NVMe/SED) "
+                        f"is not enforced (media assets {media_assets}; open sanitization gaps {gaps})",
+                        "NIST SP 800-88 Rev 1",
+                        "Enforce an approved sanitization method (clear, purge, destroy or crypto erase for NVMe/SED) "
+                        "for every media asset before reuse or disposal")
+        if flags["nsa_css_epl_degausser_shredder_compliance_not_enforced"]:
+            add_finding("MSN-02", "high", "MSN-02",
+                        f"{label}: NSA/CSS Evaluated Products List (EPL) degausser and shredder compliance "
+                        f"is not enforced",
+                        "NSA/CSS EPL",
+                        "Use only NSA/CSS EPL-listed degaussers and shredders for purge and destroy sanitization")
+        if flags["dual_custody_chain_of_custody_tamper_evident_bin_seals_not_enforced"]:
+            add_finding("MSN-03", "high", "MSN-03",
+                        f"{label}: dual-custody chain-of-custody and tamper-evident bin seals "
+                        f"are not enforced",
+                        "NAID AAA / NIST SP 800-53 MP-6",
+                        "Require dual custody for every chain-of-custody transfer and seal media bins with "
+                        "tamper-evident seals recorded by seal number")
+        if flags["signed_certificate_of_sanitization_destruction_cos_cod_within_sla_not_enforced"]:
+            add_finding("MSN-04", "high", "MSN-04",
+                        f"{label}: signed Certificate of Sanitization / Destruction (CoS/CoD) within SLA "
+                        f"is not enforced",
+                        "NIST SP 800-88 Rev 1 / NIST SP 800-53 MP-6",
+                        "Obtain a signed Certificate of Sanitization / Destruction (CoS/CoD) for every sanitized "
+                        "media asset within the SLA")
+        if flags["verified_serial_number_reconciliation_against_asset_inventory_not_enforced"]:
+            add_finding("MSN-05", "high", "MSN-05",
+                        f"{label}: verified serial-number reconciliation against asset inventory "
+                        f"is not enforced (media assets {media_assets}; open sanitization gaps {gaps})",
+                        "NIST SP 800-88 Rev 1",
+                        "Reconcile every sanitized media serial number against the asset inventory and resolve "
+                        "unmatched serial numbers")
+        if flags["cloud_virtualized_kms_key_shredding_verification_not_enforced"]:
+            add_finding("MSN-05", "high", "MSN-05",
+                        f"{label}: cloud/virtualized KMS key-shredding verification "
+                        f"is not enforced",
+                        "NIST SP 800-88 Rev 1",
+                        "Verify cryptographic erasure by confirming cloud and virtualized KMS key shredding "
+                        "for every retired volume and snapshot")
+        if flags["stale_sanitization_verification_serial_reconciliation_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("MSN-06", "medium", "MSN-06",
+                        f"{label}: last sanitization verification and serial reconciliation sweep {detail} (limit 30 days)",
+                        "NAID AAA / NIST SP 800-53 MP-6",
+                        "Run and record a sanitization verification and serial reconciliation sweep at least every 30 days")
+        if flags["stale_naid_aaa_certified_itad_vendor_audit"]:
+            detail = "has no recorded date" if vendor_age is None else f"was {vendor_age} days ago"
+            add_finding("MSN-06", "medium", "MSN-06",
+                        f"{label}: last NAID AAA certified ITAD vendor audit {detail} "
+                        f"(limit 90 days)",
+                        "NAID AAA / NIST SP 800-53 MP-6",
+                        "Confirm and record a current NAID AAA certified ITAD vendor audit at least every 90 days")
+        if flags["invalid_media_tier"]:
+            add_finding("MSN-06", "medium", "MSN-06",
+                        f"{label}: media tier is missing or not a recognized media tier",
+                        "NAID AAA / NIST SP 800-53 MP-6",
+                        "Set the media tier to federal_endpoint_and_laptop_media, data_center_server_storage_media, "
+                        "nvme_sed_crypto_erase_media, cloud_virtualized_kms_storage or "
+                        "itad_vendor_disposition_facility")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "media_system_name": name,
+            "media_tier": tier,
+            "contract_value_usd": value,
+            "sanitization_method_clear_purge_destroy_crypto_erase_nvme_sed_enforced": method,
+            "nsa_css_epl_degausser_shredder_compliance_enforced": epl,
+            "dual_custody_chain_of_custody_tamper_evident_bin_seals_enforced": custody,
+            "signed_certificate_of_sanitization_destruction_cos_cod_within_sla_enforced": certificate,
+            "verified_serial_number_reconciliation_against_asset_inventory_enforced": serial,
+            "cloud_virtualized_kms_key_shredding_verification_enforced": kms,
+            "media_asset_count": media_assets,
+            "open_sanitization_gap_count": gaps,
+            "last_sanitization_verification_serial_reconciliation_sweep_date": r.get("last_sanitization_verification_serial_reconciliation_sweep_date"),
+            "sanitization_verification_serial_reconciliation_sweep_age_days": sweep_age,
+            "last_naid_aaa_certified_itad_vendor_audit_date": r.get("last_naid_aaa_certified_itad_vendor_audit_date"),
+            "naid_aaa_certified_itad_vendor_audit_age_days": vendor_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["media_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"media_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80088_NSA_MEDIA_SANITIZATION_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80088_nsa_media_sanitization_markdown(report: dict) -> str:
+    """Render the NIST SP 800-88 Rev 1 and NSA/CSS media sanitization, cryptographic erasure and ITAD asset-disposal audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-88 Rev 1 & NSA/CSS Media Sanitization, Cryptographic Erasure & ITAD Asset-Disposal Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Media system | Media tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('media_system_name')} | {x.get('media_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80088-nsa-media-sanitization-audit")
+def api_contracts_govcon_nist80088_nsa_media_sanitization_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80088_nsa_media_sanitization_audit(
+        None, org_id, media_tier=p.get("media_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80088_nsa_media_sanitization_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80088-nsa-media-sanitization-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v38.20 GovCon / Enterprise NIST SP 800-111 and FIPS 140-3 endpoint/volume data-at-rest encryption and BitLocker/LUKS key-escrow auditor ----------------
+GOVCON_NIST800111_FIPS140_FDE_ESCROW_TABLE = "k_govcon_nist800111_fips140_fde_escrow_audits"
+
+
+GOVCON_NIST800111_FIPS140_FDE_ESCROW_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800111_fips140_fde_escrow_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    encryption_system_name TEXT,
+    encryption_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    full_disk_volume_encryption_enforced INTEGER DEFAULT 1,
+    fips_140_3_validated_crypto_module_mode_enforced INTEGER DEFAULT 1,
+    tpm2_preboot_pin_tang_clevis_unlock_binding_enforced INTEGER DEFAULT 1,
+    central_key_escrow_vaulting_role_gated_audit_trail_enforced INTEGER DEFAULT 1,
+    dma_thunderbolt_preboot_protection_enforced INTEGER DEFAULT 1,
+    cold_boot_mitigation_enforced INTEGER DEFAULT 1,
+    endpoint_volume_count REAL NOT NULL DEFAULT 0,
+    open_encryption_gap_count REAL NOT NULL DEFAULT 0,
+    last_escrow_rotation_endpoint_attestation_sweep_date TEXT,
+    last_key_escrow_vault_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800111_fips140_fde_escrow_audits_org_key
+    ON k_govcon_nist800111_fips140_fde_escrow_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800111_FIPS140_FDE_ESCROW_TIERS = (
+    "laptop_endpoint_fde", "workstation_endpoint_fde",
+    "server_volume_fde", "removable_media_fde",
+    "sed_opal2_self_encrypting_drive",
+)
+
+
+GOVCON_NIST800111_FIPS140_FDE_ESCROW_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800111_FIPS140_FDE_ESCROW_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800111_FIPS140_FDE_ESCROW_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800111_FIPS140_FDE_ESCROW_VAULT_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800111_FIPS140_FDE_ESCROW_CONTROLS = (
+    ("FDE-01", "Full-Disk / Volume Encryption Enforcement (BitLocker XTS-AES-256, LUKS2 dm-crypt AES-256, FileVault 2 APFS, SED Opal 2 FIPS)",
+     "NIST SP 800-111"),
+    ("FDE-02", "FIPS 140-3 Validated Crypto Module Mode (Level 1+)",
+     "FIPS 140-3"),
+    ("FDE-03", "TPM 2.0 + Pre-Boot PIN / Network-Bound Tang/Clevis Unlock Binding",
+     "DISA BitLocker/LUKS STIG"),
+    ("FDE-04", "Central Escrowed Unlock-Key Vaulting (AD/Intune/Vault/Tang) with Role-Gated Audit Trail",
+     "NIST SP 800-53 SC-28"),
+    ("FDE-05", "DMA/Thunderbolt Pre-Boot Protection and Cold-Boot Mitigation",
+     "DISA BitLocker/LUKS STIG"),
+    ("FDE-06", "Escrow-Rotation / Endpoint-Attestation Sweep and Key-Escrow Vault Audit Current",
+     "NIST SP 800-53 SC-28"),
+)
+
+GOVCON_NIST800111_FIPS140_FDE_ESCROW_CLAUSE_REFS = [
+    "NIST SP 800-111",
+    "FIPS 140-3",
+    "DISA BitLocker/LUKS STIG",
+    "NIST SP 800-53 SC-28",
+]
+
+
+def ensure_govcon_nist800111_fips140_fde_escrow_audits_table() -> None:
+    """Create k_govcon_nist800111_fips140_fde_escrow_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800111_FIPS140_FDE_ESCROW_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fde3820_norm(v) -> str:
+    """Normalize spellings (Laptop-Endpoint-FDE, Removable Media FDE, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _fde3820_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _fde3820_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _fde3820_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, encryption_system_name, encryption_tier, "
+        "contract_value_usd, full_disk_volume_encryption_enforced, fips_140_3_validated_crypto_module_mode_enforced, "
+        "tpm2_preboot_pin_tang_clevis_unlock_binding_enforced, central_key_escrow_vaulting_role_gated_audit_trail_enforced, "
+        "dma_thunderbolt_preboot_protection_enforced, cold_boot_mitigation_enforced, "
+        "endpoint_volume_count, open_encryption_gap_count, "
+        "last_escrow_rotation_endpoint_attestation_sweep_date, last_key_escrow_vault_audit_date, notes, updated_at "
+        "FROM k_govcon_nist800111_fips140_fde_escrow_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800111_fips140_fde_escrow_audit(s, org_id, *, encryption_tier=None, status=None,
+                                                     as_of=None) -> dict:
+    """Audit GovCon and enterprise endpoint and volume data-at-rest encryption and key-escrow programs
+    across laptop endpoint FDE, workstation endpoint FDE, server volume FDE,
+    removable media FDE and SED Opal 2 self-encrypting drive tiers for NIST SP 800-111,
+    FIPS 140-3, NIST SP 800-53 SC-28 and the DISA BitLocker/LUKS STIG
+    (public framework IDs and clause references only):
+    FDE-01 full-disk / volume encryption enforcement (BitLocker XTS-AES-256, LUKS2 dm-crypt AES-256, FileVault 2 APFS, SED Opal 2 FIPS);
+    FDE-02 FIPS 140-3 validated crypto module mode (Level 1+);
+    FDE-03 TPM 2.0 + pre-boot PIN / network-bound Tang/Clevis unlock binding;
+    FDE-04 central escrowed unlock-key vaulting (AD/Intune/Vault/Tang) with role-gated audit trail;
+    FDE-05 DMA/Thunderbolt pre-boot protection and cold-boot mitigation;
+    FDE-06 escrow-rotation / endpoint-attestation sweep and key-escrow vault audit current.
+
+    Non-compliant: full-disk / volume encryption not enforced,
+    FIPS 140-3 validated crypto module mode not enforced,
+    TPM 2.0 + pre-boot PIN / network-bound Tang/Clevis unlock binding not enforced,
+    central escrowed unlock-key vaulting with role-gated audit trail not enforced,
+    DMA/Thunderbolt pre-boot protection not enforced,
+    or cold-boot mitigation not enforced.
+    At risk: last escrow-rotation / endpoint-attestation sweep missing or more than 30 days old,
+    last key-escrow vault audit missing or more than 90 days old,
+    or an encryption tier outside laptop_endpoint_fde/workstation_endpoint_fde/
+    server_volume_fde/removable_media_fde/sed_opal2_self_encrypting_drive.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _fde3820_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _fde3820_norm(encryption_tier)
+    if tier_filter not in GOVCON_NIST800111_FIPS140_FDE_ESCROW_TIERS:
+        tier_filter = ""
+    status_filter = _fde3820_norm(status)
+    if status_filter not in GOVCON_NIST800111_FIPS140_FDE_ESCROW_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _fde3820_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("encryption_system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _fde3820_norm(r.get("encryption_tier"))
+        fde = _fde3820_flag(r.get("full_disk_volume_encryption_enforced"), 1)
+        fips = _fde3820_flag(r.get("fips_140_3_validated_crypto_module_mode_enforced"), 1)
+        tpm = _fde3820_flag(r.get("tpm2_preboot_pin_tang_clevis_unlock_binding_enforced"), 1)
+        escrow = _fde3820_flag(r.get("central_key_escrow_vaulting_role_gated_audit_trail_enforced"), 1)
+        dma = _fde3820_flag(r.get("dma_thunderbolt_preboot_protection_enforced"), 1)
+        cold = _fde3820_flag(r.get("cold_boot_mitigation_enforced"), 1)
+        volumes = round(max(0.0, _lof_float(r.get("endpoint_volume_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_encryption_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_escrow_rotation_endpoint_attestation_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST800111_FIPS140_FDE_ESCROW_SWEEP_MAX_AGE_DAYS)
+        vault_date = _lof_date(r.get("last_key_escrow_vault_audit_date"))
+        vault_age = (today - vault_date).days if vault_date is not None else None
+        vault_stale = bool(vault_date is None
+                           or vault_age > GOVCON_NIST800111_FIPS140_FDE_ESCROW_VAULT_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "full_disk_volume_encryption_not_enforced": bool(fde == 0),
+            "fips_140_3_validated_crypto_module_mode_not_enforced": bool(fips == 0),
+            "tpm2_preboot_pin_tang_clevis_unlock_binding_not_enforced": bool(tpm == 0),
+            "central_key_escrow_vaulting_role_gated_audit_trail_not_enforced": bool(escrow == 0),
+            "dma_thunderbolt_preboot_protection_not_enforced": bool(dma == 0),
+            "cold_boot_mitigation_not_enforced": bool(cold == 0),
+            "stale_escrow_rotation_endpoint_attestation_sweep": sweep_stale,
+            "stale_key_escrow_vault_audit": vault_stale,
+            "invalid_encryption_tier": bool(tier not in GOVCON_NIST800111_FIPS140_FDE_ESCROW_TIERS),
+        }
+        nc_keys = (
+            "full_disk_volume_encryption_not_enforced",
+            "fips_140_3_validated_crypto_module_mode_not_enforced",
+            "tpm2_preboot_pin_tang_clevis_unlock_binding_not_enforced",
+            "central_key_escrow_vaulting_role_gated_audit_trail_not_enforced",
+            "dma_thunderbolt_preboot_protection_not_enforced",
+            "cold_boot_mitigation_not_enforced",
+        )
+        ar_keys = ("stale_escrow_rotation_endpoint_attestation_sweep",
+                   "stale_key_escrow_vault_audit",
+                   "invalid_encryption_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "FDE-01": "fail" if flags["full_disk_volume_encryption_not_enforced"] else "pass",
+            "FDE-02": "fail" if flags["fips_140_3_validated_crypto_module_mode_not_enforced"] else "pass",
+            "FDE-03": "fail" if flags["tpm2_preboot_pin_tang_clevis_unlock_binding_not_enforced"] else "pass",
+            "FDE-04": "fail" if flags["central_key_escrow_vaulting_role_gated_audit_trail_not_enforced"] else "pass",
+            "FDE-05": ("fail" if (flags["dma_thunderbolt_preboot_protection_not_enforced"]
+                                  or flags["cold_boot_mitigation_not_enforced"]) else "pass"),
+            "FDE-06": ("at_risk" if (flags["stale_escrow_rotation_endpoint_attestation_sweep"]
+                                     or flags["stale_key_escrow_vault_audit"]
+                                     or flags["invalid_encryption_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "encryption_system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["full_disk_volume_encryption_not_enforced"]:
+            add_finding("FDE-01", "critical", "FDE-01",
+                        f"{label}: full-disk / volume encryption (BitLocker XTS-AES-256, LUKS2 dm-crypt AES-256, "
+                        f"FileVault 2 APFS, SED Opal 2 FIPS) is not enforced "
+                        f"(endpoint volumes {volumes}; open encryption gaps {gaps})",
+                        "NIST SP 800-111",
+                        "Enforce full-disk / volume encryption (BitLocker XTS-AES-256, LUKS2 dm-crypt AES-256, "
+                        "FileVault 2 APFS or SED Opal 2 FIPS) on every laptop, workstation, server and removable media volume")
+        if flags["fips_140_3_validated_crypto_module_mode_not_enforced"]:
+            add_finding("FDE-02", "high", "FDE-02",
+                        f"{label}: FIPS 140-3 validated crypto module mode (Level 1+) "
+                        f"is not enforced",
+                        "FIPS 140-3",
+                        "Run every endpoint encryption product in its FIPS 140-3 validated crypto module mode (Level 1+)")
+        if flags["tpm2_preboot_pin_tang_clevis_unlock_binding_not_enforced"]:
+            add_finding("FDE-03", "high", "FDE-03",
+                        f"{label}: TPM 2.0 + pre-boot PIN / network-bound Tang/Clevis unlock binding "
+                        f"is not enforced",
+                        "DISA BitLocker/LUKS STIG",
+                        "Bind volume unlock to TPM 2.0 with a pre-boot PIN, or to network-bound Tang/Clevis unlock, "
+                        "instead of TPM-only unlock")
+        if flags["central_key_escrow_vaulting_role_gated_audit_trail_not_enforced"]:
+            add_finding("FDE-04", "high", "FDE-04",
+                        f"{label}: central escrowed unlock-key vaulting (AD/Intune/Vault/Tang) with role-gated audit trail "
+                        f"is not enforced",
+                        "NIST SP 800-53 SC-28",
+                        "Escrow every unlock key (escrow key / breakglass unlock key) in a central vault "
+                        "(AD, Intune, Vault or Tang) and gate escrow-key access behind roles with an audit trail")
+        if flags["dma_thunderbolt_preboot_protection_not_enforced"]:
+            add_finding("FDE-05", "high", "FDE-05",
+                        f"{label}: DMA/Thunderbolt pre-boot protection "
+                        f"is not enforced (endpoint volumes {volumes}; open encryption gaps {gaps})",
+                        "DISA BitLocker/LUKS STIG",
+                        "Enable DMA/Thunderbolt pre-boot protection (kernel DMA protection or Thunderbolt "
+                        "pre-boot authorization) on every endpoint")
+        if flags["cold_boot_mitigation_not_enforced"]:
+            add_finding("FDE-05", "high", "FDE-05",
+                        f"{label}: cold-boot mitigation "
+                        f"is not enforced",
+                        "DISA BitLocker/LUKS STIG",
+                        "Apply cold-boot mitigation: disable sleep and hibernation on encrypted endpoints "
+                        "and require pre-boot authentication")
+        if flags["stale_escrow_rotation_endpoint_attestation_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("FDE-06", "medium", "FDE-06",
+                        f"{label}: last escrow-rotation / endpoint-attestation sweep {detail} (limit 30 days)",
+                        "NIST SP 800-53 SC-28",
+                        "Run and record an escrow-rotation / endpoint-attestation sweep at least every 30 days")
+        if flags["stale_key_escrow_vault_audit"]:
+            detail = "has no recorded date" if vault_age is None else f"was {vault_age} days ago"
+            add_finding("FDE-06", "medium", "FDE-06",
+                        f"{label}: last key-escrow vault audit {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-53 SC-28",
+                        "Confirm and record a current key-escrow vault audit at least every 90 days")
+        if flags["invalid_encryption_tier"]:
+            add_finding("FDE-06", "medium", "FDE-06",
+                        f"{label}: encryption tier is missing or not a recognized encryption tier",
+                        "NIST SP 800-53 SC-28",
+                        "Set the encryption tier to laptop_endpoint_fde, workstation_endpoint_fde, "
+                        "server_volume_fde, removable_media_fde or "
+                        "sed_opal2_self_encrypting_drive")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "encryption_system_name": name,
+            "encryption_tier": tier,
+            "contract_value_usd": value,
+            "full_disk_volume_encryption_enforced": fde,
+            "fips_140_3_validated_crypto_module_mode_enforced": fips,
+            "tpm2_preboot_pin_tang_clevis_unlock_binding_enforced": tpm,
+            "central_key_escrow_vaulting_role_gated_audit_trail_enforced": escrow,
+            "dma_thunderbolt_preboot_protection_enforced": dma,
+            "cold_boot_mitigation_enforced": cold,
+            "endpoint_volume_count": volumes,
+            "open_encryption_gap_count": gaps,
+            "last_escrow_rotation_endpoint_attestation_sweep_date": r.get("last_escrow_rotation_endpoint_attestation_sweep_date"),
+            "escrow_rotation_endpoint_attestation_sweep_age_days": sweep_age,
+            "last_key_escrow_vault_audit_date": r.get("last_key_escrow_vault_audit_date"),
+            "key_escrow_vault_audit_age_days": vault_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["encryption_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800111_FIPS140_FDE_ESCROW_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800111_FIPS140_FDE_ESCROW_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"encryption_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800111_FIPS140_FDE_ESCROW_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800111_fips140_fde_escrow_markdown(report: dict) -> str:
+    """Render the NIST SP 800-111 and FIPS 140-3 endpoint/volume data-at-rest encryption and BitLocker/LUKS key-escrow audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-111 & FIPS 140-3 Endpoint/Volume Data-at-Rest Encryption & BitLocker/LUKS Key-Escrow Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Encryption system | Encryption tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('encryption_system_name')} | {x.get('encryption_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800111-fips140-fde-escrow-audit")
+def api_contracts_govcon_nist800111_fips140_fde_escrow_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800111_fips140_fde_escrow_audit(
+        None, org_id, encryption_tier=p.get("encryption_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800111_fips140_fde_escrow_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800111-fips140-fde-escrow-audit.md"'},
         )
     return JSONResponse(report)

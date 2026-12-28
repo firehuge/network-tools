@@ -2662,3 +2662,133 @@ def audit_archlinux_server_packages_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+_HOMEBREW_CASK_RE = r"^[a-z0-9][a-z0-9@._-]{0,127}$"
+_HOMEBREW_CASK_MAX_BYTES = 512 * 1024  # 512 KiB bounded read
+
+
+def fetch_homebrew_cask_metadata(
+    cask_token: str,
+    *,
+    http_get=None,
+    timeout: int = 12,
+) -> dict:
+    """Fetch official Homebrew Cask API metadata for macOS endpoint apps (zero-key, SSRF-locked, 512 KiB)."""
+    import json as _json
+    import re as _re
+
+    token = str(cask_token or "").strip().lower()
+    if not token or ".." in token or not _re.match(_HOMEBREW_CASK_RE, token):
+        raise ValueError(f"Invalid Homebrew cask token: {cask_token!r}")
+    url = f"https://formulae.brew.sh/api/cask/{token}.json"
+
+    if http_get is not None:
+        raw = http_get(url)
+        payload = raw if isinstance(raw, dict) else _json.loads(raw)
+    else:
+        import httpx
+        r = httpx.get(
+            url,
+            timeout=timeout,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-HomebrewCaskAudit/1.0"},
+            follow_redirects=False,
+        )
+        r.raise_for_status()
+        body = r.content[: _HOMEBREW_CASK_MAX_BYTES + 1]
+        if len(body) > _HOMEBREW_CASK_MAX_BYTES:
+            raise ValueError("Homebrew Cask API response exceeded 512 KiB safety cap")
+        payload = _json.loads(body.decode("utf-8"))
+
+    ver = str(payload.get("version") or "").strip() if isinstance(payload, dict) else ""
+    if not isinstance(payload, dict) or not ver:
+        raise ValueError(f"Unexpected Homebrew Cask response for {token!r}")
+    return {
+        "token": str(payload.get("token") or token),
+        "latest_version": ver.split(",")[0].strip(),
+        "auto_updates": bool(payload.get("auto_updates", False)),
+        "deprecated": bool(payload.get("deprecated", False)),
+        "deprecation_reason": str(payload.get("deprecation_reason") or ""),
+        "disabled": bool(payload.get("disabled", False)),
+        "disable_reason": str(payload.get("disable_reason") or ""),
+        "source_url": url,
+    }
+
+
+def audit_endpoint_homebrew_casks_drift(
+    apps: list[dict],
+    *,
+    fetcher=None,
+) -> dict:
+    """Audit macOS enterprise endpoint Homebrew Casks for disabled, deprecated & version drift states."""
+    _fetch = fetcher or fetch_homebrew_cask_metadata
+    cache: dict[str, dict] = {}
+    findings: list[dict] = []
+
+    for item in apps or []:
+        host = str(item.get("host") or "unknown-mac-endpoint")
+        token = str(item.get("cask") or item.get("token") or "").strip().lower()
+        ver = str(item.get("version") or "").strip()
+        if not token or not ver:
+            continue
+        if token not in cache:
+            cache[token] = _fetch(token)
+        meta = cache[token]
+        latest = str(meta.get("latest_version") or "")
+        if meta.get("disabled"):
+            findings.append({
+                "severity": "critical",
+                "type": "disabled_homebrew_cask_installed",
+                "host": host,
+                "cask": token,
+                "installed_version": ver,
+                "latest_version": latest,
+                "reason": str(meta.get("disable_reason") or "disabled"),
+            })
+            continue
+        if meta.get("deprecated"):
+            findings.append({
+                "severity": "high",
+                "type": "deprecated_homebrew_cask_installed",
+                "host": host,
+                "cask": token,
+                "installed_version": ver,
+                "latest_version": latest,
+                "reason": str(meta.get("deprecation_reason") or "deprecated"),
+            })
+        if not latest or latest.lower() == "latest":
+            continue
+        iv = _parse_homebrew_semver(ver)
+        lv = _parse_homebrew_semver(latest)
+        if iv[0] < lv[0]:
+            findings.append({
+                "severity": "critical",
+                "type": "major_homebrew_cask_drift",
+                "host": host,
+                "cask": token,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+        elif iv < lv:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_homebrew_cask_drift",
+                "host": host,
+                "cask": token,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 15 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.homebrew_cask_drift.v1",
+        "apps_audited": len(apps or []),
+        "casks_queried": sorted(cache.keys()),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

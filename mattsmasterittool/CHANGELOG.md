@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [33.6.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon media sanitization and IT asset disposal auditor:**
+  - Added the NIST SP 800-88 Rev 1 and NSA/CSS media sanitization, cryptographic erasure and ITAD asset-disposal auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon endpoint and volume encryption auditor:**
+  - Added the NIST SP 800-111 and FIPS 140-3 endpoint/volume data-at-rest encryption and BitLocker/LUKS key-escrow auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Homebrew Cask endpoint app auditing:**
+  - Added live, keyless Homebrew Cask (formulae.brew.sh/api/cask) macOS enterprise endpoint app auditing flagging disabled or deprecated casks and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV216A-FWV216D: live Cloudflare DoH DS and DNSSEC algorithm and digest hygiene, Palo Alto XSOAR / Splunk SOAR / Tines / Swimlane automation engine, SailPoint IdentityIQ / Saviynt / CyberArk IGA connector-vault, and Thales Luna / Entrust nShield / Utimaco network HSM KMIP-PKCS11 enclave firewall auditors.
+
 ## [33.5.0-beta.1] - 2026-12-27
 
 ### Highlights

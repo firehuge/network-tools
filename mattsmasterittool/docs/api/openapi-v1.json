@@ -164610,6 +164610,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist800111-fips140-fde-escrow-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800111_fips140_fde_escrow_audits records from the caller organization for NIST SP 800-111, FIPS 140-3, NIST SP 800-53 SC-28 and DISA BitLocker/LUKS STIG endpoint and volume data-at-rest encryption and BitLocker/LUKS key-escrow posture across laptop_endpoint_fde, workstation_endpoint_fde, server_volume_fde, removable_media_fde and sed_opal2_self_encrypting_drive encryption tiers: full-disk / volume encryption (BitLocker XTS-AES-256, LUKS2 dm-crypt AES-256, FileVault 2 APFS, SED Opal 2 FIPS) across laptops, workstations, servers and removable media not enforced (NIST SP 800-111), FIPS 140-3 validated crypto module mode (Level 1+) not enforced (FIPS 140-3), TPM 2.0 + pre-boot PIN / network-bound Tang/Clevis unlock binding not enforced (DISA BitLocker/LUKS STIG), central escrowed unlock-key vaulting (AD/Intune/Vault/Tang) with role-gated audit trail not enforced (NIST SP 800-53 SC-28), or DMA/Thunderbolt pre-boot protection and cold-boot mitigation not enforced (DISA BitLocker/LUKS STIG) are non-compliant; last escrow-rotation / endpoint-attestation sweep missing or older than 30 days, last key-escrow vault audit missing or older than 90 days, or an encryption tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional encryption_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist800111Fips140FdeEscrowAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-111 & FIPS 140-3 Endpoint/Volume Data-at-Rest Encryption & BitLocker/LUKS Key-Escrow Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist800115-crest-pentest-redteam-audit": {
       "get": {
         "description": "Audits k_govcon_nist800115_crest_pentest_redteam_audits records from the caller organization for NIST SP 800-115 and CREST / PTES enterprise penetration testing, red-team and attack-surface validation readiness across fedramp_annual_3pao_pentest, crest_cbist_redteam_adversary_emul, external_web_api_ptes_pentest, internal_ad_cloud_assume_breach and continuous_asm_bas_validation assessment tiers: signed rules of engagement, written test authorization and independent CREST/OSCP/3PAO tester vetting missing (NIST SP 800-115 Sec 7 & CREST), full-scope external perimeter, internal lateral-movement and authenticated API/web exploitation testing missing (NIST SP 800-115 Sec 5-6 & PTES), critical findings remediated and independently retested within 30 days and high findings within 90 days missing (FedRAMP/CREST SLA), purple-team debrief mapping adversary TTPs to SIEM/EDR detection rules missing (MITRE ATT&CK / CREST), or one or more open critical or high pentest/red-team findings past remediation SLA without verified retest are non-compliant; last quarterly continuous attack surface management and breach-and-attack simulation validation missing or older than 90 days, last semi-annual full-scope NIST SP 800-115 penetration test or CREST adversary emulation missing or older than 180 days, or an assessment tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional assessment_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
@@ -165965,6 +166033,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-88 Rev 1 & DoD 5220.22-M Media Sanitization & ITAD Asset Disposal Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist80088-nsa-media-sanitization-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80088_nsa_media_sanitization_audits records from the caller organization for NIST SP 800-88 Rev 1 and NSA/CSS media sanitization, cryptographic erasure and ITAD asset disposal across federal_endpoint_and_laptop_media, data_center_server_storage_media, nvme_sed_crypto_erase_media, cloud_virtualized_kms_storage and itad_vendor_disposition_facility media tiers: sanitization method enforcement (clear, purge, destroy, crypto erase for NVMe/SED) not enforced (NIST SP 800-88 Rev 1), NSA/CSS Evaluated Products List (EPL) degausser and shredder compliance not enforced (NSA/CSS EPL), dual-custody chain-of-custody and tamper-evident bin seals not enforced (NAID AAA / NIST SP 800-53 MP-6), signed Certificate of Sanitization / Destruction (CoS/CoD) within SLA not enforced (NIST SP 800-88 Rev 1 / NIST SP 800-53 MP-6), or verified serial-number reconciliation against asset inventory or cloud/virtualized KMS key-shredding verification not enforced (NIST SP 800-88 Rev 1) are non-compliant; last sanitization verification and serial reconciliation sweep missing or older than 30 days, last NAID AAA certified ITAD vendor audit missing or older than 90 days, or a media tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional media_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist80088NsaMediaSanitizationAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-88 Rev 1 & NSA/CSS Media Sanitization, Cryptographic Erasure & ITAD Asset-Disposal Auditor",
         "tags": [
           "Contracts"
         ]
@@ -227691,6 +227827,123 @@
         ]
       }
     },
+    "/api/v1/network/fw-cf-doh-ds-dnssec/audit": {
+      "post": {
+        "operationId": "auditFwCfDohDsDnssec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "algorithms": {
+                      "description": "DNSSEC algorithm IDs found",
+                      "type": "array"
+                    },
+                    "digests": {
+                      "description": "DS digest type IDs found",
+                      "type": "array"
+                    },
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data (AD) flag",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited domain",
+                      "type": "string"
+                    },
+                    "ds_count": {
+                      "description": "Number of DS records",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "source_mode": {
+                      "description": "Live API or offline payload",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Live Cloudflare DoH DNSSEC DS Algorithm & Digest FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-cf-doh-mx-dnssec/audit": {
       "post": {
         "operationId": "auditFwCfDohMxDnssec",
@@ -234487,6 +234740,111 @@
         ]
       }
     },
+    "/api/v1/network/fw-sailpoint-saviynt-cyberark-iga/audit": {
+      "post": {
+        "operationId": "auditFwSailpointSaviyntCyberarkIga",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Platform vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SailPoint Saviynt CyberArk IGA Connector FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-sel-rtac-scadapack-abb-substation-rtu/audit": {
       "post": {
         "operationId": "auditFwSelRtacScadapackAbbSubstationRtu",
@@ -235650,6 +236008,111 @@
         ]
       }
     },
+    "/api/v1/network/fw-thales-luna-entrust-nshield-utimaco-hsm/audit": {
+      "post": {
+        "operationId": "auditFwThalesLunaEntrustNshieldUtimacoHsm",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Platform vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Thales Luna Entrust nShield Utimaco HSM Enclave FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-truenas-openmediavault-unraid-nas-iscsi/audit": {
       "post": {
         "operationId": "auditFwTruenasOpenmediavaultUnraidNasIscsi",
@@ -236101,6 +236564,111 @@
           }
         ],
         "summary": "Audit Wiki.js DokuWiki MediaWiki XWiki Knowledge-Base FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-xsoar-splunk-soar-tines-swimlane/audit": {
+      "post": {
+        "operationId": "auditFwXsoarSplunkSoarTinesSwimlane",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Platform vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit XSOAR Splunk SOAR Tines Swimlane Automation FW Posture",
         "tags": [
           "Firewall"
         ]
