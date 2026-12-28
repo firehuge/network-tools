@@ -10604,6 +10604,145 @@ def v68_crypto_pii_scap_rollups(org_id=None):
     return out
 
 
+V69_MILESTONE = "34.9.0-beta.1"
+V69_FRAMEWORKS_ADDED = [
+    "NIST SP 800-30 Rev 1 and ISO/IEC 27005 enterprise threat-modeling, risk-register scoring and residual-risk acceptance programs: threat-source and adversarial TTP catalog mapped to the system boundary across federal enterprise risk assessment, defense mission risk assessment, enterprise IT risk assessment, cloud service risk assessment and critical infrastructure risk assessment, likelihood-by-impact quantitative or semi-quantitative risk scoring methodology enforced, high/critical residual risks carry executive sign-off and a time-boxed treatment plan, enterprise risk register linked to POA&M milestones and compensating controls, risk-assessment refresh and threat-landscape review within 90 days, and board/CISO quarterly risk-appetite threshold reporting and escalation active with risk tier checks",
+    "NIST SP 800-60 Vol 1 and FIPS 199 enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary programs: information types mapped to the NIST SP 800-60 Vol 2 catalog and business-mission function across federal civilian HVA categorization, defense mission HVA categorization, enterprise IT HVA categorization, cloud service HVA categorization and critical infrastructure HVA categorization, FIPS 199 confidentiality/integrity/availability high-water-mark baseline signed, system-boundary diagram and external-interconnection ISA/MOU agreements current, High-Value Asset (HVA) tiering and CISA BOD 18-02 critical-remediation overlay enforced, impact-level and system-boundary recertification review within 90 days, and data-flow tagging and cross-domain security-label guardrails active with impact tier checks",
+    "NIST SP 800-64 Rev 2 and OWASP SAMM enterprise secure SDLC gate, threat-design review and release-security sign-off programs: security requirements and abuse-case threat-design review completed before the build phase across federal civilian SDLC, defense mission SDLC, enterprise IT SDLC, cloud service SDLC and critical infrastructure SDLC, SAST, SCA and secret-scanning CI quality gates block Critical/High defects before merge, peer code review and signed-commit branch protection enforced on release branches, pre-release DAST/security regression and formal AppSec release sign-off recorded, OWASP SAMM maturity and SDLC gate-effectiveness review within 90 days, and post-deployment security defect-escape and secure-disposal decommission checklist active with SDLC tier checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V69_TABLES = {
+    "nist80030_iso27005_risk_assessment": "k_govcon_nist80030_iso27005_risk_assessment_audits",
+    "nist80060_fips199_hva_categorization": "k_govcon_nist80060_fips199_hva_categorization_audits",
+    "nist80064_owasp_samm_sdlc": "k_govcon_nist80064_owasp_samm_sdlc_audits",
+}
+V69_BUILDERS = {
+    "nist80030_iso27005_risk_assessment": "build_govcon_nist80030_iso27005_risk_assessment_audit",
+    "nist80060_fips199_hva_categorization": "build_govcon_nist80060_fips199_hva_categorization_audit",
+    "nist80064_owasp_samm_sdlc": "build_govcon_nist80064_owasp_samm_sdlc_audit",
+}
+V69_AUDIT_ENDPOINTS = {
+    "nist80030_iso27005_risk_assessment": "/api/v1/contracts/govcon-nist80030-iso27005-risk-assessment-audit",
+    "nist80060_fips199_hva_categorization": "/api/v1/contracts/govcon-nist80060-fips199-hva-categorization-audit",
+    "nist80064_owasp_samm_sdlc": "/api/v1/contracts/govcon-nist80064-owasp-samm-sdlc-audit",
+}
+# (output key, summary key, kind) per register. The v4210-v4230 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V69_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V69_CONTROL_PREFIXES = {
+    "nist80030_iso27005_risk_assessment": "RSK-",
+    "nist80060_fips199_hva_categorization": "HVA-",
+    "nist80064_owasp_samm_sdlc": "SDL-",
+}
+
+
+def _v69_summary(group, org):
+    """Return the auditor summary for one v69 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V69_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V69_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v69_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v69_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v69_risk_hva_sdlc_rollups(org_id=None):
+    """Live 34.9.0-beta.1 rollups for the caller's organization: NIST SP 800-30 Rev 1 and ISO/IEC 27005 enterprise threat-modeling, risk-register scoring and residual-risk acceptance programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-60 Vol 1 and FIPS 199 enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-64 Rev 2 and OWASP SAMM enterprise secure SDLC gate, threat-design review and release-security sign-off programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v69_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V69_MILESTONE,
+        "cert_pack_tier": "v69",
+    }
+    blocks = {}
+    for group in V69_TABLES:
+        summ = _v69_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V69_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4210-v4230 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v69_control_counts(summ, V69_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V69_TABLES[group]))
+        block["audit_endpoint"] = V69_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V69_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V69_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v69_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V69_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V69_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V69_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V69_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v69_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V69_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V69_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -10685,6 +10824,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v66 = v66_tprm_restoration_db_rollups(org_id)
     v67 = v67_apigw_cloudiam_resilience_rollups(org_id)
     v68 = v68_crypto_pii_scap_rollups(org_id)
+    v69 = v69_risk_hva_sdlc_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -10789,6 +10929,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v66_milestone": V66_MILESTONE,
         "v67_milestone": V67_MILESTONE,
         "v68_milestone": V68_MILESTONE,
+        "v69_milestone": V69_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -10885,6 +11026,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v66_tprm_restoration_db_rollups": v66,
         "v67_apigw_cloudiam_resilience_rollups": v67,
         "v68_crypto_pii_scap_rollups": v68,
+        "v69_risk_hva_sdlc_rollups": v69,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -11560,7 +11702,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67 and v68 rollups in the Markdown export (v68 follows v67).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68 and v69 rollups in the Markdown export (v69 follows v68).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -11667,6 +11809,11 @@ def render_certification_pack_markdown(rep):
          (("nist800131a_fips140_crypto_sunset", "NIST SP 800-131A Rev 2 / FIPS 140-3 cryptographic algorithm transition, legacy cipher sunset and post-quantum readiness"),
           ("nist800122_omb_m1712_pii_privacy", "NIST SP 800-122 / OMB M-17-12 enterprise PII protection, minimization, breach response and privacy-impact hygiene"),
           ("nist80070_disa_scap_checklist", "NIST SP 800-70 Rev 4 / DISA STIG enterprise security checklist, SCAP/OVAL baseline compliance and waiver governance"))),
+        ("v69", "v69_risk_hva_sdlc_rollups",
+         "NIST SP 800-30 Rev 1 / ISO/IEC 27005 Enterprise Threat-Modeling, Risk-Register Scoring & Residual-Risk Acceptance, NIST SP 800-60 Vol 1 / FIPS 199 Enterprise Information-Type Mapping, CIA Impact Categorization & High-Value Asset (HVA) Boundary & NIST SP 800-64 Rev 2 / OWASP SAMM Enterprise Secure SDLC Gate, Threat-Design Review & Release-Security Sign-Off Rollup",
+         (("nist80030_iso27005_risk_assessment", "NIST SP 800-30 Rev 1 / ISO/IEC 27005 enterprise threat-modeling, risk-register scoring and residual-risk acceptance"),
+          ("nist80060_fips199_hva_categorization", "NIST SP 800-60 Vol 1 / FIPS 199 enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary"),
+          ("nist80064_owasp_samm_sdlc", "NIST SP 800-64 Rev 2 / OWASP SAMM enterprise secure SDLC gate, threat-design review and release-security sign-off"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

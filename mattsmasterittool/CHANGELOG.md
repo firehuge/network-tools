@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [35.7.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon secure SDLC auditor:**
+  - Added the NIST SP 800-64 Rev 2 and OWASP SAMM enterprise secure SDLC gate, threat-design review and release-security sign-off auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v69:**
+  - Added Certification Pack v69 rollups for the NIST SP 800-30 Rev 1 and ISO/IEC 27005 enterprise threat-modeling, risk-register scoring and residual-risk acceptance auditor, the NIST SP 800-60 Vol 1 and FIPS 199 enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary auditor, and the NIST SP 800-64 Rev 2 and OWASP SAMM enterprise secure SDLC gate, threat-design review and release-security sign-off auditor, with refreshed backlog and buyer docs.
+- **Server package auditing:**
+  - Added live, keyless official Chocolatey Community Repository v2 Windows server package auditing, flagging prerelease builds, missing metadata, and major, minor or patch version drift.
+  - Added a Moto AWS S3 versioning, IAM account password policy and KMS key rotation server hardening auditor that checks IAM password policy length and age, S3 bucket versioning, and annual rotation of customer-managed KMS keys.
+- **Firewall auditors:**
+  - Added FWV237A-FWV237D: live Cloudflare DNS-over-HTTPS SSHFP DNSSEC host-key checks, and AWS EFS mount policy and TLS, Redshift public access, VPC and SSL, and ElastiCache TLS and authentication sandbox firewall auditors.
+
 ## [35.6.0-beta.1] - 2026-12-28
 
 ### Highlights

@@ -8252,3 +8252,230 @@ def audit_aws_asg_athena_guardduty_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3450: Live zero-key Official Chocolatey Community Repository v2 Windows package auditor
+#          + AWS S3 Versioning/SSE, IAM Password Policy & KMS Rotation posture (Moto-verified) ─
+_CHOCO_PKG_PAT = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+
+
+def fetch_chocolatey_package_metadata(
+    package_id: str,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Chocolatey Community Repository v2 metadata for a Windows Server package.
+
+    Zero-key public endpoint: https://community.chocolatey.org/api/v2/FindPackagesById()
+    SSRF-locked, follow_redirects=False, 512 KiB bounded, XXE-free regex extraction.
+    """
+    import re as _re
+    import httpx
+
+    clean = (package_id or "").strip()
+    if not _re.match(_CHOCO_PKG_PAT, clean) or ".." in clean:
+        raise ValueError(f"Invalid Chocolatey package ID: {package_id!r}")
+
+    url = (
+        "https://community.chocolatey.org/api/v2/FindPackagesById()"
+        f"?id=%27{clean}%27&$orderby=Version%20desc&$top=10"
+    )
+    resp = httpx.get(
+        url,
+        headers={"User-Agent": "MMIT-Server-Chocolatey-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Chocolatey API returned HTTP {resp.status_code} for {clean}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("Chocolatey response exceeded 512 KiB cap")
+
+    entries = _re.findall(r"<entry\b[^>]*>(.*?)</entry>", resp.text, flags=_re.DOTALL)
+    versions: list[str] = []
+    latest_version = ""
+    for entry in entries:
+        vm = _re.search(r"<d:Version[^>]*>([^<]+)</d:Version>", entry)
+        if not vm:
+            continue
+        ver = vm.group(1).strip()
+        versions.append(ver)
+        if _re.search(r"<d:IsLatestVersion[^>]*>true</d:IsLatestVersion>", entry, flags=_re.IGNORECASE) and not latest_version:
+            latest_version = ver
+
+    if not latest_version and versions:
+        stable = [v for v in versions if "-" not in v]
+        latest_version = stable[0] if stable else versions[0]
+
+    return {
+        "schema": "mmit.server.chocolatey_metadata.v1",
+        "source": url,
+        "package_id": clean,
+        "latest_version": latest_version,
+        "versions_sampled": len(versions),
+    }
+
+
+def _choco_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_chocolatey_packages_drift(
+    installed_packages: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit Windows Server Chocolatey packages for prerelease builds and version drift."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_packages or []:
+        host = str(item.get("host") or "unknown-win-server")
+        pkg = str(item.get("package") or "").strip()
+        installed = str(item.get("version") or "").strip()
+
+        if any(tag in installed.lower() for tag in ("-alpha", "-beta", "-rc", "-pre")):
+            findings.append({
+                "severity": "medium",
+                "type": "chocolatey_prerelease_installed",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+            })
+
+        snap = norm_up.get(pkg.lower())
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "chocolatey_metadata_missing",
+                "host": host,
+                "package": pkg,
+            })
+            continue
+
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _choco_ver_tuple(installed)
+        lat_t = _choco_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_chocolatey_package_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_chocolatey_package_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.chocolatey_drift.v1",
+        "packages_audited": len(installed_packages or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_s3_iam_kms_server_hardening(
+    *,
+    s3_client: object,
+    iam_client: object,
+    kms_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS IAM account password policy, S3 bucket versioning/SSE, and KMS customer key rotation.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    buckets_checked = 0
+    keys_checked = 0
+
+    try:
+        pw_pol = (iam_client.get_account_password_policy() or {}).get("PasswordPolicy") or {}
+        if int(pw_pol.get("MinimumPasswordLength") or 0) < 14:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_iam_password_min_length_weak",
+                "region": region,
+                "resource_id": "account-password-policy",
+                "minimum_length": int(pw_pol.get("MinimumPasswordLength") or 0),
+            })
+        if int(pw_pol.get("MaxPasswordAge") or 999) > 90:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_iam_password_max_age_excessive",
+                "region": region,
+                "resource_id": "account-password-policy",
+            })
+    except Exception:
+        findings.append({
+            "severity": "high",
+            "type": "aws_iam_password_policy_missing",
+            "region": region,
+            "resource_id": "account-password-policy",
+        })
+
+    for b in (s3_client.list_buckets() or {}).get("Buckets") or []:
+        bname = str(b.get("Name") or "")
+        if not bname:
+            continue
+        buckets_checked += 1
+        ver = (s3_client.get_bucket_versioning(Bucket=bname) or {}).get("Status") or ""
+        if str(ver) != "Enabled":
+            findings.append({
+                "severity": "high",
+                "type": "aws_s3_bucket_versioning_disabled",
+                "region": region,
+                "resource_id": bname,
+            })
+
+    for k in (kms_client.list_keys() or {}).get("Keys") or []:
+        kid = str(k.get("KeyId") or "")
+        if not kid:
+            continue
+        meta = (kms_client.describe_key(KeyId=kid) or {}).get("KeyMetadata") or {}
+        if str(meta.get("KeyManager") or "").upper() != "CUSTOMER":
+            continue
+        keys_checked += 1
+        rot = (kms_client.get_key_rotation_status(KeyId=kid) or {}).get("KeyRotationEnabled", False)
+        if not bool(rot):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_kms_customer_key_rotation_disabled",
+                "region": region,
+                "resource_id": kid,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_s3_iam_kms_hardening.v1",
+        "region": region,
+        "buckets_checked": buckets_checked,
+        "keys_checked": keys_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

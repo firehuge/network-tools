@@ -775,6 +775,7 @@ def migrate():
         ensure_govcon_nist80070_disa_scap_checklist_audits_table()
         ensure_govcon_nist80030_iso27005_risk_assessment_audits_table()
         ensure_govcon_nist80060_fips199_hva_categorization_audits_table()
+        ensure_govcon_nist80064_owasp_samm_sdlc_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -102807,5 +102808,407 @@ def api_contracts_govcon_nist80060_fips199_hva_categorization_audit(request: Req
             render_govcon_nist80060_fips199_hva_categorization_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80060-fips199-hva-categorization-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v42.30 GovCon / Enterprise NIST SP 800-64 Rev 2 and OWASP SAMM enterprise secure SDLC gate, threat-design review and release-security sign-off auditor ----------------
+GOVCON_NIST80064_OWASP_SAMM_SDLC_TABLE = "k_govcon_nist80064_owasp_samm_sdlc_audits"
+
+
+GOVCON_NIST80064_OWASP_SAMM_SDLC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80064_owasp_samm_sdlc_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    sdlc_program_name TEXT,
+    sdlc_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    threat_design_review_enforced INTEGER DEFAULT 1,
+    ci_sast_sca_gate_enforced INTEGER DEFAULT 1,
+    branch_protection_enforced INTEGER DEFAULT 1,
+    release_appsec_signoff_enforced INTEGER DEFAULT 1,
+    defect_escape_decommission_active INTEGER DEFAULT 1,
+    release_pipeline_count REAL NOT NULL DEFAULT 0,
+    open_defect_count REAL NOT NULL DEFAULT 0,
+    last_sdlc_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80064_owasp_samm_sdlc_audits_org_key
+    ON k_govcon_nist80064_owasp_samm_sdlc_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST80064_OWASP_SAMM_SDLC_TIERS = (
+    "federal_civilian_sdlc", "defense_mission_sdlc",
+    "enterprise_it_sdlc", "cloud_service_sdlc",
+    "critical_infrastructure_sdlc",
+)
+
+
+GOVCON_NIST80064_OWASP_SAMM_SDLC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80064_OWASP_SAMM_SDLC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80064_OWASP_SAMM_SDLC_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80064_OWASP_SAMM_SDLC_CONTROLS = (
+    ("SDL-R01", "Security Requirements and Abuse-Case Threat-Design Review Completed Before Build Phase",
+     "NIST SP 800-64 Rev 2"),
+    ("SDL-R02", "SAST, SCA and Secret-Scanning CI Quality Gates Block Critical/High Defects Before Merge",
+     "OWASP SAMM"),
+    ("SDL-R03", "Peer Code Review and Signed-Commit Branch Protection Enforced on Release Branches",
+     "NIST SP 800-64 Rev 2"),
+    ("SDL-R04", "Pre-Release DAST/Security Regression and Formal AppSec Release Sign-Off Recorded",
+     "NIST SP 800-64 Rev 2"),
+    ("SDL-R05", "OWASP SAMM Maturity and SDLC Gate-Effectiveness Review Within 90 Days and SDLC Tier Checks",
+     "OWASP SAMM"),
+    ("SDL-R06", "Post-Deployment Security Defect-Escape and Secure-Disposal Decommission Checklist Active",
+     "NIST SP 800-64 Rev 2"),
+)
+
+GOVCON_NIST80064_OWASP_SAMM_SDLC_CLAUSE_REFS = [
+    "NIST SP 800-64 Rev 2",
+    "OWASP SAMM",
+]
+
+
+def ensure_govcon_nist80064_owasp_samm_sdlc_audits_table() -> None:
+    """Create k_govcon_nist80064_owasp_samm_sdlc_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80064_OWASP_SAMM_SDLC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sdl4230_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-SDLC, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _sdl4230_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _sdl4230_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _sdl4230_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, sdlc_program_name, sdlc_tier, "
+        "contract_value_usd, threat_design_review_enforced, ci_sast_sca_gate_enforced, branch_protection_enforced, "
+        "release_appsec_signoff_enforced, defect_escape_decommission_active, release_pipeline_count, open_defect_count, "
+        "last_sdlc_review_date, notes, updated_at "
+        "FROM k_govcon_nist80064_owasp_samm_sdlc_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80064_owasp_samm_sdlc_audit(s, org_id, *, status=None, sdlc_tier=None,
+                                                       program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise secure SDLC gate, threat-design review and
+    release-security sign-off posture across federal civilian SDLC, defense mission SDLC,
+    enterprise IT SDLC, cloud service SDLC and critical infrastructure
+    SDLC tiers for NIST SP 800-64 Rev 2 Security Considerations in the System Development Life Cycle and OWASP SAMM
+    (public framework IDs and clause references only):
+    SDL-R01 security requirements and abuse-case threat-design review completed before build phase;
+    SDL-R02 SAST, SCA and secret-scanning CI quality gates block Critical/High defects before merge;
+    SDL-R03 peer code review and signed-commit branch protection enforced on release branches;
+    SDL-R04 pre-release DAST/security regression and formal AppSec release sign-off recorded;
+    SDL-R05 OWASP SAMM maturity and SDLC gate-effectiveness review within 90 days and SDLC tier checks;
+    SDL-R06 post-deployment security defect-escape and secure-disposal decommission checklist active.
+
+    Non-compliant: security requirements and abuse-case threat-design review not completed before build phase,
+    SAST, SCA and secret-scanning CI quality gates not blocking Critical/High defects before merge,
+    peer code review or signed-commit branch protection not enforced on release branches,
+    pre-release DAST/security regression or formal AppSec release sign-off not recorded,
+    or post-deployment security defect-escape and secure-disposal decommission checklist not active.
+    At risk: last OWASP SAMM maturity and SDLC gate-effectiveness review missing or more than 90 days old
+    (sdlc_review_age_days > 90),
+    or an SDLC tier outside federal_civilian_sdlc/defense_mission_sdlc/
+    enterprise_it_sdlc/cloud_service_sdlc/critical_infrastructure_sdlc.
+    Optional status, sdlc_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _sdl4230_norm(sdlc_tier)
+    if tier_filter not in GOVCON_NIST80064_OWASP_SAMM_SDLC_TIERS:
+        tier_filter = ""
+    status_filter = _sdl4230_norm(status)
+    if status_filter not in GOVCON_NIST80064_OWASP_SAMM_SDLC_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _sdl4230_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _sdl4230_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("sdlc_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _sdl4230_norm(r.get("sdlc_tier"))
+        info_types = _sdl4230_flag(r.get("threat_design_review_enforced"), 1)
+        watermark = _sdl4230_flag(r.get("ci_sast_sca_gate_enforced"), 1)
+        boundary = _sdl4230_flag(r.get("branch_protection_enforced"), 1)
+        overlay = _sdl4230_flag(r.get("release_appsec_signoff_enforced"), 1)
+        labeling = _sdl4230_flag(r.get("defect_escape_decommission_active"), 1)
+        systems_n = round(max(0.0, _lof_float(r.get("release_pipeline_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_defect_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_sdlc_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80064_OWASP_SAMM_SDLC_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "threat_design_review_not_enforced": bool(info_types == 0),
+            "ci_sast_sca_gate_not_enforced": bool(watermark == 0),
+            "branch_protection_not_enforced": bool(boundary == 0),
+            "release_appsec_signoff_not_enforced": bool(overlay == 0),
+            "defect_escape_decommission_not_active": bool(labeling == 0),
+            "stale_sdlc_review": review_stale,
+            "invalid_sdlc_tier": bool(tier not in GOVCON_NIST80064_OWASP_SAMM_SDLC_TIERS),
+        }
+        nc_keys = ("threat_design_review_not_enforced", "ci_sast_sca_gate_not_enforced",
+                   "branch_protection_not_enforced", "release_appsec_signoff_not_enforced",
+                   "defect_escape_decommission_not_active")
+        ar_keys = ("stale_sdlc_review", "invalid_sdlc_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SDL-R01": "fail" if flags["threat_design_review_not_enforced"] else "pass",
+            "SDL-R02": "fail" if flags["ci_sast_sca_gate_not_enforced"] else "pass",
+            "SDL-R03": "fail" if flags["branch_protection_not_enforced"] else "pass",
+            "SDL-R04": "fail" if flags["release_appsec_signoff_not_enforced"] else "pass",
+            "SDL-R05": ("at_risk" if (flags["stale_sdlc_review"] or flags["invalid_sdlc_tier"]) else "pass"),
+            "SDL-R06": "fail" if flags["defect_escape_decommission_not_active"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "sdlc_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["threat_design_review_not_enforced"]:
+            add_finding("SDL-R01", "critical", "SDL-R01",
+                        f"{label}: security requirements and abuse-case threat-design review "
+                        f"are not completed before the build phase (release pipelines {systems_n}; open defects {gaps})",
+                        "NIST SP 800-64 Rev 2",
+                        "Complete the security requirements and abuse-case threat-design review before the build phase")
+        if flags["ci_sast_sca_gate_not_enforced"]:
+            add_finding("SDL-R02", "high", "SDL-R02",
+                        f"{label}: SAST, SCA and secret-scanning CI quality gates "
+                        f"do not block Critical/High defects before merge",
+                        "OWASP SAMM",
+                        "Enforce SAST, SCA and secret-scanning CI quality gates that block Critical/High defects before merge")
+        if flags["branch_protection_not_enforced"]:
+            add_finding("SDL-R03", "high", "SDL-R03",
+                        f"{label}: peer code review and signed-commit branch protection "
+                        f"are not enforced on release branches",
+                        "NIST SP 800-64 Rev 2",
+                        "Enforce peer code review and signed-commit branch protection on every release branch")
+        if flags["release_appsec_signoff_not_enforced"]:
+            add_finding("SDL-R04", "high", "SDL-R04",
+                        f"{label}: pre-release DAST/security regression and formal AppSec release sign-off "
+                        f"are not recorded",
+                        "NIST SP 800-64 Rev 2",
+                        "Run pre-release DAST/security regression and record the formal AppSec release sign-off")
+        if flags["stale_sdlc_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("SDL-R05", "medium", "SDL-R05",
+                        f"{label}: last OWASP SAMM maturity and SDLC gate-effectiveness review {detail} "
+                        f"(limit 90 days)",
+                        "OWASP SAMM",
+                        "Review OWASP SAMM maturity and SDLC gate effectiveness at least every 90 days")
+        if flags["invalid_sdlc_tier"]:
+            add_finding("SDL-R05", "medium", "SDL-R05",
+                        f"{label}: SDLC tier is missing or not a recognized SDLC tier",
+                        "OWASP SAMM",
+                        "Set the SDLC tier to federal_civilian_sdlc, defense_mission_sdlc, "
+                        "enterprise_it_sdlc, cloud_service_sdlc or "
+                        "critical_infrastructure_sdlc")
+        if flags["defect_escape_decommission_not_active"]:
+            add_finding("SDL-R06", "high", "SDL-R06",
+                        f"{label}: post-deployment security defect-escape and secure-disposal decommission checklist "
+                        f"is not active",
+                        "NIST SP 800-64 Rev 2",
+                        "Activate the post-deployment security defect-escape and secure-disposal decommission checklist")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "sdlc_program_name": name,
+            "sdlc_tier": tier,
+            "contract_value_usd": value,
+            "threat_design_review_enforced": info_types,
+            "ci_sast_sca_gate_enforced": watermark,
+            "branch_protection_enforced": boundary,
+            "release_appsec_signoff_enforced": overlay,
+            "defect_escape_decommission_active": labeling,
+            "release_pipeline_count": systems_n,
+            "open_defect_count": gaps,
+            "last_sdlc_review_date": r.get("last_sdlc_review_date"),
+            "sdlc_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["sdlc_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80064_OWASP_SAMM_SDLC_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80064_OWASP_SAMM_SDLC_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"sdlc_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80064_OWASP_SAMM_SDLC_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80064_owasp_samm_sdlc_markdown(report: dict) -> str:
+    """Render the NIST SP 800-64 Rev 2 and OWASP SAMM enterprise secure SDLC gate, threat-design review and release-security sign-off audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-64 Rev 2 & OWASP SAMM Enterprise Secure SDLC Gate, Threat-Design Review & Release-Security Sign-Off Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Secure SDLC program | SDLC tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('sdlc_program_name')} | {x.get('sdlc_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80064-owasp-samm-sdlc-audit")
+def api_contracts_govcon_nist80064_owasp_samm_sdlc_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80064_owasp_samm_sdlc_audit(
+        None, org_id, status=p.get("status") or None, sdlc_tier=p.get("sdlc_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80064_owasp_samm_sdlc_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80064-owasp-samm-sdlc-audit.md"'},
         )
     return JSONResponse(report)
