@@ -751,6 +751,7 @@ def migrate():
         ensure_govcon_nist800161_slsa_sigstore_oss_audits_table()
         ensure_govcon_nist80046_cisa_remote_access_vdi_audits_table()
         ensure_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits_table()
+        ensure_govcon_nist80090_fips186_entropy_drbg_sig_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -91641,5 +91642,492 @@ def api_contracts_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audit(request: Reques
             render_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80077-rfc9370-ipsec-ikev2-pqc-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v39.10 GovCon / Enterprise NIST SP 800-90A/B/C and FIPS 186-5 hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene auditor ----------------
+GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_TABLE = "k_govcon_nist80090_fips186_entropy_drbg_sig_audits"
+
+
+GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80090_fips186_entropy_drbg_sig_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    entropy_program_name TEXT,
+    entropy_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    esv_certified_hardware_entropy_source_enforced INTEGER DEFAULT 1,
+    rct_apt_health_tests_boot_seeding_enforced INTEGER DEFAULT 1,
+    approved_drbg_mechanism_enforced INTEGER DEFAULT 1,
+    dual_ec_nonapproved_rng_banned_reseed_enforced INTEGER DEFAULT 1,
+    fips1865_approved_signature_algorithms_enforced INTEGER DEFAULT 1,
+    legacy_sha1_dsa1024_rsa1024_pkcs1v15_signing_disabled_enforced INTEGER DEFAULT 1,
+    rfc6979_or_fresh_drbg_signature_nonce_hygiene_enforced INTEGER DEFAULT 1,
+    fips1403_cmvp_module_boundary_enforced INTEGER DEFAULT 1,
+    entropy_pool_depletion_telemetry_rct_apt_siem_enforced INTEGER DEFAULT 1,
+    entropy_source_count REAL NOT NULL DEFAULT 0,
+    open_entropy_hygiene_gap_count REAL NOT NULL DEFAULT 0,
+    last_entropy_health_sweep_date TEXT,
+    last_esv_cmvp_hygiene_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80090_fips186_entropy_drbg_sig_audits_org_key
+    ON k_govcon_nist80090_fips186_entropy_drbg_sig_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_TIERS = (
+    "hsm_cluster_rbg", "baremetal_tpm2_esv",
+    "cloud_kms_hsm_entropy", "embedded_crypto_appliance",
+    "virtual_fleet_virtio_rng",
+)
+
+
+GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_CONTROLS = (
+    ("ENT-01", "NIST SP 800-90B ESV-Certified Hardware Noise/Entropy Source with Continuous Health Tests (RCT/APT) and Zero Low-Entropy Boot-Time Seeding Defects Across HSM Cluster RBG, Bare-Metal TPM 2.0 ESV, Cloud KMS HSM Entropy, Embedded Crypto Appliance and Virtual Fleet virtio-rng Tiers",
+     "NIST SP 800-90B"),
+    ("ENT-02", "NIST SP 800-90A Rev 1 Approved DRBG Mechanism (CTR_DRBG_AES256 / HMAC_DRBG_SHA384 / Hash_DRBG_SHA512) with Dual_EC_DRBG and Non-Approved RNGs Banned and Strict Reseed Interval Enforced",
+     "NIST SP 800-90A Rev 1"),
+    ("ENT-03", "FIPS 186-5 Approved Digital-Signature Algorithms (ECDSA_P384 / Ed25519 / Ed448 / RSA_PSS_3072 / ML_DSA_87) with SHA-1, DSA-1024, RSA-1024 and PKCS1v15 Legacy Signing Disabled",
+     "FIPS 186-5"),
+    ("ENT-04", "Deterministic Nonce (RFC 6979) or Fresh DRBG Per-Signature Nonce Hygiene Preventing ECDSA Nonce-Reuse Key Leakage and FIPS 140-3 CMVP Module Boundary Enforcement",
+     "NIST SP 800-90C"),
+    ("ENT-05", "Live Entropy-Pool Depletion Telemetry and SIEM Alerting for RCT/APT Health-Test Faults",
+     "NIST SP 800-53 SC-12"),
+    ("ENT-06", "Periodic ESV Certificate and CMVP Cryptographic-Hygiene Review Currency",
+     "NIST SP 800-53 SC-13"),
+)
+
+GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_CLAUSE_REFS = [
+    "NIST SP 800-90B",
+    "NIST SP 800-90A Rev 1",
+    "FIPS 186-5",
+    "NIST SP 800-90C",
+    "NIST SP 800-53 SC-12",
+    "NIST SP 800-53 SC-13",
+]
+
+
+def ensure_govcon_nist80090_fips186_entropy_drbg_sig_audits_table() -> None:
+    """Create k_govcon_nist80090_fips186_entropy_drbg_sig_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ent3910_norm(v) -> str:
+    """Normalize spellings (HSM-Cluster-RBG, Virtual Fleet virtio-rng, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ent3910_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ent3910_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _ent3910_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, entropy_program_name, entropy_tier, "
+        "contract_value_usd, esv_certified_hardware_entropy_source_enforced, rct_apt_health_tests_boot_seeding_enforced, "
+        "approved_drbg_mechanism_enforced, dual_ec_nonapproved_rng_banned_reseed_enforced, "
+        "fips1865_approved_signature_algorithms_enforced, legacy_sha1_dsa1024_rsa1024_pkcs1v15_signing_disabled_enforced, "
+        "rfc6979_or_fresh_drbg_signature_nonce_hygiene_enforced, fips1403_cmvp_module_boundary_enforced, "
+        "entropy_pool_depletion_telemetry_rct_apt_siem_enforced, "
+        "entropy_source_count, open_entropy_hygiene_gap_count, "
+        "last_entropy_health_sweep_date, last_esv_cmvp_hygiene_review_date, notes, updated_at "
+        "FROM k_govcon_nist80090_fips186_entropy_drbg_sig_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80090_fips186_entropy_drbg_sig_audit(s, org_id, *, entropy_tier=None, status=None,
+                                                    as_of=None) -> dict:
+    """Audit GovCon and enterprise hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene programs
+    across HSM cluster RBG, bare-metal TPM 2.0 ESV, cloud KMS HSM entropy,
+    embedded crypto appliance and virtual fleet virtio-rng entropy tiers for NIST SP 800-90A Rev 1,
+    NIST SP 800-90B ESV hardware entropy source checking, NIST SP 800-90C RBG construction, FIPS 186-5
+    and NIST SP 800-53 SC-12 / SC-13
+    (public framework IDs and clause references only):
+    ENT-01 NIST SP 800-90B ESV-certified hardware noise/entropy source with continuous health tests (RCT/APT) and zero low-entropy boot-time seeding defects;
+    ENT-02 NIST SP 800-90A Rev 1 approved DRBG mechanism (CTR_DRBG_AES256 / HMAC_DRBG_SHA384 / Hash_DRBG_SHA512) with Dual_EC_DRBG and non-approved RNGs banned and strict reseed interval enforced;
+    ENT-03 FIPS 186-5 approved digital-signature algorithms (ECDSA_P384 / Ed25519 / Ed448 / RSA_PSS_3072 / ML_DSA_87) with SHA-1, DSA-1024, RSA-1024 and PKCS1v15 legacy signing disabled;
+    ENT-04 deterministic nonce (RFC 6979) or fresh DRBG per-signature nonce hygiene preventing ECDSA nonce-reuse key leakage and FIPS 140-3 CMVP module boundary enforcement;
+    ENT-05 live entropy-pool depletion telemetry and SIEM alerting for RCT/APT health-test faults;
+    ENT-06 periodic ESV certificate and CMVP cryptographic-hygiene review currency.
+
+    Non-compliant: NIST SP 800-90B ESV-certified hardware noise/entropy source not enforced,
+    continuous health tests (RCT/APT) and zero low-entropy boot-time seeding defects not enforced,
+    NIST SP 800-90A Rev 1 approved DRBG mechanism not enforced,
+    Dual_EC_DRBG and non-approved RNG ban with strict reseed interval not enforced,
+    FIPS 186-5 approved digital-signature algorithms not enforced,
+    SHA-1, DSA-1024, RSA-1024 and PKCS1v15 legacy signing not disabled,
+    deterministic nonce (RFC 6979) or fresh DRBG per-signature nonce hygiene not enforced,
+    FIPS 140-3 CMVP module boundary enforcement not in place,
+    or live entropy-pool depletion telemetry and SIEM alerting for RCT/APT health-test faults not enforced.
+    At risk: last entropy health sweep missing or more than 30 days old,
+    last ESV certificate and CMVP cryptographic-hygiene review missing or more than 90 days old,
+    or an entropy tier outside hsm_cluster_rbg/baremetal_tpm2_esv/
+    cloud_kms_hsm_entropy/embedded_crypto_appliance/virtual_fleet_virtio_rng.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _ent3910_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ent3910_norm(entropy_tier)
+    if tier_filter not in GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_TIERS:
+        tier_filter = ""
+    status_filter = _ent3910_norm(status)
+    if status_filter not in GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _ent3910_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("entropy_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ent3910_norm(r.get("entropy_tier"))
+        esv_source = _ent3910_flag(r.get("esv_certified_hardware_entropy_source_enforced"), 1)
+        health_tests = _ent3910_flag(r.get("rct_apt_health_tests_boot_seeding_enforced"), 1)
+        drbg_mech = _ent3910_flag(r.get("approved_drbg_mechanism_enforced"), 1)
+        dual_ec_ban = _ent3910_flag(r.get("dual_ec_nonapproved_rng_banned_reseed_enforced"), 1)
+        sig_algs = _ent3910_flag(r.get("fips1865_approved_signature_algorithms_enforced"), 1)
+        legacy_off = _ent3910_flag(r.get("legacy_sha1_dsa1024_rsa1024_pkcs1v15_signing_disabled_enforced"), 1)
+        nonce = _ent3910_flag(r.get("rfc6979_or_fresh_drbg_signature_nonce_hygiene_enforced"), 1)
+        cmvp = _ent3910_flag(r.get("fips1403_cmvp_module_boundary_enforced"), 1)
+        telemetry = _ent3910_flag(r.get("entropy_pool_depletion_telemetry_rct_apt_siem_enforced"), 1)
+        sources = round(max(0.0, _lof_float(r.get("entropy_source_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_entropy_hygiene_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_entropy_health_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_SWEEP_MAX_AGE_DAYS)
+        audit_date = _lof_date(r.get("last_esv_cmvp_hygiene_review_date"))
+        audit_age = (today - audit_date).days if audit_date is not None else None
+        audit_stale = bool(audit_date is None
+                           or audit_age > GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "esv_certified_hardware_entropy_source_not_enforced": bool(esv_source == 0),
+            "rct_apt_health_tests_boot_seeding_not_enforced": bool(health_tests == 0),
+            "approved_drbg_mechanism_not_enforced": bool(drbg_mech == 0),
+            "dual_ec_nonapproved_rng_banned_reseed_not_enforced": bool(dual_ec_ban == 0),
+            "fips1865_approved_signature_algorithms_not_enforced": bool(sig_algs == 0),
+            "legacy_sha1_dsa1024_rsa1024_pkcs1v15_signing_disabled_not_enforced": bool(legacy_off == 0),
+            "rfc6979_or_fresh_drbg_signature_nonce_hygiene_not_enforced": bool(nonce == 0),
+            "fips1403_cmvp_module_boundary_not_enforced": bool(cmvp == 0),
+            "entropy_pool_depletion_telemetry_rct_apt_siem_not_enforced": bool(telemetry == 0),
+            "stale_entropy_health_sweep": sweep_stale,
+            "stale_esv_cmvp_hygiene_review": audit_stale,
+            "invalid_entropy_tier": bool(tier not in GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_TIERS),
+        }
+        nc_keys = (
+            "esv_certified_hardware_entropy_source_not_enforced",
+            "rct_apt_health_tests_boot_seeding_not_enforced",
+            "approved_drbg_mechanism_not_enforced",
+            "dual_ec_nonapproved_rng_banned_reseed_not_enforced",
+            "fips1865_approved_signature_algorithms_not_enforced",
+            "legacy_sha1_dsa1024_rsa1024_pkcs1v15_signing_disabled_not_enforced",
+            "rfc6979_or_fresh_drbg_signature_nonce_hygiene_not_enforced",
+            "fips1403_cmvp_module_boundary_not_enforced",
+            "entropy_pool_depletion_telemetry_rct_apt_siem_not_enforced",
+        )
+        ar_keys = ("stale_entropy_health_sweep",
+                   "stale_esv_cmvp_hygiene_review",
+                   "invalid_entropy_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ENT-01": ("fail" if (flags["esv_certified_hardware_entropy_source_not_enforced"]
+                                  or flags["rct_apt_health_tests_boot_seeding_not_enforced"]) else "pass"),
+            "ENT-02": ("fail" if (flags["approved_drbg_mechanism_not_enforced"]
+                                  or flags["dual_ec_nonapproved_rng_banned_reseed_not_enforced"]) else "pass"),
+            "ENT-03": ("fail" if (flags["fips1865_approved_signature_algorithms_not_enforced"]
+                                  or flags["legacy_sha1_dsa1024_rsa1024_pkcs1v15_signing_disabled_not_enforced"]) else "pass"),
+            "ENT-04": ("fail" if (flags["rfc6979_or_fresh_drbg_signature_nonce_hygiene_not_enforced"]
+                                  or flags["fips1403_cmvp_module_boundary_not_enforced"]) else "pass"),
+            "ENT-05": "fail" if flags["entropy_pool_depletion_telemetry_rct_apt_siem_not_enforced"] else "pass",
+            "ENT-06": ("at_risk" if (flags["stale_entropy_health_sweep"]
+                                     or flags["stale_esv_cmvp_hygiene_review"]
+                                     or flags["invalid_entropy_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "entropy_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["esv_certified_hardware_entropy_source_not_enforced"]:
+            add_finding("ENT-01", "critical", "ENT-01",
+                        f"{label}: NIST SP 800-90B ESV-certified hardware noise/entropy source across HSM cluster RBG, "
+                        f"bare-metal TPM 2.0 ESV, cloud KMS HSM entropy, embedded crypto appliance and virtual fleet virtio-rng tiers "
+                        f"is not enforced (entropy sources {sources}; open entropy hygiene gaps {gaps})",
+                        "NIST SP 800-90B",
+                        "Source entropy only from a NIST SP 800-90B ESV-certified hardware noise source "
+                        "on every HSM cluster RBG, bare-metal TPM 2.0, cloud KMS HSM, embedded crypto appliance "
+                        "and virtual fleet virtio-rng host")
+        if flags["rct_apt_health_tests_boot_seeding_not_enforced"]:
+            add_finding("ENT-01", "high", "ENT-01",
+                        f"{label}: continuous health tests (RCT/APT) and zero low-entropy boot-time seeding defects "
+                        f"are not enforced",
+                        "NIST SP 800-90B",
+                        "Enable the NIST SP 800-90B repetition count test (RCT) and adaptive proportion test (APT) "
+                        "continuously and seed every DRBG from a healthy entropy source at boot")
+        if flags["approved_drbg_mechanism_not_enforced"]:
+            add_finding("ENT-02", "high", "ENT-02",
+                        f"{label}: NIST SP 800-90A Rev 1 approved DRBG mechanism "
+                        f"(CTR_DRBG_AES256 / HMAC_DRBG_SHA384 / Hash_DRBG_SHA512) is not enforced",
+                        "NIST SP 800-90A Rev 1",
+                        "Configure CTR_DRBG with AES-256, HMAC_DRBG with SHA-384 or Hash_DRBG with SHA-512 "
+                        "as the DRBG mechanism on every cryptographic module")
+        if flags["dual_ec_nonapproved_rng_banned_reseed_not_enforced"]:
+            add_finding("ENT-02", "high", "ENT-02",
+                        f"{label}: Dual_EC_DRBG and non-approved RNG ban with strict reseed interval "
+                        f"is not enforced",
+                        "NIST SP 800-90A Rev 1",
+                        "Ban Dual_EC_DRBG and every non-approved RNG and enforce the NIST SP 800-90A Rev 1 "
+                        "reseed interval on every DRBG instance")
+        if flags["fips1865_approved_signature_algorithms_not_enforced"]:
+            add_finding("ENT-03", "high", "ENT-03",
+                        f"{label}: FIPS 186-5 approved digital-signature algorithms "
+                        f"(ECDSA_P384 / Ed25519 / Ed448 / RSA_PSS_3072 / ML_DSA_87) are not enforced",
+                        "FIPS 186-5",
+                        "Restrict digital signatures to ECDSA P-384, Ed25519, Ed448, RSA-PSS 3072 or ML-DSA-87")
+        if flags["legacy_sha1_dsa1024_rsa1024_pkcs1v15_signing_disabled_not_enforced"]:
+            add_finding("ENT-03", "high", "ENT-03",
+                        f"{label}: disabling SHA-1, DSA-1024, RSA-1024 and PKCS1v15 legacy signing "
+                        f"is not enforced",
+                        "FIPS 186-5",
+                        "Disable SHA-1 signatures, DSA-1024, RSA-1024 and PKCS#1 v1.5 legacy signing "
+                        "on every signing service")
+        if flags["rfc6979_or_fresh_drbg_signature_nonce_hygiene_not_enforced"]:
+            add_finding("ENT-04", "high", "ENT-04",
+                        f"{label}: deterministic nonce (RFC 6979) or fresh DRBG per-signature nonce hygiene "
+                        f"preventing ECDSA nonce-reuse key leakage is not enforced",
+                        "NIST SP 800-90C",
+                        "Use RFC 6979 deterministic nonces or a fresh approved-DRBG nonce for every ECDSA signature "
+                        "so no nonce is ever reused")
+        if flags["fips1403_cmvp_module_boundary_not_enforced"]:
+            add_finding("ENT-04", "high", "ENT-04",
+                        f"{label}: FIPS 140-3 CMVP module boundary enforcement "
+                        f"is not in place",
+                        "NIST SP 800-90C",
+                        "Keep entropy sources, DRBG instances and signing keys inside a FIPS 140-3 CMVP "
+                        "checked cryptographic module boundary")
+        if flags["entropy_pool_depletion_telemetry_rct_apt_siem_not_enforced"]:
+            add_finding("ENT-05", "high", "ENT-05",
+                        f"{label}: live entropy-pool depletion telemetry and SIEM alerting for RCT/APT health-test faults "
+                        f"is not enforced (entropy sources {sources}; open entropy hygiene gaps {gaps})",
+                        "NIST SP 800-53 SC-12",
+                        "Collect live entropy-pool depletion telemetry and forward RCT/APT health-test fault alerts "
+                        "to the SIEM")
+        if flags["stale_entropy_health_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("ENT-06", "medium", "ENT-06",
+                        f"{label}: last entropy health sweep {detail} (limit 30 days)",
+                        "NIST SP 800-53 SC-13",
+                        "Run and record an entropy health sweep at least every 30 days")
+        if flags["stale_esv_cmvp_hygiene_review"]:
+            detail = "has no recorded date" if audit_age is None else f"was {audit_age} days ago"
+            add_finding("ENT-06", "medium", "ENT-06",
+                        f"{label}: last ESV certificate and CMVP cryptographic-hygiene review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-53 SC-13",
+                        "Review and record ESV certificate and CMVP cryptographic hygiene at least every 90 days")
+        if flags["invalid_entropy_tier"]:
+            add_finding("ENT-06", "medium", "ENT-06",
+                        f"{label}: entropy tier is missing or not a recognized entropy tier",
+                        "NIST SP 800-53 SC-13",
+                        "Set the entropy tier to hsm_cluster_rbg, baremetal_tpm2_esv, "
+                        "cloud_kms_hsm_entropy, embedded_crypto_appliance or "
+                        "virtual_fleet_virtio_rng")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "entropy_program_name": name,
+            "entropy_tier": tier,
+            "contract_value_usd": value,
+            "esv_certified_hardware_entropy_source_enforced": esv_source,
+            "rct_apt_health_tests_boot_seeding_enforced": health_tests,
+            "approved_drbg_mechanism_enforced": drbg_mech,
+            "dual_ec_nonapproved_rng_banned_reseed_enforced": dual_ec_ban,
+            "fips1865_approved_signature_algorithms_enforced": sig_algs,
+            "legacy_sha1_dsa1024_rsa1024_pkcs1v15_signing_disabled_enforced": legacy_off,
+            "rfc6979_or_fresh_drbg_signature_nonce_hygiene_enforced": nonce,
+            "fips1403_cmvp_module_boundary_enforced": cmvp,
+            "entropy_pool_depletion_telemetry_rct_apt_siem_enforced": telemetry,
+            "entropy_source_count": sources,
+            "open_entropy_hygiene_gap_count": gaps,
+            "last_entropy_health_sweep_date": r.get("last_entropy_health_sweep_date"),
+            "entropy_health_sweep_age_days": sweep_age,
+            "last_esv_cmvp_hygiene_review_date": r.get("last_esv_cmvp_hygiene_review_date"),
+            "esv_cmvp_hygiene_review_age_days": audit_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["entropy_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"entropy_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80090_FIPS186_ENTROPY_DRBG_SIG_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80090_fips186_entropy_drbg_sig_markdown(report: dict) -> str:
+    """Render the NIST SP 800-90A/B/C and FIPS 186-5 hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-90A/B/C & FIPS 186-5 Enterprise Hardware Entropy, DRBG/TRNG & Digital-Signature Algorithm Hygiene Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Entropy program | Entropy tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('entropy_program_name')} | {x.get('entropy_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80090-fips186-entropy-drbg-sig-audit")
+def api_contracts_govcon_nist80090_fips186_entropy_drbg_sig_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80090_fips186_entropy_drbg_sig_audit(
+        None, org_id, entropy_tier=p.get("entropy_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80090_fips186_entropy_drbg_sig_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80090-fips186-entropy-drbg-sig-audit.md"'},
         )
     return JSONResponse(report)

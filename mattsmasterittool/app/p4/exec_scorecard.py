@@ -9497,6 +9497,144 @@ def v60_ndr_pam_slsa_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V61_MILESTONE = "33.9.0-beta.1"
+V61_FRAMEWORKS_ADDED = [
+    "NIST SP 800-46 Rev 2 and CISA enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement programs: managed remote-access gateway and device-posture attestation across ZTNA app broker, FIPS always-on VPN, ephemeral VDI workspace, contractor RDP gateway and classified remote tiers, phishing-resistant FIDO2/PIV MFA and hardware device-certificate mutual TLS on every remote session, strict split-tunneling block with forced full-tunnel inspection and clipboard/drive-redirection lockdown on VDI/RDP sessions, idle-session timeout and concurrent-session cap with impossible-travel and geo-fence blocking, and periodic remote-access posture sweep and VPN/VDI configuration audit current",
+    "NIST SP 800-77 Rev 1 and RFC 9370 post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography programs: IKEv2-only enforcement with IKEv1 and legacy aggressive mode disabled across site-to-site WAN, cloud direct IPsec gateway, SD-WAN overlay and partner tunnels, FIPS/CNSA-grade AEAD cipher suite (AES-256-GCM / SHA-384 / DH Group 20+) with RFC 9370 ML-KEM hybrid key exchange or RFC 8784 PPK quantum resistance, X.509 PKI certificate mutual authentication with CRL/OCSP revocation and strict peer-identity pinning, perfect forward secrecy with strict SA lifetime caps and anti-replay window protection, and periodic tunnel cryptography sweep and cipher-suite currency audit current",
+    "NIST SP 800-90A/B/C and FIPS 186-5 enterprise hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene programs: NIST SP 800-90B ESV-certified hardware noise/entropy source with continuous health tests (RCT/APT) and zero low-entropy boot-time seeding defects, NIST SP 800-90A Rev 1 approved DRBG mechanism with non-approved RNGs banned and strict reseed interval enforced, FIPS 186-5 approved digital-signature algorithms with SHA-1, DSA-1024, RSA-1024 and legacy PKCS#1 v1.5 signing disabled, deterministic or fresh DRBG per-signature nonce hygiene preventing ECDSA nonce-reuse key leakage and FIPS 140-3 CMVP module boundary enforcement, and periodic entropy-source health sweep and signature-algorithm currency audit current",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V61_TABLES = {
+    "nist80046_cisa_remote_access_vdi": "k_govcon_nist80046_cisa_remote_access_vdi_audits",
+    "nist80077_rfc9370_ipsec_ikev2_pqc": "k_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits",
+    "nist80090_fips186_entropy_drbg_sig": "k_govcon_nist80090_fips186_entropy_drbg_sig_audits",
+}
+V61_BUILDERS = {
+    "nist80046_cisa_remote_access_vdi": "build_govcon_nist80046_cisa_remote_access_vdi_audit",
+    "nist80077_rfc9370_ipsec_ikev2_pqc": "build_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audit",
+    "nist80090_fips186_entropy_drbg_sig": "build_govcon_nist80090_fips186_entropy_drbg_sig_audit",
+}
+V61_AUDIT_ENDPOINTS = {
+    "nist80046_cisa_remote_access_vdi": "/api/v1/contracts/govcon-nist80046-cisa-remote-access-vdi-audit",
+    "nist80077_rfc9370_ipsec_ikev2_pqc": "/api/v1/contracts/govcon-nist80077-rfc9370-ipsec-ikev2-pqc-audit",
+    "nist80090_fips186_entropy_drbg_sig": "/api/v1/contracts/govcon-nist80090-fips186-entropy-drbg-sig-audit",
+}
+# (output key, summary key, kind) per register. The v3890-v3910 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V61_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V61_CONTROL_PREFIXES = {
+    "nist80046_cisa_remote_access_vdi": "RMA-",
+    "nist80077_rfc9370_ipsec_ikev2_pqc": "IPK-",
+    "nist80090_fips186_entropy_drbg_sig": "ENT-",
+}
+
+
+def _v61_summary(group, org):
+    """Return the auditor summary for one v61 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V61_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V61_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v61_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v61_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v61_vpn_ipsec_entropy_rollups(org_id=None):
+    """Live 33.9.0-beta.1 rollups for the caller's organization: NIST SP 800-46 Rev 2 and CISA enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-77 Rev 1 and RFC 9370 post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-90A/B/C and FIPS 186-5 enterprise hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v61_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V61_MILESTONE,
+        "cert_pack_tier": "v61",
+    }
+    blocks = {}
+    for group in V61_TABLES:
+        summ = _v61_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V61_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3890-v3910 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v61_control_counts(summ, V61_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V61_TABLES[group]))
+        block["audit_endpoint"] = V61_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V61_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V61_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v61_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V61_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V61_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V61_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V61_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v61_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V61_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V61_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -9570,6 +9708,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v58 = v58_dnssec_piv_bgp_rollups(org_id)
     v59 = v59_sanitization_fde_config_rollups(org_id)
     v60 = v60_ndr_pam_slsa_rollups(org_id)
+    v61 = v61_vpn_ipsec_entropy_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -9666,6 +9805,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v58_milestone": V58_MILESTONE,
         "v59_milestone": V59_MILESTONE,
         "v60_milestone": V60_MILESTONE,
+        "v61_milestone": V61_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -9754,6 +9894,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v58_dnssec_piv_bgp_rollups": v58,
         "v59_sanitization_fde_config_rollups": v59,
         "v60_ndr_pam_slsa_rollups": v60,
+        "v61_vpn_ipsec_entropy_rollups": v61,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -10429,7 +10570,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59 and v60 rollups in the Markdown export (v60 follows v59).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60 and v61 rollups in the Markdown export (v61 follows v60).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -10496,6 +10637,11 @@ def render_certification_pack_markdown(rep):
          (("nist80094_cisa_ids_ips_ndr", "NIST SP 800-94 / CISA intrusion detection/prevention (IDS/IPS) and NDR sensor telemetry"),
           ("nist800118_cis_pam_jit_session", "NIST SP 800-118 / CIS enterprise privileged access management (PAM), just-in-time break-glass and session recording"),
           ("nist800161_slsa_sigstore_oss", "NIST SP 800-161 Rev 1 / EO 14028 open-source software provenance, SLSA Level 3 and Sigstore attestation"))),
+        ("v61", "v61_vpn_ipsec_entropy_rollups",
+         "NIST SP 800-46 Rev 2 / CISA Enterprise Remote Access, Zero-Trust VPN/VDI & Split-Tunneling Enforcement, NIST SP 800-77 Rev 1 / RFC 9370 Post-Quantum Hybrid IPsec IKEv2 & Site-to-Site Tunnel Cryptography & NIST SP 800-90A/B/C / FIPS 186-5 Enterprise Hardware Entropy, DRBG/TRNG & Digital-Signature Algorithm Hygiene Rollup",
+         (("nist80046_cisa_remote_access_vdi", "NIST SP 800-46 Rev 2 / CISA enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement"),
+          ("nist80077_rfc9370_ipsec_ikev2_pqc", "NIST SP 800-77 Rev 1 / RFC 9370 post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography"),
+          ("nist80090_fips186_entropy_drbg_sig", "NIST SP 800-90A/B/C / FIPS 186-5 enterprise hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

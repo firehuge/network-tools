@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [34.1.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon hardware entropy, DRBG and digital-signature hygiene auditor:**
+  - Added the NIST SP 800-90A/B/C and FIPS 186-5 enterprise hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v61:**
+  - Added Certification Pack v61 rollups for the NIST SP 800-46 Rev 2 and CISA enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement auditor, the NIST SP 800-77 Rev 1 and RFC 9370 post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography auditor, and the NIST SP 800-90A/B/C and FIPS 186-5 enterprise hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene auditor, and refreshed the backlog and buyer go-to-market documents.
+- **Server OpenVSX extension drift auditing:**
+  - Added live, keyless OpenVSX (open-vsx.org) enterprise dev-server extension auditing, flagging deprecated extensions, unverified publishers, missing registry metadata, and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV221A-FWV221D: live PIR RDAP .org domain registry-lock and DNSSEC hygiene, Citrix NetScaler / HAProxy / Traefik L7 proxy, Palo Alto Cortex XDR / Microsoft Defender / Sentinel AMA telemetry, and Progress MOVEit / Fortra GoAnywhere / SolarWinds Serv-U MFT DMZ-relay firewall auditors.
+
 ## [34.0.0-beta.1] - 2026-12-27
 
 ### Highlights

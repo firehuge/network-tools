@@ -6875,3 +6875,134 @@ def audit_server_maven_central_dependencies_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ---------------------------------------------------------------------------
+# v3290: Live Zero-Key Official OpenVSX Dev-Server Extension Auditor
+# ---------------------------------------------------------------------------
+
+OPENVSX_EXTENSION_URL_TEMPLATE = "https://open-vsx.org/api/{namespace}/{name}"
+_OPENVSX_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+
+
+def _parse_openvsx_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(ver or ""))]
+    return tuple(nums[:4]) if nums else (0,)
+
+
+def fetch_openvsx_extension_metadata(
+    namespace: str,
+    name: str,
+    *,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official OpenVSX Registry metadata for a dev-server IDE extension."""
+    import json
+    import re
+    import httpx
+
+    ns = str(namespace or "").strip()
+    ext = str(name or "").strip()
+    if not re.match(_OPENVSX_ID_PATTERN, ns) or not re.match(_OPENVSX_ID_PATTERN, ext):
+        raise ValueError(f"Invalid OpenVSX extension id: {namespace!r}.{name!r}")
+    if ".." in ns or ".." in ext:
+        raise ValueError(f"Invalid OpenVSX extension id: {namespace!r}.{name!r}")
+    url = OPENVSX_EXTENSION_URL_TEMPLATE.format(namespace=ns, name=ext)
+    resp = httpx.get(
+        url,
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 512 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or data.get("error"):
+        raise ValueError(f"Unexpected OpenVSX payload for {ns}.{ext}")
+    return {
+        "schema": "mmit.server.openvsx_extension.v1",
+        "source": url,
+        "extension_id": f"{data.get('namespace') or ns}.{data.get('name') or ext}",
+        "namespace": str(data.get("namespace") or ns),
+        "name": str(data.get("name") or ext),
+        "latest_version": str(data.get("version") or ""),
+        "verified": bool(data.get("verified")),
+        "deprecated": bool(data.get("deprecated")),
+        "license": str(data.get("license") or ""),
+        "download_count": int(data.get("downloadCount") or 0),
+    }
+
+
+def audit_server_openvsx_extensions_drift(
+    installed_extensions: list[dict],
+    openvsx_snapshots: dict,
+) -> dict:
+    """Audit enterprise dev-server OpenVSX extensions for deprecation, unverified publishers, and drift."""
+    findings: list[dict] = []
+    snaps = openvsx_snapshots or {}
+    for item in installed_extensions or []:
+        ns = str(item.get("namespace") or "").strip()
+        ext = str(item.get("name") or "").strip()
+        ext_id = f"{ns}.{ext}" if ns and ext else str(item.get("extension_id") or "").strip()
+        installed = str(item.get("installed_version") or "").strip()
+        host = str(item.get("host") or "devserver-01")
+        snap = snaps.get(ext_id) or {}
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest:
+            findings.append({
+                "severity": "high",
+                "type": "openvsx_extension_metadata_missing",
+                "host": host,
+                "extension_id": ext_id,
+                "installed_version": installed,
+            })
+            continue
+        if snap.get("deprecated"):
+            findings.append({
+                "severity": "critical",
+                "type": "deprecated_openvsx_extension_installed",
+                "host": host,
+                "extension_id": ext_id,
+                "installed_version": installed,
+            })
+        if not snap.get("verified", True):
+            findings.append({
+                "severity": "high",
+                "type": "unverified_openvsx_publisher_extension",
+                "host": host,
+                "extension_id": ext_id,
+            })
+        inst_t = _parse_openvsx_ver_tuple(installed)
+        lat_t = _parse_openvsx_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_openvsx_extension_drift",
+                "host": host,
+                "extension_id": ext_id,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_openvsx_extension_drift",
+                "host": host,
+                "extension_id": ext_id,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.openvsx_extensions_drift.v1",
+        "extensions_audited": len(installed_extensions or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
