@@ -9817,3 +9817,218 @@ def audit_aws_ebs_iam_pw_rds_enc_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def _go_ver_parts(v: str) -> tuple[int, int, int]:
+    import re as _re
+    s = str(v or "").strip()
+    if s.lower().startswith("go"):
+        s = s[2:]
+    nums = [int(x) for x in _re.findall(r"\d+", s)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_golang_supported_releases(
+    *,
+    timeout_s: float = 12.0,
+    max_bytes: int = 256 * 1024,
+    transport: object = None,
+) -> dict:
+    """Fetch active supported Go server/toolchain releases and Linux SHA-256 digests from go.dev."""
+    import httpx
+
+    url = "https://go.dev/dl/?mode=json"
+    headers = {
+        "User-Agent": "MMIT-Server-Auditor/1.0",
+        "Accept": "application/json",
+    }
+    if transport is not None:
+        with httpx.Client(transport=transport, timeout=float(timeout_s), follow_redirects=False) as client:
+            resp = client.get(url, headers=headers)
+    else:
+        resp = httpx.get(url, timeout=float(timeout_s), follow_redirects=False, headers=headers)
+
+    resp.raise_for_status()
+    raw = resp.content
+    if len(raw) > int(max_bytes):
+        raise ValueError(f"Go releases response exceeds {max_bytes} bytes")
+    rows = resp.json()
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("unexpected Go releases payload")
+
+    supported_by_series: dict[str, dict] = {}
+    latest_version = ""
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("version"):
+            continue
+        ver_raw = str(row.get("version") or "").strip()
+        maj, minor, patch = _go_ver_parts(ver_raw)
+        series = f"{maj}.{minor}"
+        ver_clean = f"{maj}.{minor}.{patch}"
+        linux_amd64_sha256 = ""
+        linux_arm64_sha256 = ""
+        for f in row.get("files") or []:
+            if not isinstance(f, dict):
+                continue
+            if str(f.get("kind") or "") != "archive" or str(f.get("os") or "") != "linux":
+                continue
+            arch = str(f.get("arch") or "")
+            if arch == "amd64" and not linux_amd64_sha256:
+                linux_amd64_sha256 = str(f.get("sha256") or "")
+            elif arch == "arm64" and not linux_arm64_sha256:
+                linux_arm64_sha256 = str(f.get("sha256") or "")
+        entry = {
+            "series": series,
+            "version": ver_clean,
+            "raw_version": ver_raw,
+            "stable": bool(row.get("stable")),
+            "file_count": len(row.get("files") or []),
+            "linux_amd64_sha256": linux_amd64_sha256,
+            "linux_arm64_sha256": linux_arm64_sha256,
+        }
+        supported_by_series[series] = entry
+        if not latest_version:
+            latest_version = ver_clean
+
+    return {
+        "schema": "mmit.server.golang_supported_releases.v1",
+        "latest_version": latest_version,
+        "supported_series": list(supported_by_series.keys()),
+        "supported_by_series": supported_by_series,
+    }
+
+
+def audit_golang_server_fleet_drift(
+    installed_hosts: list[dict],
+    *,
+    supported_by_series: dict[str, dict],
+) -> dict:
+    """Audit Go server toolchains against officially supported Go release series and SHA-256 checksums."""
+    findings: list[dict] = []
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown")
+        installed = str(item.get("installed_version") or "").strip()
+        maj, minor, patch = _go_ver_parts(installed)
+        series = f"{maj}.{minor}"
+        info = (supported_by_series or {}).get(series)
+        if not isinstance(info, dict):
+            findings.append({
+                "severity": "critical",
+                "type": "eol_golang_series",
+                "host": host,
+                "series": series,
+                "installed_version": installed,
+            })
+            continue
+
+        latest_ver = str(info.get("version") or "")
+        _, _, lat_patch = _go_ver_parts(latest_ver)
+        if patch < lat_patch:
+            gap = lat_patch - patch
+            findings.append({
+                "severity": "high" if gap >= 3 else "medium",
+                "type": "golang_patch_drift",
+                "host": host,
+                "series": series,
+                "installed_version": installed,
+                "latest_version": latest_ver,
+                "patch_gap": gap,
+            })
+        inst_sha = str(item.get("installed_sha256") or "").strip().lower()
+        exp_sha = str(info.get("linux_amd64_sha256") or "").strip().lower()
+        if inst_sha and exp_sha and patch == lat_patch and inst_sha != exp_sha:
+            findings.append({
+                "severity": "critical",
+                "type": "golang_archive_sha256_mismatch",
+                "host": host,
+                "series": series,
+                "installed_version": installed,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.golang_fleet_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ddb_kms_sm_rot_ebs_snap_posture(
+    *,
+    dynamodb_client: object,
+    secretsmanager_client: object,
+    ec2_client: object,
+    region: str = "us-east-1",
+    snapshot_ids: list[str] | None = None,
+) -> dict:
+    """Audit AWS DynamoDB KMS encryption, Secrets Manager rotation, and self-owned EBS snapshot encryption.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    tables_checked = 0
+    secrets_checked = 0
+    snapshots_checked = 0
+
+    for tname in (dynamodb_client.list_tables() or {}).get("TableNames") or []:
+        tables_checked += 1
+        desc = (dynamodb_client.describe_table(TableName=tname) or {}).get("Table") or {}
+        sse = desc.get("SSEDescription") or {}
+        if str(sse.get("Status") or "").upper() != "ENABLED" or str(sse.get("SSEType") or "").upper() != "KMS":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_dynamodb_table_missing_kms_encryption",
+                "region": region,
+                "resource_id": str(tname),
+            })
+
+    for sec in (secretsmanager_client.list_secrets() or {}).get("SecretList") or []:
+        secrets_checked += 1
+        sname = str(sec.get("Name") or sec.get("ARN") or "")
+        if not bool(sec.get("RotationEnabled")):
+            findings.append({
+                "severity": "high",
+                "type": "aws_secretsmanager_rotation_disabled",
+                "region": region,
+                "resource_id": sname,
+            })
+
+    snap_resp = (
+        ec2_client.describe_snapshots(SnapshotIds=list(snapshot_ids))
+        if snapshot_ids is not None
+        else ec2_client.describe_snapshots(OwnerIds=["self"])
+    )
+    for snap in (snap_resp or {}).get("Snapshots") or []:
+        snapshots_checked += 1
+        sid = str(snap.get("SnapshotId") or "")
+        if not bool(snap.get("Encrypted")):
+            findings.append({
+                "severity": "high",
+                "type": "aws_ebs_snapshot_unencrypted",
+                "region": region,
+                "resource_id": sid,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ddb_kms_sm_rot_ebs_snap_posture.v1",
+        "region": region,
+        "tables_checked": tables_checked,
+        "secrets_checked": secrets_checked,
+        "snapshots_checked": snapshots_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

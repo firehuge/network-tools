@@ -796,6 +796,7 @@ def migrate():
         ensure_nist800101_mobile_forensics_extraction_audits_table()
         ensure_nist80079_piv_issuer_ra_audits_table()
         ensure_nist800202_bacnet_hvac_facility_audits_table()
+        ensure_nist800183_mfd_camera_peripheral_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -111667,5 +111668,491 @@ def api_kcontracts_nist800202_bacnet_hvac_facility_audits(request: Request):
             render_v4500_nist800202_bacnet_hvac_facility_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800202-bacnet-hvac-facility-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v45.10 GovCon / Enterprise NIST SP 800-183, CIS Controls and NDAA Sec 889 enterprise printer, MFD, IP camera and edge peripheral hardening auditor ----------------
+NIST800183_MFD_CAMERA_PERIPHERAL_TABLE = "k_govcon_nist800183_mfd_camera_peripheral_audits"
+
+
+NIST800183_MFD_CAMERA_PERIPHERAL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800183_mfd_camera_peripheral_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ndaa_sec889_oem_screened INTEGER DEFAULT 1,
+    peripheral_vlan_8021x_segmented INTEGER DEFAULT 1,
+    legacy_cleartext_ports_disabled INTEGER DEFAULT 1,
+    default_admin_pin_rotated INTEGER DEFAULT 1,
+    signed_firmware_patch_current INTEGER DEFAULT 1,
+    mfd_spool_drive_encrypted_wiped INTEGER DEFAULT 1,
+    badge_followme_print_release_enforced INTEGER DEFAULT 1,
+    rtsp_onvif_tls_siem_logged INTEGER DEFAULT 1,
+    peripheral_device_count REAL NOT NULL DEFAULT 0,
+    peripheral_site_count REAL NOT NULL DEFAULT 0,
+    last_peripheral_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800183_mfd_camera_peripheral_audits_org_key
+    ON k_govcon_nist800183_mfd_camera_peripheral_audits (org_id, audit_key);
+"""
+
+
+NIST800183_MFD_CAMERA_PERIPHERAL_SYSTEM_TYPES = (
+    "federal_civilian_print_fleet", "defense_installation_peripheral",
+    "enterprise_campus_mfd_fleet", "healthcare_clinical_camera_fleet",
+    "datacenter_edge_peripheral",
+)
+
+
+NIST800183_MFD_CAMERA_PERIPHERAL_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800183_MFD_CAMERA_PERIPHERAL_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800183_MFD_CAMERA_PERIPHERAL_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800183_MFD_CAMERA_PERIPHERAL_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800183_MFD_CAMERA_PERIPHERAL_CONTROLS = (
+    ("PERH-R01", "All MFDs, IP Cameras and NVR/Edge Peripherals Verified Free of NDAA Sec 889 Prohibited OEMs",
+     "NDAA Sec 889"),
+    ("PERH-R02", "Printers, MFDs and Cameras Isolated on Dedicated Peripheral VLANs with 802.1X/MAB Enforcement",
+     "CIS Controls"),
+    ("PERH-R03", "Telnet, HTTP, FTP, SNMPv1/v2c and Raw JetDirect 9100 Disabled; HTTPS/IPP-TLS/SNMPv3 Only",
+     "CIS Controls"),
+    ("PERH-R04", "Factory Default Admin Logins and Web-UI PINs Rotated to Unique Vault-Managed Secrets",
+     "CIS Controls"),
+    ("PERH-R05", "Vendor-Signed Firmware Current Within 90-Day Security Patch SLA Across Fleet",
+     "NIST SP 800-183"),
+    ("PERH-R06", "MFD Internal SSD/HDD Encrypted with FIPS 140-3 AES-256 and Immediate Post-Job Overwrite Enabled",
+     "FIPS 140-3"),
+    ("PERH-R07", "Badge/PIN Pull-Print Release Required for All Sensitive/CUI Multifunction Printers",
+     "CIS Controls"),
+    ("PERH-R08", "IP Camera RTSP/ONVIF Streams Encrypted via TLS/SRTP with Syslog/Audit Events Forwarded to SIEM",
+     "NIST SP 800-183"),
+    ("PERH-R09", "Quarterly Enterprise Printer, MFD, IP Camera and Edge Peripheral Hardening Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-183"),
+)
+
+
+NIST800183_MFD_CAMERA_PERIPHERAL_CLAUSE_REFS = [
+    "NIST SP 800-183",
+    "CIS Controls",
+    "NDAA Sec 889",
+    "FIPS 140-3",
+]
+
+
+def ensure_nist800183_mfd_camera_peripheral_audits_table() -> None:
+    """Create k_govcon_nist800183_mfd_camera_peripheral_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800183_MFD_CAMERA_PERIPHERAL_SCHEMA)
+    except Exception:
+        pass
+
+
+def _perh4510_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Print-Fleet, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _perh4510_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _perh4510_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, ndaa_sec889_oem_screened, peripheral_vlan_8021x_segmented, legacy_cleartext_ports_disabled, "
+        "default_admin_pin_rotated, signed_firmware_patch_current, mfd_spool_drive_encrypted_wiped, "
+        "badge_followme_print_release_enforced, rtsp_onvif_tls_siem_logged, peripheral_device_count, peripheral_site_count, "
+        "last_peripheral_review_date, notes, updated_at "
+        "FROM k_govcon_nist800183_mfd_camera_peripheral_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _perh4510_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4510_nist800183_mfd_camera_peripheral_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                      system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise printer, multifunction device (MFD), IP camera and edge peripheral hardening posture across
+    federal civilian print fleet, defense installation peripheral, enterprise campus MFD fleet, healthcare clinical
+    camera fleet and datacenter edge peripheral system types for NIST SP 800-183 Networks of Things,
+    CIS Controls guidance for network printers and peripherals, NDAA Section 889 prohibited telecommunications
+    and video surveillance equipment restrictions and FIPS 140-3 cryptographic module requirements
+    (public framework IDs and clause references only):
+    PERH-R01 all MFDs, IP cameras and NVR/edge peripherals verified free of NDAA Sec 889 prohibited OEMs;
+    PERH-R02 printers, MFDs and cameras isolated on dedicated peripheral VLANs with 802.1X/MAB enforcement;
+    PERH-R03 Telnet, HTTP, FTP, SNMPv1/v2c and raw JetDirect 9100 disabled with HTTPS/IPP-TLS/SNMPv3 only;
+    PERH-R04 factory default admin logins and web-UI PINs rotated to unique vault-managed secrets;
+    PERH-R05 vendor-signed firmware current within 90-day security patch SLA across fleet;
+    PERH-R06 MFD internal SSD/HDD encrypted with FIPS 140-3 AES-256 and immediate post-job overwrite enabled;
+    PERH-R07 badge/PIN pull-print release required for all sensitive/CUI multifunction printers;
+    PERH-R08 IP camera RTSP/ONVIF streams encrypted via TLS/SRTP with syslog/audit events forwarded to SIEM;
+    PERH-R09 quarterly enterprise printer, MFD, IP camera and edge peripheral hardening review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of PERH-R01 through PERH-R08 is not screened, segmented, disabled, rotated, current,
+    wiped, enforced or logged.
+    At risk: last quarterly enterprise printer, MFD, IP camera and edge peripheral hardening review missing or more than
+    90 days old (peripheral_review_age_days > 90), or a system type outside
+    federal_civilian_print_fleet/defense_installation_peripheral/enterprise_campus_mfd_fleet/
+    healthcare_clinical_camera_fleet/datacenter_edge_peripheral.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _perh4510_norm(system_type)
+    if type_filter not in NIST800183_MFD_CAMERA_PERIPHERAL_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _perh4510_norm(status)
+    if status_filter not in NIST800183_MFD_CAMERA_PERIPHERAL_STATUSES:
+        status_filter = ""
+    severity_filter = _perh4510_norm(severity)
+    if severity_filter not in NIST800183_MFD_CAMERA_PERIPHERAL_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _perh4510_rows(s, org_filter)
+        if rows:
+            links = _perh4510_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _perh4510_norm(r.get("system_type"))
+        sc = _perh4510_flag(r.get("ndaa_sec889_oem_screened"), 1)
+        vlan = _perh4510_flag(r.get("peripheral_vlan_8021x_segmented"), 1)
+        vendor = _perh4510_flag(r.get("legacy_cleartext_ports_disabled"), 1)
+        field = _perh4510_flag(r.get("default_admin_pin_rotated"), 1)
+        fw = _perh4510_flag(r.get("signed_firmware_patch_current"), 1)
+        life = _perh4510_flag(r.get("mfd_spool_drive_encrypted_wiped"), 1)
+        passive = _perh4510_flag(r.get("badge_followme_print_release_enforced"), 1)
+        manual = _perh4510_flag(r.get("rtsp_onvif_tls_siem_logged"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("peripheral_device_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("peripheral_site_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_peripheral_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800183_MFD_CAMERA_PERIPHERAL_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "ndaa_sec889_oem_not_screened": bool(sc == 0),
+            "peripheral_vlan_8021x_not_segmented": bool(vlan == 0),
+            "legacy_cleartext_ports_not_disabled": bool(vendor == 0),
+            "default_admin_pin_not_rotated": bool(field == 0),
+            "signed_firmware_patch_not_current": bool(fw == 0),
+            "mfd_spool_drive_encrypted_not_wiped": bool(life == 0),
+            "badge_followme_print_release_not_enforced": bool(passive == 0),
+            "rtsp_onvif_tls_siem_not_logged": bool(manual == 0),
+            "stale_peripheral_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800183_MFD_CAMERA_PERIPHERAL_SYSTEM_TYPES),
+        }
+        nc_keys = ("ndaa_sec889_oem_not_screened", "peripheral_vlan_8021x_not_segmented",
+                   "legacy_cleartext_ports_not_disabled", "default_admin_pin_not_rotated",
+                   "signed_firmware_patch_not_current", "mfd_spool_drive_encrypted_not_wiped",
+                   "badge_followme_print_release_not_enforced", "rtsp_onvif_tls_siem_not_logged")
+        ar_keys = ("stale_peripheral_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PERH-R01": "fail" if flags["ndaa_sec889_oem_not_screened"] else "pass",
+            "PERH-R02": "fail" if flags["peripheral_vlan_8021x_not_segmented"] else "pass",
+            "PERH-R03": "fail" if flags["legacy_cleartext_ports_not_disabled"] else "pass",
+            "PERH-R04": "fail" if flags["default_admin_pin_not_rotated"] else "pass",
+            "PERH-R05": "fail" if flags["signed_firmware_patch_not_current"] else "pass",
+            "PERH-R06": "fail" if flags["mfd_spool_drive_encrypted_not_wiped"] else "pass",
+            "PERH-R07": "fail" if flags["badge_followme_print_release_not_enforced"] else "pass",
+            "PERH-R08": "fail" if flags["rtsp_onvif_tls_siem_not_logged"] else "pass",
+            "PERH-R09": ("at_risk" if (flags["stale_peripheral_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ndaa_sec889_oem_not_screened"]:
+            add_finding("PERH-R01", "critical", "PERH-R01",
+                        f"{label}: MFDs, IP cameras or NVR/edge peripherals are not verified free of NDAA Sec 889 "
+                        f"prohibited OEMs (peripheral devices {device_n}; peripheral sites {site_n})",
+                        "NDAA Sec 889",
+                        "Screen every MFD, IP camera and NVR/edge peripheral against the NDAA Sec 889 prohibited OEM list and replace any prohibited device")
+        if flags["peripheral_vlan_8021x_not_segmented"]:
+            add_finding("PERH-R02", "high", "PERH-R02",
+                        f"{label}: printers, MFDs or cameras are not isolated on dedicated peripheral VLANs "
+                        f"with 802.1X/MAB enforcement",
+                        "CIS Controls",
+                        "Isolate printers, MFDs and cameras on dedicated peripheral VLANs with 802.1X/MAB enforcement")
+        if flags["legacy_cleartext_ports_not_disabled"]:
+            add_finding("PERH-R03", "critical", "PERH-R03",
+                        f"{label}: legacy cleartext ports are not disabled; Telnet, HTTP, FTP, SNMPv1/v2c or "
+                        f"raw JetDirect 9100 remain reachable instead of HTTPS/IPP-TLS/SNMPv3 only",
+                        "CIS Controls",
+                        "Disable Telnet, HTTP, FTP, SNMPv1/v2c and raw JetDirect 9100 and allow HTTPS/IPP-TLS/SNMPv3 only")
+        if flags["default_admin_pin_not_rotated"]:
+            add_finding("PERH-R04", "high", "PERH-R04",
+                        f"{label}: factory default admin logins or web-UI PINs on printers, MFDs or cameras "
+                        f"are not rotated to unique vault-managed secrets",
+                        "CIS Controls",
+                        "Rotate factory default admin logins and web-UI PINs on all printers, MFDs and cameras to unique vault-managed secrets")
+        if flags["signed_firmware_patch_not_current"]:
+            add_finding("PERH-R05", "high", "PERH-R05",
+                        f"{label}: vendor-signed firmware is not current within the 90-day security patch "
+                        f"SLA across the peripheral fleet",
+                        "NIST SP 800-183",
+                        "Install vendor-signed firmware so every peripheral is current within the 90-day security patch SLA")
+        if flags["mfd_spool_drive_encrypted_not_wiped"]:
+            add_finding("PERH-R06", "high", "PERH-R06",
+                        f"{label}: MFD internal SSD/HDD is not encrypted with FIPS 140-3 AES-256 "
+                        f"or immediate post-job overwrite is not enabled",
+                        "FIPS 140-3",
+                        "Encrypt MFD internal SSD/HDD with FIPS 140-3 AES-256 and enable immediate post-job overwrite")
+        if flags["badge_followme_print_release_not_enforced"]:
+            add_finding("PERH-R07", "high", "PERH-R07",
+                        f"{label}: badge/PIN pull-print release is not required for sensitive/CUI "
+                        f"multifunction printers",
+                        "CIS Controls",
+                        "Require badge/PIN pull-print release for all sensitive/CUI multifunction printers")
+        if flags["rtsp_onvif_tls_siem_not_logged"]:
+            add_finding("PERH-R08", "critical", "PERH-R08",
+                        f"{label}: IP camera RTSP/ONVIF streams are not encrypted via TLS/SRTP "
+                        f"or syslog/audit events are not forwarded to SIEM",
+                        "NIST SP 800-183",
+                        "Encrypt IP camera RTSP/ONVIF streams via TLS/SRTP and forward syslog/audit events to SIEM")
+        if flags["stale_peripheral_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PERH-R09", "medium", "PERH-R09",
+                        f"{label}: last quarterly enterprise printer, MFD, IP camera and edge peripheral hardening review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-183",
+                        "Complete the quarterly enterprise printer, MFD, IP camera and edge peripheral hardening review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("PERH-R09", "medium", "PERH-R09",
+                        f"{label}: system type is missing or not a recognized printer, MFD, IP camera or edge peripheral system type",
+                        "NIST SP 800-183",
+                        "Set the system type to federal_civilian_print_fleet, defense_installation_peripheral, "
+                        "enterprise_campus_mfd_fleet, healthcare_clinical_camera_fleet or datacenter_edge_peripheral")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "ndaa_sec889_oem_screened": sc,
+            "peripheral_vlan_8021x_segmented": vlan,
+            "legacy_cleartext_ports_disabled": vendor,
+            "default_admin_pin_rotated": field,
+            "signed_firmware_patch_current": fw,
+            "mfd_spool_drive_encrypted_wiped": life,
+            "badge_followme_print_release_enforced": passive,
+            "rtsp_onvif_tls_siem_logged": manual,
+            "peripheral_device_count": device_n,
+            "peripheral_site_count": site_n,
+            "last_peripheral_review_date": r.get("last_peripheral_review_date"),
+            "peripheral_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800183_MFD_CAMERA_PERIPHERAL_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800183_MFD_CAMERA_PERIPHERAL_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800183_MFD_CAMERA_PERIPHERAL_CLAUSE_REFS),
+    }
+
+
+def render_v4510_nist800183_mfd_camera_peripheral_markdown(report: dict) -> str:
+    """Render the NIST SP 800-183 and CIS enterprise printer, MFD, IP camera and edge peripheral hardening audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-183 & CIS Enterprise Printer, MFD, IP Camera & Edge Peripheral Hardening Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800183-mfd-camera-peripheral-audits")
+def api_kcontracts_nist800183_mfd_camera_peripheral_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4510_nist800183_mfd_camera_peripheral_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4510_nist800183_mfd_camera_peripheral_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800183-mfd-camera-peripheral-audits.md"'},
         )
     return JSONResponse(report)

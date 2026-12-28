@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [37.1.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon printer, multifunction device, IP camera and edge peripheral hardening auditor:**
+  - Added the NIST SP 800-183 and CIS enterprise printer, multifunction device, IP camera and edge peripheral hardening auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v76:**
+  - Refreshed the Enterprise Certification Pack to v76, rolling up the NIST SP 800-79-2 PIV card issuer and PKI registration authority reliability, NIST SP 800-202 building control, BACnet/HVAC and smart facility OT security, and NIST SP 800-183 printer, multifunction device, IP camera and edge peripheral hardening auditors.
+- **Server Go release and AWS database, secrets and snapshot posture auditing:**
+  - Added live, keyless official Go release auditing, with fleet end-of-life, patch and checksum drift scoring.
+  - Added a Moto AWS DynamoDB KMS encryption, Secrets Manager scheduled rotation, and EBS snapshot encryption server posture auditor.
+- **Firewall auditors:**
+  - Added FWV251A-FWV251D: live Cloudflare DNS-over-HTTPS ZONEMD digest checks, and AWS EC2 NAT gateway multi-AZ high availability, internet gateway orphan route and Site-to-Site VPN tunnel redundancy sandbox firewall auditors.
+
 ## [37.0.0-beta.1] - 2026-12-28
 
 ### Highlights

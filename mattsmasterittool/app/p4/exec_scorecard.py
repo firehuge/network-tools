@@ -11577,6 +11577,145 @@ def v75_voip_pacs_forensics_rollups(org_id=None):
     return out
 
 
+V76_MILESTONE = "36.2.0-beta.1"
+V76_FRAMEWORKS_ADDED = [
+    "NIST SP 800-79-2 and FIPS 201-3 PIV Card Issuer (PCI) and PKI Registration Authority (RA) reliability programs: in-person IAL3 identity proofing with two unexpired federal or state IDs and biometric capture across federal civilian PIV issuer, defense mission PIV issuer, enterprise PKI registration authority, contractor shared service PIV issuer and healthcare clinical PIV issuer, strict separation of duties between Sponsor, Registrar and Card Issuer officers, NACI or Tier-1+ background vetting and FBI fingerprint check cleared prior to issuance, blank smart-card stock and HSM signing keys held in dual-custody physical vault with inventory ledger, FIPS 140-3 Level 3 HSM key ceremonies, m-of-n quorum control and signed audit logs, NIST SP 800-79-2 issuer reliability assessment and annual FPKI compliance audit current, compromised, lost or terminated PIV card PKI certificate revoked and published to CRL/OCSP within the 18-hour SLA, dedicated air-gapped or VLAN-isolated issuance stations with mutual TLS and immutable issuance logs, and quarterly PIV Card Issuer and PKI Registration Authority reliability review completed within 90 days with system type checks",
+    "NIST SP 800-202 and ANSI/ISA-62443 building control, BACnet/HVAC and smart facility OT security programs: BACnet/SC TLS 1.3 mutual-certificate transport enforced instead of cleartext BACnet/IP UDP 47808, building management VLAN isolated from corporate IT via ISA-62443 conduit firewall with zero internet exposure, HVAC and BMS vendor maintenance restricted to a time-boxed MFA bastion with session recording, all DDC, PLC, chiller and lighting field controllers off factory default logins with unique vault secrets, controller and supervisory gateway firmware cryptographically verified under change control, fire alarm, smoke-control and lift life-safety buses physically or logically segmented from HVAC, passive SPAN/TAP BACnet and Modbus anomaly monitoring forwarded to SIEM without active polling disruption, manual local HVAC, chiller and UPS failover drill tested and documented within the 180-day window, and quarterly building control, BACnet/HVAC and smart facility OT review completed within 90 days with system type checks",
+    "NIST SP 800-183 and CIS enterprise printer, MFD, IP camera and edge peripheral hardening programs: all MFDs, IP cameras and NVR/edge peripherals verified free of NDAA Sec 889 prohibited OEMs, printers, MFDs and cameras isolated on dedicated peripheral VLANs with 802.1X/MAB enforcement, Telnet, HTTP, FTP, SNMPv1/v2c and raw JetDirect 9100 disabled with HTTPS/IPP-TLS/SNMPv3 only, factory default admin logins and web-UI PINs rotated to unique vault-managed secrets, vendor-signed firmware current within the 90-day security patch SLA across the fleet, MFD internal SSD/HDD encrypted with FIPS 140-3 AES-256 and immediate post-job overwrite enabled, badge/PIN pull-print release required for all sensitive/CUI multifunction printers, IP camera RTSP/ONVIF streams encrypted via TLS/SRTP with syslog/audit events forwarded to SIEM, and quarterly enterprise printer, MFD, IP camera and edge peripheral hardening review completed within 90 days with system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V76_TABLES = {
+    "nist80079_piv_issuer_ra": "k_govcon_nist80079_piv_issuer_ra_audits",
+    "nist800202_bacnet_hvac_facility": "k_govcon_nist800202_bacnet_hvac_facility_audits",
+    "nist800183_mfd_camera_peripheral": "k_govcon_nist800183_mfd_camera_peripheral_audits",
+}
+V76_BUILDERS = {
+    "nist80079_piv_issuer_ra": "build_v4490_nist80079_piv_issuer_ra_audits",
+    "nist800202_bacnet_hvac_facility": "build_v4500_nist800202_bacnet_hvac_facility_audits",
+    "nist800183_mfd_camera_peripheral": "build_v4510_nist800183_mfd_camera_peripheral_audits",
+}
+V76_AUDIT_ENDPOINTS = {
+    "nist80079_piv_issuer_ra": "/api/v1/kcontracts/nist80079-piv-issuer-ra-audits",
+    "nist800202_bacnet_hvac_facility": "/api/v1/kcontracts/nist800202-bacnet-hvac-facility-audits",
+    "nist800183_mfd_camera_peripheral": "/api/v1/kcontracts/nist800183-mfd-camera-peripheral-audits",
+}
+# (output key, summary key, kind) per register. The v4490-v4510 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V76_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V76_CONTROL_PREFIXES = {
+    "nist80079_piv_issuer_ra": "PCIR-",
+    "nist800202_bacnet_hvac_facility": "BFOT-",
+    "nist800183_mfd_camera_peripheral": "PERH-",
+}
+
+
+def _v76_summary(group, org):
+    """Return the auditor summary for one v76 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V76_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4490-v4510 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V76_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v76_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v76_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v76_piv_ra_facility_peripheral_rollups(org_id=None):
+    """Live 36.2.0-beta.1 rollups for the caller's organization: NIST SP 800-79-2 and FIPS 201-3 PIV Card Issuer (PCI) and PKI Registration Authority (RA) reliability programs; NIST SP 800-202 and ANSI/ISA-62443 building control, BACnet/HVAC and smart facility OT security programs; and NIST SP 800-183 and CIS enterprise printer, MFD, IP camera and edge peripheral hardening programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v76_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V76_MILESTONE,
+        "cert_pack_tier": "v76",
+    }
+    blocks = {}
+    for group in V76_TABLES:
+        summ = _v76_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V76_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4490-v4510 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v76_control_counts(summ, V76_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V76_TABLES[group]))
+        block["audit_endpoint"] = V76_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V76_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V76_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v76_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V76_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V76_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V76_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V76_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v76_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V76_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V76_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -11665,6 +11804,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v73 = v73_allowlist_piv_rf_rollups(org_id)
     v74 = v74_ztna_waf_redaction_rollups(org_id)
     v75 = v75_voip_pacs_forensics_rollups(org_id)
+    v76 = v76_piv_ra_facility_peripheral_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -11776,6 +11916,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v73_milestone": V73_MILESTONE,
         "v74_milestone": V74_MILESTONE,
         "v75_milestone": V75_MILESTONE,
+        "v76_milestone": V76_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -11879,6 +12020,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v73_allowlist_piv_rf_rollups": v73,
         "v74_ztna_waf_redaction_rollups": v74,
         "v75_voip_pacs_forensics_rollups": v75,
+        "v76_piv_ra_facility_peripheral_rollups": v76,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -12554,7 +12696,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74 and v75 rollups in the Markdown export (v75 follows v74).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75 and v76 rollups in the Markdown export (v76 follows v75).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -12696,6 +12838,11 @@ def render_certification_pack_markdown(rep):
          (("nist80058_voip_sip_uc", "NIST SP 800-58 / RFC 3261/3711 enterprise VoIP, SIP trunk and unified communications security"),
           ("nist800116_piv_pacs_badge", "NIST SP 800-116 / FIPS 201-3 PIV physical access control system (PACS) and FICAM badge assurance"),
           ("nist800101_mobile_forensics_extraction", "NIST SP 800-101 / SWGDE mobile device forensics and extraction evidence assurance"))),
+        ("v76", "v76_piv_ra_facility_peripheral_rollups",
+         "NIST SP 800-79-2 / FIPS 201-3 PIV Card Issuer & PKI Registration Authority Reliability, NIST SP 800-202 / ANSI/ISA-62443 Building Control, BACnet/HVAC & Smart Facility OT Security & NIST SP 800-183 / CIS Enterprise Printer, MFD, IP Camera & Edge Peripheral Hardening Rollup",
+         (("nist80079_piv_issuer_ra", "NIST SP 800-79-2 / FIPS 201-3 PIV Card Issuer and PKI Registration Authority reliability"),
+          ("nist800202_bacnet_hvac_facility", "NIST SP 800-202 / ANSI/ISA-62443 building control, BACnet/HVAC and smart facility OT security"),
+          ("nist800183_mfd_camera_peripheral", "NIST SP 800-183 / CIS enterprise printer, MFD, IP camera and edge peripheral hardening"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:
