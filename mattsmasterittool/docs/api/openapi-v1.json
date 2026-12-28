@@ -193017,6 +193017,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/iso27044-siem-detection-ops-audits": {
+      "get": {
+        "description": "Audits k_govcon_iso27044_siem_detection_ops_audits records from the caller organization for ISO/IEC 27044 SIEM operations and detection engineering governance posture across federal_civilian_siem_detection_ops, defense_mission_siem_detection_ops, enterprise_corporate_siem_detection_ops, healthcare_clinical_siem_detection_ops and contractor_shared_service_siem_detection_ops system types: critical identity, network, cloud and endpoint log sources not onboarded with health heartbeats per ISO/IEC 27044 (ISO-27044-S5), ingested telemetry not normalized to canonical fields with UTC time sync and parser-drop alerts (ISO-27044-S6), Sigma/SIEM detection rules not version-controlled in Git and mapped to ATT&CK tactics and techniques (MITRE-ATTACK), high-noise rules not reviewed and tuned weekly so SOC alert false-positive rates stay within SLA (NIST-800-53-SI-4), hot/warm/cold SIEM archives not protected with WORM immutability, hash chains and strict RBAC (NIST-800-53-AU-6), SIEM-to-ticketing and SOAR triage playbooks not tested end-to-end with verified escalation paths (ISO-27044-S7), quarterly adversary-emulation replay tests not confirming active SIEM rules fire on real telemetry (ISO-27044-S8), or ingestion EPS headroom, cold-archive retention windows and query SLA not verified against audit rules (OMB-M-21-31) are non-compliant; last quarterly ISO/IEC 27044 SIEM operations and detection engineering governance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST-800-53-AU-6). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsIso27044SiemDetectionOpsAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ISO/IEC 27044 SIEM Operations & Detection Engineering Governance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/kcontracts/iso27050-legal-hold-esi-audits": {
       "get": {
         "description": "Audits k_govcon_iso27050_legal_hold_esi_audits records from the caller organization for ISO/IEC 27050 electronic evidence preservation and legal-hold governance posture across federal_civilian_legal_hold_esi, defense_mission_legal_hold_esi, enterprise_corporate_legal_hold_esi, healthcare_clinical_legal_hold_esi and contractor_shared_service_legal_hold_esi system types: ESI data map and custodian inventory not current for mail, chat, cloud drives and backup custodians per ISO/IEC 27050 (ISO-27050-1), written legal-hold notices not issued with tracked custodian acknowledgements and scheduled reminder escalations (ISO-27050-3), auto-purge and lifecycle deletion jobs not suspended across mailbox, Slack/Teams and cloud storage under active hold (FRCP-37E), ESI not collected with SHA-256 hash manifests, metadata preservation and repeatable extraction logs (FRE-902-14), attorney-client privilege, CUI and PII redactions not passing dual-reviewer quality checks before production (ISO-27050-3), production sets not exported with Bates numbering, native/TIFF integrity checks and standard load files (ISO-27050-2), cross-border ESI transfers not verified against GDPR and data-localization rules before export (ISO-27050-4), or post-matter hold release and defensible disposition not logged with counsel sign-off and audit trail (NARA-M-19-21) are non-compliant; last quarterly ISO/IEC 27050 electronic evidence preservation and legal-hold governance review missing or older than 90 days, or a system type outside the recognized system types are at risk (FAR-4.703). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -193488,6 +193556,74 @@
           }
         ],
         "summary": "NIST SP 800-152 & KMIP Enterprise Cryptographic Key Management System (CKMS) Lifecycle Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist800154-data-threat-model-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist800154_data_threat_model_audits records from the caller organization for NIST SP 800-154 data-centric system threat modeling and attack-vector governance posture across federal_civilian_data_threat_model, defense_mission_data_threat_model, enterprise_corporate_data_threat_model, healthcare_clinical_data_threat_model and contractor_shared_service_data_threat_model system types: high-value data assets, CUI stores and trust zones not cataloged with sensitivity labels per NIST SP 800-154 (NIST-800-154-S2), data-flow diagrams not mapping ingress, egress, transit and trust-boundary crossings across services (NIST-800-154-S3), data-centric attack vectors and adversary abuse paths not modeled against each trust boundary (NIST-800-154-S4), ranked attack vectors not each mapped to concrete preventive and detective security controls (NIST-800-154-S5), residual data-exposure risk not formally scored and signed off by the system owner and risk lead (NIST-800-53-RA-3), architecture changes and new APIs not triggering threat-model updates before production release (NIST-800-53-SA-11), third-party SaaS, subprocessor and external integration data paths not included in attack trees (NIST-800-53-PL-8), or penetration-test and incident findings not fed back into threat-model revisions and control tests (NIST-800-53-CM-4) are non-compliant; last quarterly NIST SP 800-154 data-centric system threat modeling and attack-vector governance review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST-800-154-S2). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist800154DataThreatModelAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-154 Data-Centric System Threat Modeling & Attack-Vector Governance Auditor",
         "tags": [
           "Contracts"
         ]
@@ -203990,6 +204126,107 @@
           }
         ],
         "summary": "Audit AWS ALB ELBv2 Listener TLS via boto3 Sandbox Simulator",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-appsync-auth-trace/audit": {
+      "post": {
+        "operationId": "auditAwsAppsyncAuthTrace",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "api_name": {
+                      "description": "AppSync GraphQL API name",
+                      "type": "string"
+                    },
+                    "authentication_type": {
+                      "description": "Primary authenticationType (AWS_IAM, AMAZON_COGNITO_USER_POOLS, API_KEY, etc.)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of AppSync authentication and telemetry findings",
+                      "type": "array"
+                    },
+                    "risk_level": {
+                      "description": "Overall AppSync API security risk level",
+                      "type": "string"
+                    },
+                    "xray_enabled": {
+                      "description": "Whether X-Ray tracing is enabled on the GraphQL API",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS AppSync GraphQL authentication modes and X-Ray tracing (sandbox)",
         "tags": [
           "Firewall"
         ]
@@ -215011,6 +215248,107 @@
         ]
       }
     },
+    "/api/v1/network/aws-scheduler-kms-dlq/audit": {
+      "post": {
+        "operationId": "auditAwsSchedulerKmsDlq",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "List of EventBridge Scheduler KMS and DLQ findings",
+                      "type": "array"
+                    },
+                    "has_dlq": {
+                      "description": "Whether Target.DeadLetterConfig.Arn is configured",
+                      "type": "boolean"
+                    },
+                    "has_kms_key": {
+                      "description": "Whether a customer-managed KmsKeyArn is configured",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Overall EventBridge schedule security/resilience risk level",
+                      "type": "string"
+                    },
+                    "schedule_name": {
+                      "description": "EventBridge Scheduler schedule name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS EventBridge Scheduler KMS encryption and DLQ configuration (sandbox)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-secretsmanager-perimeter/audit": {
       "post": {
         "operationId": "auditAwsSecretsManagerPerimeter",
@@ -216423,6 +216761,111 @@
           }
         ],
         "summary": "Audit AWS Transit Gateway and VPC Peering via boto3 Sandbox Simulator",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-transfer-sftp-policy/audit": {
+      "post": {
+        "operationId": "auditAwsTransferSftpPolicy",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "endpoint_type": {
+                      "description": "Server endpoint type (VPC or PUBLIC)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of Transfer Family protocol and policy findings",
+                      "type": "array"
+                    },
+                    "protocols": {
+                      "description": "Enabled file transfer protocols",
+                      "type": "array"
+                    },
+                    "risk_level": {
+                      "description": "Overall Transfer Family server risk level",
+                      "type": "string"
+                    },
+                    "security_policy": {
+                      "description": "Configured TransferSecurityPolicy name",
+                      "type": "string"
+                    },
+                    "server_id": {
+                      "description": "AWS Transfer Family server ID",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Transfer Family protocols, endpoint exposure, and TLS policies (sandbox)",
         "tags": [
           "Firewall"
         ]
@@ -230257,6 +230700,111 @@
           }
         ],
         "summary": "Audit live Cloudflare DoH RFC 6742 NID ILNP node identifier DNS exposure",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-nsap/audit": {
+      "post": {
+        "operationId": "auditCfDohNsap",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dns_status": {
+                      "description": "DNS RCODE status integer (0=NOERROR)",
+                      "type": "integer"
+                    },
+                    "dnssec_ad": {
+                      "description": "Whether DNSSEC Authenticated Data (AD) flag is set",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited DNS domain name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of NSAP record and DNSSEC findings",
+                      "type": "array"
+                    },
+                    "nsap_record_count": {
+                      "description": "Number of RFC 1706 NSAP (type 22) records returned",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Overall legacy NSAP DNS hygiene risk level",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit legacy RFC 1706 NSAP records and DNSSEC AD via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]

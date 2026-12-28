@@ -7804,3 +7804,156 @@ def audit_aws_kmsrot_smrot_imdsv2_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_apache_httpd_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Apache HTTP Server release lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/apache-http-server.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("httpd_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("httpd_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+        }
+
+    return {
+        "schema": "mmit.server.apache_httpd_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_apache_httpd_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit Apache HTTP Server fleet against live release lifecycle data."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_apache_httpd_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        m = _re.match(r"^(\d+\.\d+)", ver)
+        cycle = m.group(1) if m else ""
+        info = cycles.get(cycle) if cycle else None
+        if not info:
+            findings.append({"severity": "critical", "type": "httpd_eol_or_unknown_cycle",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+            continue
+        eol_str = str(info.get("eol") or "")
+        if bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today):
+            findings.append({"severity": "critical", "type": "httpd_eol_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle, "eol_date": eol_str})
+            continue
+        latest = str(info.get("latest") or "")
+        if latest:
+            v_nums = tuple(int(x) for x in _re.findall(r"\d+", ver)[:3])
+            l_nums = tuple(int(x) for x in _re.findall(r"\d+", latest)[:3])
+            if v_nums < l_nums:
+                findings.append({"severity": "medium", "type": "httpd_patch_drift",
+                                 "host": host, "installed_version": ver, "latest_version": latest})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.apache_httpd_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_defsg_ec2pubip_iamuserpol_posture(
+    *,
+    ec2_client: object,
+    iam_client: object,
+    region: str = "us-east-1",
+    vpc_ids: list[str] | None = None,
+) -> dict:
+    """Audit AWS default security groups with rules, EC2 instances with public IPs, and IAM policies attached directly to users.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    filters = [{"Name": "group-name", "Values": ["default"]}]
+    if vpc_ids is not None:
+        filters.append({"Name": "vpc-id", "Values": list(vpc_ids)})
+
+    default_sgs = (ec2_client.describe_security_groups(Filters=filters) or {}).get("SecurityGroups") or []
+    for sg in default_sgs:
+        n_in = len(sg.get("IpPermissions") or [])
+        n_out = len(sg.get("IpPermissionsEgress") or [])
+        if n_in or n_out:
+            findings.append({"severity": "medium", "type": "aws_default_sg_not_restricted",
+                             "region": region, "resource_id": str(sg.get("GroupId") or ""),
+                             "vpc_id": str(sg.get("VpcId") or ""),
+                             "ingress_rules": n_in, "egress_rules": n_out})
+
+    inst_filters = [{"Name": "instance-state-name", "Values": ["pending", "running", "stopping", "stopped"]}]
+    if vpc_ids is not None:
+        inst_filters.append({"Name": "vpc-id", "Values": list(vpc_ids)})
+    instances_checked = 0
+    for res in (ec2_client.describe_instances(Filters=inst_filters) or {}).get("Reservations") or []:
+        for inst in res.get("Instances") or []:
+            instances_checked += 1
+            if inst.get("PublicIpAddress"):
+                findings.append({"severity": "medium", "type": "aws_ec2_instance_public_ip",
+                                 "region": region, "resource_id": str(inst.get("InstanceId") or "")})
+
+    users_checked = 0
+    for u in (iam_client.list_users() or {}).get("Users") or []:
+        users_checked += 1
+        name = str(u.get("UserName") or "")
+        attached = (iam_client.list_attached_user_policies(UserName=name) or {}).get("AttachedPolicies") or []
+        inline = (iam_client.list_user_policies(UserName=name) or {}).get("PolicyNames") or []
+        if attached or inline:
+            findings.append({"severity": "medium", "type": "aws_iam_user_direct_policy",
+                             "region": "global", "resource_id": name,
+                             "attached_count": len(attached), "inline_count": len(inline)})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_defsg_ec2pubip_iamuserpol_posture.v1",
+        "region": region,
+        "default_sgs_checked": len(default_sgs),
+        "instances_checked": instances_checked,
+        "users_checked": users_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

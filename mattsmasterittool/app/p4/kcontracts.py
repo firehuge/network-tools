@@ -824,6 +824,8 @@ def migrate():
         ensure_nist80098_rfid_supply_chain_audits_table()
         ensure_iso27050_legal_hold_esi_audits_table()
         ensure_nist800192_access_policy_test_audits_table()
+        ensure_nist800154_data_threat_model_audits_table()
+        ensure_iso27044_siem_detection_ops_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -125281,5 +125283,978 @@ def api_kcontracts_nist800192_access_policy_test_audits(request: Request):
             render_v4870_nist800192_access_policy_test_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist800192-access-policy-test-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v48.90 GovCon / Enterprise NIST SP 800-154 Data-Centric System Threat Modeling & Attack-Vector Governance Auditor ----------------
+NIST800154_DATA_THREAT_MODEL_TABLE = "k_govcon_nist800154_data_threat_model_audits"
+
+
+NIST800154_DATA_THREAT_MODEL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800154_data_threat_model_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    critical_data_asset_inventory_mapped INTEGER DEFAULT 1,
+    data_flow_diagram_trust_boundaries_current INTEGER DEFAULT 1,
+    attack_vector_tree_catalog_maintained INTEGER DEFAULT 1,
+    threat_mitigation_control_mapping_verified INTEGER DEFAULT 1,
+    residual_risk_acceptance_signed INTEGER DEFAULT 1,
+    design_change_threat_model_gate_enforced INTEGER DEFAULT 1,
+    supply_chain_third_party_data_paths_modeled INTEGER DEFAULT 1,
+    red_team_finding_model_feedback_closed INTEGER DEFAULT 1,
+    data_flow_count REAL NOT NULL DEFAULT 0,
+    attack_vector_count REAL NOT NULL DEFAULT 0,
+    last_threat_model_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist800154_data_threat_model_audits_org_key
+    ON k_govcon_nist800154_data_threat_model_audits (org_id, audit_key);
+"""
+
+
+NIST800154_DATA_THREAT_MODEL_SYSTEM_TYPES = (
+    "federal_civilian_data_threat_model", "defense_mission_data_threat_model",
+    "enterprise_corporate_data_threat_model", "healthcare_clinical_data_threat_model",
+    "contractor_shared_service_data_threat_model",
+)
+
+
+NIST800154_DATA_THREAT_MODEL_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST800154_DATA_THREAT_MODEL_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST800154_DATA_THREAT_MODEL_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST800154_DATA_THREAT_MODEL_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST800154_DATA_THREAT_MODEL_CONTROLS = (
+    ("DTM-R01", "High-Value Data Assets, CUI Stores and Trust Zones Cataloged with Sensitivity Labels",
+     "NIST-800-154-S2"),
+    ("DTM-R02", "Data-Flow Diagrams Map Ingress, Egress, Transit and Trust-Boundary Crossings Across Services",
+     "NIST-800-154-S3"),
+    ("DTM-R03", "Data-Centric Attack Vectors and Adversary Abuse Paths Modeled Against Each Trust Boundary",
+     "NIST-800-154-S4"),
+    ("DTM-R04", "Each Ranked Attack Vector Mapped to Concrete Preventive and Detective Security Controls",
+     "NIST-800-154-S5"),
+    ("DTM-R05", "Residual Data-Exposure Risk Formally Scored and Signed Off by System Owner and Risk Lead",
+     "NIST-800-53-RA-3"),
+    ("DTM-R06", "Architecture Changes and New APIs Trigger Threat-Model Updates Before Production Release",
+     "NIST-800-53-SA-11"),
+    ("DTM-R07", "Third-Party SaaS, Subprocessor and External Integration Data Paths Included in Attack Trees",
+     "NIST-800-53-PL-8"),
+    ("DTM-R08", "Penetration-Test and Incident Findings Fed Back into Threat-Model Revisions and Control Tests",
+     "NIST-800-53-CM-4"),
+    ("DTM-R09", "Quarterly NIST SP 800-154 Data-Centric System Threat Modeling and Attack-Vector Governance Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-154-S2"),
+)
+
+
+NIST800154_DATA_THREAT_MODEL_CLAUSE_REFS = [
+    "NIST-800-154-S2",
+    "NIST-800-154-S3",
+    "NIST-800-154-S4",
+    "NIST-800-154-S5",
+    "NIST-800-53-RA-3",
+    "NIST-800-53-SA-11",
+    "NIST-800-53-PL-8",
+    "NIST-800-53-CM-4",
+]
+
+
+def ensure_nist800154_data_threat_model_audits_table() -> None:
+    """Create k_govcon_nist800154_data_threat_model_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST800154_DATA_THREAT_MODEL_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dtm4890_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Data-Threat-Model, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _dtm4890_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _dtm4890_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, critical_data_asset_inventory_mapped, data_flow_diagram_trust_boundaries_current, attack_vector_tree_catalog_maintained, "
+        "threat_mitigation_control_mapping_verified, residual_risk_acceptance_signed, design_change_threat_model_gate_enforced, "
+        "supply_chain_third_party_data_paths_modeled, red_team_finding_model_feedback_closed, data_flow_count, attack_vector_count, "
+        "last_threat_model_review_date, notes, updated_at "
+        "FROM k_govcon_nist800154_data_threat_model_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _dtm4890_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4890_nist800154_data_threat_model_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-154 data-centric system threat modeling and
+    attack-vector governance posture across federal civilian data threat model, defense mission data threat model, enterprise
+    corporate data threat model, healthcare clinical data threat model and contractor shared service data threat model system
+    types for NIST SP 800-154 and NIST SP 800-53 RA-3, SA-11, PL-8 and CM-4 (public framework IDs and
+    clause references only):
+    DTM-R01 high-value data assets, CUI stores and trust zones cataloged with sensitivity labels (NIST-800-154-S2);
+    DTM-R02 data-flow diagrams map ingress, egress, transit and trust-boundary crossings across services (NIST-800-154-S3);
+    DTM-R03 data-centric attack vectors and adversary abuse paths modeled against each trust boundary (NIST-800-154-S4);
+    DTM-R04 each ranked attack vector mapped to concrete preventive and detective security controls (NIST-800-154-S5);
+    DTM-R05 residual data-exposure risk formally scored and signed off by system owner and risk lead (NIST-800-53-RA-3);
+    DTM-R06 architecture changes and new APIs trigger threat-model updates before production release (NIST-800-53-SA-11);
+    DTM-R07 third-party SaaS, subprocessor and external integration data paths included in attack trees (NIST-800-53-PL-8);
+    DTM-R08 penetration-test and incident findings fed back into threat-model revisions and control tests (NIST-800-53-CM-4);
+    DTM-R09 quarterly NIST SP 800-154 data-centric system threat modeling and attack-vector governance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of DTM-R01 through DTM-R08 is not mapped, current, maintained, verified, signed, enforced,
+    modeled, or closed.
+    At risk: last quarterly NIST SP 800-154 data-centric system threat modeling and attack-vector governance review missing or more than
+    90 days old (threat_model_review_age_days > 90), or a system type outside
+    federal_civilian_data_threat_model/defense_mission_data_threat_model/enterprise_corporate_data_threat_model/
+    healthcare_clinical_data_threat_model/contractor_shared_service_data_threat_model.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _dtm4890_norm(system_type)
+    if type_filter not in NIST800154_DATA_THREAT_MODEL_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _dtm4890_norm(status)
+    if status_filter not in NIST800154_DATA_THREAT_MODEL_STATUSES:
+        status_filter = ""
+    severity_filter = _dtm4890_norm(severity)
+    if severity_filter not in NIST800154_DATA_THREAT_MODEL_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _dtm4890_rows(s, org_filter)
+        if rows:
+            links = _dtm4890_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _dtm4890_norm(r.get("system_type"))
+        inventory = _dtm4890_flag(r.get("critical_data_asset_inventory_mapped"), 1)
+        dfd = _dtm4890_flag(r.get("data_flow_diagram_trust_boundaries_current"), 1)
+        vectors = _dtm4890_flag(r.get("attack_vector_tree_catalog_maintained"), 1)
+        mapping = _dtm4890_flag(r.get("threat_mitigation_control_mapping_verified"), 1)
+        residual = _dtm4890_flag(r.get("residual_risk_acceptance_signed"), 1)
+        gate = _dtm4890_flag(r.get("design_change_threat_model_gate_enforced"), 1)
+        third_party = _dtm4890_flag(r.get("supply_chain_third_party_data_paths_modeled"), 1)
+        feedback = _dtm4890_flag(r.get("red_team_finding_model_feedback_closed"), 1)
+        flow_n = round(max(0.0, _lof_float(r.get("data_flow_count"))), 2)
+        vector_n = round(max(0.0, _lof_float(r.get("attack_vector_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_threat_model_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST800154_DATA_THREAT_MODEL_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "critical_data_asset_inventory_not_mapped": bool(inventory == 0),
+            "data_flow_diagram_trust_boundaries_not_current": bool(dfd == 0),
+            "attack_vector_tree_catalog_not_maintained": bool(vectors == 0),
+            "threat_mitigation_control_mapping_not_verified": bool(mapping == 0),
+            "residual_risk_acceptance_not_signed": bool(residual == 0),
+            "design_change_threat_model_gate_not_enforced": bool(gate == 0),
+            "supply_chain_third_party_data_paths_not_modeled": bool(third_party == 0),
+            "red_team_finding_model_feedback_not_closed": bool(feedback == 0),
+            "stale_threat_model_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST800154_DATA_THREAT_MODEL_SYSTEM_TYPES),
+        }
+        nc_keys = ("critical_data_asset_inventory_not_mapped", "data_flow_diagram_trust_boundaries_not_current",
+                   "attack_vector_tree_catalog_not_maintained", "threat_mitigation_control_mapping_not_verified",
+                   "residual_risk_acceptance_not_signed", "design_change_threat_model_gate_not_enforced",
+                   "supply_chain_third_party_data_paths_not_modeled", "red_team_finding_model_feedback_not_closed")
+        ar_keys = ("stale_threat_model_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "DTM-R01": "fail" if flags["critical_data_asset_inventory_not_mapped"] else "pass",
+            "DTM-R02": "fail" if flags["data_flow_diagram_trust_boundaries_not_current"] else "pass",
+            "DTM-R03": "fail" if flags["attack_vector_tree_catalog_not_maintained"] else "pass",
+            "DTM-R04": "fail" if flags["threat_mitigation_control_mapping_not_verified"] else "pass",
+            "DTM-R05": "fail" if flags["residual_risk_acceptance_not_signed"] else "pass",
+            "DTM-R06": "fail" if flags["design_change_threat_model_gate_not_enforced"] else "pass",
+            "DTM-R07": "fail" if flags["supply_chain_third_party_data_paths_not_modeled"] else "pass",
+            "DTM-R08": "fail" if flags["red_team_finding_model_feedback_not_closed"] else "pass",
+            "DTM-R09": ("at_risk" if (flags["stale_threat_model_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["critical_data_asset_inventory_not_mapped"]:
+            add_finding("DTM-R01", "critical", "DTM-R01",
+                        f"{label}: high-value data assets, CUI stores and trust zones are not cataloged with sensitivity labels per NIST SP 800-154 (NIST-800-154-S2) (data flows {flow_n}; attack vectors {vector_n})",
+                        "NIST-800-154-S2",
+                        "Catalog high-value data assets, CUI stores and trust zones with sensitivity labels")
+        if flags["data_flow_diagram_trust_boundaries_not_current"]:
+            add_finding("DTM-R02", "high", "DTM-R02",
+                        f"{label}: data-flow diagrams do not "
+                        f"map ingress, egress, transit and trust-boundary crossings across services (NIST-800-154-S3)",
+                        "NIST-800-154-S3",
+                        "Keep data-flow diagrams current for ingress, egress, transit and trust-boundary crossings across services")
+        if flags["attack_vector_tree_catalog_not_maintained"]:
+            add_finding("DTM-R03", "critical", "DTM-R03",
+                        f"{label}: data-centric attack vectors and adversary abuse paths are not "
+                        f"modeled against each trust boundary (NIST-800-154-S4)",
+                        "NIST-800-154-S4",
+                        "Maintain a catalog of data-centric attack vectors and adversary abuse paths against each trust boundary")
+        if flags["threat_mitigation_control_mapping_not_verified"]:
+            add_finding("DTM-R04", "high", "DTM-R04",
+                        f"{label}: each ranked attack vector is not "
+                        f"mapped to concrete preventive and detective security controls (NIST-800-154-S5)",
+                        "NIST-800-154-S5",
+                        "Map each ranked attack vector to concrete preventive and detective security controls")
+        if flags["residual_risk_acceptance_not_signed"]:
+            add_finding("DTM-R05", "high", "DTM-R05",
+                        f"{label}: residual data-exposure risk is not "
+                        f"formally scored and signed off by the system owner and risk lead (NIST-800-53-RA-3)",
+                        "NIST-800-53-RA-3",
+                        "Score residual data-exposure risk formally and obtain system owner and risk lead sign-off")
+        if flags["design_change_threat_model_gate_not_enforced"]:
+            add_finding("DTM-R06", "high", "DTM-R06",
+                        f"{label}: architecture changes and new APIs do not "
+                        f"trigger threat-model updates before production release (NIST-800-53-SA-11)",
+                        "NIST-800-53-SA-11",
+                        "Enforce a gate so architecture changes and new APIs trigger threat-model updates before production release")
+        if flags["supply_chain_third_party_data_paths_not_modeled"]:
+            add_finding("DTM-R07", "high", "DTM-R07",
+                        f"{label}: third-party SaaS, subprocessor and external integration data paths are not "
+                        f"included in attack trees (NIST-800-53-PL-8)",
+                        "NIST-800-53-PL-8",
+                        "Include third-party SaaS, subprocessor and external integration data paths in attack trees")
+        if flags["red_team_finding_model_feedback_not_closed"]:
+            add_finding("DTM-R08", "critical", "DTM-R08",
+                        f"{label}: penetration-test and incident findings are not "
+                        f"fed back into threat-model revisions and control tests (NIST-800-53-CM-4)",
+                        "NIST-800-53-CM-4",
+                        "Feed penetration-test and incident findings back into threat-model revisions and control tests")
+        if flags["stale_threat_model_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("DTM-R09", "medium", "DTM-R09",
+                        f"{label}: last quarterly NIST SP 800-154 data-centric system threat modeling and attack-vector governance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-154-S2",
+                        "Complete the quarterly NIST SP 800-154 data-centric system threat modeling and attack-vector governance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("DTM-R09", "medium", "DTM-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-154 data-centric system threat modeling system type",
+                        "NIST-800-154-S2",
+                        "Set the system type to federal_civilian_data_threat_model, defense_mission_data_threat_model, "
+                        "enterprise_corporate_data_threat_model, healthcare_clinical_data_threat_model or contractor_shared_service_data_threat_model")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "critical_data_asset_inventory_mapped": inventory,
+            "data_flow_diagram_trust_boundaries_current": dfd,
+            "attack_vector_tree_catalog_maintained": vectors,
+            "threat_mitigation_control_mapping_verified": mapping,
+            "residual_risk_acceptance_signed": residual,
+            "design_change_threat_model_gate_enforced": gate,
+            "supply_chain_third_party_data_paths_modeled": third_party,
+            "red_team_finding_model_feedback_closed": feedback,
+            "data_flow_count": flow_n,
+            "attack_vector_count": vector_n,
+            "last_threat_model_review_date": r.get("last_threat_model_review_date"),
+            "threat_model_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST800154_DATA_THREAT_MODEL_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST800154_DATA_THREAT_MODEL_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST800154_DATA_THREAT_MODEL_CLAUSE_REFS),
+    }
+
+
+def render_v4890_nist800154_data_threat_model_markdown(report: dict) -> str:
+    """Render the NIST SP 800-154 data-centric system threat modeling and attack-vector governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-154 Data-Centric System Threat Modeling and Attack-Vector Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist800154-data-threat-model-audits")
+def api_kcontracts_nist800154_data_threat_model_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4890_nist800154_data_threat_model_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4890_nist800154_data_threat_model_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist800154-data-threat-model-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v49.00 GovCon / Enterprise ISO/IEC 27044 SIEM Operations & Detection Engineering Governance Auditor ----------------
+ISO27044_SIEM_DETECTION_OPS_TABLE = "k_govcon_iso27044_siem_detection_ops_audits"
+
+
+ISO27044_SIEM_DETECTION_OPS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27044_siem_detection_ops_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    log_source_onboarding_matrix_current INTEGER DEFAULT 1,
+    event_normalization_schema_enforced INTEGER DEFAULT 1,
+    detection_rule_mitre_mapping_verified INTEGER DEFAULT 1,
+    alert_tuning_false_positive_sla_met INTEGER DEFAULT 1,
+    siem_log_tamper_evidence_enforced INTEGER DEFAULT 1,
+    soar_triage_playbook_handoff_tested INTEGER DEFAULT 1,
+    detection_purple_team_replay_passed INTEGER DEFAULT 1,
+    siem_capacity_retention_tier_verified INTEGER DEFAULT 1,
+    log_source_count REAL NOT NULL DEFAULT 0,
+    detection_rule_count REAL NOT NULL DEFAULT 0,
+    last_siem_ops_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso27044_siem_detection_ops_audits_org_key
+    ON k_govcon_iso27044_siem_detection_ops_audits (org_id, audit_key);
+"""
+
+
+ISO27044_SIEM_DETECTION_OPS_SYSTEM_TYPES = (
+    "federal_civilian_siem_detection_ops", "defense_mission_siem_detection_ops",
+    "enterprise_corporate_siem_detection_ops", "healthcare_clinical_siem_detection_ops",
+    "contractor_shared_service_siem_detection_ops",
+)
+
+
+ISO27044_SIEM_DETECTION_OPS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO27044_SIEM_DETECTION_OPS_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO27044_SIEM_DETECTION_OPS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO27044_SIEM_DETECTION_OPS_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO27044_SIEM_DETECTION_OPS_CONTROLS = (
+    ("SDM-R01", "Critical Identity, Network, Cloud and Endpoint Log Sources Onboarded with Health Heartbeats",
+     "ISO-27044-S5"),
+    ("SDM-R02", "Ingested Telemetry Normalized to Canonical Fields with UTC Time Sync and Parser-Drop Alerts",
+     "ISO-27044-S6"),
+    ("SDM-R03", "Sigma/SIEM Detection Rules Version-Controlled in Git and Mapped to ATT&CK Tactics and Techniques",
+     "MITRE-ATTACK"),
+    ("SDM-R04", "High-Noise Rules Reviewed and Tuned Weekly so SOC Alert False-Positive Rates Stay Within SLA",
+     "NIST-800-53-SI-4"),
+    ("SDM-R05", "Hot/Warm/Cold SIEM Archives Protected with WORM Immutability, Hash Chains and Strict RBAC",
+     "NIST-800-53-AU-6"),
+    ("SDM-R06", "SIEM-to-Ticketing and SOAR Triage Playbooks Tested End-to-End with Verified Escalation Paths",
+     "ISO-27044-S7"),
+    ("SDM-R07", "Quarterly Adversary-Emulation Replay Tests Confirm Active SIEM Rules Fire on Real Telemetry",
+     "ISO-27044-S8"),
+    ("SDM-R08", "Ingestion EPS Headroom, Cold-Archive Retention Windows and Query SLA Verified Against Audit Rules",
+     "OMB-M-21-31"),
+    ("SDM-R09", "Quarterly ISO/IEC 27044 SIEM Operations and Detection Engineering Governance Review Completed Within 90 Days and System Type Checks",
+     "NIST-800-53-AU-6"),
+)
+
+
+ISO27044_SIEM_DETECTION_OPS_CLAUSE_REFS = [
+    "ISO-27044-S5",
+    "ISO-27044-S6",
+    "ISO-27044-S7",
+    "ISO-27044-S8",
+    "NIST-800-53-AU-6",
+    "NIST-800-53-SI-4",
+    "OMB-M-21-31",
+    "MITRE-ATTACK",
+]
+
+
+def ensure_iso27044_siem_detection_ops_audits_table() -> None:
+    """Create k_govcon_iso27044_siem_detection_ops_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO27044_SIEM_DETECTION_OPS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sdm4900_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Siem-Detection-Ops, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _sdm4900_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _sdm4900_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, log_source_onboarding_matrix_current, event_normalization_schema_enforced, detection_rule_mitre_mapping_verified, "
+        "alert_tuning_false_positive_sla_met, siem_log_tamper_evidence_enforced, soar_triage_playbook_handoff_tested, "
+        "detection_purple_team_replay_passed, siem_capacity_retention_tier_verified, log_source_count, detection_rule_count, "
+        "last_siem_ops_review_date, notes, updated_at "
+        "FROM k_govcon_iso27044_siem_detection_ops_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _sdm4900_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4900_iso27044_siem_detection_ops_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 27044 SIEM operations and detection engineering governance posture across
+    federal civilian SIEM detection ops, defense mission SIEM detection ops, enterprise corporate SIEM detection ops, healthcare clinical
+    SIEM detection ops and contractor shared service SIEM detection ops system types for ISO/IEC 27044 SIEM operations guidance,
+    NIST SP 800-53 AU-6 and SI-4, OMB M-21-31 and MITRE ATT&CK (public framework IDs and clause references only):
+    SDM-R01 critical identity, network, cloud and endpoint log sources onboarded with health heartbeats (ISO-27044-S5);
+    SDM-R02 ingested telemetry normalized to canonical fields with UTC time sync and parser-drop alerts (ISO-27044-S6);
+    SDM-R03 Sigma/SIEM detection rules version-controlled in Git and mapped to ATT&CK tactics and techniques (MITRE-ATTACK);
+    SDM-R04 high-noise rules reviewed and tuned weekly so SOC alert false-positive rates stay within SLA (NIST-800-53-SI-4);
+    SDM-R05 hot/warm/cold SIEM archives protected with WORM immutability, hash chains and strict RBAC (NIST-800-53-AU-6);
+    SDM-R06 SIEM-to-ticketing and SOAR triage playbooks tested end-to-end with verified escalation paths (ISO-27044-S7);
+    SDM-R07 quarterly adversary-emulation replay tests confirm active SIEM rules fire on real telemetry (ISO-27044-S8);
+    SDM-R08 ingestion EPS headroom, cold-archive retention windows and query SLA verified against audit rules (OMB-M-21-31);
+    SDM-R09 quarterly ISO/IEC 27044 SIEM operations and detection engineering governance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of SDM-R01 through SDM-R08 is not current, enforced, verified, met, tested, passed, or verified.
+    At risk: last quarterly ISO/IEC 27044 SIEM operations and detection engineering governance review missing or more than
+    90 days old (siem_ops_review_age_days > 90), or a system type outside
+    federal_civilian_siem_detection_ops/defense_mission_siem_detection_ops/enterprise_corporate_siem_detection_ops/
+    healthcare_clinical_siem_detection_ops/contractor_shared_service_siem_detection_ops.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _sdm4900_norm(system_type)
+    if type_filter not in ISO27044_SIEM_DETECTION_OPS_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _sdm4900_norm(status)
+    if status_filter not in ISO27044_SIEM_DETECTION_OPS_STATUSES:
+        status_filter = ""
+    severity_filter = _sdm4900_norm(severity)
+    if severity_filter not in ISO27044_SIEM_DETECTION_OPS_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _sdm4900_rows(s, org_filter)
+        if rows:
+            links = _sdm4900_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _sdm4900_norm(r.get("system_type"))
+        pdp = _sdm4900_flag(r.get("log_source_onboarding_matrix_current"), 1)
+        pip = _sdm4900_flag(r.get("event_normalization_schema_enforced"), 1)
+        pap = _sdm4900_flag(r.get("detection_rule_mitre_mapping_verified"), 1)
+        deny = _sdm4900_flag(r.get("alert_tuning_false_positive_sla_met"), 1)
+        fresh = _sdm4900_flag(r.get("siem_log_tamper_evidence_enforced"), 1)
+        unit = _sdm4900_flag(r.get("soar_triage_playbook_handoff_tested"), 1)
+        log = _sdm4900_flag(r.get("detection_purple_team_replay_passed"), 1)
+        sod = _sdm4900_flag(r.get("siem_capacity_retention_tier_verified"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("log_source_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("detection_rule_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_siem_ops_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO27044_SIEM_DETECTION_OPS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "log_source_onboarding_matrix_not_current": bool(pdp == 0),
+            "event_normalization_schema_not_enforced": bool(pip == 0),
+            "detection_rule_mitre_mapping_not_verified": bool(pap == 0),
+            "alert_tuning_false_positive_sla_not_met": bool(deny == 0),
+            "siem_log_tamper_evidence_not_enforced": bool(fresh == 0),
+            "soar_triage_playbook_handoff_not_tested": bool(unit == 0),
+            "detection_purple_team_replay_not_passed": bool(log == 0),
+            "siem_capacity_retention_tier_not_verified": bool(sod == 0),
+            "stale_siem_ops_review": review_stale,
+            "invalid_system_type": bool(stype not in ISO27044_SIEM_DETECTION_OPS_SYSTEM_TYPES),
+        }
+        nc_keys = ("log_source_onboarding_matrix_not_current", "event_normalization_schema_not_enforced",
+                   "detection_rule_mitre_mapping_not_verified", "alert_tuning_false_positive_sla_not_met",
+                   "siem_log_tamper_evidence_not_enforced", "soar_triage_playbook_handoff_not_tested",
+                   "detection_purple_team_replay_not_passed", "siem_capacity_retention_tier_not_verified")
+        ar_keys = ("stale_siem_ops_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SDM-R01": "fail" if flags["log_source_onboarding_matrix_not_current"] else "pass",
+            "SDM-R02": "fail" if flags["event_normalization_schema_not_enforced"] else "pass",
+            "SDM-R03": "fail" if flags["detection_rule_mitre_mapping_not_verified"] else "pass",
+            "SDM-R04": "fail" if flags["alert_tuning_false_positive_sla_not_met"] else "pass",
+            "SDM-R05": "fail" if flags["siem_log_tamper_evidence_not_enforced"] else "pass",
+            "SDM-R06": "fail" if flags["soar_triage_playbook_handoff_not_tested"] else "pass",
+            "SDM-R07": "fail" if flags["detection_purple_team_replay_not_passed"] else "pass",
+            "SDM-R08": "fail" if flags["siem_capacity_retention_tier_not_verified"] else "pass",
+            "SDM-R09": ("at_risk" if (flags["stale_siem_ops_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["log_source_onboarding_matrix_not_current"]:
+            add_finding("SDM-R01", "critical", "SDM-R01",
+                        f"{label}: critical identity, network, cloud and endpoint log sources are not onboarded with health heartbeats per ISO/IEC 27044 (ISO-27044-S5) (log sources {policy_n}; detection rules {pdp_n})",
+                        "ISO-27044-S5",
+                        "Onboard critical identity, network, cloud and endpoint log sources with health heartbeats")
+        if flags["event_normalization_schema_not_enforced"]:
+            add_finding("SDM-R02", "high", "SDM-R02",
+                        f"{label}: ingested telemetry is not "
+                        f"normalized to canonical fields with UTC time sync and parser-drop alerts (ISO-27044-S6)",
+                        "ISO-27044-S6",
+                        "Normalize ingested telemetry to canonical fields with UTC time sync and parser-drop alerts")
+        if flags["detection_rule_mitre_mapping_not_verified"]:
+            add_finding("SDM-R03", "critical", "SDM-R03",
+                        f"{label}: Sigma/SIEM detection rules are not "
+                        f"version-controlled in Git and mapped to ATT&CK tactics and techniques (MITRE-ATTACK)",
+                        "MITRE-ATTACK",
+                        "Version-control Sigma/SIEM detection rules in Git and map them to ATT&CK tactics and techniques")
+        if flags["alert_tuning_false_positive_sla_not_met"]:
+            add_finding("SDM-R04", "high", "SDM-R04",
+                        f"{label}: high-noise rules are not "
+                        f"reviewed and tuned weekly so SOC alert false-positive rates stay within SLA (NIST-800-53-SI-4)",
+                        "NIST-800-53-SI-4",
+                        "Review and tune high-noise rules weekly so SOC alert false-positive rates stay within SLA")
+        if flags["siem_log_tamper_evidence_not_enforced"]:
+            add_finding("SDM-R05", "high", "SDM-R05",
+                        f"{label}: hot/warm/cold SIEM archives are not "
+                        f"protected with WORM immutability, hash chains and strict RBAC (NIST-800-53-AU-6)",
+                        "NIST-800-53-AU-6",
+                        "Protect hot/warm/cold SIEM archives with WORM immutability, hash chains and strict RBAC")
+        if flags["soar_triage_playbook_handoff_not_tested"]:
+            add_finding("SDM-R06", "high", "SDM-R06",
+                        f"{label}: SIEM-to-ticketing and SOAR triage playbooks are not "
+                        f"tested end-to-end with verified escalation paths (ISO-27044-S7)",
+                        "ISO-27044-S7",
+                        "Test SIEM-to-ticketing and SOAR triage playbooks end-to-end with verified escalation paths")
+        if flags["detection_purple_team_replay_not_passed"]:
+            add_finding("SDM-R07", "high", "SDM-R07",
+                        f"{label}: quarterly adversary-emulation replay tests do not "
+                        f"confirm active SIEM rules fire on real telemetry (ISO-27044-S8)",
+                        "ISO-27044-S8",
+                        "Run quarterly adversary-emulation replay tests to confirm active SIEM rules fire on real telemetry")
+        if flags["siem_capacity_retention_tier_not_verified"]:
+            add_finding("SDM-R08", "critical", "SDM-R08",
+                        f"{label}: ingestion EPS headroom, cold-archive retention windows and query SLA are not "
+                        f"verified against audit rules (OMB-M-21-31)",
+                        "OMB-M-21-31",
+                        "Verify ingestion EPS headroom, cold-archive retention windows and query SLA against audit rules")
+        if flags["stale_siem_ops_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("SDM-R09", "medium", "SDM-R09",
+                        f"{label}: last quarterly ISO/IEC 27044 SIEM operations and detection engineering governance review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-800-53-AU-6",
+                        "Complete the quarterly ISO/IEC 27044 SIEM operations and detection engineering governance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("SDM-R09", "medium", "SDM-R09",
+                        f"{label}: system type is missing or not a recognized ISO/IEC 27044 SIEM operations and detection engineering governance system type",
+                        "NIST-800-53-AU-6",
+                        "Set the system type to federal_civilian_siem_detection_ops, defense_mission_siem_detection_ops, "
+                        "enterprise_corporate_siem_detection_ops, healthcare_clinical_siem_detection_ops or contractor_shared_service_siem_detection_ops")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "log_source_onboarding_matrix_current": pdp,
+            "event_normalization_schema_enforced": pip,
+            "detection_rule_mitre_mapping_verified": pap,
+            "alert_tuning_false_positive_sla_met": deny,
+            "siem_log_tamper_evidence_enforced": fresh,
+            "soar_triage_playbook_handoff_tested": unit,
+            "detection_purple_team_replay_passed": log,
+            "siem_capacity_retention_tier_verified": sod,
+            "log_source_count": policy_n,
+            "detection_rule_count": pdp_n,
+            "last_siem_ops_review_date": r.get("last_siem_ops_review_date"),
+            "siem_ops_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO27044_SIEM_DETECTION_OPS_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO27044_SIEM_DETECTION_OPS_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO27044_SIEM_DETECTION_OPS_CLAUSE_REFS),
+    }
+
+
+def render_v4900_iso27044_siem_detection_ops_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27044 SIEM operations and detection engineering governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27044 SIEM Operations and Detection Engineering Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso27044-siem-detection-ops-audits")
+def api_kcontracts_iso27044_siem_detection_ops_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4900_iso27044_siem_detection_ops_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4900_iso27044_siem_detection_ops_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27044-siem-detection-ops-audits.md"'},
         )
     return JSONResponse(report)

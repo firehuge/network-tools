@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [39.0.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon data-centric system threat modeling auditor:**
+  - Added the NIST SP 800-154 data-centric system threat modeling and attack-vector governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon SIEM operations and detection engineering auditor:**
+  - Added the ISO/IEC 27044 SIEM operations and detection engineering governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Apache HTTP Server lifecycle and AWS default security group, EC2 public IP and IAM user policy posture auditing:**
+  - Added live, keyless Apache HTTP Server release lifecycle auditing, with web-server fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS auditor for default security groups that still have rules, EC2 instances with public IP addresses, and IAM policies attached directly to users.
+- **Firewall auditors:**
+  - Added FWV270A-FWV270D: live Cloudflare DNS-over-HTTPS RFC 1706 NSAP legacy OSI record checks, and AWS Transfer Family server protocol and endpoint policy, AppSync GraphQL authentication and tracing, and EventBridge Scheduler customer-managed KMS key and dead-letter queue sandbox firewall auditors.
+
 ## [38.9.0-beta.1] - 2026-12-28
 
 ### Highlights
