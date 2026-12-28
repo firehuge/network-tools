@@ -4389,3 +4389,199 @@ def audit_aws_config_events_cloudwatch_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3460: Live zero-key Official JetBrains Marketplace plugin auditor
+#          + AWS EC2 EBS Default Encryption, IMDSv2 & Public Snapshot posture (Moto-verified) ─
+_JB_PLUGIN_ID_PAT = r"^[1-9][0-9]{0,9}$"
+
+
+def fetch_jetbrains_plugin_updates(
+    plugin_id: str | int,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official JetBrains Marketplace plugin update metadata for enterprise developer workstations/servers.
+
+    Zero-key public endpoint: https://plugins.jetbrains.com/api/plugins/{plugin_id}/updates?size=5
+    SSRF-locked, follow_redirects=False, 512 KiB bounded.
+    """
+    import re as _re
+    import httpx
+
+    pid = str(plugin_id).strip()
+    if not _re.match(_JB_PLUGIN_ID_PAT, pid):
+        raise ValueError(f"Invalid JetBrains plugin_id: {plugin_id!r}")
+
+    url = f"https://plugins.jetbrains.com/api/plugins/{pid}/updates?size=5"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-JetBrains-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"JetBrains Marketplace API returned HTTP {resp.status_code} for plugin {pid}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("JetBrains Marketplace response exceeded 512 KiB cap")
+
+    updates = resp.json()
+    if not isinstance(updates, list):
+        raise ValueError("Unexpected JetBrains Marketplace payload shape")
+
+    latest = updates[0] if updates else {}
+    return {
+        "schema": "mmit.server.jetbrains_plugin_metadata.v1",
+        "source": url,
+        "plugin_id": pid,
+        "latest_version": str(latest.get("version") or ""),
+        "approved": bool(latest.get("approve", False)),
+        "since_build": str(latest.get("since") or ""),
+        "updates_sampled": len(updates),
+    }
+
+
+def _jb_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_jetbrains_plugins_drift(
+    installed_plugins: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise JetBrains IDE/Gateway server plugins for unapproved builds and version drift."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_plugins or []:
+        host = str(item.get("host") or "unknown-dev-host")
+        pid = str(item.get("plugin_id") or "").strip()
+        installed = str(item.get("version") or "").strip()
+
+        snap = norm_up.get(pid)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "jetbrains_plugin_metadata_missing",
+                "host": host,
+                "plugin_id": pid,
+            })
+            continue
+
+        if not bool(snap.get("approved", True)):
+            findings.append({
+                "severity": "high",
+                "type": "jetbrains_plugin_unapproved",
+                "host": host,
+                "plugin_id": pid,
+            })
+
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _jb_ver_tuple(installed)
+        lat_t = _jb_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_jetbrains_plugin_drift",
+                "host": host,
+                "plugin_id": pid,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_jetbrains_plugin_drift",
+                "host": host,
+                "plugin_id": pid,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.jetbrains_plugins_drift.v1",
+        "plugins_audited": len(installed_plugins or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ec2_ebs_default_imds_server_posture(
+    *,
+    ec2_client: object,
+    region: str = "us-east-1",
+    snapshot_ids: list[str] | None = None,
+) -> dict:
+    """Audit AWS EC2 EBS encryption-by-default, instance IMDSv2 enforcement, and public EBS snapshots.
+
+    Accepts a live boto3 EC2 client (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    instances_checked = 0
+    snapshots_checked = 0
+
+    if not bool((ec2_client.get_ebs_encryption_by_default() or {}).get("EbsEncryptionByDefault", False)):
+        findings.append({
+            "severity": "high",
+            "type": "aws_ec2_ebs_encryption_by_default_disabled",
+            "region": region,
+            "resource_id": f"ec2-ebs-default:{region}",
+        })
+
+    for res in (ec2_client.describe_instances() or {}).get("Reservations") or []:
+        for inst in res.get("Instances") or []:
+            instances_checked += 1
+            iid = str(inst.get("InstanceId") or "")
+            http_tokens = str((inst.get("MetadataOptions") or {}).get("HttpTokens") or "optional").lower()
+            if http_tokens != "required":
+                findings.append({
+                    "severity": "high",
+                    "type": "aws_ec2_imdsv2_not_required",
+                    "region": region,
+                    "resource_id": iid,
+                    "http_tokens": http_tokens,
+                })
+
+    snap_kwargs = {"SnapshotIds": list(snapshot_ids)} if snapshot_ids else {"OwnerIds": ["self"]}
+    for snap in (ec2_client.describe_snapshots(**snap_kwargs) or {}).get("Snapshots") or []:
+        sid = str(snap.get("SnapshotId") or "")
+        if not sid:
+            continue
+        snapshots_checked += 1
+        perms = (
+            ec2_client.describe_snapshot_attribute(SnapshotId=sid, Attribute="createVolumePermission") or {}
+        ).get("CreateVolumePermissions") or []
+        if any(str(p.get("Group") or "").lower() == "all" for p in perms):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_ebs_snapshot_publicly_shared",
+                "region": region,
+                "resource_id": sid,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ec2_ebs_imds_posture.v1",
+        "region": region,
+        "instances_checked": instances_checked,
+        "snapshots_checked": snapshots_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

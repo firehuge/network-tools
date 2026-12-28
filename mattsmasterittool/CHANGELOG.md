@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [35.8.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon RMF lifecycle auditor:**
+  - Added the NIST SP 800-37 Rev 2 and OMB A-130 enterprise RMF lifecycle, ongoing authorization and POA&M governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon control assessment auditor:**
+  - Added the NIST SP 800-53A Rev 5 and ISO/IEC 19011 enterprise security control assessment, independent testing and evidence-sampling auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server plugin auditing:**
+  - Added live, keyless official JetBrains Marketplace IDE and Gateway plugin update auditing, flagging outdated, unapproved or drifted plugins.
+  - Added a Moto AWS EC2 EBS encryption-by-default, instance IMDSv2 and public EBS snapshot sharing server posture auditor.
+- **Firewall auditors:**
+  - Added FWV238A-FWV238D: live Cloudflare DNS-over-HTTPS NAPTR SIP and VoIP edge checks, and AWS SNS topic policy, TLS and KMS, ECR repository policy and tag immutability, and Lambda function URL and VPC perimeter sandbox firewall auditors.
+
 ## [35.7.0-beta.1] - 2026-12-28
 
 ### Highlights

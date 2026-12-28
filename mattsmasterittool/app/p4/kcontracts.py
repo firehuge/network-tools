@@ -776,6 +776,8 @@ def migrate():
         ensure_govcon_nist80030_iso27005_risk_assessment_audits_table()
         ensure_govcon_nist80060_fips199_hva_categorization_audits_table()
         ensure_govcon_nist80064_owasp_samm_sdlc_audits_table()
+        ensure_govcon_nist80037_omb_a130_rmf_poam_audits_table()
+        ensure_govcon_nist80053a_iso19011_control_assessment_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -103210,5 +103212,808 @@ def api_contracts_govcon_nist80064_owasp_samm_sdlc_audit(request: Request):
             render_govcon_nist80064_owasp_samm_sdlc_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80064-owasp-samm-sdlc-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v42.50 GovCon / Enterprise NIST SP 800-37 Rev 2 and OMB A-130 enterprise RMF lifecycle, ongoing authorization and POA&M governance auditor ----------------
+GOVCON_NIST80037_OMB_A130_RMF_POAM_TABLE = "k_govcon_nist80037_omb_a130_rmf_poam_audits"
+
+
+GOVCON_NIST80037_OMB_A130_RMF_POAM_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80037_omb_a130_rmf_poam_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    rmf_program_name TEXT,
+    rmf_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ssp_signed_current INTEGER DEFAULT 1,
+    sar_authorization_active INTEGER DEFAULT 1,
+    poam_overdue_high_count REAL NOT NULL DEFAULT 0,
+    sig_change_review_enforced INTEGER DEFAULT 1,
+    common_control_inheritance_verified INTEGER DEFAULT 1,
+    authorized_system_count REAL NOT NULL DEFAULT 0,
+    open_poam_count REAL NOT NULL DEFAULT 0,
+    last_rmf_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80037_omb_a130_rmf_poam_audits_org_key
+    ON k_govcon_nist80037_omb_a130_rmf_poam_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST80037_OMB_A130_RMF_POAM_TIERS = (
+    "federal_civilian_rmf", "defense_mission_rmf",
+    "enterprise_it_rmf", "cloud_service_rmf",
+    "critical_infrastructure_rmf",
+)
+
+
+GOVCON_NIST80037_OMB_A130_RMF_POAM_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80037_OMB_A130_RMF_POAM_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80037_OMB_A130_RMF_POAM_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80037_OMB_A130_RMF_POAM_CONTROLS = (
+    ("RMF-R01", "System Security Plan (SSP) and Boundary Diagram Current and Signed by Authorizing Official",
+     "NIST SP 800-37 Rev 2"),
+    ("RMF-R02", "Independent Security Assessment Report (SAR) and Ongoing-Authorization Decision Active Without Lapse",
+     "NIST SP 800-37 Rev 2"),
+    ("RMF-R03", "Plan of Action and Milestones (POA&M) Tracks Zero Overdue High/Critical Findings Past SLA",
+     "OMB A-130"),
+    ("RMF-R04", "Significant-Change Impact Review Enforced Before Architecture or Boundary Modifications",
+     "NIST SP 800-37 Rev 2"),
+    ("RMF-R05", "Ongoing RMF Status and Executive Authorization Package Review Within 90 Days and RMF Tier Checks",
+     "OMB A-130"),
+    ("RMF-R06", "Common-Control Inheritance Agreements and Decommission Authorization Records Maintained",
+     "NIST SP 800-37 Rev 2"),
+)
+
+GOVCON_NIST80037_OMB_A130_RMF_POAM_CLAUSE_REFS = [
+    "NIST SP 800-37 Rev 2",
+    "OMB A-130",
+]
+
+
+def ensure_govcon_nist80037_omb_a130_rmf_poam_audits_table() -> None:
+    """Create k_govcon_nist80037_omb_a130_rmf_poam_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80037_OMB_A130_RMF_POAM_SCHEMA)
+    except Exception:
+        pass
+
+
+def _rmf4250_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-RMF, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _rmf4250_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _rmf4250_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _rmf4250_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, rmf_program_name, rmf_tier, "
+        "contract_value_usd, ssp_signed_current, sar_authorization_active, poam_overdue_high_count, "
+        "sig_change_review_enforced, common_control_inheritance_verified, authorized_system_count, open_poam_count, "
+        "last_rmf_review_date, notes, updated_at "
+        "FROM k_govcon_nist80037_omb_a130_rmf_poam_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80037_omb_a130_rmf_poam_audit(s, org_id, *, status=None, rmf_tier=None,
+                                                       program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise RMF lifecycle, ongoing authorization and POA&M governance
+    posture across federal civilian RMF, defense mission RMF,
+    enterprise IT RMF, cloud service RMF and critical infrastructure
+    RMF tiers for NIST SP 800-37 Rev 2 Risk Management Framework for Information Systems and Organizations and OMB Circular A-130
+    (public framework IDs and clause references only):
+    RMF-R01 system security plan (SSP) and boundary diagram current and signed by authorizing official;
+    RMF-R02 independent security assessment report (SAR) and ongoing-authorization decision active without lapse;
+    RMF-R03 plan of action and milestones (POA&M) tracks zero overdue High/Critical findings past SLA;
+    RMF-R04 significant-change impact review enforced before architecture or boundary modifications;
+    RMF-R05 ongoing RMF status and executive authorization package review within 90 days and RMF tier checks;
+    RMF-R06 common-control inheritance agreements and decommission authorization records maintained.
+
+    Non-compliant: system security plan (SSP) or boundary diagram not current or not signed by the authorizing official,
+    independent security assessment report (SAR) or ongoing-authorization decision not active or lapsed,
+    POA&M tracks one or more overdue High/Critical findings past SLA (poam_overdue_high_count > 0),
+    significant-change impact review not enforced before architecture or boundary modifications,
+    or common-control inheritance agreements or decommission authorization records not maintained.
+    At risk: last ongoing RMF status and executive authorization package review missing or more than 90 days old
+    (rmf_review_age_days > 90),
+    or an RMF tier outside federal_civilian_rmf/defense_mission_rmf/
+    enterprise_it_rmf/cloud_service_rmf/critical_infrastructure_rmf.
+    Optional status, rmf_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _rmf4250_norm(rmf_tier)
+    if tier_filter not in GOVCON_NIST80037_OMB_A130_RMF_POAM_TIERS:
+        tier_filter = ""
+    status_filter = _rmf4250_norm(status)
+    if status_filter not in GOVCON_NIST80037_OMB_A130_RMF_POAM_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _rmf4250_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _rmf4250_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("rmf_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _rmf4250_norm(r.get("rmf_tier"))
+        ssp = _rmf4250_flag(r.get("ssp_signed_current"), 1)
+        sar = _rmf4250_flag(r.get("sar_authorization_active"), 1)
+        overdue = round(max(0.0, _lof_float(r.get("poam_overdue_high_count"))), 2)
+        sig_change = _rmf4250_flag(r.get("sig_change_review_enforced"), 1)
+        inheritance = _rmf4250_flag(r.get("common_control_inheritance_verified"), 1)
+        systems_n = round(max(0.0, _lof_float(r.get("authorized_system_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_poam_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_rmf_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80037_OMB_A130_RMF_POAM_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "ssp_not_signed_current": bool(ssp == 0),
+            "sar_authorization_not_active": bool(sar == 0),
+            "poam_overdue_high_findings": bool(overdue > 0),
+            "sig_change_review_not_enforced": bool(sig_change == 0),
+            "common_control_inheritance_not_verified": bool(inheritance == 0),
+            "stale_rmf_review": review_stale,
+            "invalid_rmf_tier": bool(tier not in GOVCON_NIST80037_OMB_A130_RMF_POAM_TIERS),
+        }
+        nc_keys = ("ssp_not_signed_current", "sar_authorization_not_active",
+                   "poam_overdue_high_findings", "sig_change_review_not_enforced",
+                   "common_control_inheritance_not_verified")
+        ar_keys = ("stale_rmf_review", "invalid_rmf_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "RMF-R01": "fail" if flags["ssp_not_signed_current"] else "pass",
+            "RMF-R02": "fail" if flags["sar_authorization_not_active"] else "pass",
+            "RMF-R03": "fail" if flags["poam_overdue_high_findings"] else "pass",
+            "RMF-R04": "fail" if flags["sig_change_review_not_enforced"] else "pass",
+            "RMF-R05": ("at_risk" if (flags["stale_rmf_review"] or flags["invalid_rmf_tier"]) else "pass"),
+            "RMF-R06": "fail" if flags["common_control_inheritance_not_verified"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "rmf_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ssp_not_signed_current"]:
+            add_finding("RMF-R01", "critical", "RMF-R01",
+                        f"{label}: system security plan (SSP) and boundary diagram "
+                        f"are not current or not signed by the authorizing official "
+                        f"(authorized systems {systems_n}; open POA&M items {gaps})",
+                        "NIST SP 800-37 Rev 2",
+                        "Update the system security plan (SSP) and boundary diagram and obtain the authorizing official signature")
+        if flags["sar_authorization_not_active"]:
+            add_finding("RMF-R02", "high", "RMF-R02",
+                        f"{label}: independent security assessment report (SAR) and ongoing-authorization decision "
+                        f"are not active or have lapsed",
+                        "NIST SP 800-37 Rev 2",
+                        "Complete the independent security assessment report (SAR) and keep the ongoing-authorization decision active without lapse")
+        if flags["poam_overdue_high_findings"]:
+            add_finding("RMF-R03", "high", "RMF-R03",
+                        f"{label}: plan of action and milestones (POA&M) tracks {overdue} overdue High/Critical findings "
+                        f"past SLA (limit 0)",
+                        "OMB A-130",
+                        "Close or re-baseline every overdue High/Critical POA&M finding so none remain past SLA")
+        if flags["sig_change_review_not_enforced"]:
+            add_finding("RMF-R04", "high", "RMF-R04",
+                        f"{label}: significant-change impact review "
+                        f"is not enforced before architecture or boundary modifications",
+                        "NIST SP 800-37 Rev 2",
+                        "Enforce a significant-change impact review before any architecture or boundary modification")
+        if flags["stale_rmf_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("RMF-R05", "medium", "RMF-R05",
+                        f"{label}: last ongoing RMF status and executive authorization package review {detail} "
+                        f"(limit 90 days)",
+                        "OMB A-130",
+                        "Review ongoing RMF status and the executive authorization package at least every 90 days")
+        if flags["invalid_rmf_tier"]:
+            add_finding("RMF-R05", "medium", "RMF-R05",
+                        f"{label}: RMF tier is missing or not a recognized RMF tier",
+                        "OMB A-130",
+                        "Set the RMF tier to federal_civilian_rmf, defense_mission_rmf, "
+                        "enterprise_it_rmf, cloud_service_rmf or "
+                        "critical_infrastructure_rmf")
+        if flags["common_control_inheritance_not_verified"]:
+            add_finding("RMF-R06", "high", "RMF-R06",
+                        f"{label}: common-control inheritance agreements and decommission authorization records "
+                        f"are not maintained",
+                        "NIST SP 800-37 Rev 2",
+                        "Maintain common-control inheritance agreements and decommission authorization records")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "rmf_program_name": name,
+            "rmf_tier": tier,
+            "contract_value_usd": value,
+            "ssp_signed_current": ssp,
+            "sar_authorization_active": sar,
+            "poam_overdue_high_count": overdue,
+            "sig_change_review_enforced": sig_change,
+            "common_control_inheritance_verified": inheritance,
+            "authorized_system_count": systems_n,
+            "open_poam_count": gaps,
+            "last_rmf_review_date": r.get("last_rmf_review_date"),
+            "rmf_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["rmf_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80037_OMB_A130_RMF_POAM_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80037_OMB_A130_RMF_POAM_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"rmf_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80037_OMB_A130_RMF_POAM_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80037_omb_a130_rmf_poam_markdown(report: dict) -> str:
+    """Render the NIST SP 800-37 Rev 2 and OMB A-130 enterprise RMF lifecycle, ongoing authorization and POA&M governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-37 Rev 2 & OMB A-130 Enterprise RMF Lifecycle, Ongoing Authorization & POA&M Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | RMF program | RMF tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('rmf_program_name')} | {x.get('rmf_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80037-omb-a130-rmf-poam-audit")
+def api_contracts_govcon_nist80037_omb_a130_rmf_poam_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80037_omb_a130_rmf_poam_audit(
+        None, org_id, status=p.get("status") or None, rmf_tier=p.get("rmf_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80037_omb_a130_rmf_poam_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80037-omb-a130-rmf-poam-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v42.60 GovCon / Enterprise NIST SP 800-53A Rev 5 and ISO/IEC 19011 enterprise security control assessment, independent testing and evidence-sampling auditor ----------------
+GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_TABLE = "k_govcon_nist80053a_iso19011_control_assessment_audits"
+
+
+GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80053a_iso19011_control_assessment_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    assessment_program_name TEXT,
+    assessment_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    sap_methods_defined INTEGER DEFAULT 1,
+    assessor_independence_verified INTEGER DEFAULT 1,
+    evidence_sampling_verified INTEGER DEFAULT 1,
+    roe_signed_active INTEGER DEFAULT 1,
+    sar_corrective_matrix_archived INTEGER DEFAULT 1,
+    scoped_control_count REAL NOT NULL DEFAULT 0,
+    open_finding_count REAL NOT NULL DEFAULT 0,
+    last_assessment_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80053a_iso19011_control_assessment_audits_org_key
+    ON k_govcon_nist80053a_iso19011_control_assessment_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_TIERS = (
+    "federal_civilian_assessment", "defense_mission_assessment",
+    "enterprise_it_assessment", "cloud_service_assessment",
+    "critical_infrastructure_assessment",
+)
+
+
+GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_CONTROLS = (
+    ("SCA-R01", "Security Assessment Plan (SAP) Defines Examine, Interview and Test Methods for Every Scoped Control",
+     "NIST SP 800-53A Rev 5"),
+    ("SCA-R02", "Independent Assessor Impartiality and Conflict-of-Interest Attestation Recorded",
+     "ISO/IEC 19011"),
+    ("SCA-R03", "Statistical Evidence-Sampling Thresholds and Hash-Verified Artifact Chain-of-Custody Enforced",
+     "NIST SP 800-53A Rev 5"),
+    ("SCA-R04", "Rules of Engagement (RoE) and Non-Disruptive Test-Window Authorization Signed Before Execution",
+     "ISO/IEC 19011"),
+    ("SCA-R05", "Assessment Finding Validation and Control-Effectiveness Retest Completed Within 90 Days and Assessment Tier Checks",
+     "ISO/IEC 19011"),
+    ("SCA-R06", "Executive Security Assessment Report (SAR) and Corrective-Action Verification Matrix Archived",
+     "NIST SP 800-53A Rev 5"),
+)
+
+GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_CLAUSE_REFS = [
+    "NIST SP 800-53A Rev 5",
+    "ISO/IEC 19011",
+]
+
+
+def ensure_govcon_nist80053a_iso19011_control_assessment_audits_table() -> None:
+    """Create k_govcon_nist80053a_iso19011_control_assessment_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sca4260_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Assessment, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _sca4260_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _sca4260_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _sca4260_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, assessment_program_name, assessment_tier, "
+        "contract_value_usd, sap_methods_defined, assessor_independence_verified, evidence_sampling_verified, "
+        "roe_signed_active, sar_corrective_matrix_archived, scoped_control_count, open_finding_count, "
+        "last_assessment_review_date, notes, updated_at "
+        "FROM k_govcon_nist80053a_iso19011_control_assessment_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80053a_iso19011_control_assessment_audit(s, org_id, *, status=None, assessment_tier=None,
+                                                              program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise security control assessment, independent testing and evidence-sampling
+    posture across federal civilian assessment, defense mission assessment,
+    enterprise IT assessment, cloud service assessment and critical infrastructure
+    assessment tiers for NIST SP 800-53A Rev 5 Assessing Security and Privacy Controls in Information Systems and Organizations and ISO/IEC 19011
+    Guidelines for Auditing Management Systems
+    (public framework IDs and clause references only):
+    SCA-R01 security assessment plan (SAP) defines examine, interview and test methods for every scoped control;
+    SCA-R02 independent assessor impartiality and conflict-of-interest attestation recorded;
+    SCA-R03 statistical evidence-sampling thresholds and hash-verified artifact chain-of-custody enforced;
+    SCA-R04 rules of engagement (RoE) and non-disruptive test-window authorization signed before execution;
+    SCA-R05 assessment finding validation and control-effectiveness retest completed within 90 days and assessment tier checks;
+    SCA-R06 executive security assessment report (SAR) and corrective-action verification matrix archived.
+
+    Non-compliant: security assessment plan (SAP) does not define examine, interview and test methods for every scoped control,
+    independent assessor impartiality or conflict-of-interest attestation not recorded,
+    statistical evidence-sampling thresholds or hash-verified artifact chain-of-custody not enforced,
+    rules of engagement (RoE) or non-disruptive test-window authorization not signed before execution,
+    or executive security assessment report (SAR) or corrective-action verification matrix not archived.
+    At risk: last assessment finding validation and control-effectiveness retest missing or more than 90 days old
+    (assessment_review_age_days > 90),
+    or an assessment tier outside federal_civilian_assessment/defense_mission_assessment/
+    enterprise_it_assessment/cloud_service_assessment/critical_infrastructure_assessment.
+    Optional status, assessment_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _sca4260_norm(assessment_tier)
+    if tier_filter not in GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_TIERS:
+        tier_filter = ""
+    status_filter = _sca4260_norm(status)
+    if status_filter not in GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _sca4260_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _sca4260_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("assessment_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _sca4260_norm(r.get("assessment_tier"))
+        sap = _sca4260_flag(r.get("sap_methods_defined"), 1)
+        independence = _sca4260_flag(r.get("assessor_independence_verified"), 1)
+        sampling = _sca4260_flag(r.get("evidence_sampling_verified"), 1)
+        roe = _sca4260_flag(r.get("roe_signed_active"), 1)
+        sar_matrix = _sca4260_flag(r.get("sar_corrective_matrix_archived"), 1)
+        scoped_n = round(max(0.0, _lof_float(r.get("scoped_control_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_assessment_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "sap_methods_not_defined": bool(sap == 0),
+            "assessor_independence_not_verified": bool(independence == 0),
+            "evidence_sampling_not_verified": bool(sampling == 0),
+            "roe_not_signed_active": bool(roe == 0),
+            "sar_corrective_matrix_not_archived": bool(sar_matrix == 0),
+            "stale_assessment_review": review_stale,
+            "invalid_assessment_tier": bool(tier not in GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_TIERS),
+        }
+        nc_keys = ("sap_methods_not_defined", "assessor_independence_not_verified",
+                   "evidence_sampling_not_verified", "roe_not_signed_active",
+                   "sar_corrective_matrix_not_archived")
+        ar_keys = ("stale_assessment_review", "invalid_assessment_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SCA-R01": "fail" if flags["sap_methods_not_defined"] else "pass",
+            "SCA-R02": "fail" if flags["assessor_independence_not_verified"] else "pass",
+            "SCA-R03": "fail" if flags["evidence_sampling_not_verified"] else "pass",
+            "SCA-R04": "fail" if flags["roe_not_signed_active"] else "pass",
+            "SCA-R05": ("at_risk" if (flags["stale_assessment_review"] or flags["invalid_assessment_tier"]) else "pass"),
+            "SCA-R06": "fail" if flags["sar_corrective_matrix_not_archived"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "assessment_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["sap_methods_not_defined"]:
+            add_finding("SCA-R01", "critical", "SCA-R01",
+                        f"{label}: security assessment plan (SAP) does not define examine, interview and test methods "
+                        f"for every scoped control "
+                        f"(scoped controls {scoped_n}; open assessment findings {gaps})",
+                        "NIST SP 800-53A Rev 5",
+                        "Define examine, interview and test methods in the security assessment plan (SAP) for every scoped control")
+        if flags["assessor_independence_not_verified"]:
+            add_finding("SCA-R02", "high", "SCA-R02",
+                        f"{label}: independent assessor impartiality and conflict-of-interest attestation "
+                        f"are not recorded",
+                        "ISO/IEC 19011",
+                        "Record the independent assessor impartiality and conflict-of-interest attestation before assessment")
+        if flags["evidence_sampling_not_verified"]:
+            add_finding("SCA-R03", "high", "SCA-R03",
+                        f"{label}: statistical evidence-sampling thresholds and hash-verified artifact chain-of-custody "
+                        f"are not enforced",
+                        "NIST SP 800-53A Rev 5",
+                        "Enforce statistical evidence-sampling thresholds and hash-verified artifact chain-of-custody")
+        if flags["roe_not_signed_active"]:
+            add_finding("SCA-R04", "high", "SCA-R04",
+                        f"{label}: rules of engagement (RoE) and non-disruptive test-window authorization "
+                        f"are not signed before execution",
+                        "ISO/IEC 19011",
+                        "Sign the rules of engagement (RoE) and non-disruptive test-window authorization before test execution")
+        if flags["stale_assessment_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("SCA-R05", "medium", "SCA-R05",
+                        f"{label}: last assessment finding validation and control-effectiveness retest {detail} "
+                        f"(limit 90 days)",
+                        "ISO/IEC 19011",
+                        "Complete assessment finding validation and control-effectiveness retest at least every 90 days")
+        if flags["invalid_assessment_tier"]:
+            add_finding("SCA-R05", "medium", "SCA-R05",
+                        f"{label}: assessment tier is missing or not a recognized assessment tier",
+                        "ISO/IEC 19011",
+                        "Set the assessment tier to federal_civilian_assessment, defense_mission_assessment, "
+                        "enterprise_it_assessment, cloud_service_assessment or "
+                        "critical_infrastructure_assessment")
+        if flags["sar_corrective_matrix_not_archived"]:
+            add_finding("SCA-R06", "high", "SCA-R06",
+                        f"{label}: executive security assessment report (SAR) and corrective-action verification matrix "
+                        f"are not archived",
+                        "NIST SP 800-53A Rev 5",
+                        "Archive the executive security assessment report (SAR) and corrective-action verification matrix")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "assessment_program_name": name,
+            "assessment_tier": tier,
+            "contract_value_usd": value,
+            "sap_methods_defined": sap,
+            "assessor_independence_verified": independence,
+            "evidence_sampling_verified": sampling,
+            "roe_signed_active": roe,
+            "sar_corrective_matrix_archived": sar_matrix,
+            "scoped_control_count": scoped_n,
+            "open_finding_count": gaps,
+            "last_assessment_review_date": r.get("last_assessment_review_date"),
+            "assessment_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["assessment_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"assessment_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80053A_ISO19011_CONTROL_ASSESSMENT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80053a_iso19011_control_assessment_markdown(report: dict) -> str:
+    """Render the NIST SP 800-53A Rev 5 and ISO/IEC 19011 enterprise security control assessment, independent testing and evidence-sampling audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-53A Rev 5 & ISO/IEC 19011 Enterprise Security Control Assessment, Independent Testing & Evidence-Sampling Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Assessment program | Assessment tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('assessment_program_name')} | {x.get('assessment_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80053a-iso19011-control-assessment-audit")
+def api_contracts_govcon_nist80053a_iso19011_control_assessment_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80053a_iso19011_control_assessment_audit(
+        None, org_id, status=p.get("status") or None, assessment_tier=p.get("assessment_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80053a_iso19011_control_assessment_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80053a-iso19011-control-assessment-audit.md"'},
         )
     return JSONResponse(report)
