@@ -10187,6 +10187,145 @@ def v65_training_dlp_telework_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V66_MILESTONE = "34.5.0-beta.1"
+V66_FRAMEWORKS_ADDED = [
+    "NIST SP 800-53 Rev 5 and ISO/IEC 27001 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene programs: tiered vendor risk intake and current SOC 2 Type II / ISO 27001 / FedRAMP attestation verified prior to production data access across defense subtier CUI supplier, federal SaaS cloud provider, enterprise critical vendor, managed service partner and data subprocessor tier, contractual cybersecurity addendum (DPA, right-to-audit, 72-hour breach notice SLA, subprocessor flow-down) signed and tracked, least-privilege third-party identity federation (SSO / SAML, MFA, scoped API tokens, zero shared vendor accounts) enforced, fourth-party subprocessor inventory and concentration-risk / geopolitical supply-chain screening maintained, offboarding and contract-termination access revocation SLA (at most 24 hours) plus certified data-destruction confirmation enforced, and periodic critical-vendor security re-assessment, subprocessor register review currency and vendor tier checks",
+    "NIST SP 800-184 and CISA enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness programs: cyber restoration playbook and clean-room reconstitution runbook (Tier-0 AD / PKI / DNS bare-metal rebuild sequence) verified across defense mission critical vault, federal Tier-0 identity rebuild, enterprise ERP cold vault, cloud multi-region failover and OT SCADA bare-metal rebuild, air-gapped / WORM immutable cold-vault backup isolation and cryptographic integrity hashing enforced, pre-restoration malware scanning and clean-room staging sandbox checks before production cutover enforced, RTO / RPO target attainment (Tier-0 RTO at most 4 hours, RPO at most 15 minutes) and out-of-band identity / key escrow readiness verified, cross-region / alternate-site bare-metal failover infrastructure and vendor hardware-replacement SLA active, and periodic full-scale bare-metal restoration drill, immutable vault key and playbook recertification currency and restoration tier checks",
+    "NIST SP 800-53 Rev 5 and CIS enterprise database hardening, TDE encryption, row-level isolation and audit-log hygiene programs: transparent data encryption (TDE) with FIPS 140-3 HSM/KMS-managed keys and TLS 1.3 client/replica transport encryption enforced across defense CUI Postgres cluster, federal Oracle SQL core, enterprise RDS Aurora tier, analytics warehouse DB and NoSQL document cluster, least-privilege RBAC, row-level tenant isolation (RLS) and zero default/shared DBA accounts or public network listeners enforced, database activity monitoring (DAM) and immutable SIEM forwarding for DDL, privilege-grant and bulk-export queries enforced, parameterized query enforcement, disabled xp_cmdshell/unsafe extensions and automated patch currency (at most 30 days) verified, encrypted point-in-time backup archive and quarterly restore-integrity checksum test verified, and periodic CIS database benchmark scan (at most 180 days), DBA privilege and key-rotation review (at most 365 days) and database tier checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V66_TABLES = {
+    "nist80053_iso27001_tprm_vendor": "k_govcon_nist80053_iso27001_tprm_vendor_audits",
+    "nist800184_cisa_cyber_restoration": "k_govcon_nist800184_cisa_cyber_restoration_audits",
+    "nist80053_cis_database_hardening": "k_govcon_nist80053_cis_database_hardening_audits",
+}
+V66_BUILDERS = {
+    "nist80053_iso27001_tprm_vendor": "build_govcon_nist80053_iso27001_tprm_vendor_audit",
+    "nist800184_cisa_cyber_restoration": "build_govcon_nist800184_cisa_cyber_restoration_audit",
+    "nist80053_cis_database_hardening": "build_govcon_nist80053_cis_database_hardening_audit",
+}
+V66_AUDIT_ENDPOINTS = {
+    "nist80053_iso27001_tprm_vendor": "/api/v1/contracts/govcon-nist80053-iso27001-tprm-vendor-audit",
+    "nist800184_cisa_cyber_restoration": "/api/v1/contracts/govcon-nist800184-cisa-cyber-restoration-audit",
+    "nist80053_cis_database_hardening": "/api/v1/contracts/govcon-nist80053-cis-database-hardening-audit",
+}
+# (output key, summary key, kind) per register. The v4090-v4110 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V66_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V66_CONTROL_PREFIXES = {
+    "nist80053_iso27001_tprm_vendor": "TPR-",
+    "nist800184_cisa_cyber_restoration": "RST-",
+    "nist80053_cis_database_hardening": "DBH-",
+}
+
+
+def _v66_summary(group, org):
+    """Return the auditor summary for one v66 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V66_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V66_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v66_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v66_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v66_tprm_restoration_db_rollups(org_id=None):
+    """Live 34.5.0-beta.1 rollups for the caller's organization: NIST SP 800-53 Rev 5 and ISO/IEC 27001 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-184 and CISA enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-53 Rev 5 and CIS enterprise database hardening, TDE encryption, row-level isolation and audit-log hygiene programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v66_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V66_MILESTONE,
+        "cert_pack_tier": "v66",
+    }
+    blocks = {}
+    for group in V66_TABLES:
+        summ = _v66_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V66_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4090-v4110 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v66_control_counts(summ, V66_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V66_TABLES[group]))
+        block["audit_endpoint"] = V66_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V66_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V66_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v66_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V66_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V66_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V66_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V66_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v66_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V66_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V66_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -10265,6 +10404,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v63 = v63_srv_mobile_bmc_rollups(org_id)
     v64 = v64_ir_virt_edr_rollups(org_id)
     v65 = v65_training_dlp_telework_rollups(org_id)
+    v66 = v66_tprm_restoration_db_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -10366,6 +10506,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v63_milestone": V63_MILESTONE,
         "v64_milestone": V64_MILESTONE,
         "v65_milestone": V65_MILESTONE,
+        "v66_milestone": V66_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -10459,6 +10600,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v63_srv_mobile_bmc_rollups": v63,
         "v64_ir_virt_edr_rollups": v64,
         "v65_training_dlp_telework_rollups": v65,
+        "v66_tprm_restoration_db_rollups": v66,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -11134,7 +11276,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64 and v65 rollups in the Markdown export (v65 follows v64).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65 and v66 rollups in the Markdown export (v66 follows v65).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -11226,6 +11368,11 @@ def render_certification_pack_markdown(rep):
          (("nist80050_fisma_security_training", "NIST SP 800-50 Rev 1 / FISMA enterprise cybersecurity awareness, role-based training and phishing-simulation hygiene"),
           ("nist800188_iso20889_dlp_deid", "NIST SP 800-188 / ISO/IEC 20889 enterprise data de-identification, pseudonymization and sensitive-data loss prevention (DLP)"),
           ("nist800114_cisa_telework_byod", "NIST SP 800-114 Rev 1 / CISA enterprise telework, BYOD and home-router endpoint security hygiene"))),
+        ("v66", "v66_tprm_restoration_db_rollups",
+         "NIST SP 800-53 Rev 5 / ISO/IEC 27001 Enterprise Third-Party Vendor Risk Management (TPRM), Subprocessor & SaaS Supply-Chain Hygiene, NIST SP 800-184 / CISA Enterprise Cyber Event Restoration, Immutable Cold-Vault & Bare-Metal Failover Readiness & NIST SP 800-53 Rev 5 / CIS Enterprise Database Hardening, TDE Encryption, Row-Level Isolation & Audit-Log Hygiene Rollup",
+         (("nist80053_iso27001_tprm_vendor", "NIST SP 800-53 Rev 5 / ISO/IEC 27001 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene"),
+          ("nist800184_cisa_cyber_restoration", "NIST SP 800-184 / CISA enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness"),
+          ("nist80053_cis_database_hardening", "NIST SP 800-53 Rev 5 / CIS enterprise database hardening, TDE encryption, row-level isolation and audit-log hygiene"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

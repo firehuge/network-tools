@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [35.1.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon database hardening auditor:**
+  - Added the NIST SP 800-53 Rev 5 and CIS enterprise database hardening, transparent data encryption, row-level isolation and audit-log hygiene auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v66:**
+  - Added Certification Pack v66 rollups for the NIST SP 800-53 Rev 5 and ISO/IEC 27001 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene auditor, the NIST SP 800-184 and CISA enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness auditor, and the NIST SP 800-53 Rev 5 and CIS enterprise database hardening auditor.
+- **Server Jenkins plugin auditing:**
+  - Added live, keyless official Jenkins Plugins Registry auditing, flagging active Jenkins security advisories, vulnerable installed plugin versions, missing metadata, and major, minor or patch version drift.
+  - Added a Moto AWS Lambda, ECR and SQS server compute, container and queue posture auditor that checks deprecated Lambda runtimes and tracing, ECR scan-on-push and tag immutability, and SQS queue encryption.
+- **Firewall auditors:**
+  - Added FWV231A-FWV231D: live Cloudflare DNS-over-HTTPS AAAA IPv6 dual-stack checks, and AWS Application Load Balancer TLS, CloudFront edge WAF TLS and Transit Gateway peering segmentation sandbox firewall auditors.
+
 ## [35.0.0-beta.1] - 2026-12-27
 
 ### Highlights

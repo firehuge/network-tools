@@ -766,6 +766,7 @@ def migrate():
         ensure_govcon_nist800114_cisa_telework_byod_audits_table()
         ensure_govcon_nist80053_iso27001_tprm_vendor_audits_table()
         ensure_govcon_nist800184_cisa_cyber_restoration_audits_table()
+        ensure_govcon_nist80053_cis_database_hardening_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -99065,5 +99066,520 @@ def api_contracts_govcon_nist800184_cisa_cyber_restoration_audit(request: Reques
             render_govcon_nist800184_cisa_cyber_restoration_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800184-cisa-cyber-restoration-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v41.10 GovCon / Enterprise NIST SP 800-53 Rev 5 and CIS enterprise database hardening, TDE encryption, row-level isolation and audit-log hygiene auditor ----------------
+GOVCON_NIST80053_CIS_DATABASE_HARDENING_TABLE = "k_govcon_nist80053_cis_database_hardening_audits"
+
+
+GOVCON_NIST80053_CIS_DATABASE_HARDENING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80053_cis_database_hardening_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    database_program_name TEXT,
+    db_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    transparent_data_encryption_fips_140_3_hsm_kms_managed_keys_enforced INTEGER DEFAULT 1,
+    tls_1_3_client_replica_transport_encryption_enforced INTEGER DEFAULT 1,
+    least_privilege_rbac_row_level_tenant_isolation_rls_enforced INTEGER DEFAULT 1,
+    zero_default_shared_dba_accounts_or_public_network_listeners_enforced INTEGER DEFAULT 1,
+    database_activity_monitoring_dam_enforced INTEGER DEFAULT 1,
+    immutable_siem_forwarding_ddl_privilege_grant_bulk_export_queries_enforced INTEGER DEFAULT 1,
+    parameterized_query_enforcement_verified INTEGER DEFAULT 1,
+    xp_cmdshell_unsafe_extensions_disabled_verified INTEGER DEFAULT 1,
+    encrypted_point_in_time_backup_archive_verified INTEGER DEFAULT 1,
+    quarterly_restore_integrity_checksum_test_verified INTEGER DEFAULT 1,
+    database_instance_count REAL NOT NULL DEFAULT 0,
+    open_database_finding_count REAL NOT NULL DEFAULT 0,
+    last_automated_patch_date TEXT,
+    last_cis_database_benchmark_scan_date TEXT,
+    last_dba_privilege_and_key_rotation_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80053_cis_database_hardening_audits_org_key
+    ON k_govcon_nist80053_cis_database_hardening_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80053_CIS_DATABASE_HARDENING_TIERS = (
+    "defense_cui_postgres_cluster", "federal_oracle_sql_core",
+    "enterprise_rds_aurora_tier", "analytics_warehouse_db",
+    "nosql_document_cluster",
+)
+
+
+GOVCON_NIST80053_CIS_DATABASE_HARDENING_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80053_CIS_DATABASE_HARDENING_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80053_CIS_DATABASE_HARDENING_PATCH_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80053_CIS_DATABASE_HARDENING_SCAN_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST80053_CIS_DATABASE_HARDENING_REVIEW_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST80053_CIS_DATABASE_HARDENING_CONTROLS = (
+    ("DBH-01", "Transparent Data Encryption (TDE) with FIPS 140-3 HSM/KMS-Managed Keys and TLS 1.3 Client/Replica Transport Encryption Enforced Across Defense CUI Postgres Cluster, Federal Oracle SQL Core, Enterprise RDS Aurora Tier, Analytics Warehouse DB and NoSQL Document Cluster",
+     "NIST SP 800-53 Rev 5 SC-28"),
+    ("DBH-02", "Least-Privilege RBAC, Row-Level Tenant Isolation (RLS) and Zero Default/Shared DBA Accounts or Public Network Listeners Enforced",
+     "NIST SP 800-53 Rev 5 AC-6"),
+    ("DBH-03", "Database Activity Monitoring (DAM) and Immutable SIEM Forwarding for DDL, Privilege-Grant and Bulk-Export Queries Enforced",
+     "NIST SP 800-53 Rev 5 AU-2"),
+    ("DBH-04", "Parameterized Query Enforcement, Disabled xp_cmdshell/Unsafe Extensions and Automated Patch Currency (At Most 30 Days) Verified",
+     "NIST SP 800-53 Rev 5 SI-2"),
+    ("DBH-05", "Encrypted Point-in-Time Backup Archive and Quarterly Restore-Integrity Checksum Test Verified",
+     "NIST SP 800-53 Rev 5 CP-9"),
+    ("DBH-06", "Periodic CIS Database Benchmark Scan, DBA Privilege and Key-Rotation Review Currency and Database Tier Checks",
+     "CIS Database Benchmarks"),
+)
+
+GOVCON_NIST80053_CIS_DATABASE_HARDENING_CLAUSE_REFS = [
+    "NIST SP 800-53 Rev 5 SC-28",
+    "NIST SP 800-53 Rev 5 AC-6",
+    "NIST SP 800-53 Rev 5 AU-2",
+    "NIST SP 800-53 Rev 5 SI-2",
+    "NIST SP 800-53 Rev 5 CP-9",
+    "CIS Database Benchmarks",
+]
+
+
+def ensure_govcon_nist80053_cis_database_hardening_audits_table() -> None:
+    """Create k_govcon_nist80053_cis_database_hardening_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80053_CIS_DATABASE_HARDENING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dbh4110_norm(v) -> str:
+    """Normalize spellings (Defense-CUI-Postgres-Cluster, Federal Oracle SQL Core, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _dbh4110_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _dbh4110_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _dbh4110_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, database_program_name, db_tier, "
+        "contract_value_usd, transparent_data_encryption_fips_140_3_hsm_kms_managed_keys_enforced, "
+        "tls_1_3_client_replica_transport_encryption_enforced, "
+        "least_privilege_rbac_row_level_tenant_isolation_rls_enforced, "
+        "zero_default_shared_dba_accounts_or_public_network_listeners_enforced, "
+        "database_activity_monitoring_dam_enforced, "
+        "immutable_siem_forwarding_ddl_privilege_grant_bulk_export_queries_enforced, "
+        "parameterized_query_enforcement_verified, xp_cmdshell_unsafe_extensions_disabled_verified, "
+        "encrypted_point_in_time_backup_archive_verified, quarterly_restore_integrity_checksum_test_verified, "
+        "database_instance_count, open_database_finding_count, "
+        "last_automated_patch_date, last_cis_database_benchmark_scan_date, "
+        "last_dba_privilege_and_key_rotation_review_date, notes, updated_at "
+        "FROM k_govcon_nist80053_cis_database_hardening_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80053_cis_database_hardening_audit(s, org_id, *, db_tier=None, status=None,
+                                                        as_of=None) -> dict:
+    """Audit GovCon and enterprise database hardening, TDE encryption, row-level isolation and audit-log
+    hygiene across defense CUI Postgres cluster, federal Oracle SQL core, enterprise RDS Aurora tier,
+    analytics warehouse DB and NoSQL document cluster for NIST SP 800-53 Rev 5 SC-28 / AC-6 / AU-2 /
+    SI-2 / CP-9 and CIS database benchmarks (public framework IDs and clause references only):
+    DBH-01 transparent data encryption (TDE) with FIPS 140-3 HSM/KMS-managed keys and TLS 1.3 client/replica transport encryption enforced;
+    DBH-02 least-privilege RBAC, row-level tenant isolation (RLS) and zero default/shared DBA accounts or public network listeners enforced;
+    DBH-03 database activity monitoring (DAM) and immutable SIEM forwarding for DDL, privilege-grant and bulk-export queries enforced;
+    DBH-04 parameterized query enforcement, disabled xp_cmdshell/unsafe extensions and automated patch currency (at most 30 days) verified;
+    DBH-05 encrypted point-in-time backup archive and quarterly restore-integrity checksum test verified;
+    DBH-06 periodic CIS database benchmark scan (at most 180 days), DBA privilege and key-rotation review (at most 365 days) and database tier checks.
+
+    Non-compliant: transparent data encryption (TDE) with FIPS 140-3 HSM/KMS-managed keys not enforced,
+    TLS 1.3 client/replica transport encryption not enforced,
+    least-privilege RBAC and row-level tenant isolation (RLS) not enforced,
+    zero default/shared DBA accounts or public network listeners not enforced,
+    database activity monitoring (DAM) not enforced,
+    immutable SIEM forwarding for DDL, privilege-grant and bulk-export queries not enforced,
+    parameterized query enforcement not verified,
+    disabled xp_cmdshell/unsafe extensions not verified,
+    automated patch currency (at most 30 days) not verified,
+    encrypted point-in-time backup archive not verified,
+    or quarterly restore-integrity checksum test not verified.
+    At risk: last CIS database benchmark scan missing or more than 180 days old,
+    last DBA privilege and key-rotation review missing or more than 365 days old,
+    or a database tier outside defense_cui_postgres_cluster/federal_oracle_sql_core/
+    enterprise_rds_aurora_tier/analytics_warehouse_db/nosql_document_cluster.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _dbh4110_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _dbh4110_norm(db_tier)
+    if tier_filter not in GOVCON_NIST80053_CIS_DATABASE_HARDENING_TIERS:
+        tier_filter = ""
+    status_filter = _dbh4110_norm(status)
+    if status_filter not in GOVCON_NIST80053_CIS_DATABASE_HARDENING_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _dbh4110_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("database_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _dbh4110_norm(r.get("db_tier"))
+        tde = _dbh4110_flag(r.get("transparent_data_encryption_fips_140_3_hsm_kms_managed_keys_enforced"), 1)
+        tls = _dbh4110_flag(r.get("tls_1_3_client_replica_transport_encryption_enforced"), 1)
+        rls = _dbh4110_flag(r.get("least_privilege_rbac_row_level_tenant_isolation_rls_enforced"), 1)
+        accounts = _dbh4110_flag(r.get("zero_default_shared_dba_accounts_or_public_network_listeners_enforced"), 1)
+        dam = _dbh4110_flag(r.get("database_activity_monitoring_dam_enforced"), 1)
+        siem = _dbh4110_flag(r.get("immutable_siem_forwarding_ddl_privilege_grant_bulk_export_queries_enforced"), 1)
+        params = _dbh4110_flag(r.get("parameterized_query_enforcement_verified"), 1)
+        extensions = _dbh4110_flag(r.get("xp_cmdshell_unsafe_extensions_disabled_verified"), 1)
+        backup = _dbh4110_flag(r.get("encrypted_point_in_time_backup_archive_verified"), 1)
+        checksum = _dbh4110_flag(r.get("quarterly_restore_integrity_checksum_test_verified"), 1)
+        instances = round(max(0.0, _lof_float(r.get("database_instance_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_database_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        patch_date = _lof_date(r.get("last_automated_patch_date"))
+        patch_age = (today - patch_date).days if patch_date is not None else None
+        patch_stale = bool(patch_date is None
+                           or patch_age > GOVCON_NIST80053_CIS_DATABASE_HARDENING_PATCH_MAX_AGE_DAYS)
+        scan_date = _lof_date(r.get("last_cis_database_benchmark_scan_date"))
+        scan_age = (today - scan_date).days if scan_date is not None else None
+        scan_stale = bool(scan_date is None
+                          or scan_age > GOVCON_NIST80053_CIS_DATABASE_HARDENING_SCAN_MAX_AGE_DAYS)
+        review_date = _lof_date(r.get("last_dba_privilege_and_key_rotation_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80053_CIS_DATABASE_HARDENING_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "transparent_data_encryption_fips_140_3_hsm_kms_managed_keys_not_enforced": bool(tde == 0),
+            "tls_1_3_client_replica_transport_encryption_not_enforced": bool(tls == 0),
+            "least_privilege_rbac_row_level_tenant_isolation_rls_not_enforced": bool(rls == 0),
+            "zero_default_shared_dba_accounts_or_public_network_listeners_not_enforced": bool(accounts == 0),
+            "database_activity_monitoring_dam_not_enforced": bool(dam == 0),
+            "immutable_siem_forwarding_ddl_privilege_grant_bulk_export_queries_not_enforced": bool(siem == 0),
+            "parameterized_query_enforcement_not_verified": bool(params == 0),
+            "xp_cmdshell_unsafe_extensions_disabled_not_verified": bool(extensions == 0),
+            "automated_patch_currency_not_verified": patch_stale,
+            "encrypted_point_in_time_backup_archive_not_verified": bool(backup == 0),
+            "quarterly_restore_integrity_checksum_test_not_verified": bool(checksum == 0),
+            "stale_cis_database_benchmark_scan": scan_stale,
+            "stale_dba_privilege_and_key_rotation_review": review_stale,
+            "invalid_db_tier": bool(tier not in GOVCON_NIST80053_CIS_DATABASE_HARDENING_TIERS),
+        }
+        nc_keys = (
+            "transparent_data_encryption_fips_140_3_hsm_kms_managed_keys_not_enforced",
+            "tls_1_3_client_replica_transport_encryption_not_enforced",
+            "least_privilege_rbac_row_level_tenant_isolation_rls_not_enforced",
+            "zero_default_shared_dba_accounts_or_public_network_listeners_not_enforced",
+            "database_activity_monitoring_dam_not_enforced",
+            "immutable_siem_forwarding_ddl_privilege_grant_bulk_export_queries_not_enforced",
+            "parameterized_query_enforcement_not_verified",
+            "xp_cmdshell_unsafe_extensions_disabled_not_verified",
+            "automated_patch_currency_not_verified",
+            "encrypted_point_in_time_backup_archive_not_verified",
+            "quarterly_restore_integrity_checksum_test_not_verified",
+        )
+        ar_keys = ("stale_cis_database_benchmark_scan",
+                   "stale_dba_privilege_and_key_rotation_review",
+                   "invalid_db_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "DBH-01": ("fail" if (flags["transparent_data_encryption_fips_140_3_hsm_kms_managed_keys_not_enforced"]
+                                  or flags["tls_1_3_client_replica_transport_encryption_not_enforced"]) else "pass"),
+            "DBH-02": ("fail" if (flags["least_privilege_rbac_row_level_tenant_isolation_rls_not_enforced"]
+                                  or flags["zero_default_shared_dba_accounts_or_public_network_listeners_not_enforced"]) else "pass"),
+            "DBH-03": ("fail" if (flags["database_activity_monitoring_dam_not_enforced"]
+                                  or flags["immutable_siem_forwarding_ddl_privilege_grant_bulk_export_queries_not_enforced"]) else "pass"),
+            "DBH-04": ("fail" if (flags["parameterized_query_enforcement_not_verified"]
+                                  or flags["xp_cmdshell_unsafe_extensions_disabled_not_verified"]
+                                  or flags["automated_patch_currency_not_verified"]) else "pass"),
+            "DBH-05": ("fail" if (flags["encrypted_point_in_time_backup_archive_not_verified"]
+                                  or flags["quarterly_restore_integrity_checksum_test_not_verified"]) else "pass"),
+            "DBH-06": ("at_risk" if (flags["stale_cis_database_benchmark_scan"]
+                                     or flags["stale_dba_privilege_and_key_rotation_review"]
+                                     or flags["invalid_db_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "database_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["transparent_data_encryption_fips_140_3_hsm_kms_managed_keys_not_enforced"]:
+            add_finding("DBH-01", "critical", "DBH-01",
+                        f"{label}: transparent data encryption (TDE) with FIPS 140-3 HSM/KMS-managed keys "
+                        f"across defense CUI Postgres cluster, federal Oracle SQL core, enterprise RDS Aurora tier, "
+                        f"analytics warehouse DB and NoSQL document cluster is not enforced "
+                        f"(database instances {instances}; open database findings {gaps})",
+                        "NIST SP 800-53 Rev 5 SC-28",
+                        "Enforce transparent data encryption (TDE) with FIPS 140-3 HSM/KMS-managed keys for every database tier")
+        if flags["tls_1_3_client_replica_transport_encryption_not_enforced"]:
+            add_finding("DBH-01", "high", "DBH-01",
+                        f"{label}: TLS 1.3 client/replica transport encryption "
+                        f"is not enforced",
+                        "NIST SP 800-53 Rev 5 SC-28",
+                        "Enforce TLS 1.3 transport encryption for every client and replica connection")
+        if flags["least_privilege_rbac_row_level_tenant_isolation_rls_not_enforced"]:
+            add_finding("DBH-02", "high", "DBH-02",
+                        f"{label}: least-privilege RBAC and row-level tenant isolation (RLS) "
+                        f"is not enforced",
+                        "NIST SP 800-53 Rev 5 AC-6",
+                        "Enforce least-privilege RBAC and row-level tenant isolation (RLS)")
+        if flags["zero_default_shared_dba_accounts_or_public_network_listeners_not_enforced"]:
+            add_finding("DBH-02", "high", "DBH-02",
+                        f"{label}: zero default/shared DBA accounts or public network listeners "
+                        f"is not enforced",
+                        "NIST SP 800-53 Rev 5 AC-6",
+                        "Remove default/shared DBA accounts and close public network listeners")
+        if flags["database_activity_monitoring_dam_not_enforced"]:
+            add_finding("DBH-03", "high", "DBH-03",
+                        f"{label}: database activity monitoring (DAM) "
+                        f"is not enforced (database instances {instances}; open database findings {gaps})",
+                        "NIST SP 800-53 Rev 5 AU-2",
+                        "Enforce database activity monitoring (DAM) on every database instance")
+        if flags["immutable_siem_forwarding_ddl_privilege_grant_bulk_export_queries_not_enforced"]:
+            add_finding("DBH-03", "high", "DBH-03",
+                        f"{label}: immutable SIEM forwarding for DDL, privilege-grant and bulk-export queries "
+                        f"is not enforced",
+                        "NIST SP 800-53 Rev 5 AU-2",
+                        "Forward DDL, privilege-grant and bulk-export query audit logs to an immutable SIEM store")
+        if flags["parameterized_query_enforcement_not_verified"]:
+            add_finding("DBH-04", "high", "DBH-04",
+                        f"{label}: parameterized query enforcement "
+                        f"is not verified",
+                        "NIST SP 800-53 Rev 5 SI-2",
+                        "Verify parameterized query enforcement across application database access paths")
+        if flags["xp_cmdshell_unsafe_extensions_disabled_not_verified"]:
+            add_finding("DBH-04", "high", "DBH-04",
+                        f"{label}: disabled xp_cmdshell/unsafe extensions "
+                        f"is not verified",
+                        "NIST SP 800-53 Rev 5 SI-2",
+                        "Disable xp_cmdshell and unsafe database extensions and verify the setting")
+        if flags["automated_patch_currency_not_verified"]:
+            detail = "has no recorded date" if patch_age is None else f"was {patch_age} days ago"
+            add_finding("DBH-04", "high", "DBH-04",
+                        f"{label}: automated patch currency (at most 30 days) is not verified; last automated patch {detail} "
+                        f"(limit 30 days)",
+                        "NIST SP 800-53 Rev 5 SI-2",
+                        "Apply and record automated database patches at least every 30 days")
+        if flags["encrypted_point_in_time_backup_archive_not_verified"]:
+            add_finding("DBH-05", "high", "DBH-05",
+                        f"{label}: encrypted point-in-time backup archive "
+                        f"is not verified",
+                        "NIST SP 800-53 Rev 5 CP-9",
+                        "Verify the encrypted point-in-time backup archive for every database tier")
+        if flags["quarterly_restore_integrity_checksum_test_not_verified"]:
+            add_finding("DBH-05", "high", "DBH-05",
+                        f"{label}: quarterly restore-integrity checksum test "
+                        f"is not verified",
+                        "NIST SP 800-53 Rev 5 CP-9",
+                        "Run and verify a quarterly restore-integrity checksum test")
+        if flags["stale_cis_database_benchmark_scan"]:
+            detail = "has no recorded date" if scan_age is None else f"was {scan_age} days ago"
+            add_finding("DBH-06", "medium", "DBH-06",
+                        f"{label}: last CIS database benchmark scan {detail} (limit 180 days)",
+                        "CIS Database Benchmarks",
+                        "Run and record a CIS database benchmark scan at least every 180 days")
+        if flags["stale_dba_privilege_and_key_rotation_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("DBH-06", "medium", "DBH-06",
+                        f"{label}: last DBA privilege and key-rotation review {detail} "
+                        f"(limit 365 days)",
+                        "CIS Database Benchmarks",
+                        "Review DBA privileges and key rotation at least every 365 days")
+        if flags["invalid_db_tier"]:
+            add_finding("DBH-06", "medium", "DBH-06",
+                        f"{label}: database tier is missing or not a recognized database tier",
+                        "CIS Database Benchmarks",
+                        "Set the database tier to defense_cui_postgres_cluster, federal_oracle_sql_core, "
+                        "enterprise_rds_aurora_tier, analytics_warehouse_db or "
+                        "nosql_document_cluster")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "database_program_name": name,
+            "db_tier": tier,
+            "contract_value_usd": value,
+            "transparent_data_encryption_fips_140_3_hsm_kms_managed_keys_enforced": tde,
+            "tls_1_3_client_replica_transport_encryption_enforced": tls,
+            "least_privilege_rbac_row_level_tenant_isolation_rls_enforced": rls,
+            "zero_default_shared_dba_accounts_or_public_network_listeners_enforced": accounts,
+            "database_activity_monitoring_dam_enforced": dam,
+            "immutable_siem_forwarding_ddl_privilege_grant_bulk_export_queries_enforced": siem,
+            "parameterized_query_enforcement_verified": params,
+            "xp_cmdshell_unsafe_extensions_disabled_verified": extensions,
+            "encrypted_point_in_time_backup_archive_verified": backup,
+            "quarterly_restore_integrity_checksum_test_verified": checksum,
+            "database_instance_count": instances,
+            "open_database_finding_count": gaps,
+            "last_automated_patch_date": r.get("last_automated_patch_date"),
+            "automated_patch_age_days": patch_age,
+            "last_cis_database_benchmark_scan_date": r.get("last_cis_database_benchmark_scan_date"),
+            "cis_database_benchmark_scan_age_days": scan_age,
+            "last_dba_privilege_and_key_rotation_review_date": r.get("last_dba_privilege_and_key_rotation_review_date"),
+            "dba_privilege_and_key_rotation_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["db_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80053_CIS_DATABASE_HARDENING_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80053_CIS_DATABASE_HARDENING_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"db_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80053_CIS_DATABASE_HARDENING_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80053_cis_database_hardening_markdown(report: dict) -> str:
+    """Render the NIST SP 800-53 Rev 5 and CIS enterprise database hardening, TDE encryption, row-level isolation and audit-log hygiene audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-53 Rev 5 & CIS Enterprise Database Hardening, TDE Encryption, Row-Level Isolation & Audit-Log Hygiene Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Database program | Database tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('database_program_name')} | {x.get('db_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80053-cis-database-hardening-audit")
+def api_contracts_govcon_nist80053_cis_database_hardening_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80053_cis_database_hardening_audit(
+        None, org_id, db_tier=p.get("db_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80053_cis_database_hardening_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80053-cis-database-hardening-audit.md"'},
         )
     return JSONResponse(report)

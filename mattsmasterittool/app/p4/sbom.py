@@ -7600,3 +7600,242 @@ def audit_aws_ebs_and_rds_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3390: Live zero-key Official Jenkins Plugins Registry CI/CD server security auditor
+#          + AWS Lambda / ECR / SQS server compute/container/queue posture (Moto-verified) ─
+_JENKINS_PLUGIN_PAT = r"^[a-z0-9][a-z0-9._-]{0,63}$"
+_DEPRECATED_LAMBDA_RUNTIMES = {
+    "python3.6", "python3.7", "python3.8",
+    "nodejs10.x", "nodejs12.x", "nodejs14.x", "nodejs16.x",
+    "dotnetcore2.1", "dotnetcore3.1", "ruby2.5", "ruby2.7", "java8",
+}
+
+
+def fetch_jenkins_plugin_metadata(
+    plugin_name: str,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Jenkins Plugins Registry metadata & security advisories for a CI/CD server plugin.
+
+    Zero-key public endpoint: https://plugins.jenkins.io/api/plugin/{plugin_name}
+    SSRF-locked, follow_redirects=False, 2 MiB bounded.
+    """
+    import re as _re
+    import httpx
+
+    clean = (plugin_name or "").strip().lower()
+    if not _re.match(_JENKINS_PLUGIN_PAT, clean) or ".." in clean:
+        raise ValueError(f"Invalid Jenkins plugin name: {plugin_name!r}")
+
+    url = f"https://plugins.jenkins.io/api/plugin/{clean}"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Jenkins-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Jenkins Plugins API returned HTTP {resp.status_code} for {clean}")
+    if len(resp.content) > 2 * 1024 * 1024:
+        raise ValueError("Jenkins Plugins response exceeded 2 MiB cap")
+
+    payload = resp.json()
+    warnings = []
+    for w in payload.get("securityWarnings") or []:
+        warnings.append({
+            "id": str(w.get("id") or ""),
+            "active": bool(w.get("active", False)),
+            "message": str(w.get("message") or ""),
+            "last_versions": [
+                str(v.get("lastVersion") or "")
+                for v in (w.get("versions") or [])
+                if v.get("lastVersion")
+            ],
+        })
+
+    return {
+        "schema": "mmit.server.jenkins_plugin_metadata.v1",
+        "source": url,
+        "name": str(payload.get("name") or clean),
+        "title": str(payload.get("title") or ""),
+        "latest_version": str(payload.get("version") or ""),
+        "required_core": str(payload.get("requiredCore") or ""),
+        "active_security_warnings": sum(1 for w in warnings if w["active"]),
+        "security_warnings": warnings,
+    }
+
+
+def _jenkins_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_jenkins_plugins_drift(
+    installed_plugins: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise Jenkins CI/CD server plugins for active security advisories, vulnerable versions, and drift."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_plugins or []:
+        host = str(item.get("host") or "unknown-server")
+        plugin = str(item.get("plugin") or "").strip().lower()
+        installed = str(item.get("version") or "").strip()
+
+        snap = norm_up.get(plugin)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "jenkins_plugin_metadata_missing",
+                "host": host,
+                "plugin": plugin,
+            })
+            continue
+
+        inst_t = _jenkins_ver_tuple(installed)
+        for w in snap.get("security_warnings") or []:
+            if w.get("active"):
+                findings.append({
+                    "severity": "critical",
+                    "type": "jenkins_plugin_active_security_advisory",
+                    "host": host,
+                    "plugin": plugin,
+                    "advisory_id": str(w.get("id") or ""),
+                })
+            elif installed:
+                for lv in w.get("last_versions") or []:
+                    if lv and inst_t <= _jenkins_ver_tuple(lv):
+                        findings.append({
+                            "severity": "critical",
+                            "type": "jenkins_plugin_vulnerable_version",
+                            "host": host,
+                            "plugin": plugin,
+                            "installed_version": installed,
+                            "advisory_id": str(w.get("id") or ""),
+                            "last_affected": lv,
+                        })
+                        break
+
+        latest = str(snap.get("latest_version") or "").strip()
+        if latest and installed:
+            lat_t = _jenkins_ver_tuple(latest)
+            if inst_t[0] < lat_t[0]:
+                findings.append({
+                    "severity": "high",
+                    "type": "major_jenkins_plugin_drift",
+                    "host": host,
+                    "plugin": plugin,
+                    "installed_version": installed,
+                    "latest_version": latest,
+                })
+            elif inst_t < lat_t:
+                findings.append({
+                    "severity": "medium",
+                    "type": "minor_or_patch_jenkins_plugin_drift",
+                    "host": host,
+                    "plugin": plugin,
+                    "installed_version": installed,
+                    "latest_version": latest,
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.jenkins_plugins_drift.v1",
+        "plugins_audited": len(installed_plugins or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_lambda_ecr_sqs_server_posture(
+    *,
+    lambda_client: object,
+    ecr_client: object,
+    sqs_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS Lambda runtime/tracing, ECR scan-on-push/immutability, and SQS encryption posture.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    lambdas_checked = 0
+    repos_checked = 0
+    queues_checked = 0
+
+    for fn in (lambda_client.list_functions() or {}).get("Functions") or []:
+        lambdas_checked += 1
+        fname = str(fn.get("FunctionName") or "")
+        runtime = str(fn.get("Runtime") or "").lower()
+        if runtime in _DEPRECATED_LAMBDA_RUNTIMES:
+            findings.append({
+                "severity": "high",
+                "type": "aws_lambda_deprecated_runtime",
+                "region": region,
+                "resource_id": fname,
+                "runtime": runtime,
+            })
+        tracing = (fn.get("TracingConfig") or {}).get("Mode") or "PassThrough"
+        if str(tracing) != "Active":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_lambda_xray_tracing_disabled",
+                "region": region,
+                "resource_id": fname,
+            })
+
+    for repo in (ecr_client.describe_repositories() or {}).get("repositories") or []:
+        repos_checked += 1
+        rname = str(repo.get("repositoryName") or "")
+        if not bool((repo.get("imageScanningConfiguration") or {}).get("scanOnPush", False)):
+            findings.append({
+                "severity": "high",
+                "type": "aws_ecr_scan_on_push_disabled",
+                "region": region,
+                "resource_id": rname,
+            })
+        if str(repo.get("imageTagMutability") or "MUTABLE").upper() != "IMMUTABLE":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_ecr_tag_mutability_enabled",
+                "region": region,
+                "resource_id": rname,
+            })
+
+    for qurl in (sqs_client.list_queues() or {}).get("QueueUrls") or []:
+        queues_checked += 1
+        attrs = (sqs_client.get_queue_attributes(QueueUrl=qurl, AttributeNames=["All"]) or {}).get("Attributes") or {}
+        if not attrs.get("KmsMasterKeyId") and str(attrs.get("SqsManagedSseEnabled") or "").lower() != "true":
+            findings.append({
+                "severity": "high",
+                "type": "aws_sqs_queue_unencrypted",
+                "region": region,
+                "resource_id": qurl.rsplit("/", 1)[-1],
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_lambda_ecr_sqs_posture.v1",
+        "region": region,
+        "lambdas_checked": lambdas_checked,
+        "repos_checked": repos_checked,
+        "queues_checked": queues_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
