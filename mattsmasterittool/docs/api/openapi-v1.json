@@ -165630,6 +165630,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist800184-cisa-cyber-restoration-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800184_cisa_cyber_restoration_audits records from the caller organization for NIST SP 800-184 Guide for Cybersecurity Event Restoration, CISA cyber event restoration guidance, NIST SP 800-34 Rev 1 contingency planning and NIST SP 800-53 Rev 5 CP-7 / CP-9 enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness posture across defense_mission_critical_vault, federal_tier0_identity_rebuild, enterprise_erp_cold_vault, cloud_multi_region_failover and ot_scada_bare_metal_rebuild restoration tiers: cyber restoration playbook not verified or clean-room reconstitution runbook (Tier-0 AD / PKI / DNS bare-metal rebuild sequence) not verified (NIST SP 800-184), air-gapped / WORM immutable cold-vault backup isolation not enforced or cryptographic integrity hashing not enforced (NIST SP 800-53 Rev 5 CP-9), pre-restoration malware scanning not enforced or clean-room staging sandbox validation before production cutover not enforced (NIST SP 800-184), RTO / RPO target attainment (Tier-0 RTO at most 4 hours, RPO at most 15 minutes) not verified or out-of-band identity / key escrow readiness not verified (NIST SP 800-34 Rev 1), or cross-region / alternate-site bare-metal failover infrastructure not active or vendor hardware-replacement SLA not active (NIST SP 800-53 Rev 5 CP-7) are non-compliant; last full-scale bare-metal restoration drill missing or older than 180 days, last immutable vault key and playbook recertification missing or older than 365 days, or a restoration tier outside the recognized restoration tiers are at risk (CISA Cybersecurity Performance Goals). Optional restoration_tier and status (compliant, at_risk, non_compliant) filters, as_of date and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist800184CisaCyberRestorationAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-184 & CISA Enterprise Cyber Event Restoration, Immutable Cold-Vault & Bare-Metal Failover Readiness Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist800188-iso20889-dlp-deid-audit": {
       "get": {
         "description": "Audits k_govcon_nist800188_iso20889_dlp_deid_audits records from the caller organization for NIST SP 800-188 De-Identifying Government Datasets: Techniques and Governance, ISO/IEC 20889 privacy enhancing data de-identification terminology and classification of techniques, and NIST SP 800-53 AC-4 / SI-4 / CA-2 enterprise data de-identification, pseudonymization and sensitive-data loss prevention (DLP) posture across defense_cui_data_enclave, federal_pii_phi_warehouse, enterprise_saas_email_dlp, analytics_deid_lakehouse and endpoint_usb_egress_tier DLP tiers: sensitive-data classification taxonomy (CUI / PII / PHI / PCI) not enforced or automated labeling across repositories and email not enforced (NIST SP 800-188), NIST SP 800-188 / ISO/IEC 20889 de-identification (k-anonymity / differential privacy / tokenization) not enforced or key-vault separation for pseudonymized datasets not enforced (ISO/IEC 20889), egress DLP blocking across email and SaaS / cloud uploads not enforced or egress DLP blocking across web proxy and removable USB media not enforced (NIST SP 800-53 AC-4), non-production / AI-training environment data masking not enforced or exclusion of raw production PII / CUI from dev / test / LLM prompts not enforced (NIST SP 800-188), or re-identification risk assessment not active or DLP alert triage SLA (at most 4 hours for high-severity exfiltration alerts) not enforced (NIST SP 800-53 SI-4) are non-compliant; last DLP policy and false-positive tuning review missing or older than 180 days, last de-identification model recertification missing or older than 365 days, or a DLP tier outside the recognized DLP tiers are at risk (NIST SP 800-53 CA-2). Optional dlp_tier and status (compliant, at_risk, non_compliant) filters, as_of date and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -166577,6 +166645,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-52 Rev 2 & CISA BOD 18-01 Enterprise TLS 1.3, Email DMARC/STARTTLS & Cipher-Suite Compliance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist80053-iso27001-tprm-vendor-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80053_iso27001_tprm_vendor_audits records from the caller organization for NIST SP 800-53 Rev 5 SR-3 / SR-6 / AC-2 supply-chain risk management and access controls, ISO/IEC 27001 A.5.19 to A.5.23 information security in supplier relationships and NIST SP 800-161 Rev 1 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene posture across defense_subtier_cui_supplier, federal_saas_cloud_provider, enterprise_critical_vendor, managed_service_partner and data_subprocessor_tier vendor tiers: tiered vendor risk intake not enforced or current SOC 2 Type II / ISO 27001 / FedRAMP attestation prior to production data access not verified (NIST SP 800-53 Rev 5 SR-6), contractual cybersecurity addendum (DPA, right-to-audit) not signed or 72-hour breach notice SLA and subprocessor flow-down not tracked (ISO/IEC 27001 A.5.20), least-privilege third-party identity federation (SSO / SAML, MFA) not enforced or scoped API tokens and zero shared vendor accounts not enforced (NIST SP 800-53 Rev 5 AC-2), fourth-party subprocessor inventory not maintained or concentration-risk / geopolitical supply-chain screening not maintained (NIST SP 800-161 Rev 1), or offboarding and contract-termination access revocation SLA (at most 24 hours) not enforced or certified data-destruction confirmation not enforced (ISO/IEC 27001 A.5.11) are non-compliant; last critical-vendor security re-assessment missing or older than 180 days, last subprocessor register review missing or older than 365 days, or a vendor tier outside the recognized vendor tiers are at risk (NIST SP 800-53 Rev 5 SR-3). Optional vendor_tier and status (compliant, at_risk, non_compliant) filters, as_of date and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist80053Iso27001TprmVendorAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-53 Rev 5 & ISO/IEC 27001 Enterprise Third-Party Vendor Risk Management (TPRM), Subprocessor & SaaS Supply-Chain Hygiene Auditor",
         "tags": [
           "Contracts"
         ]
@@ -199592,6 +199728,236 @@
         ]
       }
     },
+    "/api/v1/network/aws-route53-zone-dnssec-sandbox-sim/audit": {
+      "post": {
+        "operationId": "auditAwsRoute53ZoneDnssecSandboxSim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dnssec_enabled": {
+                      "description": "Route 53 DNSSEC signing enabled on public zones",
+                      "type": "boolean"
+                    },
+                    "finding_count": {
+                      "description": "Number of security findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "hosted_zone_count": {
+                      "description": "Total Route 53 hosted zones discovered",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Computed posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "public_zone_count": {
+                      "description": "Public Route 53 hosted zones",
+                      "type": "integer"
+                    },
+                    "query_logging_enabled": {
+                      "description": "Route 53 DNS query logging enabled",
+                      "type": "boolean"
+                    },
+                    "target_mode": {
+                      "description": "Execution mode (offline, sandbox, or live_aws)",
+                      "type": "string"
+                    },
+                    "zones_missing_caa": {
+                      "description": "Public zones lacking a CAA record",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Route 53 Hosted Zone DNSSEC via boto3 Sandbox Simulator",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-vpc-flowlogs-default-sg-sandbox-sim/audit": {
+      "post": {
+        "operationId": "auditAwsVpcFlowlogsDefaultSgSandboxSim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of security findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "permissive_default_sgs": {
+                      "description": "Default Security Groups with non-empty ingress or egress rules",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Computed posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "target_mode": {
+                      "description": "Execution mode (offline, sandbox, or live_aws)",
+                      "type": "string"
+                    },
+                    "vpc_count": {
+                      "description": "Total VPCs discovered",
+                      "type": "integer"
+                    },
+                    "vpcs_without_flow_logs": {
+                      "description": "VPCs lacking active Flow Logs",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS VPC Flow Logs and Default SG via boto3 Sandbox Simulator",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-vpc-sg-nacl-nfw-sandbox-sim/audit": {
       "post": {
         "operationId": "auditAwsVpcSgNaclNfwSandboxSim",
@@ -199704,6 +200070,123 @@
           }
         ],
         "summary": "Audit AWS VPC Security Group NACL NFW via boto3 Sandbox Simulator",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-wafv2-webacl-sandbox-sim/audit": {
+      "post": {
+        "operationId": "auditAwsWafv2WebaclSandboxSim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "empty_rule_acl_count": {
+                      "description": "WebACLs with zero active rules",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Number of security findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "metrics_disabled_count": {
+                      "description": "WebACLs with CloudWatch metrics disabled",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Computed posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "WAFv2 scope (REGIONAL or CLOUDFRONT)",
+                      "type": "string"
+                    },
+                    "target_mode": {
+                      "description": "Execution mode (offline, sandbox, or live_aws)",
+                      "type": "string"
+                    },
+                    "web_acl_count": {
+                      "description": "Total WAFv2 WebACLs discovered",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS WAFv2 WebACL via boto3 Sandbox Simulator",
         "tags": [
           "Firewall"
         ]
@@ -300679,6 +301162,115 @@
           }
         ],
         "summary": "Live RIPE Stat BGP Updates Prefix Flap Stability FW Audit",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ripestat-historical-whois-asn-lineage/audit": {
+      "post": {
+        "operationId": "auditRipestatHistoricalWhoisAsnLineage",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asn": {
+                      "description": "Normalized Autonomous System Number (AS...)",
+                      "type": "string"
+                    },
+                    "excessive_churn": {
+                      "description": "True when version churn exceeds stability threshold",
+                      "type": "boolean"
+                    },
+                    "finding_count": {
+                      "description": "Number of security findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "num_versions": {
+                      "description": "Number of historical WHOIS versions",
+                      "type": "integer"
+                    },
+                    "object_count": {
+                      "description": "Historical WHOIS objects returned",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Computed posture grade (A-F)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live RIPE Stat Historical WHOIS ASN Lineage FW Audit",
         "tags": [
           "Firewall"
         ]

@@ -764,6 +764,8 @@ def migrate():
         ensure_govcon_nist80050_fisma_security_training_audits_table()
         ensure_govcon_nist800188_iso20889_dlp_deid_audits_table()
         ensure_govcon_nist800114_cisa_telework_byod_audits_table()
+        ensure_govcon_nist80053_iso27001_tprm_vendor_audits_table()
+        ensure_govcon_nist800184_cisa_cyber_restoration_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -98078,5 +98080,990 @@ def api_contracts_govcon_nist800114_cisa_telework_byod_audit(request: Request):
             render_govcon_nist800114_cisa_telework_byod_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800114-cisa-telework-byod-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v40.90 GovCon / Enterprise NIST SP 800-53 Rev 5 and ISO/IEC 27001 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene auditor ----------------
+GOVCON_NIST80053_ISO27001_TPRM_VENDOR_TABLE = "k_govcon_nist80053_iso27001_tprm_vendor_audits"
+
+
+GOVCON_NIST80053_ISO27001_TPRM_VENDOR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80053_iso27001_tprm_vendor_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    vendor_program_name TEXT,
+    vendor_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    tiered_vendor_risk_intake_enforced INTEGER DEFAULT 1,
+    current_soc2_type_ii_iso27001_fedramp_attestation_before_production_data_access_verified INTEGER DEFAULT 1,
+    contractual_cybersecurity_addendum_dpa_right_to_audit_signed INTEGER DEFAULT 1,
+    breach_notice_72_hour_sla_and_subprocessor_flow_down_tracked INTEGER DEFAULT 1,
+    least_privilege_third_party_identity_federation_sso_saml_mfa_enforced INTEGER DEFAULT 1,
+    scoped_api_tokens_and_zero_shared_vendor_accounts_enforced INTEGER DEFAULT 1,
+    fourth_party_subprocessor_inventory_maintained INTEGER DEFAULT 1,
+    concentration_risk_and_geopolitical_supply_chain_screening_maintained INTEGER DEFAULT 1,
+    offboarding_contract_termination_access_revocation_sla_24_hours_enforced INTEGER DEFAULT 1,
+    certified_data_destruction_confirmation_enforced INTEGER DEFAULT 1,
+    third_party_vendor_count REAL NOT NULL DEFAULT 0,
+    open_vendor_finding_count REAL NOT NULL DEFAULT 0,
+    last_critical_vendor_security_reassessment_date TEXT,
+    last_subprocessor_register_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80053_iso27001_tprm_vendor_audits_org_key
+    ON k_govcon_nist80053_iso27001_tprm_vendor_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80053_ISO27001_TPRM_VENDOR_TIERS = (
+    "defense_subtier_cui_supplier", "federal_saas_cloud_provider",
+    "enterprise_critical_vendor", "managed_service_partner",
+    "data_subprocessor_tier",
+)
+
+
+GOVCON_NIST80053_ISO27001_TPRM_VENDOR_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80053_ISO27001_TPRM_VENDOR_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80053_ISO27001_TPRM_VENDOR_REASSESSMENT_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST80053_ISO27001_TPRM_VENDOR_REGISTER_REVIEW_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST80053_ISO27001_TPRM_VENDOR_CONTROLS = (
+    ("TPR-01", "Tiered Vendor Risk Intake and Current SOC 2 Type II / ISO 27001 / FedRAMP Attestation Verified Prior to Production Data Access Across Defense Subtier CUI Supplier, Federal SaaS Cloud Provider, Enterprise Critical Vendor, Managed Service Partner and Data Subprocessor Tier",
+     "NIST SP 800-53 Rev 5 SR-6"),
+    ("TPR-02", "Contractual Cybersecurity Addendum (DPA, Right-to-Audit, 72-Hour Breach Notice SLA, Subprocessor Flow-Down) Signed and Tracked",
+     "ISO/IEC 27001 A.5.20"),
+    ("TPR-03", "Least-Privilege Third-Party Identity Federation (SSO / SAML, MFA, Scoped API Tokens, Zero Shared Vendor Accounts) Enforced",
+     "NIST SP 800-53 Rev 5 AC-2"),
+    ("TPR-04", "Fourth-Party Subprocessor Inventory and Concentration-Risk / Geopolitical Supply-Chain Screening Maintained",
+     "NIST SP 800-161 Rev 1"),
+    ("TPR-05", "Offboarding and Contract-Termination Access Revocation SLA (At Most 24 Hours) Plus Certified Data-Destruction Confirmation Enforced",
+     "ISO/IEC 27001 A.5.11"),
+    ("TPR-06", "Periodic Critical-Vendor Security Re-Assessment, Subprocessor Register Review Currency and Vendor Tier Checks",
+     "NIST SP 800-53 Rev 5 SR-3"),
+)
+
+GOVCON_NIST80053_ISO27001_TPRM_VENDOR_CLAUSE_REFS = [
+    "NIST SP 800-53 Rev 5 SR-6",
+    "ISO/IEC 27001 A.5.20",
+    "NIST SP 800-53 Rev 5 AC-2",
+    "NIST SP 800-161 Rev 1",
+    "ISO/IEC 27001 A.5.11",
+    "NIST SP 800-53 Rev 5 SR-3",
+]
+
+
+def ensure_govcon_nist80053_iso27001_tprm_vendor_audits_table() -> None:
+    """Create k_govcon_nist80053_iso27001_tprm_vendor_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80053_ISO27001_TPRM_VENDOR_SCHEMA)
+    except Exception:
+        pass
+
+
+def _tpr4090_norm(v) -> str:
+    """Normalize spellings (Defense-Subtier-CUI-Supplier, Federal SaaS Cloud Provider, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _tpr4090_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _tpr4090_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _tpr4090_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, vendor_program_name, vendor_tier, "
+        "contract_value_usd, tiered_vendor_risk_intake_enforced, "
+        "current_soc2_type_ii_iso27001_fedramp_attestation_before_production_data_access_verified, "
+        "contractual_cybersecurity_addendum_dpa_right_to_audit_signed, breach_notice_72_hour_sla_and_subprocessor_flow_down_tracked, "
+        "least_privilege_third_party_identity_federation_sso_saml_mfa_enforced, scoped_api_tokens_and_zero_shared_vendor_accounts_enforced, "
+        "fourth_party_subprocessor_inventory_maintained, concentration_risk_and_geopolitical_supply_chain_screening_maintained, "
+        "offboarding_contract_termination_access_revocation_sla_24_hours_enforced, certified_data_destruction_confirmation_enforced, "
+        "third_party_vendor_count, open_vendor_finding_count, "
+        "last_critical_vendor_security_reassessment_date, last_subprocessor_register_review_date, notes, updated_at "
+        "FROM k_govcon_nist80053_iso27001_tprm_vendor_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80053_iso27001_tprm_vendor_audit(s, org_id, *, vendor_tier=None, status=None,
+                                                      as_of=None) -> dict:
+    """Audit GovCon and enterprise third-party vendor risk management (TPRM), subprocessor and SaaS
+    supply-chain programs across defense subtier CUI supplier, federal SaaS cloud provider,
+    enterprise critical vendor, managed service partner and data subprocessor tier for NIST SP 800-53
+    Rev 5 SR-3 / SR-6 / AC-2 supply-chain risk management and access controls, ISO/IEC 27001 A.5.19
+    to A.5.23 information security in supplier relationships and NIST SP 800-161 Rev 1
+    Cybersecurity Supply Chain Risk Management (public framework IDs and clause references only):
+    TPR-01 tiered vendor risk intake and current SOC 2 Type II / ISO 27001 / FedRAMP attestation verified prior to production data access;
+    TPR-02 contractual cybersecurity addendum (DPA, right-to-audit, 72-hour breach notice SLA, subprocessor flow-down) signed and tracked;
+    TPR-03 least-privilege third-party identity federation (SSO / SAML, MFA, scoped API tokens, zero shared vendor accounts) enforced;
+    TPR-04 fourth-party subprocessor inventory and concentration-risk / geopolitical supply-chain screening maintained;
+    TPR-05 offboarding and contract-termination access revocation SLA (at most 24 hours) plus certified data-destruction confirmation enforced;
+    TPR-06 periodic critical-vendor security re-assessment, subprocessor register review currency and vendor tier checks.
+
+    Non-compliant: tiered vendor risk intake not enforced,
+    current SOC 2 Type II / ISO 27001 / FedRAMP attestation prior to production data access not verified,
+    contractual cybersecurity addendum (DPA, right-to-audit) not signed,
+    72-hour breach notice SLA and subprocessor flow-down not tracked,
+    least-privilege third-party identity federation (SSO / SAML, MFA) not enforced,
+    scoped API tokens and zero shared vendor accounts not enforced,
+    fourth-party subprocessor inventory not maintained,
+    concentration-risk / geopolitical supply-chain screening not maintained,
+    offboarding and contract-termination access revocation SLA (at most 24 hours) not enforced,
+    or certified data-destruction confirmation not enforced.
+    At risk: last critical-vendor security re-assessment missing or more than 180 days old,
+    last subprocessor register review missing or more than 365 days old,
+    or a vendor tier outside defense_subtier_cui_supplier/federal_saas_cloud_provider/
+    enterprise_critical_vendor/managed_service_partner/data_subprocessor_tier.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _tpr4090_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _tpr4090_norm(vendor_tier)
+    if tier_filter not in GOVCON_NIST80053_ISO27001_TPRM_VENDOR_TIERS:
+        tier_filter = ""
+    status_filter = _tpr4090_norm(status)
+    if status_filter not in GOVCON_NIST80053_ISO27001_TPRM_VENDOR_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _tpr4090_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("vendor_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _tpr4090_norm(r.get("vendor_tier"))
+        intake = _tpr4090_flag(r.get("tiered_vendor_risk_intake_enforced"), 1)
+        attest = _tpr4090_flag(r.get("current_soc2_type_ii_iso27001_fedramp_attestation_before_production_data_access_verified"), 1)
+        addendum = _tpr4090_flag(r.get("contractual_cybersecurity_addendum_dpa_right_to_audit_signed"), 1)
+        breach = _tpr4090_flag(r.get("breach_notice_72_hour_sla_and_subprocessor_flow_down_tracked"), 1)
+        federation = _tpr4090_flag(r.get("least_privilege_third_party_identity_federation_sso_saml_mfa_enforced"), 1)
+        tokens = _tpr4090_flag(r.get("scoped_api_tokens_and_zero_shared_vendor_accounts_enforced"), 1)
+        inventory = _tpr4090_flag(r.get("fourth_party_subprocessor_inventory_maintained"), 1)
+        screening = _tpr4090_flag(r.get("concentration_risk_and_geopolitical_supply_chain_screening_maintained"), 1)
+        revocation = _tpr4090_flag(r.get("offboarding_contract_termination_access_revocation_sla_24_hours_enforced"), 1)
+        destruction = _tpr4090_flag(r.get("certified_data_destruction_confirmation_enforced"), 1)
+        vendors = round(max(0.0, _lof_float(r.get("third_party_vendor_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_vendor_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        reassess_date = _lof_date(r.get("last_critical_vendor_security_reassessment_date"))
+        reassess_age = (today - reassess_date).days if reassess_date is not None else None
+        reassess_stale = bool(reassess_date is None
+                              or reassess_age > GOVCON_NIST80053_ISO27001_TPRM_VENDOR_REASSESSMENT_MAX_AGE_DAYS)
+        register_date = _lof_date(r.get("last_subprocessor_register_review_date"))
+        register_age = (today - register_date).days if register_date is not None else None
+        register_stale = bool(register_date is None
+                              or register_age > GOVCON_NIST80053_ISO27001_TPRM_VENDOR_REGISTER_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "tiered_vendor_risk_intake_not_enforced": bool(intake == 0),
+            "current_soc2_type_ii_iso27001_fedramp_attestation_before_production_data_access_not_verified": bool(attest == 0),
+            "contractual_cybersecurity_addendum_dpa_right_to_audit_not_signed": bool(addendum == 0),
+            "breach_notice_72_hour_sla_and_subprocessor_flow_down_not_tracked": bool(breach == 0),
+            "least_privilege_third_party_identity_federation_sso_saml_mfa_not_enforced": bool(federation == 0),
+            "scoped_api_tokens_and_zero_shared_vendor_accounts_not_enforced": bool(tokens == 0),
+            "fourth_party_subprocessor_inventory_not_maintained": bool(inventory == 0),
+            "concentration_risk_and_geopolitical_supply_chain_screening_not_maintained": bool(screening == 0),
+            "offboarding_contract_termination_access_revocation_sla_24_hours_not_enforced": bool(revocation == 0),
+            "certified_data_destruction_confirmation_not_enforced": bool(destruction == 0),
+            "stale_critical_vendor_security_reassessment": reassess_stale,
+            "stale_subprocessor_register_review": register_stale,
+            "invalid_vendor_tier": bool(tier not in GOVCON_NIST80053_ISO27001_TPRM_VENDOR_TIERS),
+        }
+        nc_keys = (
+            "tiered_vendor_risk_intake_not_enforced",
+            "current_soc2_type_ii_iso27001_fedramp_attestation_before_production_data_access_not_verified",
+            "contractual_cybersecurity_addendum_dpa_right_to_audit_not_signed",
+            "breach_notice_72_hour_sla_and_subprocessor_flow_down_not_tracked",
+            "least_privilege_third_party_identity_federation_sso_saml_mfa_not_enforced",
+            "scoped_api_tokens_and_zero_shared_vendor_accounts_not_enforced",
+            "fourth_party_subprocessor_inventory_not_maintained",
+            "concentration_risk_and_geopolitical_supply_chain_screening_not_maintained",
+            "offboarding_contract_termination_access_revocation_sla_24_hours_not_enforced",
+            "certified_data_destruction_confirmation_not_enforced",
+        )
+        ar_keys = ("stale_critical_vendor_security_reassessment",
+                   "stale_subprocessor_register_review",
+                   "invalid_vendor_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "TPR-01": ("fail" if (flags["tiered_vendor_risk_intake_not_enforced"]
+                                  or flags["current_soc2_type_ii_iso27001_fedramp_attestation_before_production_data_access_not_verified"]) else "pass"),
+            "TPR-02": ("fail" if (flags["contractual_cybersecurity_addendum_dpa_right_to_audit_not_signed"]
+                                  or flags["breach_notice_72_hour_sla_and_subprocessor_flow_down_not_tracked"]) else "pass"),
+            "TPR-03": ("fail" if (flags["least_privilege_third_party_identity_federation_sso_saml_mfa_not_enforced"]
+                                  or flags["scoped_api_tokens_and_zero_shared_vendor_accounts_not_enforced"]) else "pass"),
+            "TPR-04": ("fail" if (flags["fourth_party_subprocessor_inventory_not_maintained"]
+                                  or flags["concentration_risk_and_geopolitical_supply_chain_screening_not_maintained"]) else "pass"),
+            "TPR-05": ("fail" if (flags["offboarding_contract_termination_access_revocation_sla_24_hours_not_enforced"]
+                                  or flags["certified_data_destruction_confirmation_not_enforced"]) else "pass"),
+            "TPR-06": ("at_risk" if (flags["stale_critical_vendor_security_reassessment"]
+                                     or flags["stale_subprocessor_register_review"]
+                                     or flags["invalid_vendor_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "vendor_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["tiered_vendor_risk_intake_not_enforced"]:
+            add_finding("TPR-01", "critical", "TPR-01",
+                        f"{label}: tiered vendor risk intake "
+                        f"across defense subtier CUI supplier, federal SaaS cloud provider, enterprise critical vendor, "
+                        f"managed service partner and data subprocessor tier is not enforced "
+                        f"(third-party vendors {vendors}; open vendor findings {gaps})",
+                        "NIST SP 800-53 Rev 5 SR-6",
+                        "Enforce tiered vendor risk intake for every third-party vendor before onboarding")
+        if flags["current_soc2_type_ii_iso27001_fedramp_attestation_before_production_data_access_not_verified"]:
+            add_finding("TPR-01", "high", "TPR-01",
+                        f"{label}: current SOC 2 Type II / ISO 27001 / FedRAMP attestation prior to production data access "
+                        f"is not verified",
+                        "NIST SP 800-53 Rev 5 SR-6",
+                        "Verify a current SOC 2 Type II, ISO 27001 or FedRAMP attestation before granting production data access")
+        if flags["contractual_cybersecurity_addendum_dpa_right_to_audit_not_signed"]:
+            add_finding("TPR-02", "high", "TPR-02",
+                        f"{label}: contractual cybersecurity addendum (DPA, right-to-audit) "
+                        f"is not signed",
+                        "ISO/IEC 27001 A.5.20",
+                        "Sign and track the contractual cybersecurity addendum with DPA and right-to-audit terms")
+        if flags["breach_notice_72_hour_sla_and_subprocessor_flow_down_not_tracked"]:
+            add_finding("TPR-02", "high", "TPR-02",
+                        f"{label}: 72-hour breach notice SLA and subprocessor flow-down "
+                        f"are not tracked",
+                        "ISO/IEC 27001 A.5.20",
+                        "Track the 72-hour breach notice SLA and subprocessor flow-down terms for every vendor contract")
+        if flags["least_privilege_third_party_identity_federation_sso_saml_mfa_not_enforced"]:
+            add_finding("TPR-03", "high", "TPR-03",
+                        f"{label}: least-privilege third-party identity federation (SSO / SAML, MFA) "
+                        f"is not enforced (third-party vendors {vendors}; open vendor findings {gaps})",
+                        "NIST SP 800-53 Rev 5 AC-2",
+                        "Enforce least-privilege third-party identity federation with SSO / SAML and MFA")
+        if flags["scoped_api_tokens_and_zero_shared_vendor_accounts_not_enforced"]:
+            add_finding("TPR-03", "high", "TPR-03",
+                        f"{label}: scoped API tokens and zero shared vendor accounts "
+                        f"are not enforced",
+                        "NIST SP 800-53 Rev 5 AC-2",
+                        "Issue scoped API tokens to third parties and eliminate shared vendor accounts")
+        if flags["fourth_party_subprocessor_inventory_not_maintained"]:
+            add_finding("TPR-04", "high", "TPR-04",
+                        f"{label}: fourth-party subprocessor inventory "
+                        f"is not maintained",
+                        "NIST SP 800-161 Rev 1",
+                        "Maintain a fourth-party subprocessor inventory for every third-party vendor")
+        if flags["concentration_risk_and_geopolitical_supply_chain_screening_not_maintained"]:
+            add_finding("TPR-04", "high", "TPR-04",
+                        f"{label}: concentration-risk / geopolitical supply-chain screening "
+                        f"is not maintained",
+                        "NIST SP 800-161 Rev 1",
+                        "Maintain concentration-risk and geopolitical supply-chain screening for vendors and subprocessors")
+        if flags["offboarding_contract_termination_access_revocation_sla_24_hours_not_enforced"]:
+            add_finding("TPR-05", "high", "TPR-05",
+                        f"{label}: offboarding and contract-termination access revocation SLA (at most 24 hours) "
+                        f"is not enforced",
+                        "ISO/IEC 27001 A.5.11",
+                        "Enforce offboarding and contract-termination access revocation within 24 hours")
+        if flags["certified_data_destruction_confirmation_not_enforced"]:
+            add_finding("TPR-05", "high", "TPR-05",
+                        f"{label}: certified data-destruction confirmation "
+                        f"is not enforced",
+                        "ISO/IEC 27001 A.5.11",
+                        "Require certified data-destruction confirmation at offboarding and contract termination")
+        if flags["stale_critical_vendor_security_reassessment"]:
+            detail = "has no recorded date" if reassess_age is None else f"was {reassess_age} days ago"
+            add_finding("TPR-06", "medium", "TPR-06",
+                        f"{label}: last critical-vendor security re-assessment {detail} (limit 180 days)",
+                        "NIST SP 800-53 Rev 5 SR-3",
+                        "Re-assess and record critical-vendor security posture at least every 180 days")
+        if flags["stale_subprocessor_register_review"]:
+            detail = "has no recorded date" if register_age is None else f"was {register_age} days ago"
+            add_finding("TPR-06", "medium", "TPR-06",
+                        f"{label}: last subprocessor register review {detail} "
+                        f"(limit 365 days)",
+                        "NIST SP 800-53 Rev 5 SR-3",
+                        "Review and record the subprocessor register at least every 365 days")
+        if flags["invalid_vendor_tier"]:
+            add_finding("TPR-06", "medium", "TPR-06",
+                        f"{label}: vendor tier is missing or not a recognized vendor tier",
+                        "NIST SP 800-53 Rev 5 SR-3",
+                        "Set the vendor tier to defense_subtier_cui_supplier, federal_saas_cloud_provider, "
+                        "enterprise_critical_vendor, managed_service_partner or "
+                        "data_subprocessor_tier")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "vendor_program_name": name,
+            "vendor_tier": tier,
+            "contract_value_usd": value,
+            "tiered_vendor_risk_intake_enforced": intake,
+            "current_soc2_type_ii_iso27001_fedramp_attestation_before_production_data_access_verified": attest,
+            "contractual_cybersecurity_addendum_dpa_right_to_audit_signed": addendum,
+            "breach_notice_72_hour_sla_and_subprocessor_flow_down_tracked": breach,
+            "least_privilege_third_party_identity_federation_sso_saml_mfa_enforced": federation,
+            "scoped_api_tokens_and_zero_shared_vendor_accounts_enforced": tokens,
+            "fourth_party_subprocessor_inventory_maintained": inventory,
+            "concentration_risk_and_geopolitical_supply_chain_screening_maintained": screening,
+            "offboarding_contract_termination_access_revocation_sla_24_hours_enforced": revocation,
+            "certified_data_destruction_confirmation_enforced": destruction,
+            "third_party_vendor_count": vendors,
+            "open_vendor_finding_count": gaps,
+            "last_critical_vendor_security_reassessment_date": r.get("last_critical_vendor_security_reassessment_date"),
+            "critical_vendor_security_reassessment_age_days": reassess_age,
+            "last_subprocessor_register_review_date": r.get("last_subprocessor_register_review_date"),
+            "subprocessor_register_review_age_days": register_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["vendor_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80053_ISO27001_TPRM_VENDOR_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80053_ISO27001_TPRM_VENDOR_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"vendor_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80053_ISO27001_TPRM_VENDOR_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80053_iso27001_tprm_vendor_markdown(report: dict) -> str:
+    """Render the NIST SP 800-53 Rev 5 and ISO/IEC 27001 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-53 Rev 5 & ISO/IEC 27001 Enterprise Third-Party Vendor Risk Management (TPRM), Subprocessor & SaaS Supply-Chain Hygiene Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Vendor program | Vendor tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('vendor_program_name')} | {x.get('vendor_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80053-iso27001-tprm-vendor-audit")
+def api_contracts_govcon_nist80053_iso27001_tprm_vendor_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80053_iso27001_tprm_vendor_audit(
+        None, org_id, vendor_tier=p.get("vendor_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80053_iso27001_tprm_vendor_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80053-iso27001-tprm-vendor-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v41.00 GovCon / Enterprise NIST SP 800-184 and CISA enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness auditor ----------------
+GOVCON_NIST800184_CISA_CYBER_RESTORATION_TABLE = "k_govcon_nist800184_cisa_cyber_restoration_audits"
+
+
+GOVCON_NIST800184_CISA_CYBER_RESTORATION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800184_cisa_cyber_restoration_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    restoration_program_name TEXT,
+    restoration_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    cyber_restoration_playbook_verified INTEGER DEFAULT 1,
+    clean_room_reconstitution_runbook_tier0_ad_pki_dns_bare_metal_rebuild_sequence_verified INTEGER DEFAULT 1,
+    air_gapped_worm_immutable_cold_vault_backup_isolation_enforced INTEGER DEFAULT 1,
+    cryptographic_integrity_hashing_enforced INTEGER DEFAULT 1,
+    pre_restoration_malware_scanning_enforced INTEGER DEFAULT 1,
+    clean_room_staging_sandbox_validation_before_production_cutover_enforced INTEGER DEFAULT 1,
+    rto_rpo_target_attainment_tier0_rto_4_hours_rpo_15_minutes_verified INTEGER DEFAULT 1,
+    out_of_band_identity_key_escrow_readiness_verified INTEGER DEFAULT 1,
+    cross_region_alternate_site_bare_metal_failover_infrastructure_active INTEGER DEFAULT 1,
+    vendor_hardware_replacement_sla_active INTEGER DEFAULT 1,
+    restoration_system_count REAL NOT NULL DEFAULT 0,
+    open_restoration_finding_count REAL NOT NULL DEFAULT 0,
+    last_full_scale_bare_metal_restoration_drill_date TEXT,
+    last_immutable_vault_key_and_playbook_recertification_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800184_cisa_cyber_restoration_audits_org_key
+    ON k_govcon_nist800184_cisa_cyber_restoration_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800184_CISA_CYBER_RESTORATION_TIERS = (
+    "defense_mission_critical_vault", "federal_tier0_identity_rebuild",
+    "enterprise_erp_cold_vault", "cloud_multi_region_failover",
+    "ot_scada_bare_metal_rebuild",
+)
+
+
+GOVCON_NIST800184_CISA_CYBER_RESTORATION_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800184_CISA_CYBER_RESTORATION_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800184_CISA_CYBER_RESTORATION_DRILL_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST800184_CISA_CYBER_RESTORATION_RECERTIFICATION_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST800184_CISA_CYBER_RESTORATION_CONTROLS = (
+    ("RST-01", "Cyber Restoration Playbook and Clean-Room Reconstitution Runbook (Tier-0 AD / PKI / DNS Bare-Metal Rebuild Sequence) Verified Across Defense Mission Critical Vault, Federal Tier-0 Identity Rebuild, Enterprise ERP Cold Vault, Cloud Multi-Region Failover and OT SCADA Bare-Metal Rebuild",
+     "NIST SP 800-184"),
+    ("RST-02", "Air-Gapped / WORM Immutable Cold-Vault Backup Isolation and Cryptographic Integrity Hashing Enforced",
+     "NIST SP 800-53 Rev 5 CP-9"),
+    ("RST-03", "Pre-Restoration Malware Scanning and Clean-Room Staging Sandbox Validation Before Production Cutover Enforced",
+     "NIST SP 800-184"),
+    ("RST-04", "RTO / RPO Target Attainment (Tier-0 RTO At Most 4 Hours, RPO At Most 15 Minutes) and Out-of-Band Identity / Key Escrow Readiness Verified",
+     "NIST SP 800-34 Rev 1"),
+    ("RST-05", "Cross-Region / Alternate-Site Bare-Metal Failover Infrastructure and Vendor Hardware-Replacement SLA Active",
+     "NIST SP 800-53 Rev 5 CP-7"),
+    ("RST-06", "Periodic Full-Scale Bare-Metal Restoration Drill, Immutable Vault Key and Playbook Recertification Currency and Restoration Tier Checks",
+     "CISA Cybersecurity Performance Goals"),
+)
+
+GOVCON_NIST800184_CISA_CYBER_RESTORATION_CLAUSE_REFS = [
+    "NIST SP 800-184",
+    "NIST SP 800-53 Rev 5 CP-9",
+    "NIST SP 800-34 Rev 1",
+    "NIST SP 800-53 Rev 5 CP-7",
+    "CISA Cybersecurity Performance Goals",
+]
+
+
+def ensure_govcon_nist800184_cisa_cyber_restoration_audits_table() -> None:
+    """Create k_govcon_nist800184_cisa_cyber_restoration_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800184_CISA_CYBER_RESTORATION_SCHEMA)
+    except Exception:
+        pass
+
+
+def _rst4100_norm(v) -> str:
+    """Normalize spellings (Defense-Mission-Critical-Vault, Federal Tier-0 Identity Rebuild, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _rst4100_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _rst4100_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _rst4100_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, restoration_program_name, restoration_tier, "
+        "contract_value_usd, cyber_restoration_playbook_verified, "
+        "clean_room_reconstitution_runbook_tier0_ad_pki_dns_bare_metal_rebuild_sequence_verified, "
+        "air_gapped_worm_immutable_cold_vault_backup_isolation_enforced, cryptographic_integrity_hashing_enforced, "
+        "pre_restoration_malware_scanning_enforced, clean_room_staging_sandbox_validation_before_production_cutover_enforced, "
+        "rto_rpo_target_attainment_tier0_rto_4_hours_rpo_15_minutes_verified, out_of_band_identity_key_escrow_readiness_verified, "
+        "cross_region_alternate_site_bare_metal_failover_infrastructure_active, vendor_hardware_replacement_sla_active, "
+        "restoration_system_count, open_restoration_finding_count, "
+        "last_full_scale_bare_metal_restoration_drill_date, last_immutable_vault_key_and_playbook_recertification_date, notes, updated_at "
+        "FROM k_govcon_nist800184_cisa_cyber_restoration_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800184_cisa_cyber_restoration_audit(s, org_id, *, restoration_tier=None, status=None,
+                                                         as_of=None) -> dict:
+    """Audit GovCon and enterprise cyber event restoration, immutable cold-vault and bare-metal failover
+    readiness across defense mission critical vault, federal Tier-0 identity rebuild, enterprise ERP cold
+    vault, cloud multi-region failover and OT SCADA bare-metal rebuild for NIST SP 800-184 Guide for
+    Cybersecurity Event Restoration, CISA cyber event restoration guidance, NIST SP 800-34 Rev 1
+    contingency planning and NIST SP 800-53 Rev 5 CP-7 / CP-9 contingency planning controls
+    (public framework IDs and clause references only):
+    RST-01 cyber restoration playbook and clean-room reconstitution runbook (Tier-0 AD / PKI / DNS bare-metal rebuild sequence) verified;
+    RST-02 air-gapped / WORM immutable cold-vault backup isolation and cryptographic integrity hashing enforced;
+    RST-03 pre-restoration malware scanning and clean-room staging sandbox validation before production cutover enforced;
+    RST-04 RTO / RPO target attainment (Tier-0 RTO at most 4 hours, RPO at most 15 minutes) and out-of-band identity / key escrow readiness verified;
+    RST-05 cross-region / alternate-site bare-metal failover infrastructure and vendor hardware-replacement SLA active;
+    RST-06 periodic full-scale bare-metal restoration drill, immutable vault key and playbook recertification currency and restoration tier checks.
+
+    Non-compliant: cyber restoration playbook not verified,
+    clean-room reconstitution runbook (Tier-0 AD / PKI / DNS bare-metal rebuild sequence) not verified,
+    air-gapped / WORM immutable cold-vault backup isolation not enforced,
+    cryptographic integrity hashing not enforced,
+    pre-restoration malware scanning not enforced,
+    clean-room staging sandbox validation before production cutover not enforced,
+    RTO / RPO target attainment (Tier-0 RTO at most 4 hours, RPO at most 15 minutes) not verified,
+    out-of-band identity / key escrow readiness not verified,
+    cross-region / alternate-site bare-metal failover infrastructure not active,
+    or vendor hardware-replacement SLA not active.
+    At risk: last full-scale bare-metal restoration drill missing or more than 180 days old,
+    last immutable vault key and playbook recertification missing or more than 365 days old,
+    or a restoration tier outside defense_mission_critical_vault/federal_tier0_identity_rebuild/
+    enterprise_erp_cold_vault/cloud_multi_region_failover/ot_scada_bare_metal_rebuild.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _rst4100_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _rst4100_norm(restoration_tier)
+    if tier_filter not in GOVCON_NIST800184_CISA_CYBER_RESTORATION_TIERS:
+        tier_filter = ""
+    status_filter = _rst4100_norm(status)
+    if status_filter not in GOVCON_NIST800184_CISA_CYBER_RESTORATION_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _rst4100_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("restoration_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _rst4100_norm(r.get("restoration_tier"))
+        playbook = _rst4100_flag(r.get("cyber_restoration_playbook_verified"), 1)
+        runbook = _rst4100_flag(r.get("clean_room_reconstitution_runbook_tier0_ad_pki_dns_bare_metal_rebuild_sequence_verified"), 1)
+        vault = _rst4100_flag(r.get("air_gapped_worm_immutable_cold_vault_backup_isolation_enforced"), 1)
+        hashing = _rst4100_flag(r.get("cryptographic_integrity_hashing_enforced"), 1)
+        scanning = _rst4100_flag(r.get("pre_restoration_malware_scanning_enforced"), 1)
+        sandbox = _rst4100_flag(r.get("clean_room_staging_sandbox_validation_before_production_cutover_enforced"), 1)
+        targets = _rst4100_flag(r.get("rto_rpo_target_attainment_tier0_rto_4_hours_rpo_15_minutes_verified"), 1)
+        escrow = _rst4100_flag(r.get("out_of_band_identity_key_escrow_readiness_verified"), 1)
+        failover = _rst4100_flag(r.get("cross_region_alternate_site_bare_metal_failover_infrastructure_active"), 1)
+        hardware = _rst4100_flag(r.get("vendor_hardware_replacement_sla_active"), 1)
+        systems = round(max(0.0, _lof_float(r.get("restoration_system_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_restoration_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        drill_date = _lof_date(r.get("last_full_scale_bare_metal_restoration_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_NIST800184_CISA_CYBER_RESTORATION_DRILL_MAX_AGE_DAYS)
+        recert_date = _lof_date(r.get("last_immutable_vault_key_and_playbook_recertification_date"))
+        recert_age = (today - recert_date).days if recert_date is not None else None
+        recert_stale = bool(recert_date is None
+                            or recert_age > GOVCON_NIST800184_CISA_CYBER_RESTORATION_RECERTIFICATION_MAX_AGE_DAYS)
+
+        flags = {
+            "cyber_restoration_playbook_not_verified": bool(playbook == 0),
+            "clean_room_reconstitution_runbook_tier0_ad_pki_dns_bare_metal_rebuild_sequence_not_verified": bool(runbook == 0),
+            "air_gapped_worm_immutable_cold_vault_backup_isolation_not_enforced": bool(vault == 0),
+            "cryptographic_integrity_hashing_not_enforced": bool(hashing == 0),
+            "pre_restoration_malware_scanning_not_enforced": bool(scanning == 0),
+            "clean_room_staging_sandbox_validation_before_production_cutover_not_enforced": bool(sandbox == 0),
+            "rto_rpo_target_attainment_tier0_rto_4_hours_rpo_15_minutes_not_verified": bool(targets == 0),
+            "out_of_band_identity_key_escrow_readiness_not_verified": bool(escrow == 0),
+            "cross_region_alternate_site_bare_metal_failover_infrastructure_not_active": bool(failover == 0),
+            "vendor_hardware_replacement_sla_not_active": bool(hardware == 0),
+            "stale_full_scale_bare_metal_restoration_drill": drill_stale,
+            "stale_immutable_vault_key_and_playbook_recertification": recert_stale,
+            "invalid_restoration_tier": bool(tier not in GOVCON_NIST800184_CISA_CYBER_RESTORATION_TIERS),
+        }
+        nc_keys = (
+            "cyber_restoration_playbook_not_verified",
+            "clean_room_reconstitution_runbook_tier0_ad_pki_dns_bare_metal_rebuild_sequence_not_verified",
+            "air_gapped_worm_immutable_cold_vault_backup_isolation_not_enforced",
+            "cryptographic_integrity_hashing_not_enforced",
+            "pre_restoration_malware_scanning_not_enforced",
+            "clean_room_staging_sandbox_validation_before_production_cutover_not_enforced",
+            "rto_rpo_target_attainment_tier0_rto_4_hours_rpo_15_minutes_not_verified",
+            "out_of_band_identity_key_escrow_readiness_not_verified",
+            "cross_region_alternate_site_bare_metal_failover_infrastructure_not_active",
+            "vendor_hardware_replacement_sla_not_active",
+        )
+        ar_keys = ("stale_full_scale_bare_metal_restoration_drill",
+                   "stale_immutable_vault_key_and_playbook_recertification",
+                   "invalid_restoration_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "RST-01": ("fail" if (flags["cyber_restoration_playbook_not_verified"]
+                                  or flags["clean_room_reconstitution_runbook_tier0_ad_pki_dns_bare_metal_rebuild_sequence_not_verified"]) else "pass"),
+            "RST-02": ("fail" if (flags["air_gapped_worm_immutable_cold_vault_backup_isolation_not_enforced"]
+                                  or flags["cryptographic_integrity_hashing_not_enforced"]) else "pass"),
+            "RST-03": ("fail" if (flags["pre_restoration_malware_scanning_not_enforced"]
+                                  or flags["clean_room_staging_sandbox_validation_before_production_cutover_not_enforced"]) else "pass"),
+            "RST-04": ("fail" if (flags["rto_rpo_target_attainment_tier0_rto_4_hours_rpo_15_minutes_not_verified"]
+                                  or flags["out_of_band_identity_key_escrow_readiness_not_verified"]) else "pass"),
+            "RST-05": ("fail" if (flags["cross_region_alternate_site_bare_metal_failover_infrastructure_not_active"]
+                                  or flags["vendor_hardware_replacement_sla_not_active"]) else "pass"),
+            "RST-06": ("at_risk" if (flags["stale_full_scale_bare_metal_restoration_drill"]
+                                     or flags["stale_immutable_vault_key_and_playbook_recertification"]
+                                     or flags["invalid_restoration_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "restoration_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["cyber_restoration_playbook_not_verified"]:
+            add_finding("RST-01", "critical", "RST-01",
+                        f"{label}: cyber restoration playbook "
+                        f"across defense mission critical vault, federal Tier-0 identity rebuild, enterprise ERP cold vault, "
+                        f"cloud multi-region failover and OT SCADA bare-metal rebuild is not verified "
+                        f"(restoration systems {systems}; open restoration findings {gaps})",
+                        "NIST SP 800-184",
+                        "Verify and maintain the cyber restoration playbook for every restoration tier")
+        if flags["clean_room_reconstitution_runbook_tier0_ad_pki_dns_bare_metal_rebuild_sequence_not_verified"]:
+            add_finding("RST-01", "high", "RST-01",
+                        f"{label}: clean-room reconstitution runbook (Tier-0 AD / PKI / DNS bare-metal rebuild sequence) "
+                        f"is not verified",
+                        "NIST SP 800-184",
+                        "Verify the clean-room reconstitution runbook with the Tier-0 AD / PKI / DNS bare-metal rebuild sequence")
+        if flags["air_gapped_worm_immutable_cold_vault_backup_isolation_not_enforced"]:
+            add_finding("RST-02", "high", "RST-02",
+                        f"{label}: air-gapped / WORM immutable cold-vault backup isolation "
+                        f"is not enforced",
+                        "NIST SP 800-53 Rev 5 CP-9",
+                        "Enforce air-gapped / WORM immutable cold-vault backup isolation")
+        if flags["cryptographic_integrity_hashing_not_enforced"]:
+            add_finding("RST-02", "high", "RST-02",
+                        f"{label}: cryptographic integrity hashing of immutable cold-vault backups "
+                        f"is not enforced",
+                        "NIST SP 800-53 Rev 5 CP-9",
+                        "Enforce cryptographic integrity hashing for every immutable cold-vault backup")
+        if flags["pre_restoration_malware_scanning_not_enforced"]:
+            add_finding("RST-03", "high", "RST-03",
+                        f"{label}: pre-restoration malware scanning "
+                        f"is not enforced (restoration systems {systems}; open restoration findings {gaps})",
+                        "NIST SP 800-184",
+                        "Enforce pre-restoration malware scanning of every backup set before reconstitution")
+        if flags["clean_room_staging_sandbox_validation_before_production_cutover_not_enforced"]:
+            add_finding("RST-03", "high", "RST-03",
+                        f"{label}: clean-room staging sandbox validation before production cutover "
+                        f"is not enforced",
+                        "NIST SP 800-184",
+                        "Enforce clean-room staging sandbox validation before production cutover")
+        if flags["rto_rpo_target_attainment_tier0_rto_4_hours_rpo_15_minutes_not_verified"]:
+            add_finding("RST-04", "high", "RST-04",
+                        f"{label}: RTO / RPO target attainment (Tier-0 RTO at most 4 hours, RPO at most 15 minutes) "
+                        f"is not verified",
+                        "NIST SP 800-34 Rev 1",
+                        "Verify Tier-0 RTO at most 4 hours and RPO at most 15 minutes through timed restoration drills")
+        if flags["out_of_band_identity_key_escrow_readiness_not_verified"]:
+            add_finding("RST-04", "high", "RST-04",
+                        f"{label}: out-of-band identity / key escrow readiness "
+                        f"is not verified",
+                        "NIST SP 800-34 Rev 1",
+                        "Verify out-of-band identity and key escrow readiness for clean-room reconstitution")
+        if flags["cross_region_alternate_site_bare_metal_failover_infrastructure_not_active"]:
+            add_finding("RST-05", "high", "RST-05",
+                        f"{label}: cross-region / alternate-site bare-metal failover infrastructure "
+                        f"is not active",
+                        "NIST SP 800-53 Rev 5 CP-7",
+                        "Activate cross-region / alternate-site bare-metal failover infrastructure")
+        if flags["vendor_hardware_replacement_sla_not_active"]:
+            add_finding("RST-05", "high", "RST-05",
+                        f"{label}: vendor hardware-replacement SLA "
+                        f"is not active",
+                        "NIST SP 800-53 Rev 5 CP-7",
+                        "Activate a vendor hardware-replacement SLA for bare-metal failover")
+        if flags["stale_full_scale_bare_metal_restoration_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("RST-06", "medium", "RST-06",
+                        f"{label}: last full-scale bare-metal restoration drill {detail} (limit 180 days)",
+                        "CISA Cybersecurity Performance Goals",
+                        "Run and record a full-scale bare-metal restoration drill at least every 180 days")
+        if flags["stale_immutable_vault_key_and_playbook_recertification"]:
+            detail = "has no recorded date" if recert_age is None else f"was {recert_age} days ago"
+            add_finding("RST-06", "medium", "RST-06",
+                        f"{label}: last immutable vault key and playbook recertification {detail} "
+                        f"(limit 365 days)",
+                        "CISA Cybersecurity Performance Goals",
+                        "Recertify immutable vault keys and restoration playbooks at least every 365 days")
+        if flags["invalid_restoration_tier"]:
+            add_finding("RST-06", "medium", "RST-06",
+                        f"{label}: restoration tier is missing or not a recognized restoration tier",
+                        "CISA Cybersecurity Performance Goals",
+                        "Set the restoration tier to defense_mission_critical_vault, federal_tier0_identity_rebuild, "
+                        "enterprise_erp_cold_vault, cloud_multi_region_failover or "
+                        "ot_scada_bare_metal_rebuild")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "restoration_program_name": name,
+            "restoration_tier": tier,
+            "contract_value_usd": value,
+            "cyber_restoration_playbook_verified": playbook,
+            "clean_room_reconstitution_runbook_tier0_ad_pki_dns_bare_metal_rebuild_sequence_verified": runbook,
+            "air_gapped_worm_immutable_cold_vault_backup_isolation_enforced": vault,
+            "cryptographic_integrity_hashing_enforced": hashing,
+            "pre_restoration_malware_scanning_enforced": scanning,
+            "clean_room_staging_sandbox_validation_before_production_cutover_enforced": sandbox,
+            "rto_rpo_target_attainment_tier0_rto_4_hours_rpo_15_minutes_verified": targets,
+            "out_of_band_identity_key_escrow_readiness_verified": escrow,
+            "cross_region_alternate_site_bare_metal_failover_infrastructure_active": failover,
+            "vendor_hardware_replacement_sla_active": hardware,
+            "restoration_system_count": systems,
+            "open_restoration_finding_count": gaps,
+            "last_full_scale_bare_metal_restoration_drill_date": r.get("last_full_scale_bare_metal_restoration_drill_date"),
+            "full_scale_bare_metal_restoration_drill_age_days": drill_age,
+            "last_immutable_vault_key_and_playbook_recertification_date": r.get("last_immutable_vault_key_and_playbook_recertification_date"),
+            "immutable_vault_key_and_playbook_recertification_age_days": recert_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["restoration_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800184_CISA_CYBER_RESTORATION_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800184_CISA_CYBER_RESTORATION_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"restoration_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800184_CISA_CYBER_RESTORATION_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800184_cisa_cyber_restoration_markdown(report: dict) -> str:
+    """Render the NIST SP 800-184 and CISA enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-184 & CISA Enterprise Cyber Event Restoration, Immutable Cold-Vault & Bare-Metal Failover Readiness Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Restoration program | Restoration tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('restoration_program_name')} | {x.get('restoration_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800184-cisa-cyber-restoration-audit")
+def api_contracts_govcon_nist800184_cisa_cyber_restoration_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800184_cisa_cyber_restoration_audit(
+        None, org_id, restoration_tier=p.get("restoration_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800184_cisa_cyber_restoration_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800184-cisa-cyber-restoration-audit.md"'},
         )
     return JSONResponse(report)

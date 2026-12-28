@@ -3529,3 +3529,212 @@ def audit_server_chef_cookbooks_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3380: Live zero-key Clojars JVM/Clojure server library auditor
+#          + AWS Secrets Manager / SSM / DynamoDB server app-tier posture (Moto-verified) ─
+_CLOJARS_COORD_PAT = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+_SENSITIVE_SSM_TOKENS = ("password", "secret", "token", "api_key", "apikey", "private_key", "credential")
+
+
+def fetch_clojars_artifact_metadata(
+    group_name: str,
+    artifact_name: str,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Clojars metadata for a JVM/Clojure server artifact.
+
+    Zero-key public endpoint: https://clojars.org/api/artifacts/{group}/{artifact}
+    SSRF-locked, follow_redirects=False, 512 KiB bounded.
+    """
+    import re as _re
+    import httpx
+
+    grp = (group_name or "").strip()
+    art = (artifact_name or "").strip()
+    if not _re.match(_CLOJARS_COORD_PAT, grp) or ".." in grp:
+        raise ValueError(f"Invalid Clojars group_name: {group_name!r}")
+    if not _re.match(_CLOJARS_COORD_PAT, art) or ".." in art:
+        raise ValueError(f"Invalid Clojars artifact_name: {artifact_name!r}")
+
+    url = f"https://clojars.org/api/artifacts/{grp}/{art}"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Clojars-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Clojars API returned HTTP {resp.status_code} for {grp}/{art}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("Clojars response exceeded 512 KiB cap")
+
+    payload = resp.json()
+    return {
+        "schema": "mmit.server.clojars_metadata.v1",
+        "source": url,
+        "group_name": str(payload.get("group_name") or grp),
+        "artifact_name": str(payload.get("jar_name") or art),
+        "latest_release": str(payload.get("latest_release") or ""),
+        "latest_version": str(payload.get("latest_version") or ""),
+        "downloads": int(payload.get("downloads") or 0),
+        "homepage": str(payload.get("homepage") or ""),
+    }
+
+
+def _clojars_semver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_clojars_artifacts_drift(
+    installed_artifacts: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit JVM/Clojure server dependencies against Clojars upstream release metadata."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_artifacts or []:
+        host = str(item.get("host") or "unknown-server")
+        coord = str(item.get("artifact") or "").strip().lower()
+        installed = str(item.get("version") or "").strip()
+
+        if "snapshot" in installed.lower() or "-alpha" in installed.lower():
+            findings.append({
+                "severity": "high",
+                "type": "clojars_snapshot_or_prerelease_deployed",
+                "host": host,
+                "artifact": coord,
+                "installed_version": installed,
+            })
+
+        snap = norm_up.get(coord)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "clojars_metadata_missing",
+                "host": host,
+                "artifact": coord,
+            })
+            continue
+
+        latest = str(snap.get("latest_release") or snap.get("latest_version") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _clojars_semver_tuple(installed)
+        lat_t = _clojars_semver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_clojars_artifact_drift",
+                "host": host,
+                "artifact": coord,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_clojars_artifact_drift",
+                "host": host,
+                "artifact": coord,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.clojars_drift.v1",
+        "artifacts_audited": len(installed_artifacts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_secrets_ssm_dynamodb_server_posture(
+    *,
+    secrets_client: object,
+    ssm_client: object,
+    dynamodb_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS Secrets Manager rotation, SSM Parameter Store SecureString hygiene, and DynamoDB SSE/PITR.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    secrets_checked = 0
+    params_checked = 0
+    tables_checked = 0
+
+    for sec in (secrets_client.list_secrets() or {}).get("SecretList") or []:
+        secrets_checked += 1
+        name = str(sec.get("Name") or "")
+        if not bool(sec.get("RotationEnabled", False)):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_secretsmanager_rotation_disabled",
+                "region": region,
+                "resource_id": name,
+            })
+
+    for param in (ssm_client.describe_parameters() or {}).get("Parameters") or []:
+        params_checked += 1
+        pname = str(param.get("Name") or "")
+        ptype = str(param.get("Type") or "")
+        lower_name = pname.lower()
+        if ptype != "SecureString" and any(tok in lower_name for tok in _SENSITIVE_SSM_TOKENS):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_ssm_sensitive_param_plaintext",
+                "region": region,
+                "resource_id": pname,
+                "param_type": ptype,
+            })
+
+    for tname in (dynamodb_client.list_tables() or {}).get("TableNames") or []:
+        tables_checked += 1
+        tdesc = (dynamodb_client.describe_table(TableName=tname) or {}).get("Table") or {}
+        sse = tdesc.get("SSEDescription") or {}
+        if str(sse.get("Status") or "").upper() != "ENABLED":
+            findings.append({
+                "severity": "high",
+                "type": "aws_dynamodb_sse_disabled",
+                "region": region,
+                "resource_id": tname,
+            })
+        cb = (dynamodb_client.describe_continuous_backups(TableName=tname) or {}).get("ContinuousBackupsDescription") or {}
+        pitr = cb.get("PointInTimeRecoveryDescription") or {}
+        if str(pitr.get("PointInTimeRecoveryStatus") or "").upper() != "ENABLED":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_dynamodb_pitr_disabled",
+                "region": region,
+                "resource_id": tname,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_secrets_ssm_dynamodb_posture.v1",
+        "region": region,
+        "secrets_checked": secrets_checked,
+        "params_checked": params_checked,
+        "tables_checked": tables_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

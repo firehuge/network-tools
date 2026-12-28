@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [35.0.0-beta.1] - 2026-12-27
+
+### Highlights
+- **Signed landmark release:**
+  - Published the 35.0.0-beta.1 landmark as an Ed25519-signed GitHub prerelease, with signed checksums and a signed CycloneDX software bill of materials, and re-ran the upgrade and migration safety gate.
+- **GovCon third-party vendor risk auditor:**
+  - Added the NIST SP 800-53 Rev 5 and ISO/IEC 27001 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon cyber event restoration auditor:**
+  - Added the NIST SP 800-184 and CISA enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Clojars library auditing:**
+  - Added live, keyless official Clojars JVM and Clojure server library auditing, flagging snapshot or prerelease deployments, missing metadata, and major, minor or patch version drift.
+  - Added a Moto AWS Secrets Manager, SSM Parameter Store and DynamoDB server application-tier posture auditor that checks secret rotation, plaintext sensitive SSM String parameters, and DynamoDB KMS encryption and point-in-time restore.
+- **Firewall auditors:**
+  - Added FWV230A-FWV230D: live RIPE Stat historical WHOIS ASN lineage, and AWS WAFv2 web ACL, Route 53 hosted zone DNSSEC and VPC Flow Logs default security group sandbox firewall auditors.
+
 ## [34.9.0-beta.1] - 2026-12-27
 
 ### Highlights
