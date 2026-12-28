@@ -7957,3 +7957,152 @@ def audit_aws_defsg_ec2pubip_iamuserpol_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_mysql_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key MySQL release lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/mysql.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("mysql_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("mysql_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        lts_val = item.get("lts")
+        # endoflife.date reports lts as a bool, or as the date LTS status began/ended.
+        lts = bool(lts_val) if isinstance(lts_val, (bool, str)) else False
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+            "lts": lts,
+        }
+
+    return {
+        "schema": "mmit.server.mysql_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_mysql_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit MySQL database server fleet against live release lifecycle data (EOL, patch drift, non-LTS)."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_mysql_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        m = _re.match(r"^(\d+\.\d+)", ver)
+        cycle = m.group(1) if m else ""
+        info = cycles.get(cycle) if cycle else None
+        if not info:
+            findings.append({"severity": "critical", "type": "mysql_eol_or_unknown_cycle",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+            continue
+        eol_str = str(info.get("eol") or "")
+        if bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today):
+            findings.append({"severity": "critical", "type": "mysql_eol_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle, "eol_date": eol_str})
+            continue
+        if not bool(info.get("lts")):
+            findings.append({"severity": "low", "type": "mysql_non_lts_branch",
+                             "host": host, "installed_version": ver, "cycle": cycle})
+        latest = str(info.get("latest") or "")
+        if latest:
+            v_nums = tuple(int(x) for x in _re.findall(r"\d+", ver)[:3])
+            l_nums = tuple(int(x) for x in _re.findall(r"\d+", latest)[:3])
+            if v_nums < l_nums:
+                findings.append({"severity": "high", "type": "mysql_patch_drift",
+                                 "host": host, "installed_version": ver, "latest_version": latest})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.mysql_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_rdsiamauth_rdspi_ec2termprot_posture(
+    *,
+    rds_client: object,
+    ec2_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS RDS IAM database authentication, RDS Performance Insights, and EC2 API termination protection.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    db_instances_checked = 0
+    instances_checked = 0
+
+    for db in (rds_client.describe_db_instances() or {}).get("DBInstances") or []:
+        db_instances_checked += 1
+        dbid = str(db.get("DBInstanceIdentifier") or "")
+        if not bool(db.get("IAMDatabaseAuthenticationEnabled")):
+            findings.append({"severity": "medium", "type": "aws_rds_iam_db_auth_disabled",
+                             "region": region, "resource_id": dbid})
+        if not bool(db.get("PerformanceInsightsEnabled")):
+            findings.append({"severity": "low", "type": "aws_rds_performance_insights_disabled",
+                             "region": region, "resource_id": dbid})
+
+    for res in (ec2_client.describe_instances() or {}).get("Reservations") or []:
+        for inst in res.get("Instances") or []:
+            state = str((inst.get("State") or {}).get("Name") or "")
+            if state in ("terminated", "shutting-down"):
+                continue
+            instances_checked += 1
+            iid = str(inst.get("InstanceId") or "")
+            attr = ec2_client.describe_instance_attribute(InstanceId=iid, Attribute="disableApiTermination") or {}
+            if not bool((attr.get("DisableApiTermination") or {}).get("Value")):
+                findings.append({"severity": "medium", "type": "aws_ec2_termination_protection_disabled",
+                                 "region": region, "resource_id": iid})
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_rdsiamauth_rdspi_ec2termprot_posture.v1",
+        "region": region,
+        "db_instances_checked": db_instances_checked,
+        "instances_checked": instances_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

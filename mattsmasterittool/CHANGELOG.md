@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [39.2.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon cloud-native API protection auditor:**
+  - Added the NIST SP 800-228 cloud-native API protection and mesh-gateway security auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon virtualized root-of-trust auditor:**
+  - Added the ISO/IEC 27070 virtualized root-of-trust and confidential VM attestation auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server MySQL lifecycle and AWS RDS IAM authentication, Performance Insights and EC2 termination protection posture auditing:**
+  - Added live, keyless MySQL release lifecycle auditing, with database fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS RDS IAM database authentication, RDS Performance Insights, and EC2 termination protection posture auditor.
+- **Firewall auditors:**
+  - Added FWV272A-FWV272D: live Cloudflare DNS-over-HTTPS NULL record checks, and AWS MemoryDB TLS and snapshot retention, Timestream customer-managed KMS encryption, and Lake Formation default permission sandbox firewall auditors.
+
 ## [39.1.0-beta.1] - 2026-12-28
 
 ### Highlights

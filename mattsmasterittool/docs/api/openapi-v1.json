@@ -193153,6 +193153,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/iso27070-vrot-confidential-vm-audits": {
+      "get": {
+        "description": "Audits k_govcon_iso27070_vrot_confidential_vm_audits records from the caller organization for ISO/IEC 27070 virtualized root-of-trust and confidential VM attestation posture across federal_civilian_vrot_confidential_vm, defense_mission_vrot_confidential_vm, enterprise_corporate_vrot_confidential_vm, healthcare_clinical_vrot_confidential_vm and contractor_shared_service_vrot_confidential_vm system types: virtualized root-of-trust instances not cryptographically bound to a host TPM 2.0 / HSM hardware root per ISO/IEC 27070 (ISO-27070-S5), confidential VMs not enforcing AMD SEV-SNP / Intel TDX hardware memory encryption protecting guest RAM from host admins (NIST-800-53-SC-28), remote attestation quotes not verified against signed PCR/launch-measurement baselines before releasing secrets (ISO-27070-S6), virtual TPM NVRAM state not encrypted with per-tenant keys and strictly isolated across hypervisor guests (TCG-VTPM-2.0), VM live moves across hosts not requiring encrypted state transport and fresh post-move attestation before key unseal (ISO-27070-S7), guest UEFI Secure Boot, kernel, and initrd hashes not extended into vTPM PCRs and checked at boot (NIST-800-53-SI-7), endorsement and attestation signing keys not supporting scheduled rotation and rapid CRL/OCSP revocation (NIST-800-193), or attestation pass/fail quotes, PCR drifts, and key-unseal denials not logged to immutable SIEM storage (ISO-27070-S8) are non-compliant; last quarterly ISO/IEC 27070 virtualized root-of-trust and confidential VM attestation review missing or older than 90 days, or a system type outside the recognized system types are at risk (ISO-27070-S5). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsIso27070VrotConfidentialVmAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ISO/IEC 27070 Virtualized Root-of-Trust (vRoT) & Confidential VM Attestation Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/kcontracts/nist800100-iso27004-sec-metrics-audits": {
       "get": {
         "description": "Audits k_govcon_nist800100_iso27004_sec_metrics_audits records from the caller organization for NIST SP 800-100 Information Security Handbook: A Guide for Managers, NIST SP 800-55 Performance Measurement Guide for Information Security and ISO/IEC 27004 information security management monitoring, measurement, analysis and evaluation information security governance, metrics and measurement program posture across federal_civilian_security_program, defense_mission_security_program, enterprise_cyber_metrics_office, healthcare_clinical_security_program and contractor_shared_service_security_program system types: enterprise information security program charter, CISO authority or annual strategy not signed by executive leadership (NIST SP 800-100), ISO/IEC 27004 KPI/KRI catalog with formulas, targets, thresholds and NIST SP 800-53 control mappings not maintained (ISO/IEC 27004), metric source feeds not verified for completeness, timestamp integrity and tamper-evident collection (NIST SP 800-55), MTTD, MTTR and KEV/critical vulnerability remediation SLA metrics not tracked monthly per business unit (NIST SP 800-55), quarterly executive risk committee and board cyber scorecard briefings not delivered with trend history (NIST SP 800-100), cybersecurity budget, CPIC/FinOps spend and risk-reduction ROI not aligned to enterprise investment planning (NIST SP 800-100), open audit findings, POA&M aging and overdue corrective action burn-down not tracked against SLA targets (NIST SP 800-55), or independent annual review of metric relevance, threshold calibration and false-positive drift not completed (ISO/IEC 27004) are non-compliant; last quarterly information security governance, metrics and measurement program review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-100). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -194576,6 +194644,74 @@
           }
         ],
         "summary": "NIST SP 800-226 Guidelines for Evaluating Differential Privacy Guarantees Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist800228-cloud-api-prot-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist800228_cloud_api_prot_audits records from the caller organization for NIST SP 800-228 cloud-native API protection and mesh-gateway security posture across federal_civilian_cloud_api_prot, defense_mission_cloud_api_prot, enterprise_corporate_cloud_api_prot, healthcare_clinical_cloud_api_prot and contractor_shared_service_cloud_api_prot system types: cloud-native API gateways not enforcing strict OpenAPI/gRPC request and response schema checks per NIST SP 800-228 (NIST-800-228-S2), API callers not presenting short-lived OAuth 2.0/OIDC JWTs bound to client mTLS certificates or DPoP proofs (NIST-800-228-S3), endpoints not each enforcing object-level and function-level authorization checks against BOLA/BFLA abuse (NIST-800-228-S4), live ingress and service-mesh route tables not reconciled weekly against approved API registries to retire zombie APIs (NIST-800-228-S5), per-tenant rate limits, token-bucket quotas and payload-size ceilings not enforced at edge and mesh gateways (OWASP-API-2023), service-to-service east-west API calls not requiring SPIFFE/mTLS workload identities and explicit allowlists (NIST-800-53-AC-3), gateway egress filters not stripping excess fields, stack traces and unmasked PII/CUI before responses leave the cluster (NIST-800-53-SC-7), or structured API access logs, auth failures and schema-rejection spikes not streamed to SOC SIEM with alert SLAs (NIST-800-53-SI-10) are non-compliant; last quarterly NIST SP 800-228 cloud-native API protection and mesh-gateway security review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST-800-228-S2). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist800228CloudApiProtAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-228 Cloud-Native API Protection & Mesh-Gateway Security Auditor",
         "tags": [
           "Contracts"
         ]
@@ -212624,6 +212760,111 @@
         ]
       }
     },
+    "/api/v1/network/aws-lakeformation-defaults/audit": {
+      "post": {
+        "operationId": "auditAwsLakeformationDefaults",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "admin_count": {
+                      "description": "Number of configured data lake administrators",
+                      "type": "integer"
+                    },
+                    "external_filtering": {
+                      "description": "Whether external data filtering is allowed",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of Lake Formation governance findings",
+                      "type": "array"
+                    },
+                    "iam_allowed_defaults": {
+                      "description": "Whether default create permissions grant IAM_ALLOWED_PRINCIPALS",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Overall Lake Formation governance risk level",
+                      "type": "string"
+                    },
+                    "setting": {
+                      "description": "Lake Formation data lake settings scope",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Lake Formation default IAM_ALLOWED_PRINCIPALS permissions and admins (sandbox)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-lambda-runtime-policy-sim/audit": {
       "post": {
         "operationId": "auditAwsLambdaRuntimePolicySim",
@@ -212849,6 +213090,111 @@
           }
         ],
         "summary": "Audit AWS Lambda Function URL auth, CORS wildcard, and VPC posture (sandbox)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-memorydb-tls-snapshot/audit": {
+      "post": {
+        "operationId": "auditAwsMemorydbTlsSnapshot",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "acl_name": {
+                      "description": "MemoryDB ACL attached to the cluster",
+                      "type": "string"
+                    },
+                    "cluster_name": {
+                      "description": "MemoryDB cluster name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of MemoryDB TLS, retention and ACL findings",
+                      "type": "array"
+                    },
+                    "risk_level": {
+                      "description": "Overall MemoryDB cluster security risk level",
+                      "type": "string"
+                    },
+                    "snapshot_retention_days": {
+                      "description": "Automatic snapshot retention limit in days",
+                      "type": "integer"
+                    },
+                    "tls_enabled": {
+                      "description": "Whether in-transit TLS encryption is enabled",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS MemoryDB clusters for in-transit TLS, snapshot retention and open ACL (sandbox)",
         "tags": [
           "Firewall"
         ]
@@ -217136,6 +217482,107 @@
           }
         ],
         "summary": "Audit AWS Transit Gateway and VPC Peering via boto3 Sandbox Simulator",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-timestream-kms/audit": {
+      "post": {
+        "operationId": "auditAwsTimestreamKms",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "customer_managed_kms": {
+                      "description": "Whether a customer managed KMS key is used",
+                      "type": "boolean"
+                    },
+                    "database_name": {
+                      "description": "Timestream database name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of Timestream KMS encryption findings",
+                      "type": "array"
+                    },
+                    "kms_key_id": {
+                      "description": "KMS key ARN or ID protecting the database",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall Timestream encryption risk level",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Timestream databases for customer managed KMS encryption (sandbox)",
         "tags": [
           "Firewall"
         ]
@@ -231418,6 +231865,111 @@
           }
         ],
         "summary": "Audit domain RFC 9276 NSEC3PARAM iterations and salt via live Cloudflare DoH",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-null/audit": {
+      "post": {
+        "operationId": "auditCfDohNull",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dns_status": {
+                      "description": "DNS RCODE status integer (0=NOERROR)",
+                      "type": "integer"
+                    },
+                    "dnssec_ad": {
+                      "description": "Whether DNSSEC Authenticated Data (AD) flag is set",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited DNS domain name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of NULL record and DNSSEC findings",
+                      "type": "array"
+                    },
+                    "null_record_count": {
+                      "description": "Number of RFC 1035 NULL (type 10) records returned",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Overall legacy NULL DNS hygiene risk level",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit experimental RFC 1035 NULL records and DNSSEC AD via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]
