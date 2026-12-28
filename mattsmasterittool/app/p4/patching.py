@@ -3046,3 +3046,119 @@ def audit_debian_server_packages_suite_currency(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ---------------------------------------------------------------------------
+# v3300: Live Zero-Key Official Conda-Forge (AI/ML) Server Package Auditor
+# ---------------------------------------------------------------------------
+
+CONDA_FORGE_PACKAGE_URL_TEMPLATE = "https://api.anaconda.org/package/conda-forge/{package}"
+_CONDA_PKG_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,63}$"
+
+
+def _parse_conda_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(ver or ""))]
+    return tuple(nums[:4]) if nums else (0,)
+
+
+def fetch_conda_forge_package_metadata(
+    package: str,
+    *,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official Conda-Forge metadata for an AI/ML server package."""
+    import json
+    import re
+    import httpx
+
+    pkg = str(package or "").strip().lower()
+    if not re.match(_CONDA_PKG_PATTERN, pkg) or ".." in pkg:
+        raise ValueError(f"Invalid Conda-Forge package name: {package!r}")
+    url = CONDA_FORGE_PACKAGE_URL_TEMPLATE.format(package=pkg)
+    resp = httpx.get(
+        url,
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 10 * 1024 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or not data.get("name"):
+        raise ValueError(f"Unexpected Conda-Forge payload for {pkg!r}")
+    versions = data.get("versions") or []
+    return {
+        "schema": "mmit.server.conda_forge_package.v1",
+        "source": url,
+        "package": str(data.get("name") or pkg),
+        "latest_version": str(data.get("latest_version") or ""),
+        "license": str(data.get("license") or ""),
+        "public": bool(data.get("public", True)),
+        "versions_count": len(versions) if isinstance(versions, list) else 0,
+    }
+
+
+def audit_server_conda_forge_packages_drift(
+    installed_packages: list[dict],
+    conda_snapshots: dict,
+) -> dict:
+    """Audit AI/ML server Conda-Forge packages for version drift, missing metadata, and license gaps."""
+    findings: list[dict] = []
+    snaps = conda_snapshots or {}
+    for item in installed_packages or []:
+        pkg = str(item.get("package") or "").strip().lower()
+        installed = str(item.get("installed_version") or "").strip()
+        host = str(item.get("host") or "ml-server-01")
+        snap = snaps.get(pkg) or {}
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest:
+            findings.append({
+                "severity": "high",
+                "type": "conda_forge_package_metadata_missing",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+            })
+            continue
+        inst_t = _parse_conda_ver_tuple(installed)
+        lat_t = _parse_conda_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_conda_forge_package_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_conda_forge_package_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        if not str(snap.get("license") or "").strip():
+            findings.append({
+                "severity": "low",
+                "type": "conda_forge_package_license_missing",
+                "host": host,
+                "package": pkg,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.conda_forge_drift.v1",
+        "packages_audited": len(installed_packages or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

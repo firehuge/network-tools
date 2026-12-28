@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [34.2.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon enterprise wireless, 802.1X and wired NAC auditor:**
+  - Added the NIST SP 800-153 and IEEE 802.1X enterprise wireless (WPA3-Enterprise / EAP-TLS), rogue-AP and wired NAC port-security auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon firewall rulebase hygiene auditor:**
+  - Added the NIST SP 800-41 Rev 1 and DISA STIG enterprise firewall rulebase hygiene, shadow-rule and egress filtering auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Conda-Forge package drift auditing:**
+  - Added live, keyless Conda-Forge (api.anaconda.org) AI/ML server package auditing, flagging missing upstream metadata, major, minor or patch version drift, and missing license metadata.
+- **Firewall auditors:**
+  - Added FWV222A-FWV222D: live Verisign RDAP .net domain registry-lock and DNSSEC, Duo Auth Proxy / RSA SecurID / PingID MFA relay, Cradlepoint / Peplink / Digi 5G-LTE branch failover, and Varonis / Forcepoint / Symantec DLP-DSPM collector firewall auditors.
+
 ## [34.1.0-beta.1] - 2026-12-27
 
 ### Highlights

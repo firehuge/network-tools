@@ -752,6 +752,8 @@ def migrate():
         ensure_govcon_nist80046_cisa_remote_access_vdi_audits_table()
         ensure_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits_table()
         ensure_govcon_nist80090_fips186_entropy_drbg_sig_audits_table()
+        ensure_govcon_nist800153_8021x_wpa3_nac_audits_table()
+        ensure_govcon_nist80041_stig_firewall_rulebase_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -92129,5 +92131,988 @@ def api_contracts_govcon_nist80090_fips186_entropy_drbg_sig_audit(request: Reque
             render_govcon_nist80090_fips186_entropy_drbg_sig_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80090-fips186-entropy-drbg-sig-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v39.30 GovCon / Enterprise NIST SP 800-153 and IEEE 802.1X enterprise wireless (WPA3-Enterprise / EAP-TLS), rogue-AP and wired NAC port-security auditor ----------------
+GOVCON_NIST800153_8021X_WPA3_NAC_TABLE = "k_govcon_nist800153_8021x_wpa3_nac_audits"
+
+
+GOVCON_NIST800153_8021X_WPA3_NAC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800153_8021x_wpa3_nac_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    nac_program_name TEXT,
+    nac_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    wpa3_enterprise_192bit_eap_tls_mutual_cert_enforced INTEGER DEFAULT 1,
+    legacy_wep_tkip_wpa2_psk_leap_peap_mschapv2_disabled_enforced INTEGER DEFAULT 1,
+    wired_8021x_switch_port_enforcement_enforced INTEGER DEFAULT 1,
+    mab_isolated_vlan_macsec_uplink_enforced INTEGER DEFAULT 1,
+    pmf_80211w_required_enforced INTEGER DEFAULT 1,
+    wids_wips_rogue_ap_evil_twin_containment_enforced INTEGER DEFAULT 1,
+    radsec_rfc6614_radius_over_tls_enforced INTEGER DEFAULT 1,
+    cleartext_udp_radius_weak_shared_secret_disabled_enforced INTEGER DEFAULT 1,
+    dynamic_vlan_quarantine_sinkhole_siem_telemetry_enforced INTEGER DEFAULT 1,
+    nac_endpoint_count REAL NOT NULL DEFAULT 0,
+    open_nac_gap_count REAL NOT NULL DEFAULT 0,
+    last_wireless_rf_sweep_date TEXT,
+    last_nac_policy_rule_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800153_8021x_wpa3_nac_audits_org_key
+    ON k_govcon_nist800153_8021x_wpa3_nac_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800153_8021X_WPA3_NAC_TIERS = (
+    "campus_hq_wlan_nac", "scif_cleared_facility_nac",
+    "branch_office_wlan_nac", "warehouse_rf_iot_nac",
+    "guest_captive_isolated_wlan",
+)
+
+
+GOVCON_NIST800153_8021X_WPA3_NAC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800153_8021X_WPA3_NAC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800153_8021X_WPA3_NAC_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800153_8021X_WPA3_NAC_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800153_8021X_WPA3_NAC_CONTROLS = (
+    ("NAC-01", "WPA3-Enterprise 192-bit CNSA Mode (GCMP-256 / BIP-GMAC-256) with EAP-TLS Mutual X.509 Certificate Authentication and WEP, TKIP, WPA2-PSK, LEAP and PEAP-MSCHAPv2 Disabled Across Campus HQ WLAN NAC, SCIF Cleared Facility NAC, Branch Office WLAN NAC, Warehouse RF IoT NAC and Guest Captive Isolated WLAN Tiers",
+     "NIST SP 800-153"),
+    ("NAC-02", "IEEE 802.1X-2020 Wired Switch-Port Enforcement with MAC Authentication Bypass (MAB) Strictly Scoped to Isolated VLANs and MACsec (IEEE 802.1AE) on Uplinks",
+     "IEEE 802.1X-2020"),
+    ("NAC-03", "Protected Management Frames (IEEE 802.11w PMF) Required and WIDS/WIPS Rogue-AP and Evil-Twin Auto-Containment Active",
+     "NIST SP 800-153"),
+    ("NAC-04", "Strict RADIUS-over-TLS (RadSec, RFC 6614) Between Access Points, Switch Enforcers and NAC Policy Servers with Cleartext UDP RADIUS and Weak Shared Secrets Disabled",
+     "RFC 6614"),
+    ("NAC-05", "Dynamic VLAN and Quarantine-Sinkhole Assignment with SIEM Telemetry on 802.1X Authentication Failures and MAC-Spoofing Alerts",
+     "NIST SP 800-53 AC-18"),
+    ("NAC-06", "Periodic Wireless RF Sweep and NAC Policy-Rule Review Currency",
+     "NIST SP 800-53 AC-18"),
+)
+
+GOVCON_NIST800153_8021X_WPA3_NAC_CLAUSE_REFS = [
+    "NIST SP 800-153",
+    "IEEE 802.1X-2020",
+    "RFC 6614",
+    "NIST SP 800-53 AC-18",
+]
+
+
+def ensure_govcon_nist800153_8021x_wpa3_nac_audits_table() -> None:
+    """Create k_govcon_nist800153_8021x_wpa3_nac_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800153_8021X_WPA3_NAC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nac3930_norm(v) -> str:
+    """Normalize spellings (Campus-HQ-WLAN-NAC, Guest Captive Isolated WLAN, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _nac3930_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _nac3930_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _nac3930_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, nac_program_name, nac_tier, "
+        "contract_value_usd, wpa3_enterprise_192bit_eap_tls_mutual_cert_enforced, legacy_wep_tkip_wpa2_psk_leap_peap_mschapv2_disabled_enforced, "
+        "wired_8021x_switch_port_enforcement_enforced, mab_isolated_vlan_macsec_uplink_enforced, "
+        "pmf_80211w_required_enforced, wids_wips_rogue_ap_evil_twin_containment_enforced, "
+        "radsec_rfc6614_radius_over_tls_enforced, cleartext_udp_radius_weak_shared_secret_disabled_enforced, "
+        "dynamic_vlan_quarantine_sinkhole_siem_telemetry_enforced, "
+        "nac_endpoint_count, open_nac_gap_count, "
+        "last_wireless_rf_sweep_date, last_nac_policy_rule_review_date, notes, updated_at "
+        "FROM k_govcon_nist800153_8021x_wpa3_nac_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800153_8021x_wpa3_nac_audit(s, org_id, *, nac_tier=None, status=None,
+                                                as_of=None) -> dict:
+    """Audit GovCon and enterprise wireless and wired network access control (NAC) programs
+    across campus HQ WLAN NAC, SCIF cleared facility NAC, branch office WLAN NAC,
+    warehouse RF IoT NAC and guest captive isolated WLAN NAC tiers for NIST SP 800-153
+    wireless LAN security, IEEE 802.1X-2020 port-based network access control,
+    WPA3-Enterprise 192-bit CNSA mode with EAP-TLS, RFC 6614 RadSec
+    and NIST SP 800-53 AC-18 wireless access
+    (public framework IDs and clause references only):
+    NAC-01 WPA3-Enterprise 192-bit CNSA mode (GCMP-256 / BIP-GMAC-256) with EAP-TLS mutual X.509 certificate authentication and WEP, TKIP, WPA2-PSK, LEAP and PEAP-MSCHAPv2 disabled;
+    NAC-02 IEEE 802.1X-2020 wired switch-port enforcement with MAC authentication bypass (MAB) strictly scoped to isolated VLANs and MACsec (IEEE 802.1AE) on uplinks;
+    NAC-03 protected management frames (IEEE 802.11w PMF) required and WIDS/WIPS rogue-AP and evil-twin auto-containment active;
+    NAC-04 strict RADIUS-over-TLS (RadSec, RFC 6614) between access points, switch enforcers and NAC policy servers with cleartext UDP RADIUS and weak shared secrets disabled;
+    NAC-05 dynamic VLAN and quarantine-sinkhole assignment with SIEM telemetry on 802.1X authentication failures and MAC-spoofing alerts;
+    NAC-06 periodic wireless RF sweep and NAC policy-rule review currency.
+
+    Non-compliant: WPA3-Enterprise 192-bit with EAP-TLS mutual certificate authentication not enforced,
+    WEP, TKIP, WPA2-PSK, LEAP and PEAP-MSCHAPv2 not disabled,
+    IEEE 802.1X wired switch-port enforcement not in place,
+    MAB not strictly scoped to isolated VLANs or MACsec on uplinks not enforced,
+    protected management frames (802.11w PMF) not required,
+    WIDS/WIPS rogue-AP and evil-twin auto-containment not active,
+    RADIUS-over-TLS (RadSec, RFC 6614) not enforced,
+    cleartext UDP RADIUS with weak shared secrets not disabled,
+    or dynamic VLAN / quarantine-sinkhole assignment and SIEM telemetry on 802.1X authentication failures or MAC-spoofing alerts not enforced.
+    At risk: last wireless RF sweep missing or more than 30 days old,
+    last NAC policy-rule review missing or more than 90 days old,
+    or a NAC tier outside campus_hq_wlan_nac/scif_cleared_facility_nac/
+    branch_office_wlan_nac/warehouse_rf_iot_nac/guest_captive_isolated_wlan.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _nac3930_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _nac3930_norm(nac_tier)
+    if tier_filter not in GOVCON_NIST800153_8021X_WPA3_NAC_TIERS:
+        tier_filter = ""
+    status_filter = _nac3930_norm(status)
+    if status_filter not in GOVCON_NIST800153_8021X_WPA3_NAC_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _nac3930_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("nac_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _nac3930_norm(r.get("nac_tier"))
+        wpa3 = _nac3930_flag(r.get("wpa3_enterprise_192bit_eap_tls_mutual_cert_enforced"), 1)
+        legacy_off = _nac3930_flag(r.get("legacy_wep_tkip_wpa2_psk_leap_peap_mschapv2_disabled_enforced"), 1)
+        wired = _nac3930_flag(r.get("wired_8021x_switch_port_enforcement_enforced"), 1)
+        mab_macsec = _nac3930_flag(r.get("mab_isolated_vlan_macsec_uplink_enforced"), 1)
+        pmf = _nac3930_flag(r.get("pmf_80211w_required_enforced"), 1)
+        wids = _nac3930_flag(r.get("wids_wips_rogue_ap_evil_twin_containment_enforced"), 1)
+        radsec = _nac3930_flag(r.get("radsec_rfc6614_radius_over_tls_enforced"), 1)
+        udp_off = _nac3930_flag(r.get("cleartext_udp_radius_weak_shared_secret_disabled_enforced"), 1)
+        telemetry = _nac3930_flag(r.get("dynamic_vlan_quarantine_sinkhole_siem_telemetry_enforced"), 1)
+        endpoints = round(max(0.0, _lof_float(r.get("nac_endpoint_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_nac_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_wireless_rf_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST800153_8021X_WPA3_NAC_SWEEP_MAX_AGE_DAYS)
+        review_date = _lof_date(r.get("last_nac_policy_rule_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800153_8021X_WPA3_NAC_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "wpa3_enterprise_192bit_eap_tls_mutual_cert_not_enforced": bool(wpa3 == 0),
+            "legacy_wep_tkip_wpa2_psk_leap_peap_mschapv2_disabled_not_enforced": bool(legacy_off == 0),
+            "wired_8021x_switch_port_enforcement_not_enforced": bool(wired == 0),
+            "mab_isolated_vlan_macsec_uplink_not_enforced": bool(mab_macsec == 0),
+            "pmf_80211w_required_not_enforced": bool(pmf == 0),
+            "wids_wips_rogue_ap_evil_twin_containment_not_enforced": bool(wids == 0),
+            "radsec_rfc6614_radius_over_tls_not_enforced": bool(radsec == 0),
+            "cleartext_udp_radius_weak_shared_secret_disabled_not_enforced": bool(udp_off == 0),
+            "dynamic_vlan_quarantine_sinkhole_siem_telemetry_not_enforced": bool(telemetry == 0),
+            "stale_wireless_rf_sweep": sweep_stale,
+            "stale_nac_policy_rule_review": review_stale,
+            "invalid_nac_tier": bool(tier not in GOVCON_NIST800153_8021X_WPA3_NAC_TIERS),
+        }
+        nc_keys = (
+            "wpa3_enterprise_192bit_eap_tls_mutual_cert_not_enforced",
+            "legacy_wep_tkip_wpa2_psk_leap_peap_mschapv2_disabled_not_enforced",
+            "wired_8021x_switch_port_enforcement_not_enforced",
+            "mab_isolated_vlan_macsec_uplink_not_enforced",
+            "pmf_80211w_required_not_enforced",
+            "wids_wips_rogue_ap_evil_twin_containment_not_enforced",
+            "radsec_rfc6614_radius_over_tls_not_enforced",
+            "cleartext_udp_radius_weak_shared_secret_disabled_not_enforced",
+            "dynamic_vlan_quarantine_sinkhole_siem_telemetry_not_enforced",
+        )
+        ar_keys = ("stale_wireless_rf_sweep",
+                   "stale_nac_policy_rule_review",
+                   "invalid_nac_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "NAC-01": ("fail" if (flags["wpa3_enterprise_192bit_eap_tls_mutual_cert_not_enforced"]
+                                  or flags["legacy_wep_tkip_wpa2_psk_leap_peap_mschapv2_disabled_not_enforced"]) else "pass"),
+            "NAC-02": ("fail" if (flags["wired_8021x_switch_port_enforcement_not_enforced"]
+                                  or flags["mab_isolated_vlan_macsec_uplink_not_enforced"]) else "pass"),
+            "NAC-03": ("fail" if (flags["pmf_80211w_required_not_enforced"]
+                                  or flags["wids_wips_rogue_ap_evil_twin_containment_not_enforced"]) else "pass"),
+            "NAC-04": ("fail" if (flags["radsec_rfc6614_radius_over_tls_not_enforced"]
+                                  or flags["cleartext_udp_radius_weak_shared_secret_disabled_not_enforced"]) else "pass"),
+            "NAC-05": "fail" if flags["dynamic_vlan_quarantine_sinkhole_siem_telemetry_not_enforced"] else "pass",
+            "NAC-06": ("at_risk" if (flags["stale_wireless_rf_sweep"]
+                                     or flags["stale_nac_policy_rule_review"]
+                                     or flags["invalid_nac_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "nac_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["wpa3_enterprise_192bit_eap_tls_mutual_cert_not_enforced"]:
+            add_finding("NAC-01", "critical", "NAC-01",
+                        f"{label}: WPA3-Enterprise 192-bit CNSA mode (GCMP-256 / BIP-GMAC-256) with EAP-TLS mutual X.509 "
+                        f"certificate authentication across campus HQ WLAN NAC, SCIF cleared facility NAC, branch office WLAN NAC, "
+                        f"warehouse RF IoT NAC and guest captive isolated WLAN tiers "
+                        f"is not enforced (NAC endpoints {endpoints}; open NAC gaps {gaps})",
+                        "NIST SP 800-153",
+                        "Require WPA3-Enterprise 192-bit mode (GCMP-256 and BIP-GMAC-256) with EAP-TLS mutual "
+                        "X.509 certificate authentication on every campus HQ, SCIF cleared facility, branch office, "
+                        "warehouse RF IoT and guest captive isolated WLAN")
+        if flags["legacy_wep_tkip_wpa2_psk_leap_peap_mschapv2_disabled_not_enforced"]:
+            add_finding("NAC-01", "high", "NAC-01",
+                        f"{label}: disabling WEP, TKIP, WPA2-PSK, LEAP and PEAP-MSCHAPv2 "
+                        f"is not enforced",
+                        "NIST SP 800-153",
+                        "Disable WEP, TKIP, WPA2-PSK, LEAP and PEAP-MSCHAPv2 on every SSID and "
+                        "EAP-TLS server policy")
+        if flags["wired_8021x_switch_port_enforcement_not_enforced"]:
+            add_finding("NAC-02", "high", "NAC-02",
+                        f"{label}: IEEE 802.1X-2020 wired switch-port enforcement "
+                        f"is not in place",
+                        "IEEE 802.1X-2020",
+                        "Enable IEEE 802.1X port-based network access control on every wired switch port "
+                        "acting as a switch enforcer")
+        if flags["mab_isolated_vlan_macsec_uplink_not_enforced"]:
+            add_finding("NAC-02", "high", "NAC-02",
+                        f"{label}: MAC authentication bypass (MAB) strictly scoped to isolated VLANs and "
+                        f"MACsec (IEEE 802.1AE) on uplinks is not enforced",
+                        "IEEE 802.1X-2020",
+                        "Limit MAC authentication bypass to isolated VLANs and enable MACsec (IEEE 802.1AE) "
+                        "on every switch uplink")
+        if flags["pmf_80211w_required_not_enforced"]:
+            add_finding("NAC-03", "high", "NAC-03",
+                        f"{label}: protected management frames (IEEE 802.11w PMF) "
+                        f"are not required",
+                        "NIST SP 800-153",
+                        "Set protected management frames (IEEE 802.11w PMF) to required on every SSID")
+        if flags["wids_wips_rogue_ap_evil_twin_containment_not_enforced"]:
+            add_finding("NAC-03", "high", "NAC-03",
+                        f"{label}: WIDS/WIPS rogue-AP and evil-twin auto-containment "
+                        f"is not active",
+                        "NIST SP 800-153",
+                        "Activate WIDS/WIPS rogue-AP and evil-twin detection with automatic containment "
+                        "across every wireless tier")
+        if flags["radsec_rfc6614_radius_over_tls_not_enforced"]:
+            add_finding("NAC-04", "high", "NAC-04",
+                        f"{label}: strict RADIUS-over-TLS (RadSec, RFC 6614) between access points, "
+                        f"switch enforcers and NAC policy servers is not enforced",
+                        "RFC 6614",
+                        "Carry every RADIUS exchange between access points, switch enforcers and "
+                        "NAC policy servers over RadSec (RFC 6614) TLS")
+        if flags["cleartext_udp_radius_weak_shared_secret_disabled_not_enforced"]:
+            add_finding("NAC-04", "high", "NAC-04",
+                        f"{label}: disabling cleartext UDP RADIUS with weak shared secrets "
+                        f"is not enforced",
+                        "RFC 6614",
+                        "Disable cleartext UDP RADIUS and retire weak shared secrets on every "
+                        "RADIUS policy server")
+        if flags["dynamic_vlan_quarantine_sinkhole_siem_telemetry_not_enforced"]:
+            add_finding("NAC-05", "high", "NAC-05",
+                        f"{label}: dynamic VLAN and quarantine-sinkhole assignment with SIEM telemetry on "
+                        f"802.1X authentication failures and MAC-spoofing alerts "
+                        f"is not enforced (NAC endpoints {endpoints}; open NAC gaps {gaps})",
+                        "NIST SP 800-53 AC-18",
+                        "Assign dynamic VLANs and a quarantine sinkhole from NAC policy results and forward "
+                        "802.1X authentication failure and MAC-spoofing alerts to the SIEM")
+        if flags["stale_wireless_rf_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("NAC-06", "medium", "NAC-06",
+                        f"{label}: last wireless RF sweep {detail} (limit 30 days)",
+                        "NIST SP 800-53 AC-18",
+                        "Run and record a wireless RF sweep for rogue access points at least every 30 days")
+        if flags["stale_nac_policy_rule_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("NAC-06", "medium", "NAC-06",
+                        f"{label}: last NAC policy-rule review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-53 AC-18",
+                        "Review and record NAC policy rules at least every 90 days")
+        if flags["invalid_nac_tier"]:
+            add_finding("NAC-06", "medium", "NAC-06",
+                        f"{label}: NAC tier is missing or not a recognized NAC tier",
+                        "NIST SP 800-53 AC-18",
+                        "Set the NAC tier to campus_hq_wlan_nac, scif_cleared_facility_nac, "
+                        "branch_office_wlan_nac, warehouse_rf_iot_nac or "
+                        "guest_captive_isolated_wlan")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "nac_program_name": name,
+            "nac_tier": tier,
+            "contract_value_usd": value,
+            "wpa3_enterprise_192bit_eap_tls_mutual_cert_enforced": wpa3,
+            "legacy_wep_tkip_wpa2_psk_leap_peap_mschapv2_disabled_enforced": legacy_off,
+            "wired_8021x_switch_port_enforcement_enforced": wired,
+            "mab_isolated_vlan_macsec_uplink_enforced": mab_macsec,
+            "pmf_80211w_required_enforced": pmf,
+            "wids_wips_rogue_ap_evil_twin_containment_enforced": wids,
+            "radsec_rfc6614_radius_over_tls_enforced": radsec,
+            "cleartext_udp_radius_weak_shared_secret_disabled_enforced": udp_off,
+            "dynamic_vlan_quarantine_sinkhole_siem_telemetry_enforced": telemetry,
+            "nac_endpoint_count": endpoints,
+            "open_nac_gap_count": gaps,
+            "last_wireless_rf_sweep_date": r.get("last_wireless_rf_sweep_date"),
+            "wireless_rf_sweep_age_days": sweep_age,
+            "last_nac_policy_rule_review_date": r.get("last_nac_policy_rule_review_date"),
+            "nac_policy_rule_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["nac_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800153_8021X_WPA3_NAC_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800153_8021X_WPA3_NAC_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"nac_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800153_8021X_WPA3_NAC_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800153_8021x_wpa3_nac_markdown(report: dict) -> str:
+    """Render the NIST SP 800-153 and IEEE 802.1X enterprise wireless (WPA3-Enterprise / EAP-TLS), rogue-AP and wired NAC port-security audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-153 & IEEE 802.1X Enterprise Wireless (WPA3-Enterprise / EAP-TLS), Rogue-AP & Wired NAC Port-Security Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | NAC program | NAC tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('nac_program_name')} | {x.get('nac_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800153-8021x-wpa3-nac-audit")
+def api_contracts_govcon_nist800153_8021x_wpa3_nac_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800153_8021x_wpa3_nac_audit(
+        None, org_id, nac_tier=p.get("nac_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800153_8021x_wpa3_nac_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800153-8021x-wpa3-nac-audit.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v39.40 GovCon / Enterprise NIST SP 800-41 Rev 1 and DISA STIG enterprise firewall rulebase hygiene, shadow-rule and egress filtering auditor ----------------
+GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_TABLE = "k_govcon_nist80041_stig_firewall_rulebase_audits"
+
+
+GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80041_stig_firewall_rulebase_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    firewall_program_name TEXT,
+    firewall_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    default_deny_cleanup_rule_enforced INTEGER DEFAULT 1,
+    any_any_permit_rules_absent_enforced INTEGER DEFAULT 1,
+    rfc2827_bcp38_urpf_antispoofing_enforced INTEGER DEFAULT 1,
+    outbound_egress_allowlist_c2_smb_rdp_telnet_dns_enforced INTEGER DEFAULT 1,
+    zero_shadowed_redundant_stale_rules_enforced INTEGER DEFAULT 1,
+    ticket_linked_rule_expiration_change_control_enforced INTEGER DEFAULT 1,
+    oob_mgmt_plane_tls13_sshv2_fips_mfa_enforced INTEGER DEFAULT 1,
+    internet_exposed_management_interfaces_absent_enforced INTEGER DEFAULT 1,
+    deny_permit_session_logging_tls_syslog_siem_enforced INTEGER DEFAULT 1,
+    ha_active_passive_state_sync_config_drift_alerting_enforced INTEGER DEFAULT 1,
+    firewall_rule_count REAL NOT NULL DEFAULT 0,
+    open_firewall_gap_count REAL NOT NULL DEFAULT 0,
+    last_disa_stig_compliance_sweep_date TEXT,
+    last_rulebase_recertification_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80041_stig_firewall_rulebase_audits_org_key
+    ON k_govcon_nist80041_stig_firewall_rulebase_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_TIERS = (
+    "internet_edge_ngfw", "dmz_perimeter_ngfw",
+    "datacenter_east_west_fw", "cloud_transit_hub_fw",
+    "ot_enclave_boundary_fw",
+)
+
+
+GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_RECERT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_CONTROLS = (
+    ("FWR-01", "Default-Deny Implicit Cleanup Rule at the Bottom of Every Zone Policy with Zero Any-Any-Permit Rules Across Internet Edge NGFW, DMZ Perimeter NGFW, Datacenter East-West FW, Cloud Transit Hub FW and OT Enclave Boundary FW Tiers",
+     "NIST SP 800-41 Rev 1"),
+    ("FWR-02", "Strict RFC 2827 / BCP 38 Anti-Spoofing (uRPF) and Outbound Egress Allow-Listing Blocking C2, SMB, RDP, Telnet and Unapproved DNS Egress",
+     "RFC 2827"),
+    ("FWR-03", "Zero Shadowed, Redundant or Over-90-Day Zero-Hit Stale Rules with Ticket-Linked Rule Expiration and Change-Control Ownership",
+     "NIST SP 800-53 CM-3"),
+    ("FWR-04", "Dedicated Out-of-Band Management Plane with TLS 1.3 / SSHv2 FIPS Admin Access and MFA and Zero Internet-Exposed Management Interfaces",
+     "DISA Network Perimeter STIG"),
+    ("FWR-05", "Full Deny-and-Permit Session Logging Forwarded over TLS Syslog to the SIEM with HA Active-Passive State-Sync and Config-Drift Alerting",
+     "NIST SP 800-53 SC-7"),
+    ("FWR-06", "Periodic Rulebase Recertification and DISA STIG Compliance Sweep Currency",
+     "DISA Network Perimeter STIG"),
+)
+
+GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_CLAUSE_REFS = [
+    "NIST SP 800-41 Rev 1",
+    "DISA Network Perimeter STIG",
+    "NIST SP 800-53 SC-7",
+    "NIST SP 800-53 CM-3",
+    "RFC 2827",
+]
+
+
+def ensure_govcon_nist80041_stig_firewall_rulebase_audits_table() -> None:
+    """Create k_govcon_nist80041_stig_firewall_rulebase_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _fwr3940_norm(v) -> str:
+    """Normalize spellings (Internet-Edge-NGFW, OT Enclave Boundary FW, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _fwr3940_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _fwr3940_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _fwr3940_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, firewall_program_name, firewall_tier, "
+        "contract_value_usd, default_deny_cleanup_rule_enforced, any_any_permit_rules_absent_enforced, "
+        "rfc2827_bcp38_urpf_antispoofing_enforced, outbound_egress_allowlist_c2_smb_rdp_telnet_dns_enforced, "
+        "zero_shadowed_redundant_stale_rules_enforced, ticket_linked_rule_expiration_change_control_enforced, "
+        "oob_mgmt_plane_tls13_sshv2_fips_mfa_enforced, internet_exposed_management_interfaces_absent_enforced, "
+        "deny_permit_session_logging_tls_syslog_siem_enforced, ha_active_passive_state_sync_config_drift_alerting_enforced, "
+        "firewall_rule_count, open_firewall_gap_count, "
+        "last_disa_stig_compliance_sweep_date, last_rulebase_recertification_date, notes, updated_at "
+        "FROM k_govcon_nist80041_stig_firewall_rulebase_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80041_stig_firewall_rulebase_audit(s, org_id, *, firewall_tier=None, status=None,
+                                                       as_of=None) -> dict:
+    """Audit GovCon and enterprise firewall rulebases
+    across internet edge NGFW, DMZ perimeter NGFW, datacenter east-west FW,
+    cloud transit hub FW and OT enclave boundary FW tiers for NIST SP 800-41 Rev 1
+    firewall policy, the DISA Network Perimeter STIG, RFC 2827 / BCP 38 ingress filtering
+    and NIST SP 800-53 SC-7 boundary protection and CM-3 configuration change control
+    (public framework IDs and clause references only):
+    FWR-01 default-deny implicit cleanup rule at the bottom of every zone policy with zero any-any-permit rules;
+    FWR-02 strict RFC 2827 / BCP 38 anti-spoofing (uRPF) and outbound egress allow-listing blocking C2, SMB, RDP, Telnet and unapproved DNS egress;
+    FWR-03 zero shadowed, redundant or over-90-day zero-hit stale rules with ticket-linked rule expiration and change-control ownership;
+    FWR-04 dedicated out-of-band management plane with TLS 1.3 / SSHv2 FIPS admin access and MFA and zero internet-exposed management interfaces;
+    FWR-05 full deny-and-permit session logging forwarded over TLS syslog to the SIEM with HA active-passive state-sync and config-drift alerting;
+    FWR-06 periodic rulebase recertification and DISA STIG compliance sweep currency.
+
+    Non-compliant: default-deny implicit cleanup rule at the bottom of every zone policy not enforced,
+    any-any-permit rules present,
+    RFC 2827 / BCP 38 anti-spoofing (uRPF) not enforced,
+    outbound egress allow-listing blocking C2, SMB, RDP, Telnet and unapproved DNS egress not enforced,
+    shadowed, redundant or over-90-day zero-hit stale rules present,
+    ticket-linked rule expiration and change-control ownership not enforced,
+    dedicated out-of-band management plane with TLS 1.3 / SSHv2 FIPS admin access and MFA not enforced,
+    internet-exposed management interfaces present,
+    full deny-and-permit session logging forwarded over TLS syslog to the SIEM not enforced,
+    or HA active-passive state-sync and config-drift alerting not enforced.
+    At risk: last DISA STIG compliance sweep missing or more than 30 days old,
+    last rulebase recertification missing or more than 90 days old,
+    or a firewall tier outside internet_edge_ngfw/dmz_perimeter_ngfw/
+    datacenter_east_west_fw/cloud_transit_hub_fw/ot_enclave_boundary_fw.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _fwr3940_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _fwr3940_norm(firewall_tier)
+    if tier_filter not in GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_TIERS:
+        tier_filter = ""
+    status_filter = _fwr3940_norm(status)
+    if status_filter not in GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _fwr3940_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("firewall_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _fwr3940_norm(r.get("firewall_tier"))
+        deny = _fwr3940_flag(r.get("default_deny_cleanup_rule_enforced"), 1)
+        anyany_absent = _fwr3940_flag(r.get("any_any_permit_rules_absent_enforced"), 1)
+        urpf = _fwr3940_flag(r.get("rfc2827_bcp38_urpf_antispoofing_enforced"), 1)
+        egress = _fwr3940_flag(r.get("outbound_egress_allowlist_c2_smb_rdp_telnet_dns_enforced"), 1)
+        clean_rules = _fwr3940_flag(r.get("zero_shadowed_redundant_stale_rules_enforced"), 1)
+        tickets = _fwr3940_flag(r.get("ticket_linked_rule_expiration_change_control_enforced"), 1)
+        oob = _fwr3940_flag(r.get("oob_mgmt_plane_tls13_sshv2_fips_mfa_enforced"), 1)
+        mgmt_hidden = _fwr3940_flag(r.get("internet_exposed_management_interfaces_absent_enforced"), 1)
+        logging_ok = _fwr3940_flag(r.get("deny_permit_session_logging_tls_syslog_siem_enforced"), 1)
+        ha_sync = _fwr3940_flag(r.get("ha_active_passive_state_sync_config_drift_alerting_enforced"), 1)
+        rules = round(max(0.0, _lof_float(r.get("firewall_rule_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_firewall_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_disa_stig_compliance_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_SWEEP_MAX_AGE_DAYS)
+        recert_date = _lof_date(r.get("last_rulebase_recertification_date"))
+        recert_age = (today - recert_date).days if recert_date is not None else None
+        recert_stale = bool(recert_date is None
+                            or recert_age > GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_RECERT_MAX_AGE_DAYS)
+
+        flags = {
+            "default_deny_cleanup_rule_not_enforced": bool(deny == 0),
+            "any_any_permit_rules_absent_not_enforced": bool(anyany_absent == 0),
+            "rfc2827_bcp38_urpf_antispoofing_not_enforced": bool(urpf == 0),
+            "outbound_egress_allowlist_c2_smb_rdp_telnet_dns_not_enforced": bool(egress == 0),
+            "zero_shadowed_redundant_stale_rules_not_enforced": bool(clean_rules == 0),
+            "ticket_linked_rule_expiration_change_control_not_enforced": bool(tickets == 0),
+            "oob_mgmt_plane_tls13_sshv2_fips_mfa_not_enforced": bool(oob == 0),
+            "internet_exposed_management_interfaces_absent_not_enforced": bool(mgmt_hidden == 0),
+            "deny_permit_session_logging_tls_syslog_siem_not_enforced": bool(logging_ok == 0),
+            "ha_active_passive_state_sync_config_drift_alerting_not_enforced": bool(ha_sync == 0),
+            "stale_disa_stig_compliance_sweep": sweep_stale,
+            "stale_rulebase_recertification": recert_stale,
+            "invalid_firewall_tier": bool(tier not in GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_TIERS),
+        }
+        nc_keys = (
+            "default_deny_cleanup_rule_not_enforced",
+            "any_any_permit_rules_absent_not_enforced",
+            "rfc2827_bcp38_urpf_antispoofing_not_enforced",
+            "outbound_egress_allowlist_c2_smb_rdp_telnet_dns_not_enforced",
+            "zero_shadowed_redundant_stale_rules_not_enforced",
+            "ticket_linked_rule_expiration_change_control_not_enforced",
+            "oob_mgmt_plane_tls13_sshv2_fips_mfa_not_enforced",
+            "internet_exposed_management_interfaces_absent_not_enforced",
+            "deny_permit_session_logging_tls_syslog_siem_not_enforced",
+            "ha_active_passive_state_sync_config_drift_alerting_not_enforced",
+        )
+        ar_keys = ("stale_disa_stig_compliance_sweep",
+                   "stale_rulebase_recertification",
+                   "invalid_firewall_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "FWR-01": ("fail" if (flags["default_deny_cleanup_rule_not_enforced"]
+                                  or flags["any_any_permit_rules_absent_not_enforced"]) else "pass"),
+            "FWR-02": ("fail" if (flags["rfc2827_bcp38_urpf_antispoofing_not_enforced"]
+                                  or flags["outbound_egress_allowlist_c2_smb_rdp_telnet_dns_not_enforced"]) else "pass"),
+            "FWR-03": ("fail" if (flags["zero_shadowed_redundant_stale_rules_not_enforced"]
+                                  or flags["ticket_linked_rule_expiration_change_control_not_enforced"]) else "pass"),
+            "FWR-04": ("fail" if (flags["oob_mgmt_plane_tls13_sshv2_fips_mfa_not_enforced"]
+                                  or flags["internet_exposed_management_interfaces_absent_not_enforced"]) else "pass"),
+            "FWR-05": ("fail" if (flags["deny_permit_session_logging_tls_syslog_siem_not_enforced"]
+                                  or flags["ha_active_passive_state_sync_config_drift_alerting_not_enforced"]) else "pass"),
+            "FWR-06": ("at_risk" if (flags["stale_disa_stig_compliance_sweep"]
+                                     or flags["stale_rulebase_recertification"]
+                                     or flags["invalid_firewall_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "firewall_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["default_deny_cleanup_rule_not_enforced"]:
+            add_finding("FWR-01", "critical", "FWR-01",
+                        f"{label}: default-deny implicit cleanup rule at the bottom of every zone policy across "
+                        f"internet edge NGFW, DMZ perimeter NGFW, datacenter east-west FW, cloud transit hub FW and "
+                        f"OT enclave boundary FW tiers is not enforced (firewall rules {rules}; open firewall gaps {gaps})",
+                        "NIST SP 800-41 Rev 1",
+                        "Place a default-deny implicit cleanup rule at the bottom of every zone policy on every "
+                        "internet edge, DMZ perimeter, datacenter east-west, cloud transit hub and OT enclave boundary firewall")
+        if flags["any_any_permit_rules_absent_not_enforced"]:
+            add_finding("FWR-01", "high", "FWR-01",
+                        f"{label}: removal of any-any-permit rules from every zone policy "
+                        f"is not enforced",
+                        "NIST SP 800-41 Rev 1",
+                        "Remove every any-any-permit rule and replace it with narrowly scoped source, "
+                        "destination and service rules")
+        if flags["rfc2827_bcp38_urpf_antispoofing_not_enforced"]:
+            add_finding("FWR-02", "high", "FWR-02",
+                        f"{label}: strict RFC 2827 / BCP 38 anti-spoofing (uRPF) "
+                        f"is not enforced",
+                        "RFC 2827",
+                        "Enable strict unicast reverse-path forwarding (uRPF) and RFC 2827 / BCP 38 "
+                        "ingress filtering on every external and internal interface")
+        if flags["outbound_egress_allowlist_c2_smb_rdp_telnet_dns_not_enforced"]:
+            add_finding("FWR-02", "high", "FWR-02",
+                        f"{label}: outbound egress allow-listing blocking C2, SMB, RDP, Telnet and "
+                        f"unapproved DNS egress is not enforced",
+                        "NIST SP 800-53 SC-7",
+                        "Allow-list outbound egress and block C2 channels, SMB, RDP, Telnet and "
+                        "DNS to resolvers outside the approved set")
+        if flags["zero_shadowed_redundant_stale_rules_not_enforced"]:
+            add_finding("FWR-03", "high", "FWR-03",
+                        f"{label}: zero shadowed, redundant or over-90-day zero-hit stale rules "
+                        f"is not enforced (firewall rules {rules}; open firewall gaps {gaps})",
+                        "NIST SP 800-53 CM-3",
+                        "Remove shadowed, redundant and over-90-day zero-hit stale rules from every rulebase")
+        if flags["ticket_linked_rule_expiration_change_control_not_enforced"]:
+            add_finding("FWR-03", "high", "FWR-03",
+                        f"{label}: ticket-linked rule expiration and change-control ownership "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-3",
+                        "Link every rule to a change ticket with an expiration date and a named change-control owner")
+        if flags["oob_mgmt_plane_tls13_sshv2_fips_mfa_not_enforced"]:
+            add_finding("FWR-04", "high", "FWR-04",
+                        f"{label}: dedicated out-of-band management plane with TLS 1.3 / SSHv2 FIPS admin access "
+                        f"and MFA is not enforced",
+                        "DISA Network Perimeter STIG",
+                        "Move firewall admin access to a dedicated out-of-band management plane using TLS 1.3 or "
+                        "SSHv2 in FIPS mode with MFA")
+        if flags["internet_exposed_management_interfaces_absent_not_enforced"]:
+            add_finding("FWR-04", "high", "FWR-04",
+                        f"{label}: zero internet-exposed management interfaces "
+                        f"is not enforced",
+                        "DISA Network Perimeter STIG",
+                        "Remove every internet-exposed management interface and restrict admin access to the "
+                        "out-of-band management plane")
+        if flags["deny_permit_session_logging_tls_syslog_siem_not_enforced"]:
+            add_finding("FWR-05", "high", "FWR-05",
+                        f"{label}: full deny-and-permit session logging forwarded over TLS syslog to the SIEM "
+                        f"is not enforced",
+                        "NIST SP 800-53 SC-7",
+                        "Log every denied and permitted session and forward the logs over TLS syslog to the SIEM")
+        if flags["ha_active_passive_state_sync_config_drift_alerting_not_enforced"]:
+            add_finding("FWR-05", "high", "FWR-05",
+                        f"{label}: HA active-passive state-sync and config-drift alerting "
+                        f"is not enforced",
+                        "DISA Network Perimeter STIG",
+                        "Enable HA active-passive session state-sync and alert on configuration drift between peers")
+        if flags["stale_disa_stig_compliance_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("FWR-06", "medium", "FWR-06",
+                        f"{label}: last DISA STIG compliance sweep {detail} (limit 30 days)",
+                        "DISA Network Perimeter STIG",
+                        "Run and record a DISA STIG compliance sweep of the firewall rulebase at least every 30 days")
+        if flags["stale_rulebase_recertification"]:
+            detail = "has no recorded date" if recert_age is None else f"was {recert_age} days ago"
+            add_finding("FWR-06", "medium", "FWR-06",
+                        f"{label}: last rulebase recertification {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-53 CM-3",
+                        "Recertify and record the firewall rulebase at least every 90 days")
+        if flags["invalid_firewall_tier"]:
+            add_finding("FWR-06", "medium", "FWR-06",
+                        f"{label}: firewall tier is missing or not a recognized firewall tier",
+                        "NIST SP 800-41 Rev 1",
+                        "Set the firewall tier to internet_edge_ngfw, dmz_perimeter_ngfw, "
+                        "datacenter_east_west_fw, cloud_transit_hub_fw or "
+                        "ot_enclave_boundary_fw")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "firewall_program_name": name,
+            "firewall_tier": tier,
+            "contract_value_usd": value,
+            "default_deny_cleanup_rule_enforced": deny,
+            "any_any_permit_rules_absent_enforced": anyany_absent,
+            "rfc2827_bcp38_urpf_antispoofing_enforced": urpf,
+            "outbound_egress_allowlist_c2_smb_rdp_telnet_dns_enforced": egress,
+            "zero_shadowed_redundant_stale_rules_enforced": clean_rules,
+            "ticket_linked_rule_expiration_change_control_enforced": tickets,
+            "oob_mgmt_plane_tls13_sshv2_fips_mfa_enforced": oob,
+            "internet_exposed_management_interfaces_absent_enforced": mgmt_hidden,
+            "deny_permit_session_logging_tls_syslog_siem_enforced": logging_ok,
+            "ha_active_passive_state_sync_config_drift_alerting_enforced": ha_sync,
+            "firewall_rule_count": rules,
+            "open_firewall_gap_count": gaps,
+            "last_disa_stig_compliance_sweep_date": r.get("last_disa_stig_compliance_sweep_date"),
+            "disa_stig_compliance_sweep_age_days": sweep_age,
+            "last_rulebase_recertification_date": r.get("last_rulebase_recertification_date"),
+            "rulebase_recertification_age_days": recert_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["firewall_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"firewall_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80041_STIG_FIREWALL_RULEBASE_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80041_stig_firewall_rulebase_markdown(report: dict) -> str:
+    """Render the NIST SP 800-41 Rev 1 and DISA STIG enterprise firewall rulebase hygiene, shadow-rule and egress filtering audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-41 Rev 1 & DISA STIG Enterprise Firewall Rulebase Hygiene, Shadow-Rule & Egress Filtering Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Firewall program | Firewall tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('firewall_program_name')} | {x.get('firewall_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80041-stig-firewall-rulebase-audit")
+def api_contracts_govcon_nist80041_stig_firewall_rulebase_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80041_stig_firewall_rulebase_audit(
+        None, org_id, firewall_tier=p.get("firewall_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80041_stig_firewall_rulebase_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80041-stig-firewall-rulebase-audit.md"'},
         )
     return JSONResponse(report)
