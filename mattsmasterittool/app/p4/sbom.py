@@ -10238,3 +10238,224 @@ def audit_aws_ecs_sfn_kinesis_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def _alp_ver_parts(v: str) -> tuple[int, int, int]:
+    import re as _re
+    s = str(v or "").strip().lstrip("vV")
+    nums = [int(x) for x in _re.findall(r"\d+", s)[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def fetch_alpine_linux_releases(
+    *,
+    timeout_s: float = 12.0,
+    max_bytes: int = 256 * 1024,
+    transport: object = None,
+) -> dict:
+    """Fetch official zero-key Alpine Linux release branches, latest versions, and EOL dates."""
+    import httpx
+
+    url = "https://alpinelinux.org/releases.json"
+    headers = {
+        "User-Agent": "MMIT-Server-Auditor/1.0",
+        "Accept": "application/json",
+    }
+    if transport is not None:
+        with httpx.Client(transport=transport, timeout=float(timeout_s), follow_redirects=False) as client:
+            resp = client.get(url, headers=headers)
+    else:
+        resp = httpx.get(url, timeout=float(timeout_s), follow_redirects=False, headers=headers)
+
+    resp.raise_for_status()
+    raw = resp.content
+    if len(raw) > int(max_bytes):
+        raise ValueError(f"Alpine Linux releases response exceeds {max_bytes} bytes")
+    data = resp.json()
+    raw_branches = data.get("release_branches") if isinstance(data, dict) else None
+    if not isinstance(raw_branches, list) or not raw_branches:
+        raise ValueError("unexpected Alpine Linux releases payload")
+
+    branches: dict[str, dict] = {}
+    latest_stable = ""
+    for row in raw_branches:
+        if not isinstance(row, dict):
+            continue
+        rb = str(row.get("rel_branch") or "").strip()
+        if not rb or rb == "edge":
+            continue
+        rels = row.get("releases") if isinstance(row.get("releases"), list) else []
+        latest_ver = str(rels[0].get("version") or "") if rels and isinstance(rels[0], dict) else ""
+        branches[rb] = {
+            "branch": rb,
+            "latest_version": latest_ver,
+            "branch_date": str(row.get("branch_date") or ""),
+            "eol_date": str(row.get("eol_date") or ""),
+            "release_count": len(rels),
+        }
+        if latest_ver and (not latest_stable or _alp_ver_parts(latest_ver) > _alp_ver_parts(latest_stable)):
+            latest_stable = latest_ver
+
+    return {
+        "schema": "mmit.server.alpine_linux_releases.v1",
+        "branch_count": len(branches),
+        "latest_stable": latest_stable,
+        "branches": branches,
+    }
+
+
+def audit_alpine_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    branches: dict[str, dict],
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit Alpine Linux servers & container base images against official EOL and point-release levels."""
+    findings: list[dict] = []
+    today = str(as_of_date or "2026-12-28")[:10]
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown")
+        installed = str(item.get("installed_version") or "").strip()
+        maj, minor, patch = _alp_ver_parts(installed)
+        bkey = f"v{maj}.{minor}"
+        info = (branches or {}).get(bkey)
+        if not isinstance(info, dict):
+            findings.append({
+                "severity": "medium",
+                "type": "unknown_alpine_branch",
+                "host": host,
+                "installed_version": installed,
+            })
+            continue
+
+        eol_d = str(info.get("eol_date") or "")
+        latest_ver = str(info.get("latest_version") or "")
+        _, _, lat_patch = _alp_ver_parts(latest_ver)
+        if eol_d and today > eol_d:
+            findings.append({
+                "severity": "critical",
+                "type": "eol_alpine_branch",
+                "host": host,
+                "branch": bkey,
+                "installed_version": installed,
+                "eol_date": eol_d,
+            })
+        elif patch < lat_patch:
+            gap = lat_patch - patch
+            findings.append({
+                "severity": "high" if gap >= 3 else "medium",
+                "type": "alpine_point_release_drift",
+                "host": host,
+                "branch": bkey,
+                "installed_version": installed,
+                "latest_version": latest_ver,
+                "patch_gap": gap,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.alpine_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+_SENSITIVE_SSM_NAME_TOKENS = ("password", "passwd", "secret", "token", "api_key", "apikey", "private_key", "credential")
+
+
+def audit_aws_ssm_asg_athena_server_posture(
+    *,
+    ssm_client: object,
+    autoscaling_client: object,
+    athena_client: object,
+    region: str = "us-east-1",
+    include_primary_workgroup: bool = False,
+) -> dict:
+    """Audit AWS SSM plaintext sensitive params, ASG Multi-AZ HA, and Athena WorkGroup encryption.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    params_checked = 0
+    asgs_checked = 0
+    workgroups_checked = 0
+
+    for p in (ssm_client.describe_parameters() or {}).get("Parameters") or []:
+        params_checked += 1
+        pname = str(p.get("Name") or "")
+        ptype = str(p.get("Type") or "")
+        lower_name = pname.lower()
+        if ptype != "SecureString" and any(tok in lower_name for tok in _SENSITIVE_SSM_NAME_TOKENS):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_ssm_sensitive_param_plaintext",
+                "region": region,
+                "resource_id": pname,
+                "param_type": ptype,
+            })
+
+    for asg in (autoscaling_client.describe_auto_scaling_groups() or {}).get("AutoScalingGroups") or []:
+        asgs_checked += 1
+        aname = str(asg.get("AutoScalingGroupName") or "")
+        azs = list(asg.get("AvailabilityZones") or [])
+        if len(azs) < 2:
+            findings.append({
+                "severity": "high",
+                "type": "aws_asg_single_az",
+                "region": region,
+                "resource_id": aname,
+                "az_count": len(azs),
+            })
+        has_lb = bool(asg.get("TargetGroupARNs") or asg.get("LoadBalancerNames"))
+        if has_lb and str(asg.get("HealthCheckType") or "").upper() != "ELB":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_asg_elb_healthcheck_disabled",
+                "region": region,
+                "resource_id": aname,
+            })
+
+    for wg in (athena_client.list_work_groups() or {}).get("WorkGroups") or []:
+        wname = str(wg.get("Name") or "")
+        if not wname or (wname == "primary" and not include_primary_workgroup):
+            continue
+        workgroups_checked += 1
+        detail = (athena_client.get_work_group(WorkGroup=wname) or {}).get("WorkGroup") or {}
+        cfg = detail.get("Configuration") or {}
+        enforced = bool(cfg.get("EnforceWorkGroupConfiguration"))
+        enc_opt = str(((cfg.get("ResultConfiguration") or {}).get("EncryptionConfiguration") or {}).get("EncryptionOption") or "")
+        if not enforced or not enc_opt:
+            findings.append({
+                "severity": "high",
+                "type": "aws_athena_workgroup_unencrypted_or_unenforced",
+                "region": region,
+                "resource_id": wname,
+                "enforced": enforced,
+                "encryption_option": enc_opt,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ssm_asg_athena_posture.v1",
+        "region": region,
+        "params_checked": params_checked,
+        "asgs_checked": asgs_checked,
+        "workgroups_checked": workgroups_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

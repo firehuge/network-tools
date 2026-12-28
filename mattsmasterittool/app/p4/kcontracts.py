@@ -802,6 +802,7 @@ def migrate():
         ensure_nist80063c_oidc_saml_fal_federation_audits_table()
         ensure_nist80018_ssp_boundary_governance_audits_table()
         ensure_nist80084_cisa_tabletop_drill_audits_table()
+        ensure_nist80066_ocr_hipaa_safeguards_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -114588,5 +114589,491 @@ def api_kcontracts_nist80084_cisa_tabletop_drill_audits(request: Request):
             render_v4580_nist80084_cisa_tabletop_drill_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist80084-cisa-tabletop-drill-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v45.90 GovCon / Enterprise NIST SP 800-66 Rev 2 and OCR HIPAA Security Rule safeguards auditor ----------------
+NIST80066_OCR_HIPAA_SAFEGUARDS_TABLE = "k_govcon_nist80066_ocr_hipaa_safeguards_audits"
+
+
+NIST80066_OCR_HIPAA_SAFEGUARDS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80066_ocr_hipaa_safeguards_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    annual_ephi_risk_analysis_current INTEGER DEFAULT 1,
+    baa_agreements_executed_current INTEGER DEFAULT 1,
+    ephi_aes256_tls13_encrypted INTEGER DEFAULT 1,
+    unique_user_id_mfa_enforced INTEGER DEFAULT 1,
+    audit_log_6yr_retention_active INTEGER DEFAULT 1,
+    contingency_backup_restore_tested INTEGER DEFAULT 1,
+    physical_facility_media_disposal_verified INTEGER DEFAULT 1,
+    breach_60d_ocr_notification_ready INTEGER DEFAULT 1,
+    ephi_system_count REAL NOT NULL DEFAULT 0,
+    workforce_member_count REAL NOT NULL DEFAULT 0,
+    last_hipaa_safeguards_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist80066_ocr_hipaa_safeguards_audits_org_key
+    ON k_govcon_nist80066_ocr_hipaa_safeguards_audits (org_id, audit_key);
+"""
+
+
+NIST80066_OCR_HIPAA_SAFEGUARDS_SYSTEM_TYPES = (
+    "federal_civilian_hipaa_safeguards", "defense_mission_hipaa_safeguards",
+    "enterprise_corporate_hipaa_safeguards", "healthcare_clinical_hipaa_safeguards",
+    "contractor_shared_service_hipaa_safeguards",
+)
+
+
+NIST80066_OCR_HIPAA_SAFEGUARDS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST80066_OCR_HIPAA_SAFEGUARDS_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST80066_OCR_HIPAA_SAFEGUARDS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST80066_OCR_HIPAA_SAFEGUARDS_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST80066_OCR_HIPAA_SAFEGUARDS_CONTROLS = (
+    ("HIPA-R01", "Annual Enterprise ePHI Risk Analysis and Risk Management Plan Updated Within 12 Months",
+     "45 CFR 164.308"),
+    ("HIPA-R02", "Business Associate Agreements Executed and Tracked for All ePHI Subprocessors and Vendors",
+     "45 CFR 164.308"),
+    ("HIPA-R03", "ePHI Encrypted at Rest with AES-256 and in Transit with TLS 1.3 / FIPS 140-3",
+     "45 CFR 164.312"),
+    ("HIPA-R04", "Unique User IDs, Emergency Break-Glass Access, Automatic Logoff and Phishing-Resistant MFA Enforced",
+     "45 CFR 164.312"),
+    ("HIPA-R05", "Tamper-Evident ePHI Access Audit Logs Retained for 6 Years and Reviewed Weekly",
+     "45 CFR 164.312"),
+    ("HIPA-R06", "Immutable ePHI Backups, Emergency-Mode Ops Plan and Restoration Drills Tested Semi-Annually",
+     "45 CFR 164.308"),
+    ("HIPA-R07", "Facility Access Logs, Workstation Locks and NIST 800-88 ePHI Media Disposal Certificates Verified",
+     "45 CFR 164.310"),
+    ("HIPA-R08", "60-Day HHS OCR Breach Notification Workflow, Workforce Sanction Policy and Security Officer Designated",
+     "45 CFR 164.400"),
+    ("HIPA-R09", "Quarterly NIST SP 800-66 and OCR HIPAA Security Rule Safeguards Review Completed Within 90 Days and System Type Checks",
+     "NIST SP 800-66 Rev 2"),
+)
+
+
+NIST80066_OCR_HIPAA_SAFEGUARDS_CLAUSE_REFS = [
+    "NIST SP 800-66 Rev 2",
+    "45 CFR 164.308",
+    "45 CFR 164.310",
+    "45 CFR 164.312",
+    "45 CFR 164.316",
+    "45 CFR 164.400",
+]
+
+
+def ensure_nist80066_ocr_hipaa_safeguards_audits_table() -> None:
+    """Create k_govcon_nist80066_ocr_hipaa_safeguards_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST80066_OCR_HIPAA_SAFEGUARDS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _hipa4590_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Hipaa-Safeguards, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _hipa4590_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _hipa4590_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, annual_ephi_risk_analysis_current, baa_agreements_executed_current, ephi_aes256_tls13_encrypted, "
+        "unique_user_id_mfa_enforced, audit_log_6yr_retention_active, contingency_backup_restore_tested, "
+        "physical_facility_media_disposal_verified, breach_60d_ocr_notification_ready, ephi_system_count, workforce_member_count, "
+        "last_hipaa_safeguards_review_date, notes, updated_at "
+        "FROM k_govcon_nist80066_ocr_hipaa_safeguards_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _hipa4590_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4590_nist80066_ocr_hipaa_safeguards_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                                      system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST SP 800-66 Rev 2 and OCR HIPAA Security Rule safeguards posture across
+    federal civilian HIPAA safeguards, defense mission HIPAA safeguards, enterprise corporate HIPAA safeguards, healthcare clinical
+    HIPAA safeguards and contractor shared service HIPAA safeguards system types for NIST SP 800-66 Rev 2 Implementing the
+    Health Insurance Portability and Accountability Act (HIPAA) Security Rule and 45 CFR Part 164 Subpart C
+    (HHS Office for Civil Rights HIPAA Security Rule), with 45 CFR 164.308, 164.310, 164.312, 164.316 and
+    164.400-414 (public framework IDs and clause references only):
+    HIPA-R01 annual enterprise ePHI risk analysis and risk management plan updated within 12 months (45 CFR 164.308(a)(1)(ii)(A));
+    HIPA-R02 Business Associate Agreements executed and tracked for all ePHI subprocessors and vendors (45 CFR 164.308(b));
+    HIPA-R03 ePHI encrypted at rest with AES-256 and in transit with TLS 1.3 / FIPS 140-3 (45 CFR 164.312(a)(2)(iv) and (e)(2)(ii));
+    HIPA-R04 unique user IDs, emergency break-glass access, automatic logoff and phishing-resistant MFA enforced (45 CFR 164.312(a)(2)(i));
+    HIPA-R05 tamper-evident ePHI access audit logs retained for 6 years and reviewed weekly (45 CFR 164.312(b) and 164.316(b)(2));
+    HIPA-R06 immutable ePHI backups, emergency-mode ops plan and restoration drills tested semi-annually (45 CFR 164.308(a)(7));
+    HIPA-R07 facility access logs, workstation locks and NIST 800-88 ePHI media disposal certificates verified (45 CFR 164.310);
+    HIPA-R08 60-day HHS OCR breach notification workflow, workforce sanction policy and security officer designated (45 CFR 164.400-414);
+    HIPA-R09 quarterly NIST SP 800-66 and OCR HIPAA Security Rule safeguards review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of HIPA-R01 through HIPA-R08 is not current, executed, encrypted, enforced, active, tested, verified or ready.
+    At risk: last quarterly NIST SP 800-66 and OCR HIPAA Security Rule safeguards review missing or more than
+    90 days old (hipaa_safeguards_review_age_days > 90), or a system type outside
+    federal_civilian_hipaa_safeguards/defense_mission_hipaa_safeguards/enterprise_corporate_hipaa_safeguards/
+    healthcare_clinical_hipaa_safeguards/contractor_shared_service_hipaa_safeguards.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _hipa4590_norm(system_type)
+    if type_filter not in NIST80066_OCR_HIPAA_SAFEGUARDS_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _hipa4590_norm(status)
+    if status_filter not in NIST80066_OCR_HIPAA_SAFEGUARDS_STATUSES:
+        status_filter = ""
+    severity_filter = _hipa4590_norm(severity)
+    if severity_filter not in NIST80066_OCR_HIPAA_SAFEGUARDS_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _hipa4590_rows(s, org_filter)
+        if rows:
+            links = _hipa4590_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _hipa4590_norm(r.get("system_type"))
+        sc = _hipa4590_flag(r.get("annual_ephi_risk_analysis_current"), 1)
+        vlan = _hipa4590_flag(r.get("baa_agreements_executed_current"), 1)
+        vendor = _hipa4590_flag(r.get("ephi_aes256_tls13_encrypted"), 1)
+        field = _hipa4590_flag(r.get("unique_user_id_mfa_enforced"), 1)
+        fw = _hipa4590_flag(r.get("audit_log_6yr_retention_active"), 1)
+        life = _hipa4590_flag(r.get("contingency_backup_restore_tested"), 1)
+        passive = _hipa4590_flag(r.get("physical_facility_media_disposal_verified"), 1)
+        manual = _hipa4590_flag(r.get("breach_60d_ocr_notification_ready"), 1)
+        device_n = round(max(0.0, _lof_float(r.get("ephi_system_count"))), 2)
+        site_n = round(max(0.0, _lof_float(r.get("workforce_member_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_hipaa_safeguards_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST80066_OCR_HIPAA_SAFEGUARDS_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "annual_ephi_risk_analysis_not_current": bool(sc == 0),
+            "baa_agreements_not_current": bool(vlan == 0),
+            "ephi_aes256_tls13_not_encrypted": bool(vendor == 0),
+            "unique_user_id_mfa_not_enforced": bool(field == 0),
+            "audit_log_6yr_retention_not_active": bool(fw == 0),
+            "contingency_backup_restore_not_tested": bool(life == 0),
+            "physical_facility_media_disposal_not_verified": bool(passive == 0),
+            "breach_60d_ocr_notification_not_ready": bool(manual == 0),
+            "stale_hipaa_safeguards_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST80066_OCR_HIPAA_SAFEGUARDS_SYSTEM_TYPES),
+        }
+        nc_keys = ("annual_ephi_risk_analysis_not_current", "baa_agreements_not_current",
+                   "ephi_aes256_tls13_not_encrypted", "unique_user_id_mfa_not_enforced",
+                   "audit_log_6yr_retention_not_active", "contingency_backup_restore_not_tested",
+                   "physical_facility_media_disposal_not_verified", "breach_60d_ocr_notification_not_ready")
+        ar_keys = ("stale_hipaa_safeguards_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "HIPA-R01": "fail" if flags["annual_ephi_risk_analysis_not_current"] else "pass",
+            "HIPA-R02": "fail" if flags["baa_agreements_not_current"] else "pass",
+            "HIPA-R03": "fail" if flags["ephi_aes256_tls13_not_encrypted"] else "pass",
+            "HIPA-R04": "fail" if flags["unique_user_id_mfa_not_enforced"] else "pass",
+            "HIPA-R05": "fail" if flags["audit_log_6yr_retention_not_active"] else "pass",
+            "HIPA-R06": "fail" if flags["contingency_backup_restore_not_tested"] else "pass",
+            "HIPA-R07": "fail" if flags["physical_facility_media_disposal_not_verified"] else "pass",
+            "HIPA-R08": "fail" if flags["breach_60d_ocr_notification_not_ready"] else "pass",
+            "HIPA-R09": ("at_risk" if (flags["stale_hipaa_safeguards_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["annual_ephi_risk_analysis_not_current"]:
+            add_finding("HIPA-R01", "critical", "HIPA-R01",
+                        f"{label}: annual enterprise ePHI risk analysis and risk management plan is not updated within 12 months "
+                        f"(45 CFR 164.308(a)(1)(ii)(A)) (ePHI systems {device_n}; workforce members {site_n})",
+                        "45 CFR 164.308",
+                        "Update the annual enterprise ePHI risk analysis and risk management plan within 12 months")
+        if flags["baa_agreements_not_current"]:
+            add_finding("HIPA-R02", "high", "HIPA-R02",
+                        f"{label}: Business Associate Agreements are not executed and tracked "
+                        f"for all ePHI subprocessors and vendors (45 CFR 164.308(b))",
+                        "45 CFR 164.308",
+                        "Execute and track Business Associate Agreements for all ePHI subprocessors and vendors")
+        if flags["ephi_aes256_tls13_not_encrypted"]:
+            add_finding("HIPA-R03", "critical", "HIPA-R03",
+                        f"{label}: ePHI is not encrypted at rest with AES-256 and in transit "
+                        f"with TLS 1.3 / FIPS 140-3 (45 CFR 164.312(a)(2)(iv) and (e)(2)(ii))",
+                        "45 CFR 164.312",
+                        "Encrypt ePHI at rest with AES-256 and in transit with TLS 1.3 / FIPS 140-3")
+        if flags["unique_user_id_mfa_not_enforced"]:
+            add_finding("HIPA-R04", "high", "HIPA-R04",
+                        f"{label}: unique user IDs, emergency break-glass access, automatic logoff "
+                        f"and phishing-resistant MFA are not enforced (45 CFR 164.312(a)(2)(i))",
+                        "45 CFR 164.312",
+                        "Enforce unique user IDs, emergency break-glass access, automatic logoff and phishing-resistant MFA")
+        if flags["audit_log_6yr_retention_not_active"]:
+            add_finding("HIPA-R05", "high", "HIPA-R05",
+                        f"{label}: tamper-evident ePHI access audit logs are not retained for 6 years "
+                        f"and reviewed weekly (45 CFR 164.312(b) and 164.316(b)(2))",
+                        "45 CFR 164.312",
+                        "Retain tamper-evident ePHI access audit logs for 6 years and review them weekly")
+        if flags["contingency_backup_restore_not_tested"]:
+            add_finding("HIPA-R06", "high", "HIPA-R06",
+                        f"{label}: immutable ePHI backups, emergency-mode ops plan "
+                        f"and restoration drills are not tested semi-annually (45 CFR 164.308(a)(7))",
+                        "45 CFR 164.308",
+                        "Test immutable ePHI backups, the emergency-mode ops plan and restoration drills semi-annually")
+        if flags["physical_facility_media_disposal_not_verified"]:
+            add_finding("HIPA-R07", "high", "HIPA-R07",
+                        f"{label}: facility access logs, workstation locks and NIST 800-88 ePHI media disposal certificates "
+                        f"are not verified (45 CFR 164.310)",
+                        "45 CFR 164.310",
+                        "Verify facility access logs, workstation locks and NIST 800-88 ePHI media disposal certificates")
+        if flags["breach_60d_ocr_notification_not_ready"]:
+            add_finding("HIPA-R08", "critical", "HIPA-R08",
+                        f"{label}: 60-day HHS OCR breach notification workflow, workforce sanction policy "
+                        f"and designated security officer are not ready (45 CFR 164.400-414)",
+                        "45 CFR 164.400",
+                        "Prepare the 60-day HHS OCR breach notification workflow and workforce sanction policy and designate a security officer")
+        if flags["stale_hipaa_safeguards_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("HIPA-R09", "medium", "HIPA-R09",
+                        f"{label}: last quarterly NIST SP 800-66 and OCR HIPAA Security Rule safeguards review "
+                        f"{detail} (limit 90 days)",
+                        "NIST SP 800-66 Rev 2",
+                        "Complete the quarterly NIST SP 800-66 and OCR HIPAA Security Rule safeguards review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("HIPA-R09", "medium", "HIPA-R09",
+                        f"{label}: system type is missing or not a recognized NIST SP 800-66 and OCR HIPAA Security Rule safeguards system type",
+                        "NIST SP 800-66 Rev 2",
+                        "Set the system type to federal_civilian_hipaa_safeguards, defense_mission_hipaa_safeguards, "
+                        "enterprise_corporate_hipaa_safeguards, healthcare_clinical_hipaa_safeguards or contractor_shared_service_hipaa_safeguards")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "annual_ephi_risk_analysis_current": sc,
+            "baa_agreements_executed_current": vlan,
+            "ephi_aes256_tls13_encrypted": vendor,
+            "unique_user_id_mfa_enforced": field,
+            "audit_log_6yr_retention_active": fw,
+            "contingency_backup_restore_tested": life,
+            "physical_facility_media_disposal_verified": passive,
+            "breach_60d_ocr_notification_ready": manual,
+            "ephi_system_count": device_n,
+            "workforce_member_count": site_n,
+            "last_hipaa_safeguards_review_date": r.get("last_hipaa_safeguards_review_date"),
+            "hipaa_safeguards_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST80066_OCR_HIPAA_SAFEGUARDS_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST80066_OCR_HIPAA_SAFEGUARDS_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST80066_OCR_HIPAA_SAFEGUARDS_CLAUSE_REFS),
+    }
+
+
+def render_v4590_nist80066_ocr_hipaa_safeguards_markdown(report: dict) -> str:
+    """Render the NIST SP 800-66 Rev 2 and OCR HIPAA Security Rule safeguards audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-66 Rev 2 & OCR HIPAA Security Rule Safeguards Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist80066-ocr-hipaa-safeguards-audits")
+def api_kcontracts_nist80066_ocr_hipaa_safeguards_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4590_nist80066_ocr_hipaa_safeguards_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4590_nist80066_ocr_hipaa_safeguards_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist80066-ocr-hipaa-safeguards-audits.md"'},
         )
     return JSONResponse(report)

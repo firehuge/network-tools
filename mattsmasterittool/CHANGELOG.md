@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [37.5.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon HIPAA Security Rule safeguards auditor:**
+  - Added the NIST SP 800-66 Rev 2 and OCR HIPAA Security Rule safeguards auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v78:**
+  - Refreshed the Enterprise Certification Pack to v78, rolling up the NIST SP 800-18 and OMB A-130 system security plan and boundary governance, NIST SP 800-84 and CISA tabletop exercise and cyber drill readiness, and NIST SP 800-66 Rev 2 and OCR HIPAA Security Rule safeguards auditors.
+- **Server Alpine Linux lifecycle and AWS parameter, scaling and analytics posture auditing:**
+  - Added live, keyless official Alpine Linux release and end-of-life schedule auditing, with server and container base-OS end-of-life and point-release drift scoring.
+  - Added a Moto AWS SSM Parameter Store plaintext sensitive-parameter, Auto Scaling Group Multi-AZ high availability, and Athena WorkGroup encryption and enforcement server posture auditor.
+- **Firewall auditors:**
+  - Added FWV255A-FWV255D: live Cloudflare DNS-over-HTTPS RFC 7477 CSYNC delegation sync and DNSSEC checks, and AWS EC2 Launch Template IMDSv2 and public network interface, Transit Gateway route table default propagation and blackhole segmentation, and Security Group unrestricted all-protocol IPv4/IPv6 egress sandbox firewall auditors.
+
 ## [37.4.0-beta.1] - 2026-12-28
 
 ### Highlights

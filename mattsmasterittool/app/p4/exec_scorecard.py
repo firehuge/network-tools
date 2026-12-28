@@ -11855,6 +11855,145 @@ def v77_metrics_ial_fal_rollups(org_id=None):
     return out
 
 
+V78_MILESTONE = "36.4.0-beta.1"
+V78_FRAMEWORKS_ADDED = [
+    "NIST SP 800-18 and OMB Circular A-130 system security plan (SSP) and boundary governance programs: network and data-flow boundary diagram updated within 12 months showing all external interfaces and trust zones, SSP component inventory synchronized with the CMDB asset list with zero untracked production hosts, responsibility matrix and common control inheritance fully mapped between provider and sponsoring organization, FIPS 199 confidentiality, integrity and availability baseline matching the NIST SP 800-53 control selection in the SSP, named System Owner, ISSO and Authorizing Official roles formally assigned and current, major architecture, crypto or boundary changes logged and reviewed for SSP update within 30 days, SSP artifacts maintained in structured OSCAL JSON/YAML schema for continuous review readiness, annual SSP review completed and signed by the System Owner and ISSO within 365 days, and quarterly system security plan and boundary governance review completed within 90 days with system type checks",
+    "NIST SP 800-84 and CISA tabletop exercise (TTX) and cyber drill readiness programs: annual executive and technical tabletop exercise completed within 365 days across ransomware, supply-chain or insider scenarios, live functional technical drill testing backup restoration, out-of-band communications and failover within SLA, SOC, IT operations, legal counsel, privacy, public relations and executive leadership all participating in exercise injects, 72-hour CIRCIA, CISA, law-enforcement and cyber-insurer notification workflows rehearsed, written after-action report (AAR) and improvement plan published within 15 business days of the drill, all AAR gaps assigned named owners, due dates and verified closed prior to the next exercise cycle, offline contact trees and alternate encrypted messaging channels live-tested during the drill, incident response and continuity runbooks revised with lessons learned and version-controlled, and quarterly tabletop exercise and cyber drill readiness review completed within 90 days with system type checks",
+    "NIST SP 800-66 Rev 2 and HHS OCR HIPAA Security Rule safeguards programs: annual enterprise ePHI risk analysis and risk management plan updated within 12 months, business associate agreements executed and tracked for all ePHI subprocessors and vendors, ePHI encrypted at rest with AES-256 and in transit with TLS 1.3 / FIPS 140-3, unique user IDs, emergency break-glass access, automatic logoff and phishing-resistant MFA enforced, tamper-evident ePHI access audit logs retained for 6 years and reviewed weekly, immutable ePHI backups, emergency-mode operations plan and restoration drills tested semi-annually, facility access logs, workstation locks and NIST SP 800-88 ePHI media disposal certificates verified, 60-day HHS OCR breach notification workflow, workforce sanction policy and designated security officer in place, and quarterly NIST SP 800-66 and OCR HIPAA Security Rule safeguards review completed within 90 days with system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V78_TABLES = {
+    "nist80018_ssp_boundary_governance": "k_govcon_nist80018_ssp_boundary_governance_audits",
+    "nist80084_cisa_tabletop_drill": "k_govcon_nist80084_cisa_tabletop_drill_audits",
+    "nist80066_ocr_hipaa_safeguards": "k_govcon_nist80066_ocr_hipaa_safeguards_audits",
+}
+V78_BUILDERS = {
+    "nist80018_ssp_boundary_governance": "build_v4570_nist80018_ssp_boundary_governance_audits",
+    "nist80084_cisa_tabletop_drill": "build_v4580_nist80084_cisa_tabletop_drill_audits",
+    "nist80066_ocr_hipaa_safeguards": "build_v4590_nist80066_ocr_hipaa_safeguards_audits",
+}
+V78_AUDIT_ENDPOINTS = {
+    "nist80018_ssp_boundary_governance": "/api/v1/kcontracts/nist80018-ssp-boundary-governance-audits",
+    "nist80084_cisa_tabletop_drill": "/api/v1/kcontracts/nist80084-cisa-tabletop-drill-audits",
+    "nist80066_ocr_hipaa_safeguards": "/api/v1/kcontracts/nist80066-ocr-hipaa-safeguards-audits",
+}
+# (output key, summary key, kind) per register. The v4570-v4590 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V78_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V78_CONTROL_PREFIXES = {
+    "nist80018_ssp_boundary_governance": "SSPG-",
+    "nist80084_cisa_tabletop_drill": "TTXD-",
+    "nist80066_ocr_hipaa_safeguards": "HIPA-",
+}
+
+
+def _v78_summary(group, org):
+    """Return the auditor summary for one v78 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V78_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4570-v4590 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V78_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v78_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v78_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v78_ssp_ttx_hipaa_rollups(org_id=None):
+    """Live 36.4.0-beta.1 rollups for the caller's organization: NIST SP 800-18 and OMB Circular A-130 system security plan (SSP) and boundary governance programs; NIST SP 800-84 and CISA tabletop exercise (TTX) and cyber drill readiness programs; and NIST SP 800-66 Rev 2 and HHS OCR HIPAA Security Rule safeguards programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v78_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V78_MILESTONE,
+        "cert_pack_tier": "v78",
+    }
+    blocks = {}
+    for group in V78_TABLES:
+        summ = _v78_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V78_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4570-v4590 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v78_control_counts(summ, V78_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V78_TABLES[group]))
+        block["audit_endpoint"] = V78_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V78_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V78_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v78_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V78_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V78_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V78_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V78_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v78_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V78_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V78_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -11945,6 +12084,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v75 = v75_voip_pacs_forensics_rollups(org_id)
     v76 = v76_piv_ra_facility_peripheral_rollups(org_id)
     v77 = v77_metrics_ial_fal_rollups(org_id)
+    v78 = v78_ssp_ttx_hipaa_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -12058,6 +12198,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v75_milestone": V75_MILESTONE,
         "v76_milestone": V76_MILESTONE,
         "v77_milestone": V77_MILESTONE,
+        "v78_milestone": V78_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -12163,6 +12304,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v75_voip_pacs_forensics_rollups": v75,
         "v76_piv_ra_facility_peripheral_rollups": v76,
         "v77_metrics_ial_fal_rollups": v77,
+        "v78_ssp_ttx_hipaa_rollups": v78,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -12838,7 +12980,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76 and v77 rollups in the Markdown export (v77 follows v76).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77 and v78 rollups in the Markdown export (v78 follows v77).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -12990,6 +13132,11 @@ def render_certification_pack_markdown(rep):
          (("nist800100_iso27004_sec_metrics", "NIST SP 800-100 / ISO/IEC 27004 information security governance, metrics and measurement"),
           ("nist80063a_iso29115_ial_proofing", "NIST SP 800-63A / ISO/IEC 29115 identity proofing, enrollment and IAL2/IAL3 assurance"),
           ("nist80063c_oidc_saml_fal_federation", "NIST SP 800-63C / OIDC/SAML federation and FAL2/FAL3 assertion assurance"))),
+        ("v78", "v78_ssp_ttx_hipaa_rollups",
+         "NIST SP 800-18 / OMB A-130 System Security Plan (SSP) & Boundary Governance, NIST SP 800-84 / CISA Tabletop Exercise (TTX) & Cyber Drill Readiness & NIST SP 800-66 Rev 2 / OCR HIPAA Security Rule Safeguards Rollup",
+         (("nist80018_ssp_boundary_governance", "NIST SP 800-18 / OMB A-130 system security plan (SSP) and boundary governance"),
+          ("nist80084_cisa_tabletop_drill", "NIST SP 800-84 / CISA tabletop exercise (TTX) and cyber drill readiness"),
+          ("nist80066_ocr_hipaa_safeguards", "NIST SP 800-66 Rev 2 / OCR HIPAA Security Rule safeguards"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

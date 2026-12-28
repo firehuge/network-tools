@@ -181603,7 +181603,7 @@
             "bearer": []
           }
         ],
-        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups, and the Ed25519-signed 12.0.0-beta.1 v9 milestone with live SOX Section 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS and ISO/IEC 27001:2022 / SOC 2 Type II regulated enterprise rollups, and the Ed25519-signed 13.0.0-beta.1 v10 milestone with live CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech global and regulated-sector rollups across 300+ Combined Posture Domains & Pillars, and the Ed25519-signed 14.0.0-beta.1 v11 milestone with live EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM and GDPR / CPRA privacy defense, supply-chain and global privacy rollups across 340+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.0.0-beta.1 v12 milestone with live SEC 8-K / 10-K cyber disclosure, CISA CIRCIA 72h/24h & TSA SD, OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0, TISAX VDA ISA 6.0 / ISO-SAE 21434 and SWIFT CSCF v2025 / ISO 20022 critical infrastructure, finance, automotive and zero trust rollups across 365+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.5.0-beta.1 v13 milestone with live NDAA Section 889 / FASC ICT supply, ISO 22301:2019 BCMS BIA & RTO/RPO, FinOps FOCUS v1.1 cloud spend, cyber insurance underwriting and NIST AI RMF 1.0 / ISO/IEC 42001 AI governance resilience, FinOps and AI rollups across 400 Combined Posture Domains & Pillars (300 Server + 100 Network), and the Ed25519-signed 16.5.0-beta.1 v14 milestone with live TPRM SIG-Lite / SOC 2 / fourth-party vendor risk, ESG / CSRD IT carbon and PUE, SAM mega-vendor license audit defense, M&A IT and cyber due diligence, legal-hold WORM retention and workforce IAM joiner-mover-leaver enterprise governance and assurance rollups across 420+ Combined Posture Domains & Pillars (320+ Server + 100 Network), and the Ed25519-signed 17.5.0-beta.1 v15 milestone with live physical facility / SCIF PE, insider threat DLP / UEBA, privacy DSAR and 72h breach-notification SLA, VDP / BOD 20-01 / pentest SLA, SOX ITGC change / CAB / SoD, NIST SSDF / SLSA / SBOM provenance and DR failover immutable RTO / RPO enterprise assurance rollups across 470+ Combined Posture Domains & Pillars (370+ Server + 100 Network), and the Ed25519-signed 18.5.0-beta.1 v16 milestone with live multi-cloud IAM root MFA / OIDC federation, PKI / KMS / HSM / PQC agility, SOC / SIEM OMB M-21-31 logging, Zero Trust CISA ZTMM v2.0 / DoD FY27, OT / ICS NERC CIP / IEC 62443 and OWASP API Security Top 10 modern cloud, zero-trust, OT and API assurance rollups across 540+ Combined Posture Domains & Pillars (440+ Server + 100 Network), and the Ed25519-signed 19.0.0-beta.1 v17 milestone with live email DMARC / SPF / DKIM / MTA-STS / DANE and phishing-simulation, SaaS SSPM / SSO / SCIM / OAuth governance, endpoint EDR / MDM / FIPS full-disk encryption / CIS hardening, non-human identity secret-vault and Git secret-scanning, and security awareness / board cybersecurity governance workforce, endpoint, SaaS and NHI assurance rollups across 600+ Combined Posture Domains & Pillars (520+ Server + 100 Network), and the Ed25519-signed 20.5.0-beta.1 v18 milestone with live data residency and sovereign cloud CMEK / HYOK, multi-cloud CSPM / IMDSv2 / IaC drift, ransomware immutable clean-room, IoT and edge firmware SB-327 / CRA, and C-SCRM NDAA Section 889 hardware provenance rollups reporting pass, warn and fail tallies across 700+ Combined Posture Domains & Pillars (600+ Server + 100 Network), and the Ed25519-signed 21.5.0-beta.1 v19 milestone with live generative AI shadow LLM / DLP guardrail, DORA ICT resilience and TLPT, FedRAMP ConMon / POA&M / 3PAO, PCI DSS v4.0.1 CDE, HIPAA / HITECH ePHI, ISO/IEC 27001:2022 ISMS and SOC 2 Type II TSC regulated compliance assurance rollups reporting auditor_count = 7 and total_tracked_records across 770+ Combined Posture Domains & Pillars (670+ Server + 100 Network), and the Ed25519-signed 22.0.0-beta.1 v20 milestone with live CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS and CUI enclave, SOX 404 ITGC / PCAOB AS 2201, GDPR / CCPA-CPRA privacy DSAR / ROPA / DPIA / SCC, and NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue zone rollups reporting auditor_count = 4 and total_tracked_records across 847 Combined Posture Domains & Pillars (747 Server + 100 Network), and the Ed25519-signed 22.5.0-beta.1 v21 milestone with live v21_zta_ssdf_sec_rollups for NIST SP 800-207 / CISA ZTMM v2.0 Zero-Trust domains, NIST SP 800-218 SSDF / EO 14028 / SLSA software releases, SEC Form 8-K Item 1.05 and 10-K Item 1C cyber disclosure filings, and NIST CSF 2.0 function profiles, reporting total_v21_records and auditors_populated, and the Ed25519-signed 23.0.0-beta.1 v22 milestone with live v22_kev_pqc_finops_cscrm_rollups for CISA KEV / BOD 22-01 ransomware-linked CVE remediation SLA items, NSA CNSA 2.0 / NIST FIPS 203-204-205 / OMB M-23-02 post-quantum cryptographic systems, Cloud FinOps FOCUS v1.1 commitment and waste governance records, and DFARS 252.204-7012 / NDAA Section 889 / FASC C-SCRM subtier vendors, reporting total_v22_records and auditors_populated, and the Ed25519-signed 23.5.0-beta.1 v23 landmark milestone with live v23_shipley_dcaa_ma_ai_rollups for Shipley Capture-to-Win / FAR Part 15 proposal gates and pipeline contract value, FAR 52.216-7 / CAS 405 DCAA ICS indirect-rate pools and direct cost base, 31 CFR 800 CFIUS-FOCI enterprise M&A cyber due-diligence deals and deal value, and NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 AI governance systems and monthly inference calls, beside dynamic server, network and combined posture pillar counts, and the Ed25519-signed 24.0.0-beta.1 v24 landmark milestone with live v24_subcontracting_cpars_evms_nispom_rollups for FAR 52.219-9 / eSRS small business subcontracting plans and subcontract dollars, FAR 42.15 CPARS / FAPIIS past performance evaluations and contract value, ANSI/EIA-748 & DFARS 252.234-7002 EVMS programs and budget at completion, and 32 CFR Part 117 NISPOM facilities and cleared personnel, and the Ed25519-signed 24.5.0-beta.1 v25 landmark milestone with live v25_export_wage_gfp_sourcing_rollups for ITAR 22 CFR 120-130 / EAR 15 CFR 730-774 export control programs, open Voluntary Self-Disclosures and Technology Control Plan gaps, FAR 52.222-41 SCA / FAR 52.222-6 DBA prevailing-wage contracts, open WHD findings and estimated back wages, FAR 52.245-1 GFP records, acquisition value, IUID gaps, inadequate DCMA PMSA ratings and open LTDD cases, and FAR 52.225-1 BAA / FAR 52.225-5 TAA / DFARS 252.225-7012 Berry domestic sourcing items, contract value and origin certificate gaps, reporting total_v25_audited_records, beside dynamic server, network and combined posture pillar counts across the 1,400+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 25.5.0-beta.1 v26 landmark milestone with live v26_oci_cas_tina_closeout_rollups for FAR Subpart 9.5 OCI mitigation plans, Contracting Officer disclosure gaps, firewall enclave gaps and active protests, FAR Part 30 CAS DS-1 business segments, Full CAS segments, open DCAA CAS noncompliance reports, CAS award volume and estimated cost impact, FAR 15.403-4 TINA pricing submissions, certified cost or pricing data gaps, open DCAA defective-pricing audits, proposed value and estimated price reductions, and FAR 4.804 contract closeout cases, pending DD 1594 filings, unsettled final indirect rates, release-of-claims gaps and unliquidated funds, reporting total_v26_audited_records, across the 1,500+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 26.5.0-beta.1 v27 landmark milestone with live v27_ip_ethics_ctip_rollups for DFARS Part 227 IP and technical data rights assets, pre-award assertion gaps, restrictive legend gaps, open government rights challenges and estimated IP value, FAR 52.203 ethics and Procurement Integrity Act programs, ethics code gaps, hotline gaps, pending credible violations and procurement integrity firewall gaps, and FAR 52.222-50 CTIP compliance plans, plan posting gaps, recruitment fee gaps and unreported credible incidents, reporting total_v27_audited_records, across the 1,600 Server / 1,700 Combined Posture landmark, and the 27.0.0-beta.1 v28 milestone with live v28_sam_far31_wawf_protest_lof_rollups for FAR Subpart 9.4 SAM.gov exclusion checks, FAR Part 31 cost allowability pools, FAR 32.905 and WAWF prompt payment invoices, FAR Subpart 33.1 bid protest cases and FAR 52.232-20 / FAR 52.232-22 limitation of funds burn-rate watches, reporting total_v28_audited_records, across the 1,625+ Server / 1,725+ Combined Posture, and the 27.5.0-beta.1 v29 milestone with live v29_los_cpsr_estimating_gsa_sec889_rollups for FAR 52.219-14 limitations on subcontracting contracts, DFARS 252.244-7001 purchasing system review files, DFARS 252.215-7002 cost estimating system basis-of-estimate records, GSA MAS price reductions clause and industrial funding fee schedules and Section 889 / FASCSA supply-chain attestations, with a combined v29_rollup_summary, and the 27.6.0-beta.1 v30 milestone with live v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups for live zero-key federal data feed snapshots, DFARS 252.242-7004 MMAS material sites completing 6 of 6 DoD DFARS business systems, CMMC 2.0 (32 CFR Part 170) SPRS and POA&M assessments with NIST SP 800-171 Rev 3 organization-defined parameters and FedRAMP 20x KSI, ConMon and machine-readable OSCAL packages, with a combined block, and the 27.7.0-beta.1 v31 milestone with live v31_samgov_sbom_sca_itar_rollups for SAM.gov UEI registration and subcontractor exclusion screenings, EO 14028 / OMB M-22-18 / NIST SP 800-218 SSDF and SBOM software products with NVD 2.0 CVE checks, SCA and DBA wage determination contracts and ITAR / EAR export control programs, with a combined block, and the 28.1.0-beta.1 v32 milestone with live v32_capture_protest_evm_rollups for Shipley capture gate and color-team pursuits, bid protest, debriefing, CICA stay, OCI and Key Personnel programs and EIA-748 / DFARS 252.234-7002 earned value programs, with a combined v32_summary, and the 28.6.0-beta.1 v33 milestone with live v33_accessibility_sox_sanctions_rollups for Section 508 / VPAT 2.5 / WCAG 2.1 AA ICT accessibility products, SOX 404 ITGC and ASC 606 revenue recognition controls and OFAC / FCPA / CFIUS-FOCI foreign-ownership screenings, with a combined v33_summary and per-domain breakdown, and the 28.8.0-beta.1 v34 milestone with live v34_hipaa_sec889_labor_rollups for HIPAA Security Rule / HITECH breach notification / BAA and PHI controls, FAR Section 889 / FASCSA / TikTok / Kaspersky prohibited-technology attestations and SCA / Davis-Bacon / OFCCP labor-compliance programs, with a combined v34_summary and per-domain breakdown, and the 29.0.0-beta.1 v35 milestone with live v35_gsa_aviation_maritime_rollups for GSA MAS / GWAC IFF, Price Reductions Clause, TDR and Basis-of-Award schedules, FAA / EASA AS9100D, DO-178C and DO-326A aviation programs and USCG MTSA / IMO MSC.428(98) maritime cyber assets, with a combined v35_summary, per-domain breakdown and status, and the 29.3.0-beta.1 v36 milestone with live v36_energy_medtech_transport_rollups for NERC CIP BES energy utility sites, FDA 21 CFR Part 11 / IEC 62304 / FD&C Section 524B medical-device systems and TSA pipeline (SD02E) and freight / passenger rail surface-transport OT corridors, with a combined v36_summary, per-domain breakdown and status, and the 29.4.0-beta.1 v37 milestone with live v37_payments_privacy_ai_rollups for PCI-DSS v4.0.1 / NACHA ACH payment cardholder data environments, FERPA 34 CFR Part 99 / GLBA Safeguards Rule 16 CFR Part 314 higher-education and financial-services programs and NIST AI RMF 1.0 / OMB M-24-10 AI governance systems, with a combined v37_summary, per-domain breakdown and status, and the 29.6.0-beta.1 v38 milestone with live v38_justice_fti_nydfs_rollups for FBI CJIS Security Policy v5.9.5 law-enforcement and state / local justice contractor systems, IRS Publication 1075 federal tax information (FTI) safeguards for state revenue and benefits contractor programs and NYDFS 23 NYCRR Part 500 (Second Amendment) financial-services and insurer entities, with a combined v38_summary, per-domain breakdown and status, and the 29.7.0-beta.1 v39 milestone with live v39_sec_nis2_sbom_rollups for SEC cyber disclosure (17 CFR 229.106, Form 8-K Item 1.05 and Form 10-K Item 1C) public-company issuers, EU NIS2 Directive (2022/2555) and DORA (2022/2554) multinational enterprise and ICT-provider entities and NIST SP 800-161 Rev. 1 C-SCRM and EO 14028 / OMB M-22-18 federal software supply-chain and SBOM attestation products, with a combined v39_summary, per-domain breakdown and status, and the 29.8.0-beta.1 v40 milestone with live v40_privacy_isms_sled_rollups for EU GDPR (Regulation 2016/679) and US state privacy (CCPA / CPRA) enterprise privacy programs, SOC 2 Type II (AICPA TSC) and ISO/IEC 27001:2022 ISMS enterprise assurance programs and StateRAMP (GovRAMP) and Texas TX-RAMP state and local government (SLED) cloud programs, with a combined v40_summary, per-domain breakdown and status, and the 30.0.0-beta.1 v41 milestone with live v41_hitrust_srg_ffiec_rollups for HITRUST CSF v11 and 42 CFR Part 2 healthcare, payer and GovCon health assurance programs, DoD Cloud Computing SRG v1r4 IL4/IL5/IL6 and CNSSI 1253 national-security cloud programs and FFIEC CAT, OCC 12 CFR Part 30 and SWIFT CSCF v2025 banking and critical-payments programs, with a combined v41_summary, per-domain breakdown and status, and the 30.1.0-beta.1 v42 milestone with live v42_cmmc_l3_cms_baa_taa_rollups for NIST SP 800-172 enhanced CUI protection and CMMC Level 3 (DIBCAC) APT-defense programs, CMS MARS-E v2.2 and ARS v5.1 Federal Health Exchange and Medicaid contractor security programs and FAR 52.225 BAA / TAA and DFARS 252.225 domestic-sourcing programs, with a combined v42_summary, per-domain breakdown and status, and the 30.3.0-beta.1 v43 milestone with live v43_soc1_nrc_fcc_rollups for SOC 1 Type II (SSAE 18 / AT-C 320) ICFR and CSA STAR Level 2 cloud assurance programs, NRC 10 CFR 73.54 nuclear cyber security and DOE O 205.1D national-lab and critical-energy security programs and FCC 47 CFR Part 64 CPNI and CALEA telecom carrier lawful-intercept security programs, with a combined v43_summary, per-domain breakdown and status, and the 30.4.0-beta.1 v44 milestone with live v44_sec_naic_iso_rollups for SEC Regulation S-P and FINRA Rule 4370 / 4511 broker-dealer and wealth-management cyber programs, NAIC MDL-668 insurance data security programs and ISO/IEC 27701 PIMS and ISO 22301 BCMS enterprise resilience programs, with a combined v44_summary, per-domain breakdown and status, and the 30.5.0-beta.1 v45 milestone with live v45_sovereign_cisa_cloud_rollups for BSI C5:2020 and ACSC ISM / IRAP PROTECTED sovereign cloud programs, CISA BOD 22-01 KEV remediation and BOD 23-01 asset visibility and vulnerability enumeration federal directive programs and ISO/IEC 27017 / 27018 cloud security and public-cloud PII protection and UK Cyber Essentials Plus programs, with a combined v45_summary, per-domain breakdown and status, and the 30.9.0-beta.1 v46 milestone with live v46_ccm_cis_fips_rollups for CSA CCM v4.0 / CAIQ v4 multi-cloud vendor assurance and shared-responsibility matrix programs, CIS Critical Security Controls v8.1 (IG1 / IG2 / IG3) and NIST CSF 2.0 enterprise implementation programs and FIPS 140-3 CMVP cryptographic-module validation and PKI / X.509 short-lived certificate lifecycle programs, with a combined v46_summary, per-domain breakdown and status, and the 31.1.0-beta.1 v47 milestone with live v47_ai_globalbank_itsm_rollups for ISO/IEC 42001 AI management system (AIMS) and EU AI Act high-risk AI governance programs, MAS TRM (Singapore), APRA CPS 234 (Australia) and OSFI B-13 (Canada) global banking cyber resilience programs and ISO/IEC 20000-1 IT service management and ITIL 4 enterprise service-management and SLA governance programs, with a combined v47_summary, per-domain breakdown and status, and the 31.3.0-beta.1 v48 milestone with live v48_asvs_ics_opsres_rollups for OWASP ASVS v5.0 and OWASP API Security Top 10 application and API assurance programs, IEC 62443-4-2 and ISA/IEC 62443-2-1 industrial automation and ICS component security programs and UK FCA PS21/3 and PRA SS1/21 ops resilience and important business services programs, with a combined v48_summary, per-domain breakdown and status, and the 31.4.0-beta.1 v49 milestone with live v49_itad_circia_globalprivacy_rollups for NIST SP 800-88 Rev 1 and DoD 5220.22-M media sanitization and ITAD asset disposal programs, ISO/IEC 27035 and CISA CIRCIA 72-hour critical-infra incident reporting and CSIRT readiness programs and PIPEDA, LGPD and APEC CBPR global cross-border privacy and data-transfer programs, with a combined v49_summary, per-domain breakdown and status, and the 31.6.0-beta.1 v50 milestone with live v50_pcissf_csms_samm_rollups for PCI SSF, PCI P2PE and PCI 3DS payment software and hardware cryptographic assurance programs, ISO/SAE 21434 and UNECE WP.29 R155 CSMS automotive and connected-fleet cyber programs and ISO/IEC 27034 and OWASP SAMM v2.1 secure application SDLC and threat-modeling maturity programs, with a combined v50_summary, per-domain breakdown and status, and the 31.8.0-beta.1 v51 milestone with live v51_storage_scuba_k8s_rollups for ISO/IEC 27040 and NIST SP 800-209 enterprise storage, immutable backup and ransomware-vault security programs, CISA SCuBA and NIST SP 800-63B enterprise identity, phishing-resistant MFA and SaaS tenant baseline programs and NIST SP 800-190 and CIS Kubernetes container supply-chain runtime assurance programs, with a combined v51_summary, per-domain breakdown and status, and the 32.0.0-beta.1 v52 milestone with live v52_logging_ics_zt_rollups for OMB M-21-31 and NIST SP 800-92 federal enterprise logging, SIEM retention and EL3 event telemetry maturity programs, NIST SP 800-82 Rev 3 and CISA ICS/OT Purdue-model critical-infrastructure control-system segmentation programs and NIST SP 800-207 and DoD Zero Trust Reference Architecture v2.0 enterprise pillar maturity programs, with a combined v52_summary, per-domain breakdown and status, and the 32.3.0-beta.1 v53 milestone with live v53_llm_workforce_pentest_rollups for NIST SP 800-218A and OWASP Top 10 for LLM Applications enterprise AI and model security programs, DoD 8140 and NIST SP 800-181 cyber workforce qualification and privileged-access readiness programs and NIST SP 800-115 and CREST / PTES enterprise penetration testing, red-team and attack-surface validation programs, with a combined v53_summary, per-domain breakdown and status, and the 32.5.0-beta.1 v54 milestone with live v54_iscm_continuity_patch_rollups for NIST SP 800-137 and DISA SRG / STIG information security continuous monitoring (ISCM) and configuration drift programs, NIST SP 800-34 and ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity programs and NIST SP 800-40 Rev 4 and CISA BOD 19-02 enterprise patch management and vulnerability remediation SLA programs, with a combined v54_summary, per-domain breakdown and status, and the 32.7.0-beta.1 v55 milestone with live v55_physical_mdm_firmware_rollups for NIST SP 800-53 Rev 5 (PE) and TIA-942 / Uptime Tier III physical data-center and environmental security programs, NIST SP 800-124 Rev 2 and CISA mobile device enterprise MDM, BYOD and zero-trust endpoint compliance programs and NIST SP 800-193 and TCG / TPM 2.0 platform firmware resiliency, secure boot and hardware root-of-trust programs, with a combined v55_summary, per-domain breakdown and status, and the 32.9.0-beta.1 v56 milestone with live v56_tls_forensics_keymgmt_rollups for NIST SP 800-52 Rev 2 and CISA BOD 18-01 enterprise TLS 1.3, email DMARC/STARTTLS and cipher-suite compliance programs, NIST SP 800-86 and ISO/IEC 27037 digital forensics, chain-of-custody and e-evidence preservation programs and NIST SP 800-57 and KMIP 2.1 cryptographic key-management, HSM quorum and dual-control escrow programs, with a combined v56_summary, per-domain breakdown and status, and the 33.1.0-beta.1 v57 milestone with live v57_cti_cui_mesh_rollups for NIST SP 800-150 and OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, ISAC exchange and IOC ingestion readiness programs, NIST SP 800-172 enhanced security requirements for protecting high-value CUI and APT-resilient enclave programs and NIST SP 800-204 microservices, service-mesh mTLS and east-west workload authorization programs, with a combined v57_summary, per-domain breakdown and status, and the 33.2.0-beta.1 v58 milestone with live v58_dnssec_piv_bgp_rollups for NIST SP 800-81-2 and CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience programs, FIPS 201-3 and NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge programs and NIST SP 800-189 and MANRS BGP route-origin validation (RPKI/ROA) and autonomous system peering security programs, with a combined v58_summary, per-domain breakdown and status, and the 33.5.0-beta.1 v59 milestone with live v59_sanitization_fde_config_rollups for NIST SP 800-88 Rev 1 and NSA/CSS media sanitization, cryptographic erasure and ITAD asset-disposal programs, NIST SP 800-111 and FIPS 140-3 endpoint and volume full-disk encryption and BitLocker/LUKS key-escrow programs and NIST SP 800-128 and CIS Benchmark security-focused configuration management and baseline change-control programs, with a combined v59_summary, per-domain breakdown and status, and the 33.7.0-beta.1 v60 milestone with live v60_ndr_pam_slsa_rollups for NIST SP 800-94 and CISA intrusion detection/prevention (IDS/IPS) and NDR sensor telemetry programs, NIST SP 800-118 and CIS enterprise privileged access management (PAM), just-in-time break-glass and session recording programs and NIST SP 800-161 Rev 1 and EO 14028 open-source software (OSS) dependency provenance, SLSA Level 3 and Sigstore attestation programs, with a combined v60_summary, per-domain breakdown and status, and the 33.9.0-beta.1 v61 milestone with live v61_vpn_ipsec_entropy_rollups for NIST SP 800-46 Rev 2 and CISA enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement programs, NIST SP 800-77 Rev 1 and RFC 9370 post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography programs and NIST SP 800-90A/B/C and FIPS 186-5 enterprise hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene programs, with a combined v61_summary, per-domain breakdown and status, and the 34.1.0-beta.1 v62 milestone with live v62_nac_fw_iot_rollups for NIST SP 800-153 and IEEE 802.1X enterprise wireless (WPA3-Enterprise / EAP-TLS), rogue-AP and wired NAC port-security programs, NIST SP 800-41 Rev 1 and DISA STIG enterprise firewall rulebase hygiene, shadow-rule and egress filtering programs and NIST SP 800-213 and EO 14028 federal IoT edge device cybersecurity baseline, SBOM and signed OTA firmware programs, with a combined v62_summary, per-domain breakdown and status, and the 34.2.0-beta.1 v63 milestone with live v63_srv_mobile_bmc_rollups for NIST SP 800-123 and CIS enterprise general server hardening, minimal-package and SSH/kernel baseline programs, NIST SP 800-163 Rev 1 and OWASP MASVS enterprise mobile application vetting, code-signing and SDK privacy programs and NIST SP 800-147B and UEFI Secure Boot enterprise server BIOS/UEFI protection and BMC/Redfish out-of-band hardening programs, with a combined v63_summary, per-domain breakdown and status, and the 34.4.0-beta.1 v64 milestone with live v64_ir_virt_edr_rollups for NIST SP 800-61 Rev 3 and CISA Cyber Incident Response Playbook, Tabletop Exercise and 72-Hour CIRCIA Reporting programs, NIST SP 800-125 and CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening programs and NIST SP 800-83 Rev 1 and CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment programs, with a combined v64_summary, per-domain breakdown and status, and the 34.4.0-beta.1 v65 milestone with live v65_training_dlp_telework_rollups for NIST SP 800-50 Rev 1 and FISMA enterprise cybersecurity awareness, role-based training and phishing-simulation hygiene programs, NIST SP 800-188 and ISO/IEC 20889 enterprise data de-identification, pseudonymization and sensitive-data loss prevention (DLP) programs and NIST SP 800-114 Rev 1 and CISA enterprise telework, BYOD and home-router endpoint security hygiene programs, with a combined v65_summary, per-domain breakdown and status, and the 34.5.0-beta.1 v66 milestone with live v66_tprm_restoration_db_rollups for NIST SP 800-53 Rev 5 and ISO/IEC 27001 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene programs, NIST SP 800-184 and CISA enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness programs and NIST SP 800-53 Rev 5 and CIS enterprise database hardening, TDE encryption, row-level isolation and audit-log hygiene programs, with a combined v66_summary, per-domain breakdown and status, and the 34.6.0-beta.1 v67 milestone with live v67_apigw_cloudiam_resilience_rollups for NIST SP 800-95 and OWASP API Security Top 10 enterprise API gateway security, BOLA/BFLA enforcement, schema checking and rate-limit hygiene programs, NIST SP 800-210 and CISA multi-tenant cloud IAM boundaries, cross-account trust policy and ABAC policy-as-code programs and NIST SP 800-160 Vol 2 Rev 1 and CISA enterprise cyber-resilient architecture, adaptive segmentation and mission-essential failover programs, with a combined v67_summary, per-domain breakdown and status, and the 34.8.0-beta.1 v68 milestone with live v68_crypto_pii_scap_rollups for NIST SP 800-131A Rev 2 and FIPS 140-3 cryptographic algorithm transition, legacy cipher sunset and post-quantum readiness programs, NIST SP 800-122 and OMB M-17-12 enterprise PII protection, minimization, breach response and privacy-impact hygiene programs and NIST SP 800-70 Rev 4 and DISA STIG enterprise security checklist, SCAP/OVAL baseline compliance and waiver governance programs, with a combined v68_summary, per-domain breakdown and status, and the 34.9.0-beta.1 v69 milestone with live v69_risk_hva_sdlc_rollups for NIST SP 800-30 Rev 1 and ISO/IEC 27005 enterprise threat-modeling, risk-register scoring and residual-risk acceptance programs, NIST SP 800-60 Vol 1 and FIPS 199 enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary programs and NIST SP 800-64 Rev 2 and OWASP SAMM enterprise secure SDLC gate, threat-design review and release-security sign-off programs, with a combined v69_summary, per-domain breakdown and status, and the 35.1.0-beta.1 v70 milestone with live v70_rmf_assessment_isa_rollups for NIST SP 800-37 Rev 2 and OMB Circular A-130 enterprise RMF lifecycle, ongoing authorization and POA&M governance programs, NIST SP 800-53A Rev 5 and ISO/IEC 19011 enterprise security control assessment, independent testing and evidence-sampling programs and NIST SP 800-47 Rev 1 and OMB M-22-09 enterprise system interconnection security agreement (ISA), MOU and cross-domain data-exchange programs, with a combined v70_summary, per-domain breakdown and status, and the 35.3.0-beta.1 v71 milestone with live v71_exit_ipv6_boardgov_rollups for NIST SP 800-53 Rev 5 and ISO/IEC 27036 enterprise cloud/SaaS exit-strategy, data-portability and vendor offboarding programs, OMB M-21-07 and NIST SP 800-119 enterprise IPv6-only transition, dual-stack parity and federal network addressing programs and ISO/IEC 27014 and NIST CSF 2.0 GV enterprise board-level cyber governance, CISO charter and risk-appetite oversight programs, with a combined v71_summary, per-domain breakdown and status, and the 35.4.0-beta.1 v72 milestone with live v72_seg_paw_arb_rollups for ISO/IEC 27033 and NIST SP 800-53 SC-7 enterprise network segmentation, micro-segmentation and east-west traffic isolation programs, NIST SP 800-53 Rev 5 and CIS enterprise privileged workstation (PAW), jump-host and out-of-band management enclave programs and NIST SP 800-53 Rev 5 and ISO/IEC 27002 enterprise security architecture review board (ARB), exception-waiver and compensating-control programs, with a combined v72_summary, per-domain breakdown and status, and the 35.6.0-beta.1 v73 milestone with live v73_allowlist_piv_rf_rollups for NIST SP 800-167 and CIS enterprise application allowlisting and code-signing integrity programs, NIST SP 800-157 and FIPS 201-3 derived PIV, smartcard and hardware FIDO2 token lifecycle programs and NIST SP 800-121 and CIS enterprise Bluetooth, IoT and short-range RF wireless security programs, with a combined v73_summary, per-domain breakdown and status, and the 35.8.0-beta.1 v74 milestone with live v74_ztna_waf_redaction_rollups for NIST SP 800-113 and CISA ZTMM enterprise SSL/TLS VPN and zero-trust remote access gateway programs, NIST SP 800-44 and OWASP enterprise public web server, reverse-proxy and WAF hardening programs and ISO/IEC 27038 and NIST SP 800-53 enterprise digital redaction, FOIA release and controlled-data sanitization programs, with a combined v74_summary, per-domain breakdown and status, and the 36.0.0-beta.1 v75 milestone with live v75_voip_pacs_forensics_rollups for NIST SP 800-58 and RFC 3261/3711 enterprise VoIP, SIP trunk and unified communications security programs, NIST SP 800-116 and FIPS 201-3 PIV physical access control system (PACS) and FICAM badge assurance programs and NIST SP 800-101 and SWGDE mobile device forensics and extraction evidence assurance programs, with a combined v75_summary, per-domain breakdown and status, and the 36.2.0-beta.1 v76 milestone with live v76_piv_ra_facility_peripheral_rollups for NIST SP 800-79-2 and FIPS 201-3 PIV Card Issuer (PCI) and PKI Registration Authority (RA) reliability programs, NIST SP 800-202 and ANSI/ISA-62443 building control, BACnet/HVAC and smart facility OT security programs and NIST SP 800-183 and CIS enterprise printer, MFD, IP camera and edge peripheral hardening programs, with a combined v76_summary, per-domain breakdown and status, and the 36.3.0-beta.1 v77 milestone with live v77_metrics_ial_fal_rollups for NIST SP 800-100 and ISO/IEC 27004 information security governance, metrics and measurement programs, NIST SP 800-63A and ISO/IEC 29115 identity proofing, enrollment and IAL2/IAL3 assurance programs and NIST SP 800-63C and OIDC/SAML federation and FAL2/FAL3 assertion assurance programs, with a combined v77_summary, per-domain breakdown and status (JSON or Markdown)",
+        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups, and the Ed25519-signed 12.0.0-beta.1 v9 milestone with live SOX Section 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS and ISO/IEC 27001:2022 / SOC 2 Type II regulated enterprise rollups, and the Ed25519-signed 13.0.0-beta.1 v10 milestone with live CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech global and regulated-sector rollups across 300+ Combined Posture Domains & Pillars, and the Ed25519-signed 14.0.0-beta.1 v11 milestone with live EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM and GDPR / CPRA privacy defense, supply-chain and global privacy rollups across 340+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.0.0-beta.1 v12 milestone with live SEC 8-K / 10-K cyber disclosure, CISA CIRCIA 72h/24h & TSA SD, OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0, TISAX VDA ISA 6.0 / ISO-SAE 21434 and SWIFT CSCF v2025 / ISO 20022 critical infrastructure, finance, automotive and zero trust rollups across 365+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.5.0-beta.1 v13 milestone with live NDAA Section 889 / FASC ICT supply, ISO 22301:2019 BCMS BIA & RTO/RPO, FinOps FOCUS v1.1 cloud spend, cyber insurance underwriting and NIST AI RMF 1.0 / ISO/IEC 42001 AI governance resilience, FinOps and AI rollups across 400 Combined Posture Domains & Pillars (300 Server + 100 Network), and the Ed25519-signed 16.5.0-beta.1 v14 milestone with live TPRM SIG-Lite / SOC 2 / fourth-party vendor risk, ESG / CSRD IT carbon and PUE, SAM mega-vendor license audit defense, M&A IT and cyber due diligence, legal-hold WORM retention and workforce IAM joiner-mover-leaver enterprise governance and assurance rollups across 420+ Combined Posture Domains & Pillars (320+ Server + 100 Network), and the Ed25519-signed 17.5.0-beta.1 v15 milestone with live physical facility / SCIF PE, insider threat DLP / UEBA, privacy DSAR and 72h breach-notification SLA, VDP / BOD 20-01 / pentest SLA, SOX ITGC change / CAB / SoD, NIST SSDF / SLSA / SBOM provenance and DR failover immutable RTO / RPO enterprise assurance rollups across 470+ Combined Posture Domains & Pillars (370+ Server + 100 Network), and the Ed25519-signed 18.5.0-beta.1 v16 milestone with live multi-cloud IAM root MFA / OIDC federation, PKI / KMS / HSM / PQC agility, SOC / SIEM OMB M-21-31 logging, Zero Trust CISA ZTMM v2.0 / DoD FY27, OT / ICS NERC CIP / IEC 62443 and OWASP API Security Top 10 modern cloud, zero-trust, OT and API assurance rollups across 540+ Combined Posture Domains & Pillars (440+ Server + 100 Network), and the Ed25519-signed 19.0.0-beta.1 v17 milestone with live email DMARC / SPF / DKIM / MTA-STS / DANE and phishing-simulation, SaaS SSPM / SSO / SCIM / OAuth governance, endpoint EDR / MDM / FIPS full-disk encryption / CIS hardening, non-human identity secret-vault and Git secret-scanning, and security awareness / board cybersecurity governance workforce, endpoint, SaaS and NHI assurance rollups across 600+ Combined Posture Domains & Pillars (520+ Server + 100 Network), and the Ed25519-signed 20.5.0-beta.1 v18 milestone with live data residency and sovereign cloud CMEK / HYOK, multi-cloud CSPM / IMDSv2 / IaC drift, ransomware immutable clean-room, IoT and edge firmware SB-327 / CRA, and C-SCRM NDAA Section 889 hardware provenance rollups reporting pass, warn and fail tallies across 700+ Combined Posture Domains & Pillars (600+ Server + 100 Network), and the Ed25519-signed 21.5.0-beta.1 v19 milestone with live generative AI shadow LLM / DLP guardrail, DORA ICT resilience and TLPT, FedRAMP ConMon / POA&M / 3PAO, PCI DSS v4.0.1 CDE, HIPAA / HITECH ePHI, ISO/IEC 27001:2022 ISMS and SOC 2 Type II TSC regulated compliance assurance rollups reporting auditor_count = 7 and total_tracked_records across 770+ Combined Posture Domains & Pillars (670+ Server + 100 Network), and the Ed25519-signed 22.0.0-beta.1 v20 milestone with live CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS and CUI enclave, SOX 404 ITGC / PCAOB AS 2201, GDPR / CCPA-CPRA privacy DSAR / ROPA / DPIA / SCC, and NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue zone rollups reporting auditor_count = 4 and total_tracked_records across 847 Combined Posture Domains & Pillars (747 Server + 100 Network), and the Ed25519-signed 22.5.0-beta.1 v21 milestone with live v21_zta_ssdf_sec_rollups for NIST SP 800-207 / CISA ZTMM v2.0 Zero-Trust domains, NIST SP 800-218 SSDF / EO 14028 / SLSA software releases, SEC Form 8-K Item 1.05 and 10-K Item 1C cyber disclosure filings, and NIST CSF 2.0 function profiles, reporting total_v21_records and auditors_populated, and the Ed25519-signed 23.0.0-beta.1 v22 milestone with live v22_kev_pqc_finops_cscrm_rollups for CISA KEV / BOD 22-01 ransomware-linked CVE remediation SLA items, NSA CNSA 2.0 / NIST FIPS 203-204-205 / OMB M-23-02 post-quantum cryptographic systems, Cloud FinOps FOCUS v1.1 commitment and waste governance records, and DFARS 252.204-7012 / NDAA Section 889 / FASC C-SCRM subtier vendors, reporting total_v22_records and auditors_populated, and the Ed25519-signed 23.5.0-beta.1 v23 landmark milestone with live v23_shipley_dcaa_ma_ai_rollups for Shipley Capture-to-Win / FAR Part 15 proposal gates and pipeline contract value, FAR 52.216-7 / CAS 405 DCAA ICS indirect-rate pools and direct cost base, 31 CFR 800 CFIUS-FOCI enterprise M&A cyber due-diligence deals and deal value, and NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 AI governance systems and monthly inference calls, beside dynamic server, network and combined posture pillar counts, and the Ed25519-signed 24.0.0-beta.1 v24 landmark milestone with live v24_subcontracting_cpars_evms_nispom_rollups for FAR 52.219-9 / eSRS small business subcontracting plans and subcontract dollars, FAR 42.15 CPARS / FAPIIS past performance evaluations and contract value, ANSI/EIA-748 & DFARS 252.234-7002 EVMS programs and budget at completion, and 32 CFR Part 117 NISPOM facilities and cleared personnel, and the Ed25519-signed 24.5.0-beta.1 v25 landmark milestone with live v25_export_wage_gfp_sourcing_rollups for ITAR 22 CFR 120-130 / EAR 15 CFR 730-774 export control programs, open Voluntary Self-Disclosures and Technology Control Plan gaps, FAR 52.222-41 SCA / FAR 52.222-6 DBA prevailing-wage contracts, open WHD findings and estimated back wages, FAR 52.245-1 GFP records, acquisition value, IUID gaps, inadequate DCMA PMSA ratings and open LTDD cases, and FAR 52.225-1 BAA / FAR 52.225-5 TAA / DFARS 252.225-7012 Berry domestic sourcing items, contract value and origin certificate gaps, reporting total_v25_audited_records, beside dynamic server, network and combined posture pillar counts across the 1,400+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 25.5.0-beta.1 v26 landmark milestone with live v26_oci_cas_tina_closeout_rollups for FAR Subpart 9.5 OCI mitigation plans, Contracting Officer disclosure gaps, firewall enclave gaps and active protests, FAR Part 30 CAS DS-1 business segments, Full CAS segments, open DCAA CAS noncompliance reports, CAS award volume and estimated cost impact, FAR 15.403-4 TINA pricing submissions, certified cost or pricing data gaps, open DCAA defective-pricing audits, proposed value and estimated price reductions, and FAR 4.804 contract closeout cases, pending DD 1594 filings, unsettled final indirect rates, release-of-claims gaps and unliquidated funds, reporting total_v26_audited_records, across the 1,500+ Combined Posture Domains & Pillars landmark, and the Ed25519-signed 26.5.0-beta.1 v27 landmark milestone with live v27_ip_ethics_ctip_rollups for DFARS Part 227 IP and technical data rights assets, pre-award assertion gaps, restrictive legend gaps, open government rights challenges and estimated IP value, FAR 52.203 ethics and Procurement Integrity Act programs, ethics code gaps, hotline gaps, pending credible violations and procurement integrity firewall gaps, and FAR 52.222-50 CTIP compliance plans, plan posting gaps, recruitment fee gaps and unreported credible incidents, reporting total_v27_audited_records, across the 1,600 Server / 1,700 Combined Posture landmark, and the 27.0.0-beta.1 v28 milestone with live v28_sam_far31_wawf_protest_lof_rollups for FAR Subpart 9.4 SAM.gov exclusion checks, FAR Part 31 cost allowability pools, FAR 32.905 and WAWF prompt payment invoices, FAR Subpart 33.1 bid protest cases and FAR 52.232-20 / FAR 52.232-22 limitation of funds burn-rate watches, reporting total_v28_audited_records, across the 1,625+ Server / 1,725+ Combined Posture, and the 27.5.0-beta.1 v29 milestone with live v29_los_cpsr_estimating_gsa_sec889_rollups for FAR 52.219-14 limitations on subcontracting contracts, DFARS 252.244-7001 purchasing system review files, DFARS 252.215-7002 cost estimating system basis-of-estimate records, GSA MAS price reductions clause and industrial funding fee schedules and Section 889 / FASCSA supply-chain attestations, with a combined v29_rollup_summary, and the 27.6.0-beta.1 v30 milestone with live v30_federal_feeds_mmas_cmmc2_fedramp20x_rollups for live zero-key federal data feed snapshots, DFARS 252.242-7004 MMAS material sites completing 6 of 6 DoD DFARS business systems, CMMC 2.0 (32 CFR Part 170) SPRS and POA&M assessments with NIST SP 800-171 Rev 3 organization-defined parameters and FedRAMP 20x KSI, ConMon and machine-readable OSCAL packages, with a combined block, and the 27.7.0-beta.1 v31 milestone with live v31_samgov_sbom_sca_itar_rollups for SAM.gov UEI registration and subcontractor exclusion screenings, EO 14028 / OMB M-22-18 / NIST SP 800-218 SSDF and SBOM software products with NVD 2.0 CVE checks, SCA and DBA wage determination contracts and ITAR / EAR export control programs, with a combined block, and the 28.1.0-beta.1 v32 milestone with live v32_capture_protest_evm_rollups for Shipley capture gate and color-team pursuits, bid protest, debriefing, CICA stay, OCI and Key Personnel programs and EIA-748 / DFARS 252.234-7002 earned value programs, with a combined v32_summary, and the 28.6.0-beta.1 v33 milestone with live v33_accessibility_sox_sanctions_rollups for Section 508 / VPAT 2.5 / WCAG 2.1 AA ICT accessibility products, SOX 404 ITGC and ASC 606 revenue recognition controls and OFAC / FCPA / CFIUS-FOCI foreign-ownership screenings, with a combined v33_summary and per-domain breakdown, and the 28.8.0-beta.1 v34 milestone with live v34_hipaa_sec889_labor_rollups for HIPAA Security Rule / HITECH breach notification / BAA and PHI controls, FAR Section 889 / FASCSA / TikTok / Kaspersky prohibited-technology attestations and SCA / Davis-Bacon / OFCCP labor-compliance programs, with a combined v34_summary and per-domain breakdown, and the 29.0.0-beta.1 v35 milestone with live v35_gsa_aviation_maritime_rollups for GSA MAS / GWAC IFF, Price Reductions Clause, TDR and Basis-of-Award schedules, FAA / EASA AS9100D, DO-178C and DO-326A aviation programs and USCG MTSA / IMO MSC.428(98) maritime cyber assets, with a combined v35_summary, per-domain breakdown and status, and the 29.3.0-beta.1 v36 milestone with live v36_energy_medtech_transport_rollups for NERC CIP BES energy utility sites, FDA 21 CFR Part 11 / IEC 62304 / FD&C Section 524B medical-device systems and TSA pipeline (SD02E) and freight / passenger rail surface-transport OT corridors, with a combined v36_summary, per-domain breakdown and status, and the 29.4.0-beta.1 v37 milestone with live v37_payments_privacy_ai_rollups for PCI-DSS v4.0.1 / NACHA ACH payment cardholder data environments, FERPA 34 CFR Part 99 / GLBA Safeguards Rule 16 CFR Part 314 higher-education and financial-services programs and NIST AI RMF 1.0 / OMB M-24-10 AI governance systems, with a combined v37_summary, per-domain breakdown and status, and the 29.6.0-beta.1 v38 milestone with live v38_justice_fti_nydfs_rollups for FBI CJIS Security Policy v5.9.5 law-enforcement and state / local justice contractor systems, IRS Publication 1075 federal tax information (FTI) safeguards for state revenue and benefits contractor programs and NYDFS 23 NYCRR Part 500 (Second Amendment) financial-services and insurer entities, with a combined v38_summary, per-domain breakdown and status, and the 29.7.0-beta.1 v39 milestone with live v39_sec_nis2_sbom_rollups for SEC cyber disclosure (17 CFR 229.106, Form 8-K Item 1.05 and Form 10-K Item 1C) public-company issuers, EU NIS2 Directive (2022/2555) and DORA (2022/2554) multinational enterprise and ICT-provider entities and NIST SP 800-161 Rev. 1 C-SCRM and EO 14028 / OMB M-22-18 federal software supply-chain and SBOM attestation products, with a combined v39_summary, per-domain breakdown and status, and the 29.8.0-beta.1 v40 milestone with live v40_privacy_isms_sled_rollups for EU GDPR (Regulation 2016/679) and US state privacy (CCPA / CPRA) enterprise privacy programs, SOC 2 Type II (AICPA TSC) and ISO/IEC 27001:2022 ISMS enterprise assurance programs and StateRAMP (GovRAMP) and Texas TX-RAMP state and local government (SLED) cloud programs, with a combined v40_summary, per-domain breakdown and status, and the 30.0.0-beta.1 v41 milestone with live v41_hitrust_srg_ffiec_rollups for HITRUST CSF v11 and 42 CFR Part 2 healthcare, payer and GovCon health assurance programs, DoD Cloud Computing SRG v1r4 IL4/IL5/IL6 and CNSSI 1253 national-security cloud programs and FFIEC CAT, OCC 12 CFR Part 30 and SWIFT CSCF v2025 banking and critical-payments programs, with a combined v41_summary, per-domain breakdown and status, and the 30.1.0-beta.1 v42 milestone with live v42_cmmc_l3_cms_baa_taa_rollups for NIST SP 800-172 enhanced CUI protection and CMMC Level 3 (DIBCAC) APT-defense programs, CMS MARS-E v2.2 and ARS v5.1 Federal Health Exchange and Medicaid contractor security programs and FAR 52.225 BAA / TAA and DFARS 252.225 domestic-sourcing programs, with a combined v42_summary, per-domain breakdown and status, and the 30.3.0-beta.1 v43 milestone with live v43_soc1_nrc_fcc_rollups for SOC 1 Type II (SSAE 18 / AT-C 320) ICFR and CSA STAR Level 2 cloud assurance programs, NRC 10 CFR 73.54 nuclear cyber security and DOE O 205.1D national-lab and critical-energy security programs and FCC 47 CFR Part 64 CPNI and CALEA telecom carrier lawful-intercept security programs, with a combined v43_summary, per-domain breakdown and status, and the 30.4.0-beta.1 v44 milestone with live v44_sec_naic_iso_rollups for SEC Regulation S-P and FINRA Rule 4370 / 4511 broker-dealer and wealth-management cyber programs, NAIC MDL-668 insurance data security programs and ISO/IEC 27701 PIMS and ISO 22301 BCMS enterprise resilience programs, with a combined v44_summary, per-domain breakdown and status, and the 30.5.0-beta.1 v45 milestone with live v45_sovereign_cisa_cloud_rollups for BSI C5:2020 and ACSC ISM / IRAP PROTECTED sovereign cloud programs, CISA BOD 22-01 KEV remediation and BOD 23-01 asset visibility and vulnerability enumeration federal directive programs and ISO/IEC 27017 / 27018 cloud security and public-cloud PII protection and UK Cyber Essentials Plus programs, with a combined v45_summary, per-domain breakdown and status, and the 30.9.0-beta.1 v46 milestone with live v46_ccm_cis_fips_rollups for CSA CCM v4.0 / CAIQ v4 multi-cloud vendor assurance and shared-responsibility matrix programs, CIS Critical Security Controls v8.1 (IG1 / IG2 / IG3) and NIST CSF 2.0 enterprise implementation programs and FIPS 140-3 CMVP cryptographic-module validation and PKI / X.509 short-lived certificate lifecycle programs, with a combined v46_summary, per-domain breakdown and status, and the 31.1.0-beta.1 v47 milestone with live v47_ai_globalbank_itsm_rollups for ISO/IEC 42001 AI management system (AIMS) and EU AI Act high-risk AI governance programs, MAS TRM (Singapore), APRA CPS 234 (Australia) and OSFI B-13 (Canada) global banking cyber resilience programs and ISO/IEC 20000-1 IT service management and ITIL 4 enterprise service-management and SLA governance programs, with a combined v47_summary, per-domain breakdown and status, and the 31.3.0-beta.1 v48 milestone with live v48_asvs_ics_opsres_rollups for OWASP ASVS v5.0 and OWASP API Security Top 10 application and API assurance programs, IEC 62443-4-2 and ISA/IEC 62443-2-1 industrial automation and ICS component security programs and UK FCA PS21/3 and PRA SS1/21 ops resilience and important business services programs, with a combined v48_summary, per-domain breakdown and status, and the 31.4.0-beta.1 v49 milestone with live v49_itad_circia_globalprivacy_rollups for NIST SP 800-88 Rev 1 and DoD 5220.22-M media sanitization and ITAD asset disposal programs, ISO/IEC 27035 and CISA CIRCIA 72-hour critical-infra incident reporting and CSIRT readiness programs and PIPEDA, LGPD and APEC CBPR global cross-border privacy and data-transfer programs, with a combined v49_summary, per-domain breakdown and status, and the 31.6.0-beta.1 v50 milestone with live v50_pcissf_csms_samm_rollups for PCI SSF, PCI P2PE and PCI 3DS payment software and hardware cryptographic assurance programs, ISO/SAE 21434 and UNECE WP.29 R155 CSMS automotive and connected-fleet cyber programs and ISO/IEC 27034 and OWASP SAMM v2.1 secure application SDLC and threat-modeling maturity programs, with a combined v50_summary, per-domain breakdown and status, and the 31.8.0-beta.1 v51 milestone with live v51_storage_scuba_k8s_rollups for ISO/IEC 27040 and NIST SP 800-209 enterprise storage, immutable backup and ransomware-vault security programs, CISA SCuBA and NIST SP 800-63B enterprise identity, phishing-resistant MFA and SaaS tenant baseline programs and NIST SP 800-190 and CIS Kubernetes container supply-chain runtime assurance programs, with a combined v51_summary, per-domain breakdown and status, and the 32.0.0-beta.1 v52 milestone with live v52_logging_ics_zt_rollups for OMB M-21-31 and NIST SP 800-92 federal enterprise logging, SIEM retention and EL3 event telemetry maturity programs, NIST SP 800-82 Rev 3 and CISA ICS/OT Purdue-model critical-infrastructure control-system segmentation programs and NIST SP 800-207 and DoD Zero Trust Reference Architecture v2.0 enterprise pillar maturity programs, with a combined v52_summary, per-domain breakdown and status, and the 32.3.0-beta.1 v53 milestone with live v53_llm_workforce_pentest_rollups for NIST SP 800-218A and OWASP Top 10 for LLM Applications enterprise AI and model security programs, DoD 8140 and NIST SP 800-181 cyber workforce qualification and privileged-access readiness programs and NIST SP 800-115 and CREST / PTES enterprise penetration testing, red-team and attack-surface validation programs, with a combined v53_summary, per-domain breakdown and status, and the 32.5.0-beta.1 v54 milestone with live v54_iscm_continuity_patch_rollups for NIST SP 800-137 and DISA SRG / STIG information security continuous monitoring (ISCM) and configuration drift programs, NIST SP 800-34 and ISO/IEC 27031 ICT contingency planning, failover exercise and cyber-resilience continuity programs and NIST SP 800-40 Rev 4 and CISA BOD 19-02 enterprise patch management and vulnerability remediation SLA programs, with a combined v54_summary, per-domain breakdown and status, and the 32.7.0-beta.1 v55 milestone with live v55_physical_mdm_firmware_rollups for NIST SP 800-53 Rev 5 (PE) and TIA-942 / Uptime Tier III physical data-center and environmental security programs, NIST SP 800-124 Rev 2 and CISA mobile device enterprise MDM, BYOD and zero-trust endpoint compliance programs and NIST SP 800-193 and TCG / TPM 2.0 platform firmware resiliency, secure boot and hardware root-of-trust programs, with a combined v55_summary, per-domain breakdown and status, and the 32.9.0-beta.1 v56 milestone with live v56_tls_forensics_keymgmt_rollups for NIST SP 800-52 Rev 2 and CISA BOD 18-01 enterprise TLS 1.3, email DMARC/STARTTLS and cipher-suite compliance programs, NIST SP 800-86 and ISO/IEC 27037 digital forensics, chain-of-custody and e-evidence preservation programs and NIST SP 800-57 and KMIP 2.1 cryptographic key-management, HSM quorum and dual-control escrow programs, with a combined v56_summary, per-domain breakdown and status, and the 33.1.0-beta.1 v57 milestone with live v57_cti_cui_mesh_rollups for NIST SP 800-150 and OASIS STIX/TAXII 2.1 cyber threat intelligence sharing, ISAC exchange and IOC ingestion readiness programs, NIST SP 800-172 enhanced security requirements for protecting high-value CUI and APT-resilient enclave programs and NIST SP 800-204 microservices, service-mesh mTLS and east-west workload authorization programs, with a combined v57_summary, per-domain breakdown and status, and the 33.2.0-beta.1 v58 milestone with live v58_dnssec_piv_bgp_rollups for NIST SP 800-81-2 and CISA BOD 18-01 DNSSEC, RPZ and authoritative DNS resilience programs, FIPS 201-3 and NIST SP 800-73 PIV/CAC smart-card hardware credential lifecycle and PKI-bridge programs and NIST SP 800-189 and MANRS BGP route-origin validation (RPKI/ROA) and autonomous system peering security programs, with a combined v58_summary, per-domain breakdown and status, and the 33.5.0-beta.1 v59 milestone with live v59_sanitization_fde_config_rollups for NIST SP 800-88 Rev 1 and NSA/CSS media sanitization, cryptographic erasure and ITAD asset-disposal programs, NIST SP 800-111 and FIPS 140-3 endpoint and volume full-disk encryption and BitLocker/LUKS key-escrow programs and NIST SP 800-128 and CIS Benchmark security-focused configuration management and baseline change-control programs, with a combined v59_summary, per-domain breakdown and status, and the 33.7.0-beta.1 v60 milestone with live v60_ndr_pam_slsa_rollups for NIST SP 800-94 and CISA intrusion detection/prevention (IDS/IPS) and NDR sensor telemetry programs, NIST SP 800-118 and CIS enterprise privileged access management (PAM), just-in-time break-glass and session recording programs and NIST SP 800-161 Rev 1 and EO 14028 open-source software (OSS) dependency provenance, SLSA Level 3 and Sigstore attestation programs, with a combined v60_summary, per-domain breakdown and status, and the 33.9.0-beta.1 v61 milestone with live v61_vpn_ipsec_entropy_rollups for NIST SP 800-46 Rev 2 and CISA enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement programs, NIST SP 800-77 Rev 1 and RFC 9370 post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography programs and NIST SP 800-90A/B/C and FIPS 186-5 enterprise hardware entropy, DRBG/TRNG and digital-signature algorithm hygiene programs, with a combined v61_summary, per-domain breakdown and status, and the 34.1.0-beta.1 v62 milestone with live v62_nac_fw_iot_rollups for NIST SP 800-153 and IEEE 802.1X enterprise wireless (WPA3-Enterprise / EAP-TLS), rogue-AP and wired NAC port-security programs, NIST SP 800-41 Rev 1 and DISA STIG enterprise firewall rulebase hygiene, shadow-rule and egress filtering programs and NIST SP 800-213 and EO 14028 federal IoT edge device cybersecurity baseline, SBOM and signed OTA firmware programs, with a combined v62_summary, per-domain breakdown and status, and the 34.2.0-beta.1 v63 milestone with live v63_srv_mobile_bmc_rollups for NIST SP 800-123 and CIS enterprise general server hardening, minimal-package and SSH/kernel baseline programs, NIST SP 800-163 Rev 1 and OWASP MASVS enterprise mobile application vetting, code-signing and SDK privacy programs and NIST SP 800-147B and UEFI Secure Boot enterprise server BIOS/UEFI protection and BMC/Redfish out-of-band hardening programs, with a combined v63_summary, per-domain breakdown and status, and the 34.4.0-beta.1 v64 milestone with live v64_ir_virt_edr_rollups for NIST SP 800-61 Rev 3 and CISA Cyber Incident Response Playbook, Tabletop Exercise and 72-Hour CIRCIA Reporting programs, NIST SP 800-125 and CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening programs and NIST SP 800-83 Rev 1 and CISA enterprise malware prevention, EDR/XDR tamper-protection and ransomware containment programs, with a combined v64_summary, per-domain breakdown and status, and the 34.4.0-beta.1 v65 milestone with live v65_training_dlp_telework_rollups for NIST SP 800-50 Rev 1 and FISMA enterprise cybersecurity awareness, role-based training and phishing-simulation hygiene programs, NIST SP 800-188 and ISO/IEC 20889 enterprise data de-identification, pseudonymization and sensitive-data loss prevention (DLP) programs and NIST SP 800-114 Rev 1 and CISA enterprise telework, BYOD and home-router endpoint security hygiene programs, with a combined v65_summary, per-domain breakdown and status, and the 34.5.0-beta.1 v66 milestone with live v66_tprm_restoration_db_rollups for NIST SP 800-53 Rev 5 and ISO/IEC 27001 enterprise third-party vendor risk management (TPRM), subprocessor and SaaS supply-chain hygiene programs, NIST SP 800-184 and CISA enterprise cyber event restoration, immutable cold-vault and bare-metal failover readiness programs and NIST SP 800-53 Rev 5 and CIS enterprise database hardening, TDE encryption, row-level isolation and audit-log hygiene programs, with a combined v66_summary, per-domain breakdown and status, and the 34.6.0-beta.1 v67 milestone with live v67_apigw_cloudiam_resilience_rollups for NIST SP 800-95 and OWASP API Security Top 10 enterprise API gateway security, BOLA/BFLA enforcement, schema checking and rate-limit hygiene programs, NIST SP 800-210 and CISA multi-tenant cloud IAM boundaries, cross-account trust policy and ABAC policy-as-code programs and NIST SP 800-160 Vol 2 Rev 1 and CISA enterprise cyber-resilient architecture, adaptive segmentation and mission-essential failover programs, with a combined v67_summary, per-domain breakdown and status, and the 34.8.0-beta.1 v68 milestone with live v68_crypto_pii_scap_rollups for NIST SP 800-131A Rev 2 and FIPS 140-3 cryptographic algorithm transition, legacy cipher sunset and post-quantum readiness programs, NIST SP 800-122 and OMB M-17-12 enterprise PII protection, minimization, breach response and privacy-impact hygiene programs and NIST SP 800-70 Rev 4 and DISA STIG enterprise security checklist, SCAP/OVAL baseline compliance and waiver governance programs, with a combined v68_summary, per-domain breakdown and status, and the 34.9.0-beta.1 v69 milestone with live v69_risk_hva_sdlc_rollups for NIST SP 800-30 Rev 1 and ISO/IEC 27005 enterprise threat-modeling, risk-register scoring and residual-risk acceptance programs, NIST SP 800-60 Vol 1 and FIPS 199 enterprise information-type mapping, CIA impact categorization and High-Value Asset (HVA) boundary programs and NIST SP 800-64 Rev 2 and OWASP SAMM enterprise secure SDLC gate, threat-design review and release-security sign-off programs, with a combined v69_summary, per-domain breakdown and status, and the 35.1.0-beta.1 v70 milestone with live v70_rmf_assessment_isa_rollups for NIST SP 800-37 Rev 2 and OMB Circular A-130 enterprise RMF lifecycle, ongoing authorization and POA&M governance programs, NIST SP 800-53A Rev 5 and ISO/IEC 19011 enterprise security control assessment, independent testing and evidence-sampling programs and NIST SP 800-47 Rev 1 and OMB M-22-09 enterprise system interconnection security agreement (ISA), MOU and cross-domain data-exchange programs, with a combined v70_summary, per-domain breakdown and status, and the 35.3.0-beta.1 v71 milestone with live v71_exit_ipv6_boardgov_rollups for NIST SP 800-53 Rev 5 and ISO/IEC 27036 enterprise cloud/SaaS exit-strategy, data-portability and vendor offboarding programs, OMB M-21-07 and NIST SP 800-119 enterprise IPv6-only transition, dual-stack parity and federal network addressing programs and ISO/IEC 27014 and NIST CSF 2.0 GV enterprise board-level cyber governance, CISO charter and risk-appetite oversight programs, with a combined v71_summary, per-domain breakdown and status, and the 35.4.0-beta.1 v72 milestone with live v72_seg_paw_arb_rollups for ISO/IEC 27033 and NIST SP 800-53 SC-7 enterprise network segmentation, micro-segmentation and east-west traffic isolation programs, NIST SP 800-53 Rev 5 and CIS enterprise privileged workstation (PAW), jump-host and out-of-band management enclave programs and NIST SP 800-53 Rev 5 and ISO/IEC 27002 enterprise security architecture review board (ARB), exception-waiver and compensating-control programs, with a combined v72_summary, per-domain breakdown and status, and the 35.6.0-beta.1 v73 milestone with live v73_allowlist_piv_rf_rollups for NIST SP 800-167 and CIS enterprise application allowlisting and code-signing integrity programs, NIST SP 800-157 and FIPS 201-3 derived PIV, smartcard and hardware FIDO2 token lifecycle programs and NIST SP 800-121 and CIS enterprise Bluetooth, IoT and short-range RF wireless security programs, with a combined v73_summary, per-domain breakdown and status, and the 35.8.0-beta.1 v74 milestone with live v74_ztna_waf_redaction_rollups for NIST SP 800-113 and CISA ZTMM enterprise SSL/TLS VPN and zero-trust remote access gateway programs, NIST SP 800-44 and OWASP enterprise public web server, reverse-proxy and WAF hardening programs and ISO/IEC 27038 and NIST SP 800-53 enterprise digital redaction, FOIA release and controlled-data sanitization programs, with a combined v74_summary, per-domain breakdown and status, and the 36.0.0-beta.1 v75 milestone with live v75_voip_pacs_forensics_rollups for NIST SP 800-58 and RFC 3261/3711 enterprise VoIP, SIP trunk and unified communications security programs, NIST SP 800-116 and FIPS 201-3 PIV physical access control system (PACS) and FICAM badge assurance programs and NIST SP 800-101 and SWGDE mobile device forensics and extraction evidence assurance programs, with a combined v75_summary, per-domain breakdown and status, and the 36.2.0-beta.1 v76 milestone with live v76_piv_ra_facility_peripheral_rollups for NIST SP 800-79-2 and FIPS 201-3 PIV Card Issuer (PCI) and PKI Registration Authority (RA) reliability programs, NIST SP 800-202 and ANSI/ISA-62443 building control, BACnet/HVAC and smart facility OT security programs and NIST SP 800-183 and CIS enterprise printer, MFD, IP camera and edge peripheral hardening programs, with a combined v76_summary, per-domain breakdown and status, and the 36.3.0-beta.1 v77 milestone with live v77_metrics_ial_fal_rollups for NIST SP 800-100 and ISO/IEC 27004 information security governance, metrics and measurement programs, NIST SP 800-63A and ISO/IEC 29115 identity proofing, enrollment and IAL2/IAL3 assurance programs and NIST SP 800-63C and OIDC/SAML federation and FAL2/FAL3 assertion assurance programs, with a combined v77_summary, per-domain breakdown and status, and the 36.4.0-beta.1 v78 milestone with live v78_ssp_ttx_hipaa_rollups for NIST SP 800-18 and OMB Circular A-130 system security plan (SSP) and boundary governance programs, NIST SP 800-84 and CISA tabletop exercise (TTX) and cyber drill readiness programs and NIST SP 800-66 Rev 2 and HHS OCR HIPAA Security Rule safeguards programs, with a combined v78_summary, per-domain breakdown and status (JSON or Markdown)",
         "tags": [
           "Executive"
         ]
@@ -193284,6 +193284,74 @@
           }
         ],
         "summary": "NIST SP 800-63C & OIDC/SAML Federation & FAL2/FAL3 Assertion Assurance Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/kcontracts/nist80066-ocr-hipaa-safeguards-audits": {
+      "get": {
+        "description": "Audits k_govcon_nist80066_ocr_hipaa_safeguards_audits records from the caller organization for NIST SP 800-66 Rev 2 Implementing the Health Insurance Portability and Accountability Act (HIPAA) Security Rule and 45 CFR Part 164 Subpart C (HHS Office for Civil Rights HIPAA Security Rule) safeguards posture across federal_civilian_hipaa_safeguards, defense_mission_hipaa_safeguards, enterprise_corporate_hipaa_safeguards, healthcare_clinical_hipaa_safeguards and contractor_shared_service_hipaa_safeguards system types: annual enterprise ePHI risk analysis and risk management plan not updated within 12 months (45 CFR 164.308(a)(1)(ii)(A)), Business Associate Agreements not executed and tracked for all ePHI subprocessors and vendors (45 CFR 164.308(b)), ePHI not encrypted at rest with AES-256 and in transit with TLS 1.3 / FIPS 140-3 (45 CFR 164.312(a)(2)(iv) and (e)(2)(ii)), unique user IDs, emergency break-glass access, automatic logoff and phishing-resistant MFA not enforced (45 CFR 164.312(a)(2)(i)), tamper-evident ePHI access audit logs not retained for 6 years and reviewed weekly (45 CFR 164.312(b) and 164.316(b)(2)), immutable ePHI backups, emergency-mode ops plan and restoration drills not tested semi-annually (45 CFR 164.308(a)(7)), facility access logs, workstation locks and NIST 800-88 ePHI media disposal certificates not verified (45 CFR 164.310), or 60-day HHS OCR breach notification workflow, workforce sanction policy and security officer not designated (45 CFR 164.400-414) are non-compliant; last quarterly NIST SP 800-66 and OCR HIPAA Security Rule safeguards review missing or older than 90 days, or a system type outside the recognized system types are at risk (NIST SP 800-66 Rev 2). Each record links to fin_customer_contracts through contract_code. Optional status (compliant, at_risk, non_compliant), severity (critical, high, medium, low), contract_code, system_type and search filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getKcontractsNist80066OcrHipaaSafeguardsAudits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-66 Rev 2 & OCR HIPAA Security Rule Safeguards Auditor",
         "tags": [
           "Contracts"
         ]
@@ -204986,6 +205054,123 @@
         ]
       }
     },
+    "/api/v1/network/aws-ec2-launch-tpl-imdsv2-sim/audit": {
+      "post": {
+        "operationId": "auditAwsEc2LaunchTplImdsv2Sim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Actionable EC2 Launch Template findings",
+                      "type": "array"
+                    },
+                    "hop_limit_gt1_templates": {
+                      "description": "Templates allowing IMDS HttpPutResponseHopLimit > 1",
+                      "type": "integer"
+                    },
+                    "imdsv1_allowed_templates": {
+                      "description": "Templates not enforcing MetadataOptions.HttpTokens=required",
+                      "type": "integer"
+                    },
+                    "posture_score": {
+                      "description": "EC2 Launch Template posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "public_ip_nic_templates": {
+                      "description": "Templates setting AssociatePublicIpAddress=True on NICs",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Highest finding severity",
+                      "type": "string"
+                    },
+                    "total_templates": {
+                      "description": "Total EC2 Launch Templates inspected",
+                      "type": "integer"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier label (sandbox)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Moto sandbox AWS EC2 Launch Template IMDSv2 and public NIC posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-ec2-nat-gw-ha/audit": {
       "post": {
         "operationId": "auditAwsEc2NatGwHa",
@@ -205086,6 +205271,123 @@
           }
         ],
         "summary": "Audit AWS EC2 NAT Gateways for Multi-AZ redundancy and failed states",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-ec2-sg-egress-unrestricted-sim/audit": {
+      "post": {
+        "operationId": "auditAwsEc2SgEgressUnrestrictedSim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "exposed_sg_ids": {
+                      "description": "Security Group IDs with unrestricted all-protocol egress",
+                      "type": "array"
+                    },
+                    "findings": {
+                      "description": "Actionable Security Group egress findings",
+                      "type": "array"
+                    },
+                    "posture_score": {
+                      "description": "Security Group egress posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Highest finding severity",
+                      "type": "string"
+                    },
+                    "total_security_groups": {
+                      "description": "Total EC2 Security Groups inspected",
+                      "type": "integer"
+                    },
+                    "unrestricted_ipv4_egress_sgs": {
+                      "description": "Security Groups allowing all-protocol egress to 0.0.0.0/0",
+                      "type": "integer"
+                    },
+                    "unrestricted_ipv6_egress_sgs": {
+                      "description": "Security Groups allowing all-protocol egress to ::/0",
+                      "type": "integer"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier label (sandbox)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Moto sandbox AWS EC2 Security Group unrestricted all-protocol egress",
         "tags": [
           "Firewall"
         ]
@@ -205304,6 +205606,123 @@
           }
         ],
         "summary": "Audit Moto sandbox AWS EC2 subnet auto-assign public IPv4 and IPv6 exposure",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-ec2-tgw-route-table-sim/audit": {
+      "post": {
+        "operationId": "auditAwsEc2TgwRouteTableSim",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "blackhole_routes_count": {
+                      "description": "Active blackhole isolation routes present",
+                      "type": "integer"
+                    },
+                    "default_flat_route_tables": {
+                      "description": "Route tables with both DefaultAssociation and DefaultPropagation enabled",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Actionable TGW route table findings",
+                      "type": "array"
+                    },
+                    "posture_score": {
+                      "description": "TGW route table segmentation posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Highest finding severity",
+                      "type": "string"
+                    },
+                    "total_tgw_route_tables": {
+                      "description": "Total Transit Gateway route tables inspected",
+                      "type": "integer"
+                    },
+                    "unrestricted_default_routes": {
+                      "description": "Non-blackhole 0.0.0.0/0 routes on TGW route tables",
+                      "type": "integer"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier label (sandbox)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Moto sandbox AWS EC2 Transit Gateway route table segmentation",
         "tags": [
           "Firewall"
         ]
@@ -221184,6 +221603,135 @@
           }
         ],
         "summary": "Audit Cloudflare DoH CNAME Dangling Subdomain Takeover and Chain Depth",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-csync/audit": {
+      "post": {
+        "operationId": "auditCfDohCsync",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "csync_record_count": {
+                      "description": "Number of RFC 7477 CSYNC records returned",
+                      "type": "integer"
+                    },
+                    "dns_status": {
+                      "description": "DNS RCODE status",
+                      "type": "integer"
+                    },
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data flag",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Queried domain name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Actionable RFC 7477 CSYNC security findings",
+                      "type": "array"
+                    },
+                    "http_status": {
+                      "description": "Cloudflare DoH HTTP status code",
+                      "type": "integer"
+                    },
+                    "immediate_sync_enabled": {
+                      "description": "True when CSYNC flags include IMMEDIATE bit (1)",
+                      "type": "boolean"
+                    },
+                    "latency_ms": {
+                      "description": "Live DoH query latency in milliseconds",
+                      "type": "integer"
+                    },
+                    "posture_score": {
+                      "description": "DNS CSYNC delegation sync posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Highest finding severity",
+                      "type": "string"
+                    },
+                    "soaminimum_enforced": {
+                      "description": "True when CSYNC flags include SOAMINIMUM bit (2)",
+                      "type": "boolean"
+                    },
+                    "verification_tier": {
+                      "description": "Verification tier label",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit live Cloudflare DoH RFC 7477 CSYNC delegation sync posture",
         "tags": [
           "Firewall"
         ]
