@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [36.3.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon architecture review board waiver auditor:**
+  - Added the NIST SP 800-53 Rev 5 and ISO/IEC 27002 enterprise security architecture review board (ARB), exception-waiver and compensating-control auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v72:**
+  - Refreshed the executive certification pack with network segmentation, privileged workstation and jump-host, and architecture review board waiver rollups.
+- **Server toolchain and AWS backup, logging and key posture auditing:**
+  - Added live, keyless official Zig compiler release and SHA-256 digest auditing, with enterprise Linux build-server drift and digest mismatch scoring.
+  - Added a Moto AWS RDS backup retention and deletion protection, S3 server access logging, and KMS key state server posture auditor.
+- **Firewall auditors:**
+  - Added FWV243A-FWV243D: live Cloudflare DNS-over-HTTPS URI record checks, and AWS ECS task, SSM parameter and Backup vault perimeter sandbox firewall auditors.
+
 ## [36.2.0-beta.1] - 2026-12-28
 
 ### Highlights

@@ -8880,3 +8880,228 @@ def audit_aws_vpc_flowlogs_default_sg_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3510: Live zero-key Official Zig Compiler release & SHA-256 auditor
+#          + AWS RDS Backup/DeletionProtection, S3 Access Logging & KMS State posture (Moto-verified) ─
+_ZIG_ALLOWED_ARCHES = frozenset({
+    "x86_64-linux",
+    "aarch64-linux",
+    "x86_64-windows",
+    "aarch64-macos",
+    "x86_64-macos",
+})
+
+
+def fetch_zig_release_index(
+    arch: str = "x86_64-linux",
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Zig compiler latest stable release and SHA-256 digest for Linux build servers.
+
+    Zero-key public endpoint: https://ziglang.org/download/index.json
+    SSRF-locked allowlist, follow_redirects=False, 512 KiB bounded.
+    """
+    import httpx
+
+    target = (arch or "").strip().lower()
+    if target not in _ZIG_ALLOWED_ARCHES:
+        raise ValueError(f"Unsupported Zig target arch: {arch!r}")
+
+    url = "https://ziglang.org/download/index.json"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Zig-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Zig download index returned HTTP {resp.status_code}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("Zig download index exceeded 512 KiB cap")
+
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected Zig download index payload shape")
+
+    stable_vers = [k for k in data.keys() if k != "master"]
+    if not stable_vers:
+        raise ValueError("No stable Zig versions found in index")
+    latest = str(stable_vers[0])
+    entry = data.get(latest) if isinstance(data.get(latest), dict) else {}
+    artifact = entry.get(target) if isinstance(entry.get(target), dict) else {}
+    return {
+        "schema": "mmit.server.zig_release_metadata.v1",
+        "source": url,
+        "arch": target,
+        "latest_version": latest,
+        "release_date": str(entry.get("date") or ""),
+        "sha256": str(artifact.get("shasum") or ""),
+    }
+
+
+def _zig_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_zig_toolchains_drift(
+    installed_hosts: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise Linux build/CI servers for Zig compiler version drift and SHA-256 mismatch."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown-build-host")
+        arch = str(item.get("arch") or "x86_64-linux").strip().lower()
+        installed = str(item.get("version") or "").strip()
+        observed_sha = str(item.get("sha256") or "").strip().lower()
+
+        snap = norm_up.get(arch)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "zig_release_metadata_missing",
+                "host": host,
+                "arch": arch,
+            })
+            continue
+
+        latest = str(snap.get("latest_version") or "").strip()
+        expected_sha = str(snap.get("sha256") or "").strip().lower()
+        if observed_sha and expected_sha and installed == latest and observed_sha != expected_sha:
+            findings.append({
+                "severity": "critical",
+                "type": "zig_toolchain_sha256_mismatch",
+                "host": host,
+                "arch": arch,
+                "version": installed,
+            })
+
+        if not latest or not installed:
+            continue
+        inst_t = _zig_ver_tuple(installed)
+        lat_t = _zig_ver_tuple(latest)
+        if inst_t[0] < lat_t[0] or (inst_t[0] == lat_t[0] and lat_t[1] - inst_t[1] >= 2):
+            findings.append({
+                "severity": "high",
+                "type": "major_zig_toolchain_drift",
+                "host": host,
+                "arch": arch,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_zig_toolchain_drift",
+                "host": host,
+                "arch": arch,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.zig_toolchains_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_rds_backup_s3_logging_kms_state_posture(
+    *,
+    rds_client: object,
+    s3_client: object,
+    kms_client: object,
+    region: str = "us-east-1",
+    min_backup_days: int = 7,
+) -> dict:
+    """Audit AWS RDS backup retention & deletion protection, S3 access logging (CIS 2.1.3), and KMS key states.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    dbs_checked = 0
+    buckets_checked = 0
+    keys_checked = 0
+
+    for db in (rds_client.describe_db_instances() or {}).get("DBInstances") or []:
+        dbs_checked += 1
+        dbid = str(db.get("DBInstanceIdentifier") or "")
+        ret = int(db.get("BackupRetentionPeriod") or 0)
+        if ret < int(min_backup_days):
+            findings.append({
+                "severity": "high",
+                "type": "aws_rds_backup_retention_below_policy",
+                "region": region,
+                "resource_id": dbid,
+                "backup_retention_days": ret,
+            })
+        if not bool(db.get("DeletionProtection", False)):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_rds_deletion_protection_disabled",
+                "region": region,
+                "resource_id": dbid,
+            })
+
+    for b in (s3_client.list_buckets() or {}).get("Buckets") or []:
+        bname = str(b.get("Name") or "")
+        if not bname:
+            continue
+        buckets_checked += 1
+        log_cfg = s3_client.get_bucket_logging(Bucket=bname) or {}
+        if not log_cfg.get("LoggingEnabled"):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_s3_server_access_logging_disabled",
+                "region": region,
+                "resource_id": bname,
+            })
+
+    for k in (kms_client.list_keys() or {}).get("Keys") or []:
+        kid = str(k.get("KeyId") or "")
+        if not kid:
+            continue
+        meta = (kms_client.describe_key(KeyId=kid) or {}).get("KeyMetadata") or {}
+        if str(meta.get("KeyManager") or "").upper() != "CUSTOMER":
+            continue
+        keys_checked += 1
+        state = str(meta.get("KeyState") or "")
+        if state in ("PendingDeletion", "Disabled"):
+            findings.append({
+                "severity": "high" if state == "PendingDeletion" else "medium",
+                "type": "aws_kms_cmk_unavailable_state",
+                "region": region,
+                "resource_id": kid,
+                "key_state": state,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_rds_backup_s3_log_kms_posture.v1",
+        "region": region,
+        "dbs_checked": dbs_checked,
+        "buckets_checked": buckets_checked,
+        "keys_checked": keys_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

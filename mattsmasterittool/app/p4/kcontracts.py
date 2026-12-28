@@ -784,6 +784,7 @@ def migrate():
         ensure_govcon_iso27014_board_cyber_governance_audits_table()
         ensure_govcon_iso27033_network_segmentation_audits_table()
         ensure_govcon_cis_paw_jumphost_oob_mgmt_audits_table()
+        ensure_govcon_iso27002_arb_waiver_exception_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -106432,5 +106433,406 @@ def api_contracts_govcon_cis_paw_jumphost_oob_mgmt_audit(request: Request):
             render_govcon_cis_paw_jumphost_oob_mgmt_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-cis-paw-jumphost-oob-mgmt-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v43.50 GovCon / Enterprise NIST SP 800-53 Rev 5 and ISO/IEC 27002 enterprise security architecture review board (ARB), exception-waiver and compensating-control auditor ----------------
+GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_TABLE = "k_govcon_iso27002_arb_waiver_exception_audits"
+
+
+GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27002_arb_waiver_exception_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    waiver_name TEXT,
+    waiver_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    arb_charter_quorum_signoff_documented INTEGER DEFAULT 1,
+    time_bound_expiration_enforced INTEGER DEFAULT 1,
+    compensating_controls_verified INTEGER DEFAULT 1,
+    residual_risk_acceptance_signed INTEGER DEFAULT 1,
+    remediation_exit_plan_enforced INTEGER DEFAULT 1,
+    active_waiver_count REAL NOT NULL DEFAULT 0,
+    compensating_control_count REAL NOT NULL DEFAULT 0,
+    last_arb_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso27002_arb_waiver_exception_audits_org_key
+    ON k_govcon_iso27002_arb_waiver_exception_audits (org_id, program_code);
+"""
+
+
+GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_TIERS = (
+    "federal_civilian_arb_waiver", "defense_mission_arb_waiver",
+    "enterprise_platform_arb_waiver", "cloud_workload_arb_waiver",
+    "legacy_ot_compensating_waiver",
+)
+
+
+GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_CONTROLS = (
+    ("ARB-R01", "Formal Security Architecture Review Board (ARB) Charter, Quorum Vote Record, and CISO/Risk-Owner Sign-Off Documented for Every Active Exception Waiver",
+     "NIST SP 800-53 Rev 5"),
+    ("ARB-R02", "Strict Time-Bound Expiration Ceiling (<=180 Days Max) with Zero Open-Ended or Perpetual Security Waivers Enforced",
+     "NIST SP 800-53 Rev 5"),
+    ("ARB-R03", "Compensating Controls Technically Implemented, Independently Verified, and Mapped to Affected NIST 800-53 / ISO 27002 Control IDs",
+     "ISO/IEC 27002"),
+    ("ARB-R04", "Residual Risk Scoring and Executive Risk-Acceptance Memo Signed Before Production Deployment or Waiver Renewal",
+     "NIST SP 800-53 Rev 5"),
+    ("ARB-R05", "Quarterly ARB Waiver Register, Expiration Queue, and Compensating-Control Effectiveness Review Completed Within 90 Days and Waiver Tier Checks",
+     "ISO/IEC 27002"),
+    ("ARB-R06", "Remediation Exit Plan with Funded Engineering Milestone, Target Closure Date, and Scheduled Expiry Escalation Tracking Enforced",
+     "ISO/IEC 27002"),
+)
+
+GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_CLAUSE_REFS = [
+    "NIST SP 800-53 Rev 5",
+    "ISO/IEC 27002",
+]
+
+
+def ensure_govcon_iso27002_arb_waiver_exception_audits_table() -> None:
+    """Create k_govcon_iso27002_arb_waiver_exception_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_SCHEMA)
+    except Exception:
+        pass
+
+
+def _arb4350_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-ARB-Waiver, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _arb4350_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _arb4350_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _arb4350_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, waiver_name, waiver_tier, "
+        "contract_value_usd, arb_charter_quorum_signoff_documented, time_bound_expiration_enforced, compensating_controls_verified, "
+        "residual_risk_acceptance_signed, remediation_exit_plan_enforced, active_waiver_count, compensating_control_count, "
+        "last_arb_review_date, notes, updated_at "
+        "FROM k_govcon_iso27002_arb_waiver_exception_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_iso27002_arb_waiver_exception_audit(s, org_id, *, status=None, waiver_tier=None,
+                                                program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise security architecture review board (ARB), exception-waiver and compensating-control
+    posture across federal civilian ARB waiver, defense mission ARB waiver, enterprise platform ARB waiver,
+    cloud workload ARB waiver and legacy OT compensating waiver tiers
+    for NIST SP 800-53 Rev 5 Security and Privacy Controls and ISO/IEC 27002 information security controls
+    (public framework IDs and clause references only):
+    ARB-R01 formal security architecture review board (ARB) charter, quorum vote record, and CISO/risk-owner sign-off documented for every active exception waiver;
+    ARB-R02 strict time-bound expiration ceiling (<=180 days max) with zero open-ended or perpetual security waivers enforced;
+    ARB-R03 compensating controls technically implemented, independently verified, and mapped to affected NIST 800-53 / ISO 27002 control IDs;
+    ARB-R04 residual risk scoring and executive risk-acceptance memo signed before production deployment or waiver renewal;
+    ARB-R05 quarterly ARB waiver register, expiration queue, and compensating-control effectiveness review completed within 90 days and waiver tier checks;
+    ARB-R06 remediation exit plan with funded engineering milestone, target closure date, and scheduled expiry escalation tracking enforced.
+
+    Non-compliant: formal ARB charter, quorum vote record, and CISO/risk-owner sign-off is not documented for every active exception waiver,
+    strict time-bound expiration ceiling (<=180 days max) with zero open-ended or perpetual security waivers is not enforced,
+    compensating controls are not technically implemented, independently verified, and mapped to affected NIST 800-53 / ISO 27002 control IDs,
+    residual risk scoring and executive risk-acceptance memo is not signed before production deployment or waiver renewal,
+    or remediation exit plan with funded engineering milestone, target closure date, and scheduled expiry escalation tracking is not enforced.
+    At risk: last quarterly ARB waiver register, expiration queue, and compensating-control effectiveness review missing or more than 90 days old
+    (arb_review_age_days > 90),
+    or a waiver tier outside federal_civilian_arb_waiver/defense_mission_arb_waiver/
+    enterprise_platform_arb_waiver/cloud_workload_arb_waiver/legacy_ot_compensating_waiver.
+    Optional status, waiver_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _arb4350_norm(waiver_tier)
+    if tier_filter not in GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_TIERS:
+        tier_filter = ""
+    status_filter = _arb4350_norm(status)
+    if status_filter not in GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _arb4350_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _arb4350_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("waiver_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _arb4350_norm(r.get("waiver_tier"))
+        arb_charter = _arb4350_flag(r.get("arb_charter_quorum_signoff_documented"), 1)
+        expiry = _arb4350_flag(r.get("time_bound_expiration_enforced"), 1)
+        compensating = _arb4350_flag(r.get("compensating_controls_verified"), 1)
+        residual = _arb4350_flag(r.get("residual_risk_acceptance_signed"), 1)
+        exit_plan = _arb4350_flag(r.get("remediation_exit_plan_enforced"), 1)
+        waiver_n = round(max(0.0, _lof_float(r.get("active_waiver_count"))), 2)
+        comp_n = round(max(0.0, _lof_float(r.get("compensating_control_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_arb_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "arb_charter_quorum_signoff_not_documented": bool(arb_charter == 0),
+            "time_bound_expiration_not_enforced": bool(expiry == 0),
+            "compensating_controls_not_verified": bool(compensating == 0),
+            "residual_risk_acceptance_not_signed": bool(residual == 0),
+            "remediation_exit_plan_not_enforced": bool(exit_plan == 0),
+            "stale_arb_review": review_stale,
+            "invalid_waiver_tier": bool(tier not in GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_TIERS),
+        }
+        nc_keys = ("arb_charter_quorum_signoff_not_documented", "time_bound_expiration_not_enforced",
+                   "compensating_controls_not_verified", "residual_risk_acceptance_not_signed",
+                   "remediation_exit_plan_not_enforced")
+        ar_keys = ("stale_arb_review", "invalid_waiver_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ARB-R01": "fail" if flags["arb_charter_quorum_signoff_not_documented"] else "pass",
+            "ARB-R02": "fail" if flags["time_bound_expiration_not_enforced"] else "pass",
+            "ARB-R03": "fail" if flags["compensating_controls_not_verified"] else "pass",
+            "ARB-R04": "fail" if flags["residual_risk_acceptance_not_signed"] else "pass",
+            "ARB-R05": ("at_risk" if (flags["stale_arb_review"] or flags["invalid_waiver_tier"]) else "pass"),
+            "ARB-R06": "fail" if flags["remediation_exit_plan_not_enforced"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "waiver_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["arb_charter_quorum_signoff_not_documented"]:
+            add_finding("ARB-R01", "critical", "ARB-R01",
+                        f"{label}: formal security architecture review board (ARB) charter, quorum vote record, and "
+                        f"CISO/risk-owner sign-off is not documented for every active exception waiver "
+                        f"(active waivers {waiver_n}; compensating controls {comp_n})",
+                        "NIST SP 800-53 Rev 5",
+                        "Document the formal ARB charter, quorum vote record, and CISO/risk-owner sign-off for every active exception waiver")
+        if flags["time_bound_expiration_not_enforced"]:
+            add_finding("ARB-R02", "high", "ARB-R02",
+                        f"{label}: strict time-bound expiration ceiling (<=180 days max) with zero open-ended "
+                        f"or perpetual security waivers is not enforced",
+                        "NIST SP 800-53 Rev 5",
+                        "Enforce a strict time-bound expiration ceiling of 180 days or less with zero open-ended or perpetual security waivers")
+        if flags["compensating_controls_not_verified"]:
+            add_finding("ARB-R03", "high", "ARB-R03",
+                        f"{label}: compensating controls are not technically implemented, independently verified, "
+                        f"and mapped to affected NIST 800-53 / ISO 27002 control IDs",
+                        "ISO/IEC 27002",
+                        "Implement, independently verify, and map compensating controls to the affected NIST 800-53 / ISO 27002 control IDs")
+        if flags["residual_risk_acceptance_not_signed"]:
+            add_finding("ARB-R04", "high", "ARB-R04",
+                        f"{label}: residual risk scoring and executive risk-acceptance memo is not signed "
+                        f"before production deployment or waiver renewal",
+                        "NIST SP 800-53 Rev 5",
+                        "Sign the residual risk scoring and executive risk-acceptance memo before production deployment or waiver renewal")
+        if flags["stale_arb_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("ARB-R05", "medium", "ARB-R05",
+                        f"{label}: last quarterly ARB waiver register, expiration queue, and compensating-control effectiveness review {detail} "
+                        f"(limit 90 days)",
+                        "ISO/IEC 27002",
+                        "Complete the quarterly ARB waiver register, expiration queue, and compensating-control effectiveness review at least every 90 days")
+        if flags["invalid_waiver_tier"]:
+            add_finding("ARB-R05", "medium", "ARB-R05",
+                        f"{label}: waiver tier is missing or not a recognized waiver tier",
+                        "ISO/IEC 27002",
+                        "Set the waiver tier to federal_civilian_arb_waiver, defense_mission_arb_waiver, "
+                        "enterprise_platform_arb_waiver, cloud_workload_arb_waiver or "
+                        "legacy_ot_compensating_waiver")
+        if flags["remediation_exit_plan_not_enforced"]:
+            add_finding("ARB-R06", "high", "ARB-R06",
+                        f"{label}: remediation exit plan with funded engineering milestone, target closure date, "
+                        f"and scheduled expiry escalation tracking is not enforced",
+                        "ISO/IEC 27002",
+                        "Enforce a remediation exit plan with a funded engineering milestone, target closure date, and scheduled expiry escalation tracking")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "waiver_name": name,
+            "waiver_tier": tier,
+            "contract_value_usd": value,
+            "arb_charter_quorum_signoff_documented": arb_charter,
+            "time_bound_expiration_enforced": expiry,
+            "compensating_controls_verified": compensating,
+            "residual_risk_acceptance_signed": residual,
+            "remediation_exit_plan_enforced": exit_plan,
+            "active_waiver_count": waiver_n,
+            "compensating_control_count": comp_n,
+            "last_arb_review_date": r.get("last_arb_review_date"),
+            "arb_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["waiver_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"waiver_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO27002_ARB_WAIVER_EXCEPTION_CLAUSE_REFS),
+    }
+
+
+def render_govcon_iso27002_arb_waiver_exception_markdown(report: dict) -> str:
+    """Render the NIST SP 800-53 Rev 5 and ISO/IEC 27002 enterprise security architecture review board (ARB), exception-waiver and compensating-control audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-53 Rev 5 & ISO/IEC 27002 Enterprise Security Architecture Review Board (ARB), Exception-Waiver & Compensating-Control Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | ARB waiver | Waiver tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('waiver_name')} | {x.get('waiver_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-iso27002-arb-waiver-exception-audit")
+def api_contracts_govcon_iso27002_arb_waiver_exception_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_iso27002_arb_waiver_exception_audit(
+        None, org_id, status=p.get("status") or None, waiver_tier=p.get("waiver_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_iso27002_arb_waiver_exception_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27002-arb-waiver-exception-audit.md"'},
         )
     return JSONResponse(report)

@@ -11021,6 +11021,145 @@ def v71_exit_ipv6_boardgov_rollups(org_id=None):
     return out
 
 
+V72_MILESTONE = "35.4.0-beta.1"
+V72_FRAMEWORKS_ADDED = [
+    "ISO/IEC 27033 and NIST SP 800-53 SC-7 enterprise network segmentation, micro-segmentation and east-west traffic isolation programs: trust-zone architecture separating DMZ, user, server, management and regulated-data enclaves via stateful L4/L7 enforcement across federal civilian network segmentation, defense mission network segmentation, enterprise datacenter network segmentation, cloud hybrid network segmentation and critical infrastructure network segmentation, east-west micro-segmentation default-deny policy blocking lateral SMB, WinRM, RDP and SSH between peer workloads, egress filtering restricting outbound internet traffic to inspected proxy and allowlist destinations, VLAN, VRF and cloud-VPC transit-peering boundaries enforcing zero implicit route-leaking, segmentation firewall-policy recertification and lateral-path penetration check completed within 90 days, and NetFlow/IPFIX and VPC flow-log east-west anomaly telemetry streamed continuously to SIEM with segment tier checks",
+    "NIST SP 800-53 Rev 5 and CIS enterprise privileged workstation (PAW), jump-host and out-of-band management enclave programs: hardware-isolated PAW with dedicated OS image, no email or web browsing, and TPM 2.0 measured boot enforced across federal civilian PAW enclave, defense mission PAW enclave, enterprise core PAW enclave, cloud control-plane PAW enclave and OT/SCADA OOB management enclave, phishing-resistant FIDO2/PIV hardware MFA enforced on all jump-host and OOB management sessions, dedicated OOB management network separated from production and user LANs with deny-by-default bastion ACLs, full session recording, immutable audit logging and JIT time-bound privilege elevation enforced on all jump-host and console sessions, quarterly privileged enclave, bastion ACL and OOB console access review completed within 90 days, and break-glass emergency console accounts sealed in a dual-custody hardware vault with real-time alert-on-use and post-use rotation verified with enclave tier checks",
+    "NIST SP 800-53 Rev 5 and ISO/IEC 27002 enterprise security architecture review board (ARB), exception-waiver and compensating-control programs: formal security architecture review board (ARB) charter, quorum vote record and CISO/risk-owner sign-off documented for every active exception waiver across federal civilian ARB waiver, defense mission ARB waiver, enterprise platform ARB waiver, cloud workload ARB waiver and legacy OT compensating waiver, strict time-bound expiration ceiling (180 days max) with zero open-ended or perpetual security waivers enforced, compensating controls technically implemented, independently verified and mapped to affected NIST SP 800-53 / ISO/IEC 27002 control IDs, residual risk scoring and executive risk-acceptance memo signed before production deployment or waiver renewal, quarterly ARB waiver register, expiration queue and compensating-control effectiveness review completed within 90 days, and remediation exit plan with funded engineering milestone, target closure date and scheduled expiry escalation tracking enforced with waiver tier checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V72_TABLES = {
+    "iso27033_network_segmentation": "k_govcon_iso27033_network_segmentation_audits",
+    "cis_paw_jumphost_oob_mgmt": "k_govcon_cis_paw_jumphost_oob_mgmt_audits",
+    "iso27002_arb_waiver_exception": "k_govcon_iso27002_arb_waiver_exception_audits",
+}
+V72_BUILDERS = {
+    "iso27033_network_segmentation": "build_govcon_iso27033_network_segmentation_audit",
+    "cis_paw_jumphost_oob_mgmt": "build_govcon_cis_paw_jumphost_oob_mgmt_audit",
+    "iso27002_arb_waiver_exception": "build_govcon_iso27002_arb_waiver_exception_audit",
+}
+V72_AUDIT_ENDPOINTS = {
+    "iso27033_network_segmentation": "/api/v1/contracts/govcon-iso27033-network-segmentation-audit",
+    "cis_paw_jumphost_oob_mgmt": "/api/v1/contracts/govcon-cis-paw-jumphost-oob-mgmt-audit",
+    "iso27002_arb_waiver_exception": "/api/v1/contracts/govcon-iso27002-arb-waiver-exception-audit",
+}
+# (output key, summary key, kind) per register. The v4330-v4350 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V72_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V72_CONTROL_PREFIXES = {
+    "iso27033_network_segmentation": "SEG-",
+    "cis_paw_jumphost_oob_mgmt": "PAW-",
+    "iso27002_arb_waiver_exception": "ARB-",
+}
+
+
+def _v72_summary(group, org):
+    """Return the auditor summary for one v72 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V72_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V72_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v72_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v72_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v72_seg_paw_arb_rollups(org_id=None):
+    """Live 35.4.0-beta.1 rollups for the caller's organization: ISO/IEC 27033 and NIST SP 800-53 SC-7 enterprise network segmentation, micro-segmentation and east-west traffic isolation programs; NIST SP 800-53 Rev 5 and CIS enterprise privileged workstation (PAW), jump-host and out-of-band management enclave programs; and NIST SP 800-53 Rev 5 and ISO/IEC 27002 enterprise security architecture review board (ARB), exception-waiver and compensating-control programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v72_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V72_MILESTONE,
+        "cert_pack_tier": "v72",
+    }
+    blocks = {}
+    for group in V72_TABLES:
+        summ = _v72_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V72_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4330-v4350 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v72_control_counts(summ, V72_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V72_TABLES[group]))
+        block["audit_endpoint"] = V72_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V72_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V72_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v72_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V72_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V72_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V72_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V72_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v72_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V72_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V72_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -11105,6 +11244,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v69 = v69_risk_hva_sdlc_rollups(org_id)
     v70 = v70_rmf_assessment_isa_rollups(org_id)
     v71 = v71_exit_ipv6_boardgov_rollups(org_id)
+    v72 = v72_seg_paw_arb_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -11212,6 +11352,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v69_milestone": V69_MILESTONE,
         "v70_milestone": V70_MILESTONE,
         "v71_milestone": V71_MILESTONE,
+        "v72_milestone": V72_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -11311,6 +11452,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v69_risk_hva_sdlc_rollups": v69,
         "v70_rmf_assessment_isa_rollups": v70,
         "v71_exit_ipv6_boardgov_rollups": v71,
+        "v72_seg_paw_arb_rollups": v72,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -11986,7 +12128,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70 and v71 rollups in the Markdown export (v71 follows v70).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71 and v72 rollups in the Markdown export (v72 follows v71).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -12108,6 +12250,11 @@ def render_certification_pack_markdown(rep):
          (("nist80053_iso27036_cloud_exit_offboard", "NIST SP 800-53 Rev 5 / ISO/IEC 27036 enterprise cloud/SaaS exit-strategy, data-portability and vendor offboarding"),
           ("omb_m2107_ipv6_transition", "OMB M-21-07 / NIST SP 800-119 enterprise IPv6-only transition, dual-stack parity and federal network addressing"),
           ("iso27014_board_cyber_governance", "ISO/IEC 27014 / NIST CSF 2.0 GV enterprise board-level cyber governance, CISO charter and risk-appetite oversight"))),
+        ("v72", "v72_seg_paw_arb_rollups",
+         "ISO/IEC 27033 / NIST SP 800-53 SC-7 Enterprise Network Segmentation, Micro-Segmentation & East-West Traffic Isolation, NIST SP 800-53 Rev 5 / CIS Enterprise Privileged Workstation (PAW), Jump-Host & Out-of-Band Management Enclave & NIST SP 800-53 Rev 5 / ISO/IEC 27002 Enterprise Security Architecture Review Board (ARB), Exception-Waiver & Compensating-Control Rollup",
+         (("iso27033_network_segmentation", "ISO/IEC 27033 / NIST SP 800-53 SC-7 enterprise network segmentation, micro-segmentation and east-west traffic isolation"),
+          ("cis_paw_jumphost_oob_mgmt", "NIST SP 800-53 Rev 5 / CIS enterprise privileged workstation (PAW), jump-host and out-of-band management enclave"),
+          ("iso27002_arb_waiver_exception", "NIST SP 800-53 Rev 5 / ISO/IEC 27002 enterprise security architecture review board (ARB), exception-waiver and compensating-control"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:
