@@ -10882,6 +10882,145 @@ def v70_rmf_assessment_isa_rollups(org_id=None):
     return out
 
 
+V71_MILESTONE = "35.3.0-beta.1"
+V71_FRAMEWORKS_ADDED = [
+    "NIST SP 800-53 Rev 5 and ISO/IEC 27036 enterprise cloud/SaaS exit-strategy, data-portability and vendor offboarding programs: contractual data-portability export format and transition-assistance SLA documented in the supplier agreement across federal civilian cloud exit, defense mission cloud exit, enterprise SaaS cloud exit, managed service cloud exit and critical infrastructure cloud exit, customer-managed encryption key (CMEK) cryptographic-shredding and tenant-key revocation procedure verified, vendor access revocation, SSO federation de-provisioning and API-token invalidation checklist enforced, signed certificate of data destruction and residual-backup purge attestation required on offboarding, tabletop cloud-exit and alternate-provider migration readiness drill completed within 90 days, and escrow-verified infrastructure-as-code and configuration export archived outside the supplier boundary with exit tier checks",
+    "OMB M-21-07 and NIST SP 800-119 enterprise IPv6-only transition, dual-stack parity and federal network addressing programs: enterprise IPv6-only transition plan and USGv6-r1 acquisition profile enforced across new IT procurements for federal civilian IPv6 transition, defense mission IPv6 transition, enterprise network IPv6 transition, cloud service IPv6 transition and critical infrastructure IPv6 transition, IPv6 firewall, ACL, IDS/IPS and SIEM telemetry parity enforced with IPv4 security policies, public-facing DNS (AAAA), web, mail and VPN services reachable natively over IPv6, RA Guard, DHCPv6 Guard, NDP inspection and rogue-router suppression enabled on access switches, IPv6-only enclave readiness and milestone-drift assessment completed within 90 days, and IPv6 IPAM address-plan allocation, BGPv6 RPKI/ROA and legacy IPv4-decommission waiver register maintained with transition tier checks",
+    "ISO/IEC 27014 and NIST CSF 2.0 GV enterprise board-level cyber governance, CISO charter and risk-appetite oversight programs: board-approved CISO charter and direct reporting line to the audit/risk committee established across federal civilian board governance, defense mission board governance, enterprise board governance, regulated industry board governance and critical infrastructure board governance, enterprise cyber risk-appetite thresholds and quantitative tolerance statements ratified annually, cyber budget, headcount and strategic security roadmap aligned with enterprise mission goals, independent internal-audit and external assurance charter with unrestricted scope maintained, quarterly board cyber-risk briefing, KRI scorecard and exception-signoff review completed within 90 days, and executive crisis-escalation, legal-counsel privilege and stakeholder disclosure protocol rehearsed with governance tier checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V71_TABLES = {
+    "nist80053_iso27036_cloud_exit_offboard": "k_govcon_nist80053_iso27036_cloud_exit_offboard_audits",
+    "omb_m2107_ipv6_transition": "k_govcon_omb_m2107_ipv6_transition_audits",
+    "iso27014_board_cyber_governance": "k_govcon_iso27014_board_cyber_governance_audits",
+}
+V71_BUILDERS = {
+    "nist80053_iso27036_cloud_exit_offboard": "build_govcon_nist80053_iso27036_cloud_exit_offboard_audit",
+    "omb_m2107_ipv6_transition": "build_govcon_omb_m2107_ipv6_transition_audit",
+    "iso27014_board_cyber_governance": "build_govcon_iso27014_board_cyber_governance_audit",
+}
+V71_AUDIT_ENDPOINTS = {
+    "nist80053_iso27036_cloud_exit_offboard": "/api/v1/contracts/govcon-nist80053-iso27036-cloud-exit-offboard-audit",
+    "omb_m2107_ipv6_transition": "/api/v1/contracts/govcon-omb-m2107-ipv6-transition-audit",
+    "iso27014_board_cyber_governance": "/api/v1/contracts/govcon-iso27014-board-cyber-governance-audit",
+}
+# (output key, summary key, kind) per register. The v4290-v4310 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V71_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V71_CONTROL_PREFIXES = {
+    "nist80053_iso27036_cloud_exit_offboard": "EXT-",
+    "omb_m2107_ipv6_transition": "IP6-",
+    "iso27014_board_cyber_governance": "BGV-",
+}
+
+
+def _v71_summary(group, org):
+    """Return the auditor summary for one v71 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V71_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V71_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v71_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v71_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v71_exit_ipv6_boardgov_rollups(org_id=None):
+    """Live 35.3.0-beta.1 rollups for the caller's organization: NIST SP 800-53 Rev 5 and ISO/IEC 27036 enterprise cloud/SaaS exit-strategy, data-portability and vendor offboarding programs; OMB M-21-07 and NIST SP 800-119 enterprise IPv6-only transition, dual-stack parity and federal network addressing programs; and ISO/IEC 27014 and NIST CSF 2.0 GV enterprise board-level cyber governance, CISO charter and risk-appetite oversight programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v71_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V71_MILESTONE,
+        "cert_pack_tier": "v71",
+    }
+    blocks = {}
+    for group in V71_TABLES:
+        summ = _v71_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V71_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4290-v4310 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v71_control_counts(summ, V71_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V71_TABLES[group]))
+        block["audit_endpoint"] = V71_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V71_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V71_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v71_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V71_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V71_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V71_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V71_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v71_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V71_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V71_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -10965,6 +11104,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v68 = v68_crypto_pii_scap_rollups(org_id)
     v69 = v69_risk_hva_sdlc_rollups(org_id)
     v70 = v70_rmf_assessment_isa_rollups(org_id)
+    v71 = v71_exit_ipv6_boardgov_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -11071,6 +11211,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v68_milestone": V68_MILESTONE,
         "v69_milestone": V69_MILESTONE,
         "v70_milestone": V70_MILESTONE,
+        "v71_milestone": V71_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -11169,6 +11310,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v68_crypto_pii_scap_rollups": v68,
         "v69_risk_hva_sdlc_rollups": v69,
         "v70_rmf_assessment_isa_rollups": v70,
+        "v71_exit_ipv6_boardgov_rollups": v71,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -11844,7 +11986,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69 and v70 rollups in the Markdown export (v70 follows v69).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70 and v71 rollups in the Markdown export (v71 follows v70).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -11961,6 +12103,11 @@ def render_certification_pack_markdown(rep):
          (("nist80037_omb_a130_rmf_poam", "NIST SP 800-37 Rev 2 / OMB Circular A-130 enterprise RMF lifecycle, ongoing authorization and POA&M governance"),
           ("nist80053a_iso19011_control_assessment", "NIST SP 800-53A Rev 5 / ISO/IEC 19011 enterprise security control assessment, independent testing and evidence-sampling"),
           ("nist80047_isa_mou_interconnection", "NIST SP 800-47 Rev 1 / OMB M-22-09 enterprise system interconnection security agreement (ISA), MOU and cross-domain data-exchange"))),
+        ("v71", "v71_exit_ipv6_boardgov_rollups",
+         "NIST SP 800-53 Rev 5 / ISO/IEC 27036 Enterprise Cloud/SaaS Exit-Strategy, Data-Portability & Vendor Offboarding, OMB M-21-07 / NIST SP 800-119 Enterprise IPv6-Only Transition, Dual-Stack Parity & Federal Network Addressing & ISO/IEC 27014 / NIST CSF 2.0 GV Enterprise Board-Level Cyber Governance, CISO Charter & Risk-Appetite Oversight Rollup",
+         (("nist80053_iso27036_cloud_exit_offboard", "NIST SP 800-53 Rev 5 / ISO/IEC 27036 enterprise cloud/SaaS exit-strategy, data-portability and vendor offboarding"),
+          ("omb_m2107_ipv6_transition", "OMB M-21-07 / NIST SP 800-119 enterprise IPv6-only transition, dual-stack parity and federal network addressing"),
+          ("iso27014_board_cyber_governance", "ISO/IEC 27014 / NIST CSF 2.0 GV enterprise board-level cyber governance, CISO charter and risk-appetite oversight"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

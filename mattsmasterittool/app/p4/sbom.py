@@ -8691,3 +8691,192 @@ def audit_aws_s3_pab_ssl_and_cloudtrail_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3490: Live zero-key Official GitHub Releases latest server binary auditor
+#          + AWS VPC Flow Logs, Default SG Lockdown & Unassociated EIP posture (Moto-verified) ─
+_GH_REL_SEG_PAT = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+
+
+def fetch_github_latest_server_release(
+    owner: str,
+    repo: str,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official GitHub latest release metadata for enterprise CNCF/Linux server binaries.
+
+    Zero-key public endpoint: https://api.github.com/repos/{owner}/{repo}/releases/latest
+    SSRF-locked, follow_redirects=False, 512 KiB bounded.
+    """
+    import re as _re
+    import httpx
+
+    own = (owner or "").strip()
+    rep = (repo or "").strip()
+    if not _re.match(_GH_REL_SEG_PAT, own) or not _re.match(_GH_REL_SEG_PAT, rep):
+        raise ValueError(f"Invalid GitHub repository: {owner!r}/{repo!r}")
+
+    url = f"https://api.github.com/repos/{own}/{rep}/releases/latest"
+    resp = httpx.get(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "MMIT-Server-GitHub-Release-Auditor/1.0",
+        },
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"GitHub Releases API returned HTTP {resp.status_code} for {own}/{rep}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("GitHub Releases response exceeded 512 KiB cap")
+
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected GitHub Releases payload shape")
+
+    assets = data.get("assets") if isinstance(data.get("assets"), list) else []
+    return {
+        "schema": "mmit.server.github_release_metadata.v1",
+        "source": url,
+        "repository": f"{own}/{rep}",
+        "tag_name": str(data.get("tag_name") or ""),
+        "prerelease": bool(data.get("prerelease", False)),
+        "published_at": str(data.get("published_at") or ""),
+        "asset_count": len(assets),
+    }
+
+
+def _gh_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_github_binary_releases_drift(
+    installed_binaries: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise Linux server binaries (Prometheus, Envoy, Traefik, etc.) against GitHub Releases."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_binaries or []:
+        host = str(item.get("host") or "unknown-linux-host")
+        repo = str(item.get("repository") or "").strip().lower()
+        installed = str(item.get("version") or "").strip()
+
+        snap = norm_up.get(repo)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "github_release_metadata_missing",
+                "host": host,
+                "repository": repo,
+            })
+            continue
+
+        latest = str(snap.get("tag_name") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _gh_ver_tuple(installed)
+        lat_t = _gh_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_github_binary_release_drift",
+                "host": host,
+                "repository": repo,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_github_binary_release_drift",
+                "host": host,
+                "repository": repo,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.github_binary_releases_drift.v1",
+        "binaries_audited": len(installed_binaries or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_vpc_flowlogs_default_sg_server_posture(
+    *,
+    ec2_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS VPC Flow Logs (CIS 3.9), Default Security Group lockdown (CIS 5.4), and unassociated EIPs.
+
+    Accepts a live boto3 EC2 client (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    vpcs = (ec2_client.describe_vpcs() or {}).get("Vpcs") or []
+    flow_logs = (ec2_client.describe_flow_logs() or {}).get("FlowLogs") or []
+    vpc_ids_with_logs = {str(fl.get("ResourceId") or "") for fl in flow_logs}
+
+    for v in vpcs:
+        vid = str(v.get("VpcId") or "")
+        if vid and vid not in vpc_ids_with_logs:
+            findings.append({
+                "severity": "high",
+                "type": "aws_vpc_flow_logs_disabled",
+                "region": region,
+                "resource_id": vid,
+            })
+
+    default_sgs_checked = 0
+    for sg in (ec2_client.describe_security_groups() or {}).get("SecurityGroups") or []:
+        if str(sg.get("GroupName") or "") != "default":
+            continue
+        default_sgs_checked += 1
+        gid = str(sg.get("GroupId") or "")
+        if (sg.get("IpPermissions") or []) or (sg.get("IpPermissionsEgress") or []):
+            findings.append({
+                "severity": "high",
+                "type": "aws_default_security_group_allows_traffic",
+                "region": region,
+                "resource_id": gid,
+            })
+
+    eips = (ec2_client.describe_addresses() or {}).get("Addresses") or []
+    for addr in eips:
+        if not addr.get("AssociationId"):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_unassociated_elastic_ip",
+                "region": region,
+                "resource_id": str(addr.get("AllocationId") or addr.get("PublicIp") or ""),
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_vpc_flowlogs_default_sg_posture.v1",
+        "region": region,
+        "vpcs_checked": len(vpcs),
+        "default_sgs_checked": default_sgs_checked,
+        "eips_checked": len(eips),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

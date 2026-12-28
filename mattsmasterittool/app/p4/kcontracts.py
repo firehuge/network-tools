@@ -781,6 +781,7 @@ def migrate():
         ensure_govcon_nist80047_isa_mou_interconnection_audits_table()
         ensure_govcon_nist80053_iso27036_cloud_exit_offboard_audits_table()
         ensure_govcon_omb_m2107_ipv6_transition_audits_table()
+        ensure_govcon_iso27014_board_cyber_governance_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -105224,5 +105225,407 @@ def api_contracts_govcon_omb_m2107_ipv6_transition_audit(request: Request):
             render_govcon_omb_m2107_ipv6_transition_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-omb-m2107-ipv6-transition-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v43.10 GovCon / Enterprise ISO/IEC 27014 and NIST CSF 2.0 GV enterprise board-level cyber governance, CISO charter and risk-appetite oversight auditor ----------------
+GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_TABLE = "k_govcon_iso27014_board_cyber_governance_audits"
+
+
+GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27014_board_cyber_governance_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    governance_program_name TEXT,
+    governance_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ciso_charter_board_approved INTEGER DEFAULT 1,
+    risk_appetite_ratified INTEGER DEFAULT 1,
+    cyber_budget_aligned INTEGER DEFAULT 1,
+    independent_assurance_charter_active INTEGER DEFAULT 1,
+    executive_disclosure_protocol_verified INTEGER DEFAULT 1,
+    board_committee_count REAL NOT NULL DEFAULT 0,
+    open_governance_finding_count REAL NOT NULL DEFAULT 0,
+    last_board_briefing_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_iso27014_board_cyber_governance_audits_org_key
+    ON k_govcon_iso27014_board_cyber_governance_audits (org_id, program_code);
+"""
+
+
+GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_TIERS = (
+    "federal_civilian_board_governance", "defense_mission_board_governance",
+    "enterprise_board_governance", "regulated_industry_board_governance",
+    "critical_infrastructure_board_governance",
+)
+
+
+GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_BRIEFING_MAX_AGE_DAYS = 90
+
+
+GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_CONTROLS = (
+    ("BGV-R01", "Board-Approved CISO Charter and Direct Reporting Line to Audit/Risk Committee Established",
+     "ISO/IEC 27014"),
+    ("BGV-R02", "Enterprise Cyber Risk-Appetite Thresholds and Quantitative Tolerance Statements Ratified Annually",
+     "NIST CSF 2.0 GV"),
+    ("BGV-R03", "Cyber Budget, Headcount and Strategic Security Roadmap Aligned with Enterprise Mission Goals",
+     "ISO/IEC 27014"),
+    ("BGV-R04", "Independent Internal-Audit and External Assurance Charter with Unrestricted Scope Maintained",
+     "NIST CSF 2.0 GV"),
+    ("BGV-R05", "Quarterly Board Cyber-Risk Briefing, KRI Scorecard and Exception-Signoff Review Within 90 Days and Governance Tier Checks",
+     "ISO/IEC 27014"),
+    ("BGV-R06", "Executive Crisis-Escalation, Legal-Counsel Privilege and Stakeholder Disclosure Protocol Rehearsed",
+     "NIST CSF 2.0 GV"),
+)
+
+GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_CLAUSE_REFS = [
+    "ISO/IEC 27014",
+    "NIST CSF 2.0 GV",
+]
+
+
+def ensure_govcon_iso27014_board_cyber_governance_audits_table() -> None:
+    """Create k_govcon_iso27014_board_cyber_governance_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _bgv4310_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Board-Governance, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _bgv4310_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _bgv4310_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _bgv4310_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, governance_program_name, governance_tier, "
+        "contract_value_usd, ciso_charter_board_approved, risk_appetite_ratified, cyber_budget_aligned, "
+        "independent_assurance_charter_active, executive_disclosure_protocol_verified, board_committee_count, open_governance_finding_count, "
+        "last_board_briefing_date, notes, updated_at "
+        "FROM k_govcon_iso27014_board_cyber_governance_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_iso27014_board_cyber_governance_audit(s, org_id, *, status=None, governance_tier=None,
+                                                              program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise board-level cyber governance, CISO charter and risk-appetite oversight
+    posture across federal civilian board governance, defense mission board governance, enterprise board governance,
+    regulated industry board governance and critical infrastructure board governance tiers for ISO/IEC 27014
+    Governance of Information Security and NIST CSF 2.0 GV
+    Cybersecurity Framework Govern Function
+    (public framework IDs and clause references only):
+    BGV-R01 board-approved CISO charter and direct reporting line to audit/risk committee established;
+    BGV-R02 enterprise cyber risk-appetite thresholds and quantitative tolerance statements ratified annually;
+    BGV-R03 cyber budget, headcount and strategic security roadmap aligned with enterprise mission goals;
+    BGV-R04 independent internal-audit and external assurance charter with unrestricted scope maintained;
+    BGV-R05 quarterly board cyber-risk briefing, KRI scorecard and exception-signoff review within 90 days and governance tier checks;
+    BGV-R06 executive crisis-escalation, legal-counsel privilege and stakeholder disclosure protocol rehearsed.
+
+    Non-compliant: board-approved CISO charter or direct reporting line to audit/risk committee not established,
+    enterprise cyber risk-appetite thresholds or quantitative tolerance statements not ratified annually,
+    cyber budget, headcount or strategic security roadmap not aligned with enterprise mission goals,
+    independent internal-audit or external assurance charter with unrestricted scope not maintained,
+    or executive crisis-escalation, legal-counsel privilege or stakeholder disclosure protocol not rehearsed.
+    At risk: last quarterly board cyber-risk briefing, KRI scorecard and exception-signoff review missing or more than 90 days old
+    (board_briefing_age_days > 90),
+    or a governance tier outside federal_civilian_board_governance/defense_mission_board_governance/
+    enterprise_board_governance/regulated_industry_board_governance/critical_infrastructure_board_governance.
+    Optional status, governance_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _bgv4310_norm(governance_tier)
+    if tier_filter not in GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_TIERS:
+        tier_filter = ""
+    status_filter = _bgv4310_norm(status)
+    if status_filter not in GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _bgv4310_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _bgv4310_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("governance_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _bgv4310_norm(r.get("governance_tier"))
+        charter = _bgv4310_flag(r.get("ciso_charter_board_approved"), 1)
+        appetite = _bgv4310_flag(r.get("risk_appetite_ratified"), 1)
+        budget = _bgv4310_flag(r.get("cyber_budget_aligned"), 1)
+        assurance = _bgv4310_flag(r.get("independent_assurance_charter_active"), 1)
+        disclosure = _bgv4310_flag(r.get("executive_disclosure_protocol_verified"), 1)
+        scoped_n = round(max(0.0, _lof_float(r.get("board_committee_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_governance_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        briefing_date = _lof_date(r.get("last_board_briefing_date"))
+        briefing_age = (today - briefing_date).days if briefing_date is not None else None
+        briefing_stale = bool(briefing_date is None
+                              or briefing_age > GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_BRIEFING_MAX_AGE_DAYS)
+
+        flags = {
+            "ciso_charter_not_board_approved": bool(charter == 0),
+            "risk_appetite_not_ratified": bool(appetite == 0),
+            "cyber_budget_not_aligned": bool(budget == 0),
+            "independent_assurance_charter_not_active": bool(assurance == 0),
+            "executive_disclosure_protocol_not_verified": bool(disclosure == 0),
+            "stale_board_briefing": briefing_stale,
+            "invalid_governance_tier": bool(tier not in GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_TIERS),
+        }
+        nc_keys = ("ciso_charter_not_board_approved", "risk_appetite_not_ratified",
+                   "cyber_budget_not_aligned", "independent_assurance_charter_not_active",
+                   "executive_disclosure_protocol_not_verified")
+        ar_keys = ("stale_board_briefing", "invalid_governance_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "BGV-R01": "fail" if flags["ciso_charter_not_board_approved"] else "pass",
+            "BGV-R02": "fail" if flags["risk_appetite_not_ratified"] else "pass",
+            "BGV-R03": "fail" if flags["cyber_budget_not_aligned"] else "pass",
+            "BGV-R04": "fail" if flags["independent_assurance_charter_not_active"] else "pass",
+            "BGV-R05": ("at_risk" if (flags["stale_board_briefing"] or flags["invalid_governance_tier"]) else "pass"),
+            "BGV-R06": "fail" if flags["executive_disclosure_protocol_not_verified"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "governance_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ciso_charter_not_board_approved"]:
+            add_finding("BGV-R01", "critical", "BGV-R01",
+                        f"{label}: board-approved CISO charter and direct reporting line to audit/risk committee "
+                        f"are not established "
+                        f"(board committees {scoped_n}; open governance findings {gaps})",
+                        "ISO/IEC 27014",
+                        "Establish the board-approved CISO charter and direct reporting line to the audit/risk committee")
+        if flags["risk_appetite_not_ratified"]:
+            add_finding("BGV-R02", "high", "BGV-R02",
+                        f"{label}: enterprise cyber risk-appetite thresholds and quantitative tolerance statements "
+                        f"are not ratified annually",
+                        "NIST CSF 2.0 GV",
+                        "Ratify enterprise cyber risk-appetite thresholds and quantitative tolerance statements annually")
+        if flags["cyber_budget_not_aligned"]:
+            add_finding("BGV-R03", "high", "BGV-R03",
+                        f"{label}: cyber budget, headcount and strategic security roadmap "
+                        f"are not aligned with enterprise mission goals",
+                        "ISO/IEC 27014",
+                        "Align cyber budget, headcount and strategic security roadmap with enterprise mission goals")
+        if flags["independent_assurance_charter_not_active"]:
+            add_finding("BGV-R04", "high", "BGV-R04",
+                        f"{label}: independent internal-audit and external assurance charter with unrestricted scope "
+                        f"is not maintained",
+                        "NIST CSF 2.0 GV",
+                        "Maintain the independent internal-audit and external assurance charter with unrestricted scope")
+        if flags["stale_board_briefing"]:
+            detail = "has no recorded date" if briefing_age is None else f"was {briefing_age} days ago"
+            add_finding("BGV-R05", "medium", "BGV-R05",
+                        f"{label}: last quarterly board cyber-risk briefing, KRI scorecard and exception-signoff review {detail} "
+                        f"(limit 90 days)",
+                        "ISO/IEC 27014",
+                        "Hold the quarterly board cyber-risk briefing, KRI scorecard and exception-signoff review at least every 90 days")
+        if flags["invalid_governance_tier"]:
+            add_finding("BGV-R05", "medium", "BGV-R05",
+                        f"{label}: governance tier is missing or not a recognized governance tier",
+                        "ISO/IEC 27014",
+                        "Set the governance tier to federal_civilian_board_governance, defense_mission_board_governance, "
+                        "enterprise_board_governance, regulated_industry_board_governance or "
+                        "critical_infrastructure_board_governance")
+        if flags["executive_disclosure_protocol_not_verified"]:
+            add_finding("BGV-R06", "high", "BGV-R06",
+                        f"{label}: executive crisis-escalation, legal-counsel privilege and stakeholder disclosure protocol "
+                        f"is not rehearsed",
+                        "NIST CSF 2.0 GV",
+                        "Rehearse the executive crisis-escalation, legal-counsel privilege and stakeholder disclosure protocol")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "governance_program_name": name,
+            "governance_tier": tier,
+            "contract_value_usd": value,
+            "ciso_charter_board_approved": charter,
+            "risk_appetite_ratified": appetite,
+            "cyber_budget_aligned": budget,
+            "independent_assurance_charter_active": assurance,
+            "executive_disclosure_protocol_verified": disclosure,
+            "board_committee_count": scoped_n,
+            "open_governance_finding_count": gaps,
+            "last_board_briefing_date": r.get("last_board_briefing_date"),
+            "board_briefing_age_days": briefing_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["governance_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"governance_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_ISO27014_BOARD_CYBER_GOVERNANCE_CLAUSE_REFS),
+    }
+
+
+def render_govcon_iso27014_board_cyber_governance_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27014 and NIST CSF 2.0 GV enterprise board-level cyber governance, CISO charter and risk-appetite oversight audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27014 & NIST CSF 2.0 GV Enterprise Board-Level Cyber Governance, CISO Charter & Risk-Appetite Oversight Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Board governance program | Governance tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('governance_program_name')} | {x.get('governance_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-iso27014-board-cyber-governance-audit")
+def api_contracts_govcon_iso27014_board_cyber_governance_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_iso27014_board_cyber_governance_audit(
+        None, org_id, status=p.get("status") or None, governance_tier=p.get("governance_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_iso27014_board_cyber_governance_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-iso27014-board-cyber-governance-audit.md"'},
         )
     return JSONResponse(report)

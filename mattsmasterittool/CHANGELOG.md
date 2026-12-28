@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [36.1.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon board-level cyber governance auditor:**
+  - Added the ISO/IEC 27014 and NIST CSF 2.0 GV enterprise board-level cyber governance, CISO charter and risk-appetite oversight auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v71:**
+  - Added Certification Pack v71 rollups for cloud exit and vendor offboarding, IPv6 transition, and board-level cyber governance, and refreshed the buyer go-to-market docs.
+- **Server release and AWS network posture auditing:**
+  - Added live, keyless official GitHub Releases latest server binary auditing, with enterprise CNCF and Linux binary drift scoring.
+  - Added a Moto AWS VPC Flow Logs, default security group lockdown, and unassociated Elastic IP server posture auditor.
+- **Firewall auditors:**
+  - Added FWV241A-FWV241D: live Cloudflare DNS-over-HTTPS RP contact exposure checks, and AWS IAM policy, EBS snapshot and VPC flow logs and network ACL perimeter sandbox firewall auditors.
+
 ## [36.0.0-beta.1] - 2026-12-28
 
 ### Highlights
