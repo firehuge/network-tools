@@ -749,6 +749,8 @@ def migrate():
         ensure_govcon_nist80094_cisa_ids_ips_ndr_audits_table()
         ensure_govcon_nist800118_cis_pam_jit_session_audits_table()
         ensure_govcon_nist800161_slsa_sigstore_oss_audits_table()
+        ensure_govcon_nist80046_cisa_remote_access_vdi_audits_table()
+        ensure_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -90701,5 +90703,943 @@ def api_contracts_govcon_nist800161_slsa_sigstore_oss_audit(request: Request):
             render_govcon_nist800161_slsa_sigstore_oss_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800161-slsa-sigstore-oss-audit.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v38.90 GovCon / Enterprise NIST SP 800-46 Rev 2 and CISA enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement auditor ----------------
+GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_TABLE = "k_govcon_nist80046_cisa_remote_access_vdi_audits"
+
+
+GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80046_cisa_remote_access_vdi_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    remote_access_program_name TEXT,
+    access_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    managed_remote_access_gateway_enforced INTEGER DEFAULT 1,
+    device_posture_attestation_enforced INTEGER DEFAULT 1,
+    phishing_resistant_fido2_piv_mfa_enforced INTEGER DEFAULT 1,
+    hardware_device_certificate_mtls_enforced INTEGER DEFAULT 1,
+    split_tunneling_block_full_tunnel_enforced INTEGER DEFAULT 1,
+    clipboard_drive_redirection_lockdown_enforced INTEGER DEFAULT 1,
+    idle_session_timeout_concurrent_cap_geofence_enforced INTEGER DEFAULT 1,
+    edge_gateway_kev_cve_patch_siem_telemetry_enforced INTEGER DEFAULT 1,
+    remote_session_count REAL NOT NULL DEFAULT 0,
+    open_remote_access_gap_count REAL NOT NULL DEFAULT 0,
+    last_remote_access_posture_sweep_date TEXT,
+    last_ac17_policy_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80046_cisa_remote_access_vdi_audits_org_key
+    ON k_govcon_nist80046_cisa_remote_access_vdi_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_TIERS = (
+    "ztna_app_broker", "fips_always_on_vpn",
+    "ephemeral_vdi_workspace", "contractor_rdp_gateway",
+    "classified_csfc_remote",
+)
+
+
+GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_CONTROLS = (
+    ("RMA-01", "Managed Remote-Access Gateway and Device-Posture Attestation Across ZTNA App Broker, FIPS Always-On VPN, Ephemeral VDI Workspace, Contractor RDP Gateway and Classified CSFC Remote Tiers",
+     "NIST SP 800-46 Rev 2"),
+    ("RMA-02", "Phishing-Resistant FIDO2/PIV MFA and Hardware Device-Certificate Mutual TLS on Every Remote Session",
+     "NIST SP 800-53 AC-17"),
+    ("RMA-03", "Strict Split-Tunneling Block with Forced Full-Tunnel Inspection and Clipboard/Drive-Redirection Lockdown on VDI/RDP Sessions",
+     "CISA Zero-Trust ZTNA"),
+    ("RMA-04", "Idle-Session Timeout and Concurrent-Session Cap with Impossible-Travel / Geo-Fence Blocking",
+     "NIST SP 800-53 AC-17"),
+    ("RMA-05", "Edge-Gateway KEV/CVE Patch Currency and Telemetry Forwarding to SIEM",
+     "CISA KEV"),
+    ("RMA-06", "Periodic Remote-Access Posture Sweep and AC-17 Policy Review Currency",
+     "NIST SP 800-46 Rev 2"),
+)
+
+GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_CLAUSE_REFS = [
+    "NIST SP 800-46 Rev 2",
+    "NIST SP 800-53 AC-17",
+    "CISA Zero-Trust ZTNA",
+    "CISA KEV",
+]
+
+
+def ensure_govcon_nist80046_cisa_remote_access_vdi_audits_table() -> None:
+    """Create k_govcon_nist80046_cisa_remote_access_vdi_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_SCHEMA)
+    except Exception:
+        pass
+
+
+def _rma3890_norm(v) -> str:
+    """Normalize spellings (ZTNA-App-Broker, Ephemeral VDI Workspace, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _rma3890_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _rma3890_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _rma3890_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, remote_access_program_name, access_tier, "
+        "contract_value_usd, managed_remote_access_gateway_enforced, device_posture_attestation_enforced, "
+        "phishing_resistant_fido2_piv_mfa_enforced, hardware_device_certificate_mtls_enforced, "
+        "split_tunneling_block_full_tunnel_enforced, clipboard_drive_redirection_lockdown_enforced, "
+        "idle_session_timeout_concurrent_cap_geofence_enforced, edge_gateway_kev_cve_patch_siem_telemetry_enforced, "
+        "remote_session_count, open_remote_access_gap_count, "
+        "last_remote_access_posture_sweep_date, last_ac17_policy_review_date, notes, updated_at "
+        "FROM k_govcon_nist80046_cisa_remote_access_vdi_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80046_cisa_remote_access_vdi_audit(s, org_id, *, access_tier=None, status=None,
+                                                    as_of=None) -> dict:
+    """Audit GovCon and enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement programs
+    across ZTNA app broker, FIPS always-on VPN, ephemeral VDI workspace,
+    contractor RDP gateway and classified CSFC remote access tiers for NIST SP 800-46 Rev 2,
+    NIST SP 800-53 AC-17, CISA remote access guidance, CISA zero-trust ZTNA and VDI hygiene
+    (public framework IDs and clause references only):
+    RMA-01 managed remote-access gateway and device-posture attestation;
+    RMA-02 phishing-resistant FIDO2/PIV MFA and hardware device-certificate mutual TLS on every remote session;
+    RMA-03 strict split-tunneling block with forced full-tunnel inspection and clipboard/drive-redirection lockdown on VDI/RDP sessions;
+    RMA-04 idle-session timeout and concurrent-session cap with impossible-travel / geo-fence blocking;
+    RMA-05 edge-gateway KEV/CVE patch currency and telemetry forwarding to SIEM;
+    RMA-06 periodic remote-access posture sweep and AC-17 policy review currency.
+
+    Non-compliant: managed remote-access gateway not enforced,
+    device-posture attestation not enforced,
+    phishing-resistant FIDO2/PIV MFA not enforced,
+    hardware device-certificate mutual TLS not enforced,
+    strict split-tunneling block with forced full-tunnel inspection not enforced,
+    clipboard/drive-redirection lockdown on VDI/RDP sessions not enforced,
+    idle-session timeout and concurrent-session cap with impossible-travel / geo-fence blocking not enforced,
+    or edge-gateway KEV/CVE patch currency and telemetry forwarding to SIEM not enforced.
+    At risk: last remote-access posture sweep missing or more than 30 days old,
+    last AC-17 policy review missing or more than 90 days old,
+    or an access tier outside ztna_app_broker/fips_always_on_vpn/
+    ephemeral_vdi_workspace/contractor_rdp_gateway/classified_csfc_remote.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _rma3890_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _rma3890_norm(access_tier)
+    if tier_filter not in GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_TIERS:
+        tier_filter = ""
+    status_filter = _rma3890_norm(status)
+    if status_filter not in GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _rma3890_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("remote_access_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _rma3890_norm(r.get("access_tier"))
+        hermetic = _rma3890_flag(r.get("managed_remote_access_gateway_enforced"), 1)
+        hardened = _rma3890_flag(r.get("device_posture_attestation_enforced"), 1)
+        signing = _rma3890_flag(r.get("phishing_resistant_fido2_piv_mfa_enforced"), 1)
+        tlog = _rma3890_flag(r.get("hardware_device_certificate_mtls_enforced"), 1)
+        lockfiles = _rma3890_flag(r.get("split_tunneling_block_full_tunnel_enforced"), 1)
+        mirror = _rma3890_flag(r.get("clipboard_drive_redirection_lockdown_enforced"), 1)
+        sbom = _rma3890_flag(r.get("idle_session_timeout_concurrent_cap_geofence_enforced"), 1)
+        scorecard = _rma3890_flag(r.get("edge_gateway_kev_cve_patch_siem_telemetry_enforced"), 1)
+        signed = round(max(0.0, _lof_float(r.get("remote_session_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_remote_access_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_remote_access_posture_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_SWEEP_MAX_AGE_DAYS)
+        audit_date = _lof_date(r.get("last_ac17_policy_review_date"))
+        audit_age = (today - audit_date).days if audit_date is not None else None
+        audit_stale = bool(audit_date is None
+                           or audit_age > GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "managed_remote_access_gateway_not_enforced": bool(hermetic == 0),
+            "device_posture_attestation_not_enforced": bool(hardened == 0),
+            "phishing_resistant_fido2_piv_mfa_not_enforced": bool(signing == 0),
+            "hardware_device_certificate_mtls_not_enforced": bool(tlog == 0),
+            "split_tunneling_block_full_tunnel_not_enforced": bool(lockfiles == 0),
+            "clipboard_drive_redirection_lockdown_not_enforced": bool(mirror == 0),
+            "idle_session_timeout_concurrent_cap_geofence_not_enforced": bool(sbom == 0),
+            "edge_gateway_kev_cve_patch_siem_telemetry_not_enforced": bool(scorecard == 0),
+            "stale_remote_access_posture_sweep": sweep_stale,
+            "stale_ac17_policy_review": audit_stale,
+            "invalid_access_tier": bool(tier not in GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_TIERS),
+        }
+        nc_keys = (
+            "managed_remote_access_gateway_not_enforced",
+            "device_posture_attestation_not_enforced",
+            "phishing_resistant_fido2_piv_mfa_not_enforced",
+            "hardware_device_certificate_mtls_not_enforced",
+            "split_tunneling_block_full_tunnel_not_enforced",
+            "clipboard_drive_redirection_lockdown_not_enforced",
+            "idle_session_timeout_concurrent_cap_geofence_not_enforced",
+            "edge_gateway_kev_cve_patch_siem_telemetry_not_enforced",
+        )
+        ar_keys = ("stale_remote_access_posture_sweep",
+                   "stale_ac17_policy_review",
+                   "invalid_access_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "RMA-01": ("fail" if (flags["managed_remote_access_gateway_not_enforced"]
+                                  or flags["device_posture_attestation_not_enforced"]) else "pass"),
+            "RMA-02": ("fail" if (flags["phishing_resistant_fido2_piv_mfa_not_enforced"]
+                                  or flags["hardware_device_certificate_mtls_not_enforced"]) else "pass"),
+            "RMA-03": ("fail" if (flags["split_tunneling_block_full_tunnel_not_enforced"]
+                                  or flags["clipboard_drive_redirection_lockdown_not_enforced"]) else "pass"),
+            "RMA-04": "fail" if flags["idle_session_timeout_concurrent_cap_geofence_not_enforced"] else "pass",
+            "RMA-05": "fail" if flags["edge_gateway_kev_cve_patch_siem_telemetry_not_enforced"] else "pass",
+            "RMA-06": ("at_risk" if (flags["stale_remote_access_posture_sweep"]
+                                     or flags["stale_ac17_policy_review"]
+                                     or flags["invalid_access_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "remote_access_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["managed_remote_access_gateway_not_enforced"]:
+            add_finding("RMA-01", "critical", "RMA-01",
+                        f"{label}: managed remote-access gateway across ZTNA app broker, FIPS always-on VPN, "
+                        f"ephemeral VDI workspace, contractor RDP gateway and classified CSFC remote tiers is not enforced "
+                        f"(remote sessions {signed}; open remote-access gaps {gaps})",
+                        "NIST SP 800-46 Rev 2",
+                        "Route every remote session through a managed remote-access gateway "
+                        "across the ZTNA app broker, FIPS always-on VPN, ephemeral VDI workspace, "
+                        "contractor RDP gateway and classified CSFC remote tiers")
+        if flags["device_posture_attestation_not_enforced"]:
+            add_finding("RMA-01", "high", "RMA-01",
+                        f"{label}: device-posture attestation of the connecting endpoint before remote access is granted "
+                        f"is not enforced",
+                        "NIST SP 800-46 Rev 2",
+                        "Require device-posture attestation (patch level, disk encryption, endpoint protection) "
+                        "before any remote session is granted")
+        if flags["phishing_resistant_fido2_piv_mfa_not_enforced"]:
+            add_finding("RMA-02", "high", "RMA-02",
+                        f"{label}: phishing-resistant FIDO2/PIV MFA on every remote session "
+                        f"is not enforced",
+                        "NIST SP 800-53 AC-17",
+                        "Require phishing-resistant FIDO2 security keys or PIV/CAC credentials "
+                        "on every remote session")
+        if flags["hardware_device_certificate_mtls_not_enforced"]:
+            add_finding("RMA-02", "high", "RMA-02",
+                        f"{label}: hardware device-certificate mutual TLS on every remote session "
+                        f"is not enforced",
+                        "NIST SP 800-53 AC-17",
+                        "Bind every remote session to a hardware-backed device certificate "
+                        "verified with mutual TLS at the remote-access gateway")
+        if flags["split_tunneling_block_full_tunnel_not_enforced"]:
+            add_finding("RMA-03", "high", "RMA-03",
+                        f"{label}: strict split-tunneling block with forced full-tunnel inspection "
+                        f"is not enforced",
+                        "CISA Zero-Trust ZTNA",
+                        "Block split tunneling on every remote session and force full-tunnel "
+                        "traffic through the enterprise inspection gateway")
+        if flags["clipboard_drive_redirection_lockdown_not_enforced"]:
+            add_finding("RMA-03", "high", "RMA-03",
+                        f"{label}: clipboard/drive-redirection lockdown on VDI/RDP sessions "
+                        f"is not enforced",
+                        "CISA Zero-Trust ZTNA",
+                        "Disable clipboard and drive redirection on VDI and RDP sessions "
+                        "so data cannot move between the remote endpoint and the enterprise workspace")
+        if flags["idle_session_timeout_concurrent_cap_geofence_not_enforced"]:
+            add_finding("RMA-04", "high", "RMA-04",
+                        f"{label}: idle-session timeout and concurrent-session cap with impossible-travel / geo-fence blocking "
+                        f"is not enforced (remote sessions {signed}; open remote-access gaps {gaps})",
+                        "NIST SP 800-53 AC-17",
+                        "Set an idle-session timeout and a concurrent-session cap on every remote session "
+                        "and block impossible-travel and geo-fence violations")
+        if flags["edge_gateway_kev_cve_patch_siem_telemetry_not_enforced"]:
+            add_finding("RMA-05", "high", "RMA-05",
+                        f"{label}: edge-gateway KEV/CVE patch currency and telemetry forwarding to SIEM "
+                        f"is not enforced",
+                        "CISA KEV",
+                        "Keep edge remote-access gateways patched within the KEV/CVE remediation window "
+                        "and forward gateway telemetry to the SIEM")
+        if flags["stale_remote_access_posture_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("RMA-06", "medium", "RMA-06",
+                        f"{label}: last remote-access posture sweep {detail} (limit 30 days)",
+                        "NIST SP 800-46 Rev 2",
+                        "Run and record a remote-access posture sweep at least every 30 days")
+        if flags["stale_ac17_policy_review"]:
+            detail = "has no recorded date" if audit_age is None else f"was {audit_age} days ago"
+            add_finding("RMA-06", "medium", "RMA-06",
+                        f"{label}: last AC-17 policy review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-46 Rev 2",
+                        "Review and record the AC-17 remote access policy at least every 90 days")
+        if flags["invalid_access_tier"]:
+            add_finding("RMA-06", "medium", "RMA-06",
+                        f"{label}: access tier is missing or not a recognized access tier",
+                        "NIST SP 800-46 Rev 2",
+                        "Set the access tier to ztna_app_broker, fips_always_on_vpn, "
+                        "ephemeral_vdi_workspace, contractor_rdp_gateway or "
+                        "classified_csfc_remote")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "remote_access_program_name": name,
+            "access_tier": tier,
+            "contract_value_usd": value,
+            "managed_remote_access_gateway_enforced": hermetic,
+            "device_posture_attestation_enforced": hardened,
+            "phishing_resistant_fido2_piv_mfa_enforced": signing,
+            "hardware_device_certificate_mtls_enforced": tlog,
+            "split_tunneling_block_full_tunnel_enforced": lockfiles,
+            "clipboard_drive_redirection_lockdown_enforced": mirror,
+            "idle_session_timeout_concurrent_cap_geofence_enforced": sbom,
+            "edge_gateway_kev_cve_patch_siem_telemetry_enforced": scorecard,
+            "remote_session_count": signed,
+            "open_remote_access_gap_count": gaps,
+            "last_remote_access_posture_sweep_date": r.get("last_remote_access_posture_sweep_date"),
+            "remote_access_posture_sweep_age_days": sweep_age,
+            "last_ac17_policy_review_date": r.get("last_ac17_policy_review_date"),
+            "ac17_policy_review_age_days": audit_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["access_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"access_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80046_CISA_REMOTE_ACCESS_VDI_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80046_cisa_remote_access_vdi_markdown(report: dict) -> str:
+    """Render the NIST SP 800-46 Rev 2 and CISA enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-46 Rev 2 & CISA Enterprise Remote Access, Zero-Trust VPN/VDI & Split-Tunneling Enforcement Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Remote access program | Access tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('remote_access_program_name')} | {x.get('access_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80046-cisa-remote-access-vdi-audit")
+def api_contracts_govcon_nist80046_cisa_remote_access_vdi_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80046_cisa_remote_access_vdi_audit(
+        None, org_id, access_tier=p.get("access_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80046_cisa_remote_access_vdi_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80046-cisa-remote-access-vdi-audit.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v39.00 GovCon / Enterprise NIST SP 800-77 Rev 1 and RFC 9370 post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography auditor ----------------
+GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_TABLE = "k_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits"
+
+
+GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    ipsec_tunnel_program_name TEXT,
+    tunnel_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ikev2_only_enforced INTEGER DEFAULT 1,
+    ikev1_aggressive_mode_disabled_enforced INTEGER DEFAULT 1,
+    fips_cnsa_aead_cipher_suite_enforced INTEGER DEFAULT 1,
+    rfc9370_mlkem1024_hybrid_or_ppk_enforced INTEGER DEFAULT 1,
+    x509_pki_certificate_mutual_auth_enforced INTEGER DEFAULT 1,
+    crl_ocsp_revocation_peer_identity_pinning_enforced INTEGER DEFAULT 1,
+    pfs_sa_lifetime_anti_replay_enforced INTEGER DEFAULT 1,
+    dpd_bgp_route_filtering_tunnel_down_siem_enforced INTEGER DEFAULT 1,
+    ipsec_tunnel_count REAL NOT NULL DEFAULT 0,
+    open_ipsec_crypto_gap_count REAL NOT NULL DEFAULT 0,
+    last_tunnel_crypto_sweep_date TEXT,
+    last_cnsa20_readiness_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits_org_key
+    ON k_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_TIERS = (
+    "site_to_site_wan_tunnel", "cloud_direct_ipsec_gw",
+    "sdwan_overlay_ipsec", "partner_extranet_vpn",
+    "csfc_dual_layer_ipsec",
+)
+
+
+GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_CONTROLS = (
+    ("IPK-01", "IKEv2-Only Enforcement with IKEv1 and Legacy Aggressive Mode Disabled Across Site-to-Site WAN Tunnel, Cloud Direct IPsec Gateway, CSFC Dual-Layer IPsec, SD-WAN Overlay IPsec and Partner Extranet VPN Tiers",
+     "NIST SP 800-77 Rev 1"),
+    ("IPK-02", "FIPS/CNSA-Grade AEAD Cipher Suite (AES-256-GCM / SHA-384 / DH Group 20+ ECP-384) and RFC 9370 ML-KEM-1024 Hybrid Key Exchange or PPK (RFC 8784) Quantum Resistance",
+     "RFC 9370"),
+    ("IPK-03", "X.509 PKI Certificate Mutual Authentication (No Static Pre-Shared Keys) with CRL/OCSP Revocation and Strict Peer-Identity Pinning",
+     "CNSA 2.0"),
+    ("IPK-04", "Perfect Forward Secrecy (PFS) Enabled with Strict Phase-1/Phase-2 SA Lifetime Caps (<=8h IKE / <=1h ESP) and Anti-Replay Window Protection",
+     "NIST SP 800-53 SC-8"),
+    ("IPK-05", "Dead-Peer Detection (DPD) with BGP-over-IPsec Route Filtering and Tunnel-Down SIEM Telemetry",
+     "NIST SP 800-77 Rev 1"),
+    ("IPK-06", "Periodic Tunnel-Crypto Sweep and CNSA 2.0 Readiness Review Currency",
+     "CNSA 2.0"),
+)
+
+GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_CLAUSE_REFS = [
+    "NIST SP 800-77 Rev 1",
+    "RFC 9370",
+    "CNSA 2.0",
+    "NIST SP 800-53 SC-8",
+]
+
+
+def ensure_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits_table() -> None:
+    """Create k_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ipk3900_norm(v) -> str:
+    """Normalize spellings (Site-to-Site-WAN-Tunnel, CSFC Dual-Layer IPsec, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ipk3900_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ipk3900_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _ipk3900_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, ipsec_tunnel_program_name, tunnel_tier, "
+        "contract_value_usd, ikev2_only_enforced, ikev1_aggressive_mode_disabled_enforced, "
+        "fips_cnsa_aead_cipher_suite_enforced, rfc9370_mlkem1024_hybrid_or_ppk_enforced, "
+        "x509_pki_certificate_mutual_auth_enforced, crl_ocsp_revocation_peer_identity_pinning_enforced, "
+        "pfs_sa_lifetime_anti_replay_enforced, dpd_bgp_route_filtering_tunnel_down_siem_enforced, "
+        "ipsec_tunnel_count, open_ipsec_crypto_gap_count, "
+        "last_tunnel_crypto_sweep_date, last_cnsa20_readiness_review_date, notes, updated_at "
+        "FROM k_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audit(s, org_id, *, tunnel_tier=None, status=None,
+                                                    as_of=None) -> dict:
+    """Audit GovCon and enterprise post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography programs
+    across site-to-site WAN tunnel, cloud direct IPsec gateway, CSFC dual-layer IPsec,
+    SD-WAN overlay IPsec and partner extranet VPN tunnel tiers for NIST SP 800-77 Rev 1,
+    RFC 9370 IKEv2 intermediate exchange ML-KEM / PQC hybrid key exchange, CNSA 2.0 and NIST SP 800-53 SC-8
+    (public framework IDs and clause references only):
+    IPK-01 IKEv2-only enforcement with IKEv1 and legacy aggressive mode disabled;
+    IPK-02 FIPS/CNSA-grade AEAD cipher suite (AES-256-GCM / SHA-384 / DH Group 20+ ECP-384) and RFC 9370 ML-KEM-1024 hybrid key exchange or PPK (RFC 8784) quantum resistance;
+    IPK-03 X.509 PKI certificate mutual authentication (no static pre-shared keys) with CRL/OCSP revocation and strict peer-identity pinning;
+    IPK-04 Perfect Forward Secrecy (PFS) enabled with strict Phase-1/Phase-2 SA lifetime caps (<=8h IKE / <=1h ESP) and anti-replay window protection;
+    IPK-05 Dead-Peer Detection (DPD) with BGP-over-IPsec route filtering and tunnel-down SIEM telemetry;
+    IPK-06 periodic tunnel-crypto sweep and CNSA 2.0 readiness review currency.
+
+    Non-compliant: IKEv2-only enforcement not in place,
+    IKEv1 and legacy aggressive mode not disabled,
+    FIPS/CNSA-grade AEAD cipher suite not enforced,
+    RFC 9370 ML-KEM-1024 hybrid key exchange or PPK (RFC 8784) quantum resistance not enforced,
+    X.509 PKI certificate mutual authentication (no static pre-shared keys) not enforced,
+    CRL/OCSP revocation checking and strict peer-identity pinning not enforced,
+    Perfect Forward Secrecy with strict SA lifetime caps and anti-replay window protection not enforced,
+    or Dead-Peer Detection with BGP-over-IPsec route filtering and tunnel-down SIEM telemetry not enforced.
+    At risk: last tunnel-crypto sweep missing or more than 30 days old,
+    last CNSA 2.0 readiness review missing or more than 90 days old,
+    or a tunnel tier outside site_to_site_wan_tunnel/cloud_direct_ipsec_gw/
+    sdwan_overlay_ipsec/partner_extranet_vpn/csfc_dual_layer_ipsec.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _ipk3900_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ipk3900_norm(tunnel_tier)
+    if tier_filter not in GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_TIERS:
+        tier_filter = ""
+    status_filter = _ipk3900_norm(status)
+    if status_filter not in GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _ipk3900_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("ipsec_tunnel_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ipk3900_norm(r.get("tunnel_tier"))
+        hermetic = _ipk3900_flag(r.get("ikev2_only_enforced"), 1)
+        hardened = _ipk3900_flag(r.get("ikev1_aggressive_mode_disabled_enforced"), 1)
+        signing = _ipk3900_flag(r.get("fips_cnsa_aead_cipher_suite_enforced"), 1)
+        tlog = _ipk3900_flag(r.get("rfc9370_mlkem1024_hybrid_or_ppk_enforced"), 1)
+        lockfiles = _ipk3900_flag(r.get("x509_pki_certificate_mutual_auth_enforced"), 1)
+        mirror = _ipk3900_flag(r.get("crl_ocsp_revocation_peer_identity_pinning_enforced"), 1)
+        sbom = _ipk3900_flag(r.get("pfs_sa_lifetime_anti_replay_enforced"), 1)
+        scorecard = _ipk3900_flag(r.get("dpd_bgp_route_filtering_tunnel_down_siem_enforced"), 1)
+        signed = round(max(0.0, _lof_float(r.get("ipsec_tunnel_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_ipsec_crypto_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_tunnel_crypto_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_SWEEP_MAX_AGE_DAYS)
+        audit_date = _lof_date(r.get("last_cnsa20_readiness_review_date"))
+        audit_age = (today - audit_date).days if audit_date is not None else None
+        audit_stale = bool(audit_date is None
+                           or audit_age > GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "ikev2_only_not_enforced": bool(hermetic == 0),
+            "ikev1_aggressive_mode_disabled_not_enforced": bool(hardened == 0),
+            "fips_cnsa_aead_cipher_suite_not_enforced": bool(signing == 0),
+            "rfc9370_mlkem1024_hybrid_or_ppk_not_enforced": bool(tlog == 0),
+            "x509_pki_certificate_mutual_auth_not_enforced": bool(lockfiles == 0),
+            "crl_ocsp_revocation_peer_identity_pinning_not_enforced": bool(mirror == 0),
+            "pfs_sa_lifetime_anti_replay_not_enforced": bool(sbom == 0),
+            "dpd_bgp_route_filtering_tunnel_down_siem_not_enforced": bool(scorecard == 0),
+            "stale_tunnel_crypto_sweep": sweep_stale,
+            "stale_cnsa20_readiness_review": audit_stale,
+            "invalid_tunnel_tier": bool(tier not in GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_TIERS),
+        }
+        nc_keys = (
+            "ikev2_only_not_enforced",
+            "ikev1_aggressive_mode_disabled_not_enforced",
+            "fips_cnsa_aead_cipher_suite_not_enforced",
+            "rfc9370_mlkem1024_hybrid_or_ppk_not_enforced",
+            "x509_pki_certificate_mutual_auth_not_enforced",
+            "crl_ocsp_revocation_peer_identity_pinning_not_enforced",
+            "pfs_sa_lifetime_anti_replay_not_enforced",
+            "dpd_bgp_route_filtering_tunnel_down_siem_not_enforced",
+        )
+        ar_keys = ("stale_tunnel_crypto_sweep",
+                   "stale_cnsa20_readiness_review",
+                   "invalid_tunnel_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "IPK-01": ("fail" if (flags["ikev2_only_not_enforced"]
+                                  or flags["ikev1_aggressive_mode_disabled_not_enforced"]) else "pass"),
+            "IPK-02": ("fail" if (flags["fips_cnsa_aead_cipher_suite_not_enforced"]
+                                  or flags["rfc9370_mlkem1024_hybrid_or_ppk_not_enforced"]) else "pass"),
+            "IPK-03": ("fail" if (flags["x509_pki_certificate_mutual_auth_not_enforced"]
+                                  or flags["crl_ocsp_revocation_peer_identity_pinning_not_enforced"]) else "pass"),
+            "IPK-04": "fail" if flags["pfs_sa_lifetime_anti_replay_not_enforced"] else "pass",
+            "IPK-05": "fail" if flags["dpd_bgp_route_filtering_tunnel_down_siem_not_enforced"] else "pass",
+            "IPK-06": ("at_risk" if (flags["stale_tunnel_crypto_sweep"]
+                                     or flags["stale_cnsa20_readiness_review"]
+                                     or flags["invalid_tunnel_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "ipsec_tunnel_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ikev2_only_not_enforced"]:
+            add_finding("IPK-01", "critical", "IPK-01",
+                        f"{label}: IKEv2-only enforcement across site-to-site WAN tunnel, cloud direct IPsec gateway, "
+                        f"CSFC dual-layer IPsec, SD-WAN overlay IPsec and partner extranet VPN tiers is not in place "
+                        f"(IPsec tunnels {signed}; open IPsec crypto gaps {gaps})",
+                        "NIST SP 800-77 Rev 1",
+                        "Require IKEv2 on every site-to-site tunnel "
+                        "across the site-to-site WAN tunnel, cloud direct IPsec gateway, CSFC dual-layer IPsec, "
+                        "SD-WAN overlay IPsec and partner extranet VPN tiers")
+        if flags["ikev1_aggressive_mode_disabled_not_enforced"]:
+            add_finding("IPK-01", "high", "IPK-01",
+                        f"{label}: disabling IKEv1 and legacy aggressive mode on the IPsec gateways "
+                        f"is not enforced",
+                        "NIST SP 800-77 Rev 1",
+                        "Disable IKEv1 and legacy aggressive mode on every IPsec gateway "
+                        "so only IKEv2 negotiations are accepted")
+        if flags["fips_cnsa_aead_cipher_suite_not_enforced"]:
+            add_finding("IPK-02", "high", "IPK-02",
+                        f"{label}: FIPS/CNSA-grade AEAD cipher suite (AES-256-GCM / SHA-384 / DH Group 20+ ECP-384) "
+                        f"is not enforced",
+                        "RFC 9370",
+                        "Configure AES-256-GCM with SHA-384 and DH Group 20 (ECP-384) or stronger "
+                        "on every IKE and ESP proposal")
+        if flags["rfc9370_mlkem1024_hybrid_or_ppk_not_enforced"]:
+            add_finding("IPK-02", "high", "IPK-02",
+                        f"{label}: RFC 9370 ML-KEM-1024 hybrid key exchange or PPK (RFC 8784) quantum resistance "
+                        f"is not enforced",
+                        "RFC 9370",
+                        "Add an RFC 9370 ML-KEM-1024 hybrid key exchange (IKEv2 intermediate exchange) "
+                        "or an RFC 8784 post-quantum pre-shared key to every IKEv2 SA")
+        if flags["x509_pki_certificate_mutual_auth_not_enforced"]:
+            add_finding("IPK-03", "high", "IPK-03",
+                        f"{label}: X.509 PKI certificate mutual authentication (no static pre-shared keys) "
+                        f"is not enforced",
+                        "CNSA 2.0",
+                        "Replace static pre-shared keys with X.509 PKI certificate mutual authentication "
+                        "on every IKEv2 peer")
+        if flags["crl_ocsp_revocation_peer_identity_pinning_not_enforced"]:
+            add_finding("IPK-03", "high", "IPK-03",
+                        f"{label}: CRL/OCSP revocation checking and strict peer-identity pinning "
+                        f"is not enforced",
+                        "CNSA 2.0",
+                        "Check peer certificates against CRL or OCSP and pin the expected peer identity "
+                        "on every IKEv2 tunnel")
+        if flags["pfs_sa_lifetime_anti_replay_not_enforced"]:
+            add_finding("IPK-04", "high", "IPK-04",
+                        f"{label}: Perfect Forward Secrecy with strict Phase-1/Phase-2 SA lifetime caps (<=8h IKE / <=1h ESP) and anti-replay window protection "
+                        f"is not enforced (IPsec tunnels {signed}; open IPsec crypto gaps {gaps})",
+                        "NIST SP 800-53 SC-8",
+                        "Enable Perfect Forward Secrecy, cap IKE SA lifetime at 8 hours and ESP SA lifetime at 1 hour, "
+                        "and enable anti-replay window protection on every ESP SA")
+        if flags["dpd_bgp_route_filtering_tunnel_down_siem_not_enforced"]:
+            add_finding("IPK-05", "high", "IPK-05",
+                        f"{label}: Dead-Peer Detection with BGP-over-IPsec route filtering and tunnel-down SIEM telemetry "
+                        f"is not enforced",
+                        "NIST SP 800-77 Rev 1",
+                        "Enable Dead-Peer Detection, filter BGP routes learned over IPsec tunnels "
+                        "and forward tunnel-down events to the SIEM")
+        if flags["stale_tunnel_crypto_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("IPK-06", "medium", "IPK-06",
+                        f"{label}: last tunnel-crypto sweep {detail} (limit 30 days)",
+                        "CNSA 2.0",
+                        "Run and record a tunnel-crypto sweep at least every 30 days")
+        if flags["stale_cnsa20_readiness_review"]:
+            detail = "has no recorded date" if audit_age is None else f"was {audit_age} days ago"
+            add_finding("IPK-06", "medium", "IPK-06",
+                        f"{label}: last CNSA 2.0 readiness review {detail} "
+                        f"(limit 90 days)",
+                        "CNSA 2.0",
+                        "Review and record CNSA 2.0 post-quantum readiness for IPsec tunnels at least every 90 days")
+        if flags["invalid_tunnel_tier"]:
+            add_finding("IPK-06", "medium", "IPK-06",
+                        f"{label}: tunnel tier is missing or not a recognized tunnel tier",
+                        "CNSA 2.0",
+                        "Set the access tier to site_to_site_wan_tunnel, cloud_direct_ipsec_gw, "
+                        "sdwan_overlay_ipsec, partner_extranet_vpn or "
+                        "csfc_dual_layer_ipsec")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "ipsec_tunnel_program_name": name,
+            "tunnel_tier": tier,
+            "contract_value_usd": value,
+            "ikev2_only_enforced": hermetic,
+            "ikev1_aggressive_mode_disabled_enforced": hardened,
+            "fips_cnsa_aead_cipher_suite_enforced": signing,
+            "rfc9370_mlkem1024_hybrid_or_ppk_enforced": tlog,
+            "x509_pki_certificate_mutual_auth_enforced": lockfiles,
+            "crl_ocsp_revocation_peer_identity_pinning_enforced": mirror,
+            "pfs_sa_lifetime_anti_replay_enforced": sbom,
+            "dpd_bgp_route_filtering_tunnel_down_siem_enforced": scorecard,
+            "ipsec_tunnel_count": signed,
+            "open_ipsec_crypto_gap_count": gaps,
+            "last_tunnel_crypto_sweep_date": r.get("last_tunnel_crypto_sweep_date"),
+            "tunnel_crypto_sweep_age_days": sweep_age,
+            "last_cnsa20_readiness_review_date": r.get("last_cnsa20_readiness_review_date"),
+            "cnsa20_readiness_review_age_days": audit_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["tunnel_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"tunnel_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80077_RFC9370_IPSEC_IKEV2_PQC_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_markdown(report: dict) -> str:
+    """Render the NIST SP 800-77 Rev 1 and RFC 9370 post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-77 Rev 1 & RFC 9370 Post-Quantum Hybrid IPsec IKEv2 & Site-to-Site Tunnel Cryptography Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | IPsec tunnel program | Tunnel tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('ipsec_tunnel_program_name')} | {x.get('tunnel_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80077-rfc9370-ipsec-ikev2-pqc-audit")
+def api_contracts_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_audit(
+        None, org_id, tunnel_tier=p.get("tunnel_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80077_rfc9370_ipsec_ikev2_pqc_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80077-rfc9370-ipsec-ikev2-pqc-audit.md"'},
         )
     return JSONResponse(report)

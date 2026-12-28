@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [34.0.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon remote access and zero-trust VPN/VDI auditor:**
+  - Added the NIST SP 800-46 Rev 2 and CISA enterprise remote access, zero-trust VPN/VDI and split-tunneling enforcement auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon post-quantum hybrid IPsec IKEv2 auditor:**
+  - Added the NIST SP 800-77 Rev 1 and RFC 9370 post-quantum hybrid IPsec IKEv2 and site-to-site tunnel cryptography auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Debian Sources suite-currency auditing:**
+  - Added live, keyless Debian Sources (sources.debian.org) suite-currency auditing for Debian server packages, flagging missing or EOL suites, major drift, and security or point-release lag.
+- **Firewall auditors:**
+  - Added FWV220A-FWV220D: live Verisign RDAP .com domain registry-lock and DNSSEC hygiene, Check Point Quantum / SonicWall NSa / WatchGuard Firebox branch NGFW, Cisco Meraki / HPE Aruba Central / Juniper Mist cloud SD-Branch, and Palo Alto Prisma Cloud / Wiz / Orca Security CNAPP firewall auditors.
+- **Ed25519-Signed Landmark Prerelease:**
+  - Published the signed `mmit-v34.0.0-beta.1` GitHub prerelease bundle with CycloneDX SBOM, SHA256SUMS, and detached Ed25519 signatures.
+
 ## [33.9.0-beta.1] - 2026-12-27
 
 ### Highlights

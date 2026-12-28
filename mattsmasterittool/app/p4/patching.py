@@ -2921,3 +2921,128 @@ def audit_server_grafana_plugins_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ---------------------------------------------------------------------------
+# v3280: Live Zero-Key Official Debian Sources Suite-Currency Server Auditor
+# ---------------------------------------------------------------------------
+
+DEBIAN_SOURCES_URL_TEMPLATE = "https://sources.debian.org/api/src/{package}/"
+_DEBIAN_SRC_PKG_PATTERN = r"^[a-z0-9][a-z0-9+.-]{1,127}$"
+
+
+def _parse_deb_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re
+    clean = str(ver or "").split(":", 1)[-1].split("~", 1)[0]
+    nums = [int(x) for x in re.findall(r"\d+", clean)]
+    return tuple(nums[:5]) if nums else (0,)
+
+
+def fetch_debian_sources_package_suites(
+    package: str,
+    *,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official Debian Sources API suite versions for a server source package."""
+    import json
+    import re
+    import httpx
+
+    pkg = str(package or "").strip().lower()
+    if not re.match(_DEBIAN_SRC_PKG_PATTERN, pkg) or ".." in pkg:
+        raise ValueError(f"Invalid Debian source package name: {package!r}")
+    url = DEBIAN_SOURCES_URL_TEMPLATE.format(package=pkg)
+    resp = httpx.get(
+        url,
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 512 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or data.get("error"):
+        raise ValueError(f"Unexpected Debian Sources payload for {pkg!r}")
+    suite_latest: dict = {}
+    versions = data.get("versions") or []
+    for entry in versions:
+        if not isinstance(entry, dict):
+            continue
+        ver = str(entry.get("version") or "").strip()
+        if not ver:
+            continue
+        for suite in entry.get("suites") or []:
+            s = str(suite or "").strip().lower()
+            if s and s not in suite_latest:
+                suite_latest[s] = ver
+    return {
+        "schema": "mmit.server.debian_sources_package.v1",
+        "source": url,
+        "package": str(data.get("package") or pkg),
+        "versions_count": len(versions),
+        "suite_latest": suite_latest,
+    }
+
+
+def audit_debian_server_packages_suite_currency(
+    installed_packages: list[dict],
+    debian_snapshots: dict,
+) -> dict:
+    """Audit Debian server packages against official Debian Sources per-suite latest versions."""
+    findings: list[dict] = []
+    snaps = debian_snapshots or {}
+    for item in installed_packages or []:
+        pkg = str(item.get("package") or "").strip().lower()
+        suite = str(item.get("suite") or "bookworm").strip().lower()
+        installed = str(item.get("installed_version") or "").strip()
+        host = str(item.get("host") or "debian-01")
+        snap = snaps.get(pkg) or {}
+        suite_map = snap.get("suite_latest") or {}
+        latest = str(suite_map.get(suite) or "").strip()
+        if not latest:
+            findings.append({
+                "severity": "high",
+                "type": "debian_suite_package_missing_or_eol",
+                "host": host,
+                "package": pkg,
+                "suite": suite,
+                "installed_version": installed,
+            })
+            continue
+        if installed == latest:
+            continue
+        inst_t = _parse_deb_ver_tuple(installed)
+        lat_t = _parse_deb_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_debian_suite_package_drift",
+                "host": host,
+                "package": pkg,
+                "suite": suite,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t or installed != latest:
+            findings.append({
+                "severity": "medium",
+                "type": "debian_suite_security_or_point_lag",
+                "host": host,
+                "package": pkg,
+                "suite": suite,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.debian_sources_currency.v1",
+        "packages_audited": len(installed_packages or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
