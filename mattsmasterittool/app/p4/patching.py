@@ -3409,3 +3409,123 @@ def audit_server_puppet_forge_modules_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ---------------------------------------------------------------------------
+# v3360: Live Zero-Key Official Chef Supermarket v1 Server Cookbook Auditor
+# ---------------------------------------------------------------------------
+
+CHEF_SUPERMARKET_COOKBOOK_URL_TEMPLATE = "https://supermarket.chef.io/api/v1/cookbooks/{name}"
+_CHEF_COOKBOOK_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+
+
+def _parse_chef_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(ver or ""))]
+    return tuple(nums[:4]) if nums else (0,)
+
+
+def fetch_chef_supermarket_cookbook_metadata(
+    cookbook: str,
+    *,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official Chef Supermarket v1 metadata for a server cookbook."""
+    import json
+    import re
+    import httpx
+
+    cb = str(cookbook or "").strip().lower()
+    if not re.match(_CHEF_COOKBOOK_PATTERN, cb):
+        raise ValueError(f"Invalid Chef Supermarket cookbook name: {cookbook!r}")
+    url = CHEF_SUPERMARKET_COOKBOOK_URL_TEMPLATE.format(name=cb)
+    resp = httpx.get(
+        url,
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 512 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or not data.get("name"):
+        raise ValueError(f"Unexpected Chef Supermarket payload for {cb!r}")
+    latest_raw = str(data.get("latest_version") or "").strip()
+    latest_ver = latest_raw.rsplit("/versions/", 1)[-1] if "/versions/" in latest_raw else latest_raw
+    versions = data.get("versions") or []
+    return {
+        "schema": "mmit.server.chef_supermarket_cookbook.v1",
+        "source": url,
+        "cookbook": str(data.get("name") or cb),
+        "maintainer": str(data.get("maintainer") or ""),
+        "latest_version": latest_ver,
+        "deprecated": bool(data.get("deprecated", False)),
+        "replacement": str(data.get("replacement") or ""),
+        "versions_count": len(versions) if isinstance(versions, list) else 0,
+    }
+
+
+def audit_server_chef_cookbooks_drift(
+    installed_cookbooks: list[dict],
+    chef_snapshots: dict,
+) -> dict:
+    """Audit enterprise Chef server cookbooks for deprecation, missing metadata, and version drift."""
+    findings: list[dict] = []
+    snaps = chef_snapshots or {}
+    for item in installed_cookbooks or []:
+        cb = str(item.get("cookbook") or "").strip().lower()
+        installed = str(item.get("installed_version") or "").strip()
+        host = str(item.get("host") or "chef-server-01")
+        snap = snaps.get(cb) or {}
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest:
+            findings.append({
+                "severity": "high",
+                "type": "chef_cookbook_metadata_missing",
+                "host": host,
+                "cookbook": cb,
+                "installed_version": installed,
+            })
+            continue
+        if snap.get("deprecated"):
+            findings.append({
+                "severity": "critical",
+                "type": "deprecated_chef_cookbook_installed",
+                "host": host,
+                "cookbook": cb,
+                "installed_version": installed,
+                "replacement": str(snap.get("replacement") or ""),
+            })
+        inst_t = _parse_chef_ver_tuple(installed)
+        lat_t = _parse_chef_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_chef_cookbook_drift",
+                "host": host,
+                "cookbook": cb,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_chef_cookbook_drift",
+                "host": host,
+                "cookbook": cb,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.chef_supermarket_drift.v1",
+        "cookbooks_audited": len(installed_cookbooks or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

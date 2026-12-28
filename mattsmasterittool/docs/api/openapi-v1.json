@@ -165562,6 +165562,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist800188-iso20889-dlp-deid-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800188_iso20889_dlp_deid_audits records from the caller organization for NIST SP 800-188 De-Identifying Government Datasets: Techniques and Governance, ISO/IEC 20889 privacy enhancing data de-identification terminology and classification of techniques, and NIST SP 800-53 AC-4 / SI-4 / CA-2 enterprise data de-identification, pseudonymization and sensitive-data loss prevention (DLP) posture across defense_cui_data_enclave, federal_pii_phi_warehouse, enterprise_saas_email_dlp, analytics_deid_lakehouse and endpoint_usb_egress_tier DLP tiers: sensitive-data classification taxonomy (CUI / PII / PHI / PCI) not enforced or automated labeling across repositories and email not enforced (NIST SP 800-188), NIST SP 800-188 / ISO/IEC 20889 de-identification (k-anonymity / differential privacy / tokenization) not enforced or key-vault separation for pseudonymized datasets not enforced (ISO/IEC 20889), egress DLP blocking across email and SaaS / cloud uploads not enforced or egress DLP blocking across web proxy and removable USB media not enforced (NIST SP 800-53 AC-4), non-production / AI-training environment data masking not enforced or exclusion of raw production PII / CUI from dev / test / LLM prompts not enforced (NIST SP 800-188), or re-identification risk assessment not active or DLP alert triage SLA (at most 4 hours for high-severity exfiltration alerts) not enforced (NIST SP 800-53 SI-4) are non-compliant; last DLP policy and false-positive tuning review missing or older than 180 days, last de-identification model recertification missing or older than 365 days, or a DLP tier outside the recognized DLP tiers are at risk (NIST SP 800-53 CA-2). Optional dlp_tier and status (compliant, at_risk, non_compliant) filters, as_of date and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist800188Iso20889DlpDeidAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-188 & ISO/IEC 20889 Enterprise Data De-Identification, Pseudonymization & Sensitive-Data Loss Prevention (DLP) Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist800189-manrs-bgp-rpki-audit": {
       "get": {
         "description": "Audits k_govcon_nist800189_manrs_bgp_rpki_audits records from the caller organization for NIST SP 800-189 and MANRS BGP route-origin checks (RPKI/ROA) and autonomous system peering security across federal_internet_edge_ebgp_border, ixp_peering_and_route_server_edge, cloud_direct_connect_and_expressroute_asn, enterprise_multi_homed_transit_border and defense_wan_and_dmz_bgp_core peering tiers: RPKI Route Origin Authorizations (ROAs) published with exact maxLength across all announced IPv4/IPv6 prefixes not enforced (NIST SP 800-189 / MANRS), strict RPKI-to-Router (RTR) route origin checks (ROV) dropping Invalid prefixes on all eBGP borders not enforced (NIST SP 800-189 / RFC 6811), strict IRR prefix-list filtering, max-prefix session limits, bogon/Martian drops and BCP 38 anti-spoofing uRPF not enforced (MANRS / NIST SP 800-189), or TCP-AO / GTSM (TTL security) session protection, PeeringDB/IRR contact hygiene and real-time BGP hijack/route-leak alerting not enforced (NIST SP 800-189 / MANRS) are non-compliant; last automated RPKI ROA-to-RIB parity, RTR cache health and prefix-filter drift sweep missing or older than 30 days, last BGP route-leak / hijack response tabletop and upstream transit failover drill missing or older than 90 days, or a peering tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional peering_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
@@ -166305,6 +166373,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-46 Rev 2 & CISA Enterprise Remote Access, Zero-Trust VPN/VDI & Split-Tunneling Enforcement Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist80050-fisma-security-training-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80050_fisma_security_training_audits records from the caller organization for NIST SP 800-50 Rev 1 Building a Cybersecurity and Privacy Learning Program, FISMA annual security awareness and training requirements, and NIST SP 800-53 AT-3 / PL-4 / AT-4 enterprise cybersecurity awareness, role-based training and phishing-simulation hygiene posture across defense_cui_cleared_staff, federal_agency_workforce, privileged_admin_role_tier, software_dev_sec_tier and contractor_onboarding_tier training tiers: annual security-awareness completion (at least 95 percent of the workforce) not enforced or onboarding completion before account provisioning not enforced (NIST SP 800-50 Rev 1), role-based security training for privileged admins and SOC analysts not enforced or developer training (OWASP / secure coding) not enforced (NIST SP 800-53 AT-3), quarterly phishing and social-engineering simulation cadence not enforced or click-rate remediation micro-training within 7 days not enforced (NIST SP 800-50 Rev 1), CUI / PII / insider-threat handling modules not enforced or Rules of Behavior (RoB) annual acknowledgement not signed (NIST SP 800-53 PL-4), or executive and incident-response tabletop briefing completion not enforced or LMS audit-trail retention (at least 3 years) not enforced (FISMA) are non-compliant; last phishing campaign review missing or older than 180 days, last curriculum annual refresh missing or older than 365 days, or a training tier outside the recognized training tiers are at risk (NIST SP 800-53 AT-4). Optional training_tier and status (compliant, at_risk, non_compliant) filters, as_of date and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist80050FismaSecurityTrainingAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-50 Rev 1 & FISMA Enterprise Cybersecurity Awareness, Role-Based Training & Phishing-Simulation Hygiene Auditor",
         "tags": [
           "Contracts"
         ]
@@ -261895,6 +262031,123 @@
         ]
       }
     },
+    "/api/v1/network/itron-landisgyr-sensus-ami-derms/audit": {
+      "post": {
+        "operationId": "auditItronLandisgyrSensusAmiDerms",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ami_platform": {
+                      "description": "Utility AMI head-end or DERMS platform",
+                      "type": "string"
+                    },
+                    "collector_tls13_mtls": {
+                      "description": "Field-area collector backhaul uses TLS 1.3 mTLS",
+                      "type": "boolean"
+                    },
+                    "corp_to_collector_denied": {
+                      "description": "Corporate LAN to field-area collector reachability denied",
+                      "type": "boolean"
+                    },
+                    "esp_dmz_enforced": {
+                      "description": "Electronic Security Perimeter DMZ separates field and head-end",
+                      "type": "boolean"
+                    },
+                    "finding_count": {
+                      "description": "Number of security findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "mdm_billing_proxy_acl": {
+                      "description": "MDM-to-billing handoff pinned via unidirectional proxy ACL",
+                      "type": "boolean"
+                    },
+                    "meter_ota_signed_locked": {
+                      "description": "Meter firmware broadcast restricted to signed PKI server",
+                      "type": "boolean"
+                    },
+                    "posture_grade": {
+                      "description": "Computed posture grade (A-F)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Itron Landis+Gyr Sensus AMI DERMS FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ivanti-pulse-globalprotect-edge-vpn-mgmt-fw-sec/audit": {
       "post": {
         "operationId": "auditIvantiPulseGlobalprotectEdgeVpnMgmtFwSec",
@@ -269048,6 +269301,123 @@
           }
         ],
         "summary": "Audit ADC/LB VIPs (F5/NetScaler/ALB) for TLS 1.2+/1.3, backend TLS re-encryption, HSTS & WAF",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/locus-mir-autostore-amr-robotics/audit": {
+      "post": {
+        "operationId": "auditLocusMirAutostoreAmrRobotics",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of security findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "fleet_ctrl_mtls_enforced": {
+                      "description": "Fleet controller command channel uses mTLS",
+                      "type": "boolean"
+                    },
+                    "ot_robotics_vlan_isolated": {
+                      "description": "Robots isolated on dedicated OT VLAN or Private 5G slice",
+                      "type": "boolean"
+                    },
+                    "ota_firmware_signed_locked": {
+                      "description": "Robot OTA firmware egress locked to signed vendor repo",
+                      "type": "boolean"
+                    },
+                    "platform": {
+                      "description": "Warehouse AMR/AGV robotics platform",
+                      "type": "string"
+                    },
+                    "posture_grade": {
+                      "description": "Computed posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "robot_lateral_blocked": {
+                      "description": "Robot-to-robot east-west lateral traffic blocked",
+                      "type": "boolean"
+                    },
+                    "wcs_erp_dmz_allowlisted": {
+                      "description": "WCS-to-ERP integration pinned via DMZ allowlist",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Locus MiR AutoStore AGV-AMR Robotics FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -299903,6 +300273,119 @@
         ]
       }
     },
+    "/api/v1/network/ripestat-bgp-updates-flap-stability/audit": {
+      "post": {
+        "operationId": "auditRipestatBgpUpdatesFlapStability",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of security findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "flap_storm_detected": {
+                      "description": "True when update count exceeds stability threshold",
+                      "type": "boolean"
+                    },
+                    "nr_updates": {
+                      "description": "Total BGP updates observed in window",
+                      "type": "integer"
+                    },
+                    "posture_grade": {
+                      "description": "Computed posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "prefix": {
+                      "description": "Audited IPv4 or IPv6 BGP prefix",
+                      "type": "string"
+                    },
+                    "withdrawal_ratio": {
+                      "description": "Fraction of updates that were withdrawals",
+                      "type": "number"
+                    },
+                    "withdrawals": {
+                      "description": "Number of BGP withdrawal messages observed",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live RIPE Stat BGP Updates Prefix Flap Stability FW Audit",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ripv2-ripng-legacy-sunset-auth-sec/audit": {
       "post": {
         "operationId": "auditRipv2RipngLegacySunsetAuth",
@@ -313775,6 +314258,123 @@
           }
         ],
         "summary": "Enterprise TCP SYN-Cookies (RFC 4987), SACK-Panic / Low-MSS Exhaustion & TCP-Reset Spoofing Perimeter Guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/teamcenter-enovia-windchill-plm-vault/audit": {
+      "post": {
+        "operationId": "auditTeamcenterEnoviaWindchillPlmVault",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bulk_export_dlp_inspected": {
+                      "description": "Bulk CAD/STEP export inspected by egress DLP",
+                      "type": "boolean"
+                    },
+                    "cad_cache_tls13_enforced": {
+                      "description": "PLM file-cache and vault sync locked to TLS 1.3",
+                      "type": "boolean"
+                    },
+                    "enclave_vlan_segmented": {
+                      "description": "PLM vault isolated in export-controlled IP enclave",
+                      "type": "boolean"
+                    },
+                    "finding_count": {
+                      "description": "Number of security findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "plm_vendor": {
+                      "description": "PLM/PDM vault vendor platform",
+                      "type": "string"
+                    },
+                    "posture_grade": {
+                      "description": "Computed posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "vault_internet_egress_denied": {
+                      "description": "Direct internet egress from PLM vault servers denied",
+                      "type": "boolean"
+                    },
+                    "vdi_only_ingress_acl": {
+                      "description": "CAD client ingress restricted to hardened VDI pool",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Teamcenter ENOVIA Windchill PLM IP-Vault FW Posture",
         "tags": [
           "Firewall"
         ]

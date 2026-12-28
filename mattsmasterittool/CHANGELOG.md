@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [34.8.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon security training and data de-identification auditors:**
+  - Added the NIST SP 800-50 Rev 1 and FISMA enterprise cybersecurity awareness, role-based training and phishing-simulation hygiene auditor, and the NIST SP 800-188 and ISO/IEC 20889 enterprise data de-identification, pseudonymization and sensitive-data loss prevention (DLP) auditor, and registered both tables in the combined landmark GovCon rollup.
+- **Server Chef Supermarket cookbook auditing:**
+  - Added live, keyless official Chef Supermarket v1 enterprise server cookbook auditing, flagging deprecated cookbooks, missing Supermarket metadata, and major, minor or patch version drift.
+  - Added a Moto AWS posture simulator test gate that exercises the AWS IAM, S3, EC2 security group, CloudTrail and KMS posture checks against emulated AWS resources.
+- **Firewall auditors:**
+  - Added FWV228A-FWV228D: live RIPE Stat bgp-updates prefix flap and route-stability, Locus Robotics / MiR / AutoStore AGV-AMR warehouse robotics, Siemens Teamcenter / Dassault ENOVIA / PTC Windchill PLM-PDM IP-vault, and Itron OpenWay / Landis+Gyr Gridstream / Sensus FlexNet AMI head-end and DERMS firewall auditors.
+
 ## [34.7.0-beta.1] - 2026-12-27
 
 ### Highlights

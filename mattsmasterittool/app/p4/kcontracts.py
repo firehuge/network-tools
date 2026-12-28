@@ -761,6 +761,8 @@ def migrate():
         ensure_govcon_nist80061_cisa_incident_response_audits_table()
         ensure_govcon_nist800125_cis_hypervisor_virt_audits_table()
         ensure_govcon_nist80083_cisa_edr_ransomware_audits_table()
+        ensure_govcon_nist80050_fisma_security_training_audits_table()
+        ensure_govcon_nist800188_iso20889_dlp_deid_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -96599,5 +96601,989 @@ def api_contracts_govcon_nist80083_cisa_edr_ransomware_audit(request: Request):
             render_govcon_nist80083_cisa_edr_ransomware_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80083-cisa-edr-ransomware-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v40.50 GovCon / Enterprise NIST SP 800-50 Rev 1 and FISMA enterprise cybersecurity awareness, role-based training and phishing-simulation hygiene auditor ----------------
+GOVCON_NIST80050_FISMA_SECURITY_TRAINING_TABLE = "k_govcon_nist80050_fisma_security_training_audits"
+
+
+GOVCON_NIST80050_FISMA_SECURITY_TRAINING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80050_fisma_security_training_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    training_program_name TEXT,
+    training_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    annual_security_awareness_completion_95pct_workforce_enforced INTEGER DEFAULT 1,
+    onboarding_completion_before_account_provisioning_enforced INTEGER DEFAULT 1,
+    role_based_security_training_privileged_admin_soc_analyst_enforced INTEGER DEFAULT 1,
+    developer_owasp_secure_coding_training_enforced INTEGER DEFAULT 1,
+    quarterly_phishing_social_engineering_simulation_cadence_enforced INTEGER DEFAULT 1,
+    click_rate_remediation_micro_training_within_7_days_enforced INTEGER DEFAULT 1,
+    cui_pii_insider_threat_handling_modules_enforced INTEGER DEFAULT 1,
+    rules_of_behavior_rob_annual_acknowledgement_signed INTEGER DEFAULT 1,
+    executive_incident_response_tabletop_briefing_completion_enforced INTEGER DEFAULT 1,
+    lms_audit_trail_retention_3_years_enforced INTEGER DEFAULT 1,
+    workforce_member_count REAL NOT NULL DEFAULT 0,
+    open_training_gap_count REAL NOT NULL DEFAULT 0,
+    last_phishing_campaign_review_date TEXT,
+    last_curriculum_annual_refresh_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80050_fisma_security_training_audits_org_key
+    ON k_govcon_nist80050_fisma_security_training_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80050_FISMA_SECURITY_TRAINING_TIERS = (
+    "defense_cui_cleared_staff", "federal_agency_workforce",
+    "privileged_admin_role_tier", "software_dev_sec_tier",
+    "contractor_onboarding_tier",
+)
+
+
+GOVCON_NIST80050_FISMA_SECURITY_TRAINING_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80050_FISMA_SECURITY_TRAINING_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80050_FISMA_SECURITY_TRAINING_PHISHING_REVIEW_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST80050_FISMA_SECURITY_TRAINING_CURRICULUM_REFRESH_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST80050_FISMA_SECURITY_TRAINING_CONTROLS = (
+    ("TRN-01", "Annual Security-Awareness Completion (At Least 95 Percent of the Workforce) and Onboarding Completion Before Account Provisioning Across Defense CUI Cleared Staff, Federal Agency Workforce, Privileged Admin Role Tier, Software DevSec Tier and Contractor Onboarding Tier",
+     "NIST SP 800-50 Rev 1"),
+    ("TRN-02", "Role-Based Security Training for Privileged Admins and SOC Analysts and Developer Training (OWASP / Secure Coding) Enforced",
+     "NIST SP 800-53 AT-3"),
+    ("TRN-03", "Quarterly Phishing and Social-Engineering Simulation Cadence plus Click-Rate Remediation Micro-Training Within 7 Days",
+     "NIST SP 800-50 Rev 1"),
+    ("TRN-04", "CUI / PII / Insider-Threat Handling Modules and Rules of Behavior (RoB) Annual Acknowledgement Signed",
+     "NIST SP 800-53 PL-4"),
+    ("TRN-05", "Executive and Incident-Response Tabletop Briefing Completion plus LMS Audit-Trail Retention (At Least 3 Years)",
+     "FISMA"),
+    ("TRN-06", "Periodic Phishing Campaign Review, Curriculum Annual Refresh Currency and Training Tier Checks",
+     "NIST SP 800-53 AT-4"),
+)
+
+GOVCON_NIST80050_FISMA_SECURITY_TRAINING_CLAUSE_REFS = [
+    "NIST SP 800-50 Rev 1",
+    "NIST SP 800-53 AT-3",
+    "NIST SP 800-53 PL-4",
+    "FISMA",
+    "NIST SP 800-53 AT-4",
+]
+
+
+def ensure_govcon_nist80050_fisma_security_training_audits_table() -> None:
+    """Create k_govcon_nist80050_fisma_security_training_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80050_FISMA_SECURITY_TRAINING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _trn4050_norm(v) -> str:
+    """Normalize spellings (Defense-CUI-Cleared-Staff, Federal Agency Workforce, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _trn4050_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _trn4050_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _trn4050_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, training_program_name, training_tier, "
+        "contract_value_usd, annual_security_awareness_completion_95pct_workforce_enforced, "
+        "onboarding_completion_before_account_provisioning_enforced, "
+        "role_based_security_training_privileged_admin_soc_analyst_enforced, developer_owasp_secure_coding_training_enforced, "
+        "quarterly_phishing_social_engineering_simulation_cadence_enforced, click_rate_remediation_micro_training_within_7_days_enforced, "
+        "cui_pii_insider_threat_handling_modules_enforced, rules_of_behavior_rob_annual_acknowledgement_signed, "
+        "executive_incident_response_tabletop_briefing_completion_enforced, lms_audit_trail_retention_3_years_enforced, "
+        "workforce_member_count, open_training_gap_count, "
+        "last_phishing_campaign_review_date, last_curriculum_annual_refresh_date, notes, updated_at "
+        "FROM k_govcon_nist80050_fisma_security_training_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80050_fisma_security_training_audit(s, org_id, *, training_tier=None, status=None,
+                                                        as_of=None) -> dict:
+    """Audit GovCon and enterprise workforce training programs
+    across defense CUI cleared staff, federal agency workforce, privileged admin role tier,
+    software DevSec tier and contractor onboarding tier for NIST SP 800-50 Rev 1
+    Building a Cybersecurity and Privacy Learning Program, FISMA annual security awareness and
+    training requirements, and NIST SP 800-53 AT-3 role-based training, PL-4 rules of behavior and
+    AT-4 training records (public framework IDs and clause references only):
+    TRN-01 annual security-awareness completion (at least 95 percent of the workforce) and onboarding completion before account provisioning;
+    TRN-02 role-based security training for privileged admins and SOC analysts and developer training (OWASP / secure coding) enforced;
+    TRN-03 quarterly phishing and social-engineering simulation cadence plus click-rate remediation micro-training within 7 days;
+    TRN-04 CUI / PII / insider-threat handling modules and Rules of Behavior (RoB) annual acknowledgement signed;
+    TRN-05 executive and incident-response tabletop briefing completion plus LMS audit-trail retention (at least 3 years);
+    TRN-06 periodic phishing campaign review, curriculum annual refresh currency and training tier checks.
+
+    Non-compliant: annual security-awareness completion (at least 95 percent of the workforce) not enforced,
+    onboarding completion before account provisioning not enforced,
+    role-based security training for privileged admins and SOC analysts not enforced,
+    developer training (OWASP / secure coding) not enforced,
+    quarterly phishing and social-engineering simulation cadence not enforced,
+    click-rate remediation micro-training within 7 days not enforced,
+    CUI / PII / insider-threat handling modules not enforced,
+    Rules of Behavior (RoB) annual acknowledgement not signed,
+    executive and incident-response tabletop briefing completion not enforced,
+    or LMS audit-trail retention (at least 3 years) not enforced.
+    At risk: last phishing campaign review missing or more than 180 days old,
+    last curriculum annual refresh missing or more than 365 days old,
+    or a training tier outside defense_cui_cleared_staff/federal_agency_workforce/
+    privileged_admin_role_tier/software_dev_sec_tier/contractor_onboarding_tier.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _trn4050_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _trn4050_norm(training_tier)
+    if tier_filter not in GOVCON_NIST80050_FISMA_SECURITY_TRAINING_TIERS:
+        tier_filter = ""
+    status_filter = _trn4050_norm(status)
+    if status_filter not in GOVCON_NIST80050_FISMA_SECURITY_TRAINING_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _trn4050_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("training_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _trn4050_norm(r.get("training_tier"))
+        awareness = _trn4050_flag(r.get("annual_security_awareness_completion_95pct_workforce_enforced"), 1)
+        onboarding = _trn4050_flag(r.get("onboarding_completion_before_account_provisioning_enforced"), 1)
+        rolebased = _trn4050_flag(r.get("role_based_security_training_privileged_admin_soc_analyst_enforced"), 1)
+        devsec = _trn4050_flag(r.get("developer_owasp_secure_coding_training_enforced"), 1)
+        phishing = _trn4050_flag(r.get("quarterly_phishing_social_engineering_simulation_cadence_enforced"), 1)
+        micro = _trn4050_flag(r.get("click_rate_remediation_micro_training_within_7_days_enforced"), 1)
+        handling = _trn4050_flag(r.get("cui_pii_insider_threat_handling_modules_enforced"), 1)
+        rob = _trn4050_flag(r.get("rules_of_behavior_rob_annual_acknowledgement_signed"), 1)
+        tabletop = _trn4050_flag(r.get("executive_incident_response_tabletop_briefing_completion_enforced"), 1)
+        lms = _trn4050_flag(r.get("lms_audit_trail_retention_3_years_enforced"), 1)
+        workforce = round(max(0.0, _lof_float(r.get("workforce_member_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_training_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_phishing_campaign_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80050_FISMA_SECURITY_TRAINING_PHISHING_REVIEW_MAX_AGE_DAYS)
+        refresh_date = _lof_date(r.get("last_curriculum_annual_refresh_date"))
+        refresh_age = (today - refresh_date).days if refresh_date is not None else None
+        refresh_stale = bool(refresh_date is None
+                             or refresh_age > GOVCON_NIST80050_FISMA_SECURITY_TRAINING_CURRICULUM_REFRESH_MAX_AGE_DAYS)
+
+        flags = {
+            "annual_security_awareness_completion_95pct_workforce_not_enforced": bool(awareness == 0),
+            "onboarding_completion_before_account_provisioning_not_enforced": bool(onboarding == 0),
+            "role_based_security_training_privileged_admin_soc_analyst_not_enforced": bool(rolebased == 0),
+            "developer_owasp_secure_coding_training_not_enforced": bool(devsec == 0),
+            "quarterly_phishing_social_engineering_simulation_cadence_not_enforced": bool(phishing == 0),
+            "click_rate_remediation_micro_training_within_7_days_not_enforced": bool(micro == 0),
+            "cui_pii_insider_threat_handling_modules_not_enforced": bool(handling == 0),
+            "rules_of_behavior_rob_annual_acknowledgement_not_signed": bool(rob == 0),
+            "executive_incident_response_tabletop_briefing_completion_not_enforced": bool(tabletop == 0),
+            "lms_audit_trail_retention_3_years_not_enforced": bool(lms == 0),
+            "stale_phishing_campaign_review": review_stale,
+            "stale_curriculum_annual_refresh": refresh_stale,
+            "invalid_training_tier": bool(tier not in GOVCON_NIST80050_FISMA_SECURITY_TRAINING_TIERS),
+        }
+        nc_keys = (
+            "annual_security_awareness_completion_95pct_workforce_not_enforced",
+            "onboarding_completion_before_account_provisioning_not_enforced",
+            "role_based_security_training_privileged_admin_soc_analyst_not_enforced",
+            "developer_owasp_secure_coding_training_not_enforced",
+            "quarterly_phishing_social_engineering_simulation_cadence_not_enforced",
+            "click_rate_remediation_micro_training_within_7_days_not_enforced",
+            "cui_pii_insider_threat_handling_modules_not_enforced",
+            "rules_of_behavior_rob_annual_acknowledgement_not_signed",
+            "executive_incident_response_tabletop_briefing_completion_not_enforced",
+            "lms_audit_trail_retention_3_years_not_enforced",
+        )
+        ar_keys = ("stale_phishing_campaign_review",
+                   "stale_curriculum_annual_refresh",
+                   "invalid_training_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "TRN-01": ("fail" if (flags["annual_security_awareness_completion_95pct_workforce_not_enforced"]
+                                  or flags["onboarding_completion_before_account_provisioning_not_enforced"]) else "pass"),
+            "TRN-02": ("fail" if (flags["role_based_security_training_privileged_admin_soc_analyst_not_enforced"]
+                                  or flags["developer_owasp_secure_coding_training_not_enforced"]) else "pass"),
+            "TRN-03": ("fail" if (flags["quarterly_phishing_social_engineering_simulation_cadence_not_enforced"]
+                                  or flags["click_rate_remediation_micro_training_within_7_days_not_enforced"]) else "pass"),
+            "TRN-04": ("fail" if (flags["cui_pii_insider_threat_handling_modules_not_enforced"]
+                                  or flags["rules_of_behavior_rob_annual_acknowledgement_not_signed"]) else "pass"),
+            "TRN-05": ("fail" if (flags["executive_incident_response_tabletop_briefing_completion_not_enforced"]
+                                  or flags["lms_audit_trail_retention_3_years_not_enforced"]) else "pass"),
+            "TRN-06": ("at_risk" if (flags["stale_phishing_campaign_review"]
+                                     or flags["stale_curriculum_annual_refresh"]
+                                     or flags["invalid_training_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "training_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["annual_security_awareness_completion_95pct_workforce_not_enforced"]:
+            add_finding("TRN-01", "critical", "TRN-01",
+                        f"{label}: annual security-awareness completion (at least 95 percent of the workforce) "
+                        f"across defense CUI cleared staff, federal agency workforce, privileged admin role tier, "
+                        f"software DevSec tier and contractor onboarding tier is not enforced "
+                        f"(workforce members {workforce}; open training gaps {gaps})",
+                        "NIST SP 800-50 Rev 1",
+                        "Bring annual security-awareness training completion to at least 95 percent of the workforce")
+        if flags["onboarding_completion_before_account_provisioning_not_enforced"]:
+            add_finding("TRN-01", "high", "TRN-01",
+                        f"{label}: onboarding completion before account provisioning "
+                        f"is not enforced",
+                        "NIST SP 800-50 Rev 1",
+                        "Require new-hire onboarding security training to be completed before accounts are provisioned")
+        if flags["role_based_security_training_privileged_admin_soc_analyst_not_enforced"]:
+            add_finding("TRN-02", "high", "TRN-02",
+                        f"{label}: role-based security training for privileged admins and SOC analysts "
+                        f"is not enforced",
+                        "NIST SP 800-53 AT-3",
+                        "Enforce role-based security training for privileged admins and SOC analysts")
+        if flags["developer_owasp_secure_coding_training_not_enforced"]:
+            add_finding("TRN-02", "high", "TRN-02",
+                        f"{label}: developer training (OWASP / secure coding) "
+                        f"is not enforced",
+                        "NIST SP 800-53 AT-3",
+                        "Enforce OWASP and secure coding training for every developer")
+        if flags["quarterly_phishing_social_engineering_simulation_cadence_not_enforced"]:
+            add_finding("TRN-03", "high", "TRN-03",
+                        f"{label}: quarterly phishing and social-engineering simulation cadence "
+                        f"is not enforced (workforce members {workforce}; open training gaps {gaps})",
+                        "NIST SP 800-50 Rev 1",
+                        "Run phishing and social-engineering simulations at least quarterly")
+        if flags["click_rate_remediation_micro_training_within_7_days_not_enforced"]:
+            add_finding("TRN-03", "high", "TRN-03",
+                        f"{label}: click-rate remediation micro-training within 7 days "
+                        f"is not enforced",
+                        "NIST SP 800-50 Rev 1",
+                        "Assign remediation micro-training to simulation clickers within 7 days")
+        if flags["cui_pii_insider_threat_handling_modules_not_enforced"]:
+            add_finding("TRN-04", "high", "TRN-04",
+                        f"{label}: CUI / PII / insider-threat handling modules "
+                        f"is not enforced",
+                        "NIST SP 800-53 PL-4",
+                        "Require CUI, PII and insider-threat handling modules for every workforce member")
+        if flags["rules_of_behavior_rob_annual_acknowledgement_not_signed"]:
+            add_finding("TRN-04", "high", "TRN-04",
+                        f"{label}: Rules of Behavior (RoB) annual acknowledgement "
+                        f"is not signed",
+                        "NIST SP 800-53 PL-4",
+                        "Collect a signed Rules of Behavior (RoB) acknowledgement from every workforce member each year")
+        if flags["executive_incident_response_tabletop_briefing_completion_not_enforced"]:
+            add_finding("TRN-05", "high", "TRN-05",
+                        f"{label}: executive and incident-response tabletop briefing completion "
+                        f"is not enforced",
+                        "FISMA",
+                        "Complete executive and incident-response tabletop briefings and record completion")
+        if flags["lms_audit_trail_retention_3_years_not_enforced"]:
+            add_finding("TRN-05", "high", "TRN-05",
+                        f"{label}: LMS audit-trail retention (at least 3 years) "
+                        f"is not enforced",
+                        "FISMA",
+                        "Retain LMS training audit trails for at least 3 years")
+        if flags["stale_phishing_campaign_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("TRN-06", "medium", "TRN-06",
+                        f"{label}: last phishing campaign review {detail} (limit 180 days)",
+                        "NIST SP 800-53 AT-4",
+                        "Review and record phishing campaign results at least every 180 days")
+        if flags["stale_curriculum_annual_refresh"]:
+            detail = "has no recorded date" if refresh_age is None else f"was {refresh_age} days ago"
+            add_finding("TRN-06", "medium", "TRN-06",
+                        f"{label}: last curriculum annual refresh {detail} "
+                        f"(limit 365 days)",
+                        "NIST SP 800-53 AT-4",
+                        "Refresh and record the security training curriculum at least every 365 days")
+        if flags["invalid_training_tier"]:
+            add_finding("TRN-06", "medium", "TRN-06",
+                        f"{label}: training tier is missing or not a recognized training tier",
+                        "NIST SP 800-53 AT-4",
+                        "Set the training tier to defense_cui_cleared_staff, federal_agency_workforce, "
+                        "privileged_admin_role_tier, software_dev_sec_tier or "
+                        "contractor_onboarding_tier")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "training_program_name": name,
+            "training_tier": tier,
+            "contract_value_usd": value,
+            "annual_security_awareness_completion_95pct_workforce_enforced": awareness,
+            "onboarding_completion_before_account_provisioning_enforced": onboarding,
+            "role_based_security_training_privileged_admin_soc_analyst_enforced": rolebased,
+            "developer_owasp_secure_coding_training_enforced": devsec,
+            "quarterly_phishing_social_engineering_simulation_cadence_enforced": phishing,
+            "click_rate_remediation_micro_training_within_7_days_enforced": micro,
+            "cui_pii_insider_threat_handling_modules_enforced": handling,
+            "rules_of_behavior_rob_annual_acknowledgement_signed": rob,
+            "executive_incident_response_tabletop_briefing_completion_enforced": tabletop,
+            "lms_audit_trail_retention_3_years_enforced": lms,
+            "workforce_member_count": workforce,
+            "open_training_gap_count": gaps,
+            "last_phishing_campaign_review_date": r.get("last_phishing_campaign_review_date"),
+            "phishing_campaign_review_age_days": review_age,
+            "last_curriculum_annual_refresh_date": r.get("last_curriculum_annual_refresh_date"),
+            "curriculum_annual_refresh_age_days": refresh_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["training_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80050_FISMA_SECURITY_TRAINING_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80050_FISMA_SECURITY_TRAINING_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"training_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80050_FISMA_SECURITY_TRAINING_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80050_fisma_security_training_markdown(report: dict) -> str:
+    """Render the NIST SP 800-50 Rev 1 and FISMA enterprise cybersecurity awareness, role-based training and phishing-simulation hygiene audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-50 Rev 1 & FISMA Enterprise Cybersecurity Awareness, Role-Based Training & Phishing-Simulation Hygiene Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Training program | Training tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('training_program_name')} | {x.get('training_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80050-fisma-security-training-audit")
+def api_contracts_govcon_nist80050_fisma_security_training_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80050_fisma_security_training_audit(
+        None, org_id, training_tier=p.get("training_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80050_fisma_security_training_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80050-fisma-security-training-audit.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v40.60 GovCon / Enterprise NIST SP 800-188 and ISO/IEC 20889 enterprise data de-identification, pseudonymization and sensitive-data loss prevention (DLP) auditor ----------------
+GOVCON_NIST800188_ISO20889_DLP_DEID_TABLE = "k_govcon_nist800188_iso20889_dlp_deid_audits"
+
+
+GOVCON_NIST800188_ISO20889_DLP_DEID_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800188_iso20889_dlp_deid_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    dlp_program_name TEXT,
+    dlp_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    sensitive_data_classification_taxonomy_cui_pii_phi_pci_enforced INTEGER DEFAULT 1,
+    automated_labeling_across_repositories_email_enforced INTEGER DEFAULT 1,
+    nist800188_iso20889_deidentification_k_anonymity_differential_privacy_tokenization_enforced INTEGER DEFAULT 1,
+    key_vault_separation_for_pseudonymized_datasets_enforced INTEGER DEFAULT 1,
+    egress_dlp_blocking_email_saas_cloud_uploads_enforced INTEGER DEFAULT 1,
+    egress_dlp_blocking_web_proxy_removable_usb_media_enforced INTEGER DEFAULT 1,
+    non_production_ai_training_environment_data_masking_enforced INTEGER DEFAULT 1,
+    no_raw_production_pii_cui_in_dev_test_llm_prompts_enforced INTEGER DEFAULT 1,
+    reidentification_risk_assessment_active INTEGER DEFAULT 1,
+    dlp_alert_triage_sla_4_hours_high_severity_exfiltration_enforced INTEGER DEFAULT 1,
+    sensitive_data_repository_count REAL NOT NULL DEFAULT 0,
+    open_dlp_finding_count REAL NOT NULL DEFAULT 0,
+    last_dlp_policy_false_positive_tuning_review_date TEXT,
+    last_deidentification_model_recertification_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800188_iso20889_dlp_deid_audits_org_key
+    ON k_govcon_nist800188_iso20889_dlp_deid_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800188_ISO20889_DLP_DEID_TIERS = (
+    "defense_cui_data_enclave", "federal_pii_phi_warehouse",
+    "enterprise_saas_email_dlp", "analytics_deid_lakehouse",
+    "endpoint_usb_egress_tier",
+)
+
+
+GOVCON_NIST800188_ISO20889_DLP_DEID_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800188_ISO20889_DLP_DEID_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800188_ISO20889_DLP_DEID_DLP_POLICY_REVIEW_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST800188_ISO20889_DLP_DEID_DEID_MODEL_RECERT_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST800188_ISO20889_DLP_DEID_CONTROLS = (
+    ("DLP-01", "Sensitive-Data Classification Taxonomy (CUI / PII / PHI / PCI) and Automated Labeling Across Repositories and Email Enforced Across Defense CUI Data Enclave, Federal PII PHI Warehouse, Enterprise SaaS Email DLP, Analytics De-Identification Lakehouse and Endpoint USB Egress Tier",
+     "NIST SP 800-188"),
+    ("DLP-02", "NIST SP 800-188 / ISO/IEC 20889 De-Identification (k-Anonymity / Differential Privacy / Tokenization) and Key-Vault Separation for Pseudonymized Datasets Enforced",
+     "ISO/IEC 20889"),
+    ("DLP-03", "Egress DLP Blocking Across Email, SaaS / Cloud Uploads, Web Proxy and Removable USB Media Enforced",
+     "NIST SP 800-53 AC-4"),
+    ("DLP-04", "Non-Production / AI-Training Environment Data Masking (No Raw Production PII / CUI in Dev / Test / LLM Prompts) Enforced",
+     "NIST SP 800-188"),
+    ("DLP-05", "Re-Identification Risk Assessment and DLP Alert Triage SLA (At Most 4 Hours for High-Severity Exfiltration Alerts) Active",
+     "NIST SP 800-53 SI-4"),
+    ("DLP-06", "Periodic DLP Policy and False-Positive Tuning Review, De-Identification Model Recertification Currency and DLP Tier Checks",
+     "NIST SP 800-53 CA-2"),
+)
+
+GOVCON_NIST800188_ISO20889_DLP_DEID_CLAUSE_REFS = [
+    "NIST SP 800-188",
+    "ISO/IEC 20889",
+    "NIST SP 800-53 AC-4",
+    "NIST SP 800-53 SI-4",
+    "NIST SP 800-53 CA-2",
+]
+
+
+def ensure_govcon_nist800188_iso20889_dlp_deid_audits_table() -> None:
+    """Create k_govcon_nist800188_iso20889_dlp_deid_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800188_ISO20889_DLP_DEID_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dlp4060_norm(v) -> str:
+    """Normalize spellings (Defense-CUI-Data-Enclave, Federal PII PHI Warehouse, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _dlp4060_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _dlp4060_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _dlp4060_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, dlp_program_name, dlp_tier, "
+        "contract_value_usd, sensitive_data_classification_taxonomy_cui_pii_phi_pci_enforced, "
+        "automated_labeling_across_repositories_email_enforced, "
+        "nist800188_iso20889_deidentification_k_anonymity_differential_privacy_tokenization_enforced, key_vault_separation_for_pseudonymized_datasets_enforced, "
+        "egress_dlp_blocking_email_saas_cloud_uploads_enforced, egress_dlp_blocking_web_proxy_removable_usb_media_enforced, "
+        "non_production_ai_training_environment_data_masking_enforced, no_raw_production_pii_cui_in_dev_test_llm_prompts_enforced, "
+        "reidentification_risk_assessment_active, dlp_alert_triage_sla_4_hours_high_severity_exfiltration_enforced, "
+        "sensitive_data_repository_count, open_dlp_finding_count, "
+        "last_dlp_policy_false_positive_tuning_review_date, last_deidentification_model_recertification_date, notes, updated_at "
+        "FROM k_govcon_nist800188_iso20889_dlp_deid_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800188_iso20889_dlp_deid_audit(s, org_id, *, dlp_tier=None, status=None,
+                                                        as_of=None) -> dict:
+    """Audit GovCon and enterprise sensitive-data programs
+    across defense CUI data enclave, federal PII PHI warehouse, enterprise SaaS email DLP,
+    analytics de-identification lakehouse and endpoint USB egress tier for NIST SP 800-188
+    De-Identifying Government Datasets: Techniques and Governance, ISO/IEC 20889 privacy enhancing
+    data de-identification terminology and classification of techniques, and NIST SP 800-53
+    AC-4 information flow enforcement, SI-4 system monitoring and CA-2 control assessments
+    (public framework IDs and clause references only):
+    DLP-01 sensitive-data classification taxonomy (CUI / PII / PHI / PCI) and automated labeling across repositories and email enforced;
+    DLP-02 NIST SP 800-188 / ISO/IEC 20889 de-identification (k-anonymity / differential privacy / tokenization) and key-vault separation for pseudonymized datasets enforced;
+    DLP-03 egress DLP blocking across email, SaaS / cloud uploads, web proxy and removable USB media enforced;
+    DLP-04 non-production / AI-training environment data masking (no raw production PII / CUI in dev / test / LLM prompts) enforced;
+    DLP-05 re-identification risk assessment and DLP alert triage SLA (at most 4 hours for high-severity exfiltration alerts) active;
+    DLP-06 periodic DLP policy and false-positive tuning review, de-identification model recertification currency and DLP tier checks.
+
+    Non-compliant: sensitive-data classification taxonomy (CUI / PII / PHI / PCI) not enforced,
+    automated labeling across repositories and email not enforced,
+    NIST SP 800-188 / ISO/IEC 20889 de-identification (k-anonymity / differential privacy / tokenization) not enforced,
+    key-vault separation for pseudonymized datasets not enforced,
+    egress DLP blocking across email and SaaS / cloud uploads not enforced,
+    egress DLP blocking across web proxy and removable USB media not enforced,
+    non-production / AI-training environment data masking not enforced,
+    exclusion of raw production PII / CUI from dev / test / LLM prompts not enforced,
+    re-identification risk assessment not active,
+    or DLP alert triage SLA (at most 4 hours for high-severity exfiltration alerts) not enforced.
+    At risk: last DLP policy and false-positive tuning review missing or more than 180 days old,
+    last de-identification model recertification missing or more than 365 days old,
+    or a DLP tier outside defense_cui_data_enclave/federal_pii_phi_warehouse/
+    enterprise_saas_email_dlp/analytics_deid_lakehouse/endpoint_usb_egress_tier.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _dlp4060_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _dlp4060_norm(dlp_tier)
+    if tier_filter not in GOVCON_NIST800188_ISO20889_DLP_DEID_TIERS:
+        tier_filter = ""
+    status_filter = _dlp4060_norm(status)
+    if status_filter not in GOVCON_NIST800188_ISO20889_DLP_DEID_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _dlp4060_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("dlp_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _dlp4060_norm(r.get("dlp_tier"))
+        awareness = _dlp4060_flag(r.get("sensitive_data_classification_taxonomy_cui_pii_phi_pci_enforced"), 1)
+        onboarding = _dlp4060_flag(r.get("automated_labeling_across_repositories_email_enforced"), 1)
+        rolebased = _dlp4060_flag(r.get("nist800188_iso20889_deidentification_k_anonymity_differential_privacy_tokenization_enforced"), 1)
+        devsec = _dlp4060_flag(r.get("key_vault_separation_for_pseudonymized_datasets_enforced"), 1)
+        phishing = _dlp4060_flag(r.get("egress_dlp_blocking_email_saas_cloud_uploads_enforced"), 1)
+        micro = _dlp4060_flag(r.get("egress_dlp_blocking_web_proxy_removable_usb_media_enforced"), 1)
+        handling = _dlp4060_flag(r.get("non_production_ai_training_environment_data_masking_enforced"), 1)
+        rob = _dlp4060_flag(r.get("no_raw_production_pii_cui_in_dev_test_llm_prompts_enforced"), 1)
+        tabletop = _dlp4060_flag(r.get("reidentification_risk_assessment_active"), 1)
+        lms = _dlp4060_flag(r.get("dlp_alert_triage_sla_4_hours_high_severity_exfiltration_enforced"), 1)
+        workforce = round(max(0.0, _lof_float(r.get("sensitive_data_repository_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_dlp_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_dlp_policy_false_positive_tuning_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800188_ISO20889_DLP_DEID_DLP_POLICY_REVIEW_MAX_AGE_DAYS)
+        refresh_date = _lof_date(r.get("last_deidentification_model_recertification_date"))
+        refresh_age = (today - refresh_date).days if refresh_date is not None else None
+        refresh_stale = bool(refresh_date is None
+                             or refresh_age > GOVCON_NIST800188_ISO20889_DLP_DEID_DEID_MODEL_RECERT_MAX_AGE_DAYS)
+
+        flags = {
+            "sensitive_data_classification_taxonomy_cui_pii_phi_pci_not_enforced": bool(awareness == 0),
+            "automated_labeling_across_repositories_email_not_enforced": bool(onboarding == 0),
+            "nist800188_iso20889_deidentification_k_anonymity_differential_privacy_tokenization_not_enforced": bool(rolebased == 0),
+            "key_vault_separation_for_pseudonymized_datasets_not_enforced": bool(devsec == 0),
+            "egress_dlp_blocking_email_saas_cloud_uploads_not_enforced": bool(phishing == 0),
+            "egress_dlp_blocking_web_proxy_removable_usb_media_not_enforced": bool(micro == 0),
+            "non_production_ai_training_environment_data_masking_not_enforced": bool(handling == 0),
+            "no_raw_production_pii_cui_in_dev_test_llm_prompts_not_enforced": bool(rob == 0),
+            "reidentification_risk_assessment_not_active": bool(tabletop == 0),
+            "dlp_alert_triage_sla_4_hours_high_severity_exfiltration_not_enforced": bool(lms == 0),
+            "stale_dlp_policy_false_positive_tuning_review": review_stale,
+            "stale_deidentification_model_recertification": refresh_stale,
+            "invalid_dlp_tier": bool(tier not in GOVCON_NIST800188_ISO20889_DLP_DEID_TIERS),
+        }
+        nc_keys = (
+            "sensitive_data_classification_taxonomy_cui_pii_phi_pci_not_enforced",
+            "automated_labeling_across_repositories_email_not_enforced",
+            "nist800188_iso20889_deidentification_k_anonymity_differential_privacy_tokenization_not_enforced",
+            "key_vault_separation_for_pseudonymized_datasets_not_enforced",
+            "egress_dlp_blocking_email_saas_cloud_uploads_not_enforced",
+            "egress_dlp_blocking_web_proxy_removable_usb_media_not_enforced",
+            "non_production_ai_training_environment_data_masking_not_enforced",
+            "no_raw_production_pii_cui_in_dev_test_llm_prompts_not_enforced",
+            "reidentification_risk_assessment_not_active",
+            "dlp_alert_triage_sla_4_hours_high_severity_exfiltration_not_enforced",
+        )
+        ar_keys = ("stale_dlp_policy_false_positive_tuning_review",
+                   "stale_deidentification_model_recertification",
+                   "invalid_dlp_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "DLP-01": ("fail" if (flags["sensitive_data_classification_taxonomy_cui_pii_phi_pci_not_enforced"]
+                                  or flags["automated_labeling_across_repositories_email_not_enforced"]) else "pass"),
+            "DLP-02": ("fail" if (flags["nist800188_iso20889_deidentification_k_anonymity_differential_privacy_tokenization_not_enforced"]
+                                  or flags["key_vault_separation_for_pseudonymized_datasets_not_enforced"]) else "pass"),
+            "DLP-03": ("fail" if (flags["egress_dlp_blocking_email_saas_cloud_uploads_not_enforced"]
+                                  or flags["egress_dlp_blocking_web_proxy_removable_usb_media_not_enforced"]) else "pass"),
+            "DLP-04": ("fail" if (flags["non_production_ai_training_environment_data_masking_not_enforced"]
+                                  or flags["no_raw_production_pii_cui_in_dev_test_llm_prompts_not_enforced"]) else "pass"),
+            "DLP-05": ("fail" if (flags["reidentification_risk_assessment_not_active"]
+                                  or flags["dlp_alert_triage_sla_4_hours_high_severity_exfiltration_not_enforced"]) else "pass"),
+            "DLP-06": ("at_risk" if (flags["stale_dlp_policy_false_positive_tuning_review"]
+                                     or flags["stale_deidentification_model_recertification"]
+                                     or flags["invalid_dlp_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "dlp_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["sensitive_data_classification_taxonomy_cui_pii_phi_pci_not_enforced"]:
+            add_finding("DLP-01", "critical", "DLP-01",
+                        f"{label}: sensitive-data classification taxonomy (CUI / PII / PHI / PCI) "
+                        f"across defense CUI data enclave, federal PII PHI warehouse, enterprise SaaS email DLP, "
+                        f"analytics de-identification lakehouse and endpoint USB egress tier is not enforced "
+                        f"(sensitive-data repositories {workforce}; open DLP findings {gaps})",
+                        "NIST SP 800-188",
+                        "Enforce a sensitive-data classification taxonomy spanning CUI, PII, PHI and PCI")
+        if flags["automated_labeling_across_repositories_email_not_enforced"]:
+            add_finding("DLP-01", "high", "DLP-01",
+                        f"{label}: automated labeling across repositories and email "
+                        f"is not enforced",
+                        "NIST SP 800-188",
+                        "Enforce automated sensitive-data labeling across repositories and email")
+        if flags["nist800188_iso20889_deidentification_k_anonymity_differential_privacy_tokenization_not_enforced"]:
+            add_finding("DLP-02", "high", "DLP-02",
+                        f"{label}: NIST SP 800-188 / ISO/IEC 20889 de-identification (k-anonymity / differential privacy / tokenization) "
+                        f"is not enforced",
+                        "ISO/IEC 20889",
+                        "Apply NIST SP 800-188 / ISO/IEC 20889 de-identification (k-anonymity, differential privacy or tokenization) to released datasets")
+        if flags["key_vault_separation_for_pseudonymized_datasets_not_enforced"]:
+            add_finding("DLP-02", "high", "DLP-02",
+                        f"{label}: key-vault separation for pseudonymized datasets "
+                        f"is not enforced",
+                        "ISO/IEC 20889",
+                        "Keep pseudonymization keys in a separated key vault away from the pseudonymized datasets")
+        if flags["egress_dlp_blocking_email_saas_cloud_uploads_not_enforced"]:
+            add_finding("DLP-03", "high", "DLP-03",
+                        f"{label}: egress DLP blocking across email and SaaS / cloud uploads "
+                        f"is not enforced (sensitive-data repositories {workforce}; open DLP findings {gaps})",
+                        "NIST SP 800-53 AC-4",
+                        "Enforce egress DLP blocking for email and SaaS / cloud uploads")
+        if flags["egress_dlp_blocking_web_proxy_removable_usb_media_not_enforced"]:
+            add_finding("DLP-03", "high", "DLP-03",
+                        f"{label}: egress DLP blocking across web proxy and removable USB media "
+                        f"is not enforced",
+                        "NIST SP 800-53 AC-4",
+                        "Enforce egress DLP blocking at the web proxy and on removable USB media")
+        if flags["non_production_ai_training_environment_data_masking_not_enforced"]:
+            add_finding("DLP-04", "high", "DLP-04",
+                        f"{label}: non-production / AI-training environment data masking "
+                        f"is not enforced",
+                        "NIST SP 800-188",
+                        "Mask sensitive data before it is copied into non-production or AI-training environments")
+        if flags["no_raw_production_pii_cui_in_dev_test_llm_prompts_not_enforced"]:
+            add_finding("DLP-04", "high", "DLP-04",
+                        f"{label}: exclusion of raw production PII / CUI from dev / test / LLM prompts "
+                        f"is not enforced",
+                        "NIST SP 800-188",
+                        "Block raw production PII and CUI from dev, test and LLM prompt inputs")
+        if flags["reidentification_risk_assessment_not_active"]:
+            add_finding("DLP-05", "high", "DLP-05",
+                        f"{label}: re-identification risk assessment "
+                        f"is not active",
+                        "NIST SP 800-53 SI-4",
+                        "Run and record a re-identification risk assessment for every de-identified dataset")
+        if flags["dlp_alert_triage_sla_4_hours_high_severity_exfiltration_not_enforced"]:
+            add_finding("DLP-05", "high", "DLP-05",
+                        f"{label}: DLP alert triage SLA (at most 4 hours for high-severity exfiltration alerts) "
+                        f"is not enforced",
+                        "NIST SP 800-53 SI-4",
+                        "Triage high-severity DLP exfiltration alerts within 4 hours")
+        if flags["stale_dlp_policy_false_positive_tuning_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("DLP-06", "medium", "DLP-06",
+                        f"{label}: last DLP policy and false-positive tuning review {detail} (limit 180 days)",
+                        "NIST SP 800-53 CA-2",
+                        "Review and tune DLP policies and false positives at least every 180 days")
+        if flags["stale_deidentification_model_recertification"]:
+            detail = "has no recorded date" if refresh_age is None else f"was {refresh_age} days ago"
+            add_finding("DLP-06", "medium", "DLP-06",
+                        f"{label}: last de-identification model recertification {detail} "
+                        f"(limit 365 days)",
+                        "NIST SP 800-53 CA-2",
+                        "Recertify and record each de-identification model at least every 365 days")
+        if flags["invalid_dlp_tier"]:
+            add_finding("DLP-06", "medium", "DLP-06",
+                        f"{label}: DLP tier is missing or not a recognized DLP tier",
+                        "NIST SP 800-53 CA-2",
+                        "Set the DLP tier to defense_cui_data_enclave, federal_pii_phi_warehouse, "
+                        "enterprise_saas_email_dlp, analytics_deid_lakehouse or "
+                        "endpoint_usb_egress_tier")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "dlp_program_name": name,
+            "dlp_tier": tier,
+            "contract_value_usd": value,
+            "sensitive_data_classification_taxonomy_cui_pii_phi_pci_enforced": awareness,
+            "automated_labeling_across_repositories_email_enforced": onboarding,
+            "nist800188_iso20889_deidentification_k_anonymity_differential_privacy_tokenization_enforced": rolebased,
+            "key_vault_separation_for_pseudonymized_datasets_enforced": devsec,
+            "egress_dlp_blocking_email_saas_cloud_uploads_enforced": phishing,
+            "egress_dlp_blocking_web_proxy_removable_usb_media_enforced": micro,
+            "non_production_ai_training_environment_data_masking_enforced": handling,
+            "no_raw_production_pii_cui_in_dev_test_llm_prompts_enforced": rob,
+            "reidentification_risk_assessment_active": tabletop,
+            "dlp_alert_triage_sla_4_hours_high_severity_exfiltration_enforced": lms,
+            "sensitive_data_repository_count": workforce,
+            "open_dlp_finding_count": gaps,
+            "last_dlp_policy_false_positive_tuning_review_date": r.get("last_dlp_policy_false_positive_tuning_review_date"),
+            "dlp_policy_false_positive_tuning_review_age_days": review_age,
+            "last_deidentification_model_recertification_date": r.get("last_deidentification_model_recertification_date"),
+            "deidentification_model_recertification_age_days": refresh_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["dlp_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800188_ISO20889_DLP_DEID_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800188_ISO20889_DLP_DEID_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"dlp_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800188_ISO20889_DLP_DEID_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800188_iso20889_dlp_deid_markdown(report: dict) -> str:
+    """Render the NIST SP 800-188 and ISO/IEC 20889 enterprise data de-identification, pseudonymization and sensitive-data loss prevention (DLP) audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-188 & ISO/IEC 20889 Enterprise Data De-Identification, Pseudonymization & Sensitive-Data Loss Prevention (DLP) Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | DLP program | DLP tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('dlp_program_name')} | {x.get('dlp_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800188-iso20889-dlp-deid-audit")
+def api_contracts_govcon_nist800188_iso20889_dlp_deid_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800188_iso20889_dlp_deid_audit(
+        None, org_id, dlp_tier=p.get("dlp_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800188_iso20889_dlp_deid_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800188-iso20889-dlp-deid-audit.md"'},
         )
     return JSONResponse(report)
