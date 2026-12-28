@@ -788,6 +788,8 @@ def migrate():
         ensure_govcon_nist800167_app_allowlist_codesign_audits_table()
         ensure_govcon_nist800157_derived_piv_fido2_audits_table()
         ensure_govcon_nist800121_bluetooth_rf_wireless_audits_table()
+        ensure_govcon_nist800113_sslvpn_ztna_gateway_audits_table()
+        ensure_govcon_nist80044_webserver_waf_hardening_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -108042,5 +108044,807 @@ def api_contracts_govcon_nist800121_bluetooth_rf_wireless_audit(request: Request
             render_govcon_nist800121_bluetooth_rf_wireless_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800121-bluetooth-rf-wireless-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v44.10 GovCon / Enterprise NIST SP 800-113 and CISA ZTMM enterprise SSL/TLS VPN and zero-trust remote access gateway auditor ----------------
+GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_TABLE = "k_govcon_nist800113_sslvpn_ztna_gateway_audits"
+
+
+GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800113_sslvpn_ztna_gateway_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    gateway_name TEXT,
+    gateway_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    fips_tls13_cipher_kev_sla_enforced INTEGER DEFAULT 1,
+    phishing_resistant_mfa_mtls_posture_enforced INTEGER DEFAULT 1,
+    per_app_ztna_brokering_split_tunnel_disabled INTEGER DEFAULT 1,
+    endpoint_compliance_idle_timeout_enforced INTEGER DEFAULT 1,
+    mgmt_plane_isolated_siem_forwarding_verified INTEGER DEFAULT 1,
+    managed_endpoint_count REAL NOT NULL DEFAULT 0,
+    remote_session_count REAL NOT NULL DEFAULT 0,
+    last_gateway_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800113_sslvpn_ztna_gateway_audits_org_key
+    ON k_govcon_nist800113_sslvpn_ztna_gateway_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_TIERS = (
+    "federal_civilian_ztna_gateway", "defense_mission_ztna_gateway",
+    "enterprise_remote_sslvpn", "contractor_partner_ztna_broker",
+    "ot_vendor_remote_gateway",
+)
+
+
+GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_CONTROLS = (
+    ("ZTN-R01", "FIPS 140-3 TLS 1.3 Cipher Enforcement with Legacy SSLv3/TLS 1.0/1.1 Disabled and Rapid CVE Patch SLA (<=48h for KEV) on All Edge Remote-Access Appliances",
+     "NIST SP 800-113"),
+    ("ZTN-R02", "Phishing-Resistant FIDO2/PIV Hardware MFA Plus Mutual-TLS Device Certificate Posture Check Enforced Prior to Tunnel or ZTNA Session Grant",
+     "CISA ZTMM"),
+    ("ZTN-R03", "Per-Application Least-Privilege ZTNA Brokering Enforced with Full-Subnet L3 VPN Tunneling and Split-Tunneling Disabled for Managed Corporate Endpoints",
+     "NIST SP 800-113"),
+    ("ZTN-R04", "Continuous Endpoint Compliance Check (EDR Health, Disk Encryption, OS Patch Level) and Idle-Session Timeout Enforced on Active Remote Sessions",
+     "NIST SP 800-113"),
+    ("ZTN-R05", "Quarterly Remote-Access Gateway Firmware, Certificate-Chain, and ZTNA Access-Policy Review Completed Within 90 Days and Gateway Tier Checks",
+     "CISA ZTMM"),
+    ("ZTN-R06", "Management Plane Isolated from Public Internet Ingress with Full Session Telemetry, GeoIP/ASN Anomaly Blocking, and Immutable SIEM Forwarding Verified",
+     "CISA ZTMM"),
+)
+
+GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_CLAUSE_REFS = [
+    "NIST SP 800-113",
+    "CISA ZTMM",
+]
+
+
+def ensure_govcon_nist800113_sslvpn_ztna_gateway_audits_table() -> None:
+    """Create k_govcon_nist800113_sslvpn_ztna_gateway_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ztn4410_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Ztna-Gateway, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ztn4410_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ztn4410_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _ztn4410_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, gateway_name, gateway_tier, "
+        "contract_value_usd, fips_tls13_cipher_kev_sla_enforced, phishing_resistant_mfa_mtls_posture_enforced, per_app_ztna_brokering_split_tunnel_disabled, "
+        "endpoint_compliance_idle_timeout_enforced, mgmt_plane_isolated_siem_forwarding_verified, managed_endpoint_count, remote_session_count, "
+        "last_gateway_review_date, notes, updated_at "
+        "FROM k_govcon_nist800113_sslvpn_ztna_gateway_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800113_sslvpn_ztna_gateway_audit(s, org_id, *, status=None, gateway_tier=None,
+                                                program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise SSL/TLS VPN and zero-trust remote access gateway
+    posture across federal civilian ZTNA gateway, defense mission ZTNA gateway, enterprise remote SSL VPN,
+    partner ZTNA broker and OT vendor remote gateway tiers
+    for NIST SP 800-113 Guide to SSL VPNs
+    and the CISA Zero Trust Maturity Model (ZTMM) remote access and device pillars
+    (public framework IDs and clause references only):
+    ZTN-R01 FIPS 140-3 TLS 1.3 cipher enforcement with legacy SSLv3/TLS 1.0/1.1 disabled and rapid CVE patch SLA (<=48h for KEV) on all edge remote-access appliances;
+    ZTN-R02 phishing-resistant FIDO2/PIV hardware MFA plus mutual-TLS device certificate posture check enforced prior to tunnel or ZTNA session grant;
+    ZTN-R03 per-application least-privilege ZTNA brokering enforced with full-subnet L3 VPN tunneling and split-tunneling disabled for managed corporate endpoints;
+    ZTN-R04 continuous endpoint compliance check (EDR health, disk encryption, OS patch level) and idle-session timeout enforced on active remote sessions;
+    ZTN-R05 quarterly remote-access gateway firmware, certificate-chain, and ZTNA access-policy review completed within 90 days and gateway tier checks;
+    ZTN-R06 management plane isolated from public internet ingress with full session telemetry, GeoIP/ASN anomaly blocking, and immutable SIEM forwarding verified.
+
+    Non-compliant: FIPS 140-3 TLS 1.3 cipher enforcement with legacy SSLv3/TLS 1.0/1.1 disabled and rapid CVE patch SLA (<=48h for KEV) is not enforced on all edge remote-access appliances,
+    phishing-resistant FIDO2/PIV hardware MFA plus mutual-TLS device certificate posture check is not enforced prior to tunnel or ZTNA session grant,
+    per-application least-privilege ZTNA brokering is not enforced with full-subnet L3 VPN tunneling and split-tunneling disabled for managed corporate endpoints,
+    continuous endpoint compliance check (EDR health, disk encryption, OS patch level) and idle-session timeout is not enforced on active remote sessions,
+    or management plane isolation from public internet ingress with full session telemetry, GeoIP/ASN anomaly blocking, and immutable SIEM forwarding is not verified.
+    At risk: last quarterly remote-access gateway firmware, certificate-chain, and ZTNA access-policy review missing or more than 90 days old
+    (gateway_review_age_days > 90),
+    or a gateway tier outside federal_civilian_ztna_gateway/defense_mission_ztna_gateway/
+    enterprise_remote_sslvpn/contractor_partner_ztna_broker/ot_vendor_remote_gateway.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ztn4410_norm(gateway_tier)
+    if tier_filter not in GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_TIERS:
+        tier_filter = ""
+    status_filter = _ztn4410_norm(status)
+    if status_filter not in GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _ztn4410_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _ztn4410_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("gateway_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ztn4410_norm(r.get("gateway_tier"))
+        piv_signin = _ztn4410_flag(r.get("fips_tls13_cipher_kev_sla_enforced"), 1)
+        enclave_keys = _ztn4410_flag(r.get("phishing_resistant_mfa_mtls_posture_enforced"), 1)
+        revocation = _ztn4410_flag(r.get("per_app_ztna_brokering_split_tunnel_disabled"), 1)
+        proofing = _ztn4410_flag(r.get("endpoint_compliance_idle_timeout_enforced"), 1)
+        origin_binding = _ztn4410_flag(r.get("mgmt_plane_isolated_siem_forwarding_verified"), 1)
+        user_n = round(max(0.0, _lof_float(r.get("managed_endpoint_count"))), 2)
+        token_n = round(max(0.0, _lof_float(r.get("remote_session_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_gateway_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "fips_tls13_cipher_kev_sla_not_enforced": bool(piv_signin == 0),
+            "phishing_resistant_mfa_mtls_posture_not_enforced": bool(enclave_keys == 0),
+            "per_app_ztna_brokering_split_tunnel_not_disabled": bool(revocation == 0),
+            "endpoint_compliance_idle_timeout_not_enforced": bool(proofing == 0),
+            "mgmt_plane_isolated_siem_forwarding_not_verified": bool(origin_binding == 0),
+            "stale_gateway_review": review_stale,
+            "invalid_gateway_tier": bool(tier not in GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_TIERS),
+        }
+        nc_keys = ("fips_tls13_cipher_kev_sla_not_enforced", "phishing_resistant_mfa_mtls_posture_not_enforced",
+                   "per_app_ztna_brokering_split_tunnel_not_disabled", "endpoint_compliance_idle_timeout_not_enforced",
+                   "mgmt_plane_isolated_siem_forwarding_not_verified")
+        ar_keys = ("stale_gateway_review", "invalid_gateway_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "ZTN-R01": "fail" if flags["fips_tls13_cipher_kev_sla_not_enforced"] else "pass",
+            "ZTN-R02": "fail" if flags["phishing_resistant_mfa_mtls_posture_not_enforced"] else "pass",
+            "ZTN-R03": "fail" if flags["per_app_ztna_brokering_split_tunnel_not_disabled"] else "pass",
+            "ZTN-R04": "fail" if flags["endpoint_compliance_idle_timeout_not_enforced"] else "pass",
+            "ZTN-R05": ("at_risk" if (flags["stale_gateway_review"] or flags["invalid_gateway_tier"]) else "pass"),
+            "ZTN-R06": "fail" if flags["mgmt_plane_isolated_siem_forwarding_not_verified"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "gateway_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["fips_tls13_cipher_kev_sla_not_enforced"]:
+            add_finding("ZTN-R01", "critical", "ZTN-R01",
+                        f"{label}: FIPS 140-3 TLS 1.3 cipher enforcement with legacy SSLv3/TLS 1.0/1.1 disabled and rapid CVE patch SLA "
+                        f"(<=48h for KEV) is not enforced on all edge remote-access appliances "
+                        f"(managed endpoints {user_n}; remote sessions {token_n})",
+                        "NIST SP 800-113",
+                        "Enforce FIPS 140-3 TLS 1.3 ciphers, disable legacy SSLv3/TLS 1.0/1.1, and meet the rapid CVE patch SLA (<=48h for KEV) on all edge remote-access appliances")
+        if flags["phishing_resistant_mfa_mtls_posture_not_enforced"]:
+            add_finding("ZTN-R02", "high", "ZTN-R02",
+                        f"{label}: phishing-resistant FIDO2/PIV hardware MFA plus mutual-TLS device certificate posture check "
+                        f"is not enforced prior to tunnel or ZTNA session grant",
+                        "CISA ZTMM",
+                        "Enforce phishing-resistant FIDO2/PIV hardware MFA plus a mutual-TLS device certificate posture check prior to tunnel or ZTNA session grant")
+        if flags["per_app_ztna_brokering_split_tunnel_not_disabled"]:
+            add_finding("ZTN-R03", "high", "ZTN-R03",
+                        f"{label}: per-application least-privilege ZTNA brokering is not enforced with full-subnet L3 VPN tunneling "
+                        f"and split-tunneling disabled for managed corporate endpoints",
+                        "NIST SP 800-113",
+                        "Enforce per-application least-privilege ZTNA brokering and disable full-subnet L3 VPN tunneling and split-tunneling for managed corporate endpoints")
+        if flags["endpoint_compliance_idle_timeout_not_enforced"]:
+            add_finding("ZTN-R04", "high", "ZTN-R04",
+                        f"{label}: continuous endpoint compliance check (EDR health, disk encryption, OS patch level) and idle-session timeout "
+                        f"are not enforced on active remote sessions",
+                        "NIST SP 800-113",
+                        "Enforce continuous endpoint compliance checks (EDR health, disk encryption, OS patch level) and idle-session timeouts on active remote sessions")
+        if flags["stale_gateway_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("ZTN-R05", "medium", "ZTN-R05",
+                        f"{label}: last quarterly remote-access gateway firmware, certificate-chain, and ZTNA access-policy review {detail} "
+                        f"(limit 90 days)",
+                        "CISA ZTMM",
+                        "Complete the quarterly remote-access gateway firmware, certificate-chain, and ZTNA access-policy review at least every 90 days")
+        if flags["invalid_gateway_tier"]:
+            add_finding("ZTN-R05", "medium", "ZTN-R05",
+                        f"{label}: gateway tier is missing or not a recognized gateway tier",
+                        "CISA ZTMM",
+                        "Set the gateway tier to federal_civilian_ztna_gateway, defense_mission_ztna_gateway, "
+                        "enterprise_remote_sslvpn, contractor_partner_ztna_broker or "
+                        "ot_vendor_remote_gateway")
+        if flags["mgmt_plane_isolated_siem_forwarding_not_verified"]:
+            add_finding("ZTN-R06", "high", "ZTN-R06",
+                        f"{label}: management plane isolation from public internet ingress with full session telemetry, GeoIP/ASN anomaly blocking, "
+                        f"and immutable SIEM forwarding is not verified",
+                        "CISA ZTMM",
+                        "Isolate the management plane from public internet ingress and verify full session telemetry, GeoIP/ASN anomaly blocking, and immutable SIEM forwarding")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "gateway_name": name,
+            "gateway_tier": tier,
+            "contract_value_usd": value,
+            "fips_tls13_cipher_kev_sla_enforced": piv_signin,
+            "phishing_resistant_mfa_mtls_posture_enforced": enclave_keys,
+            "per_app_ztna_brokering_split_tunnel_disabled": revocation,
+            "endpoint_compliance_idle_timeout_enforced": proofing,
+            "mgmt_plane_isolated_siem_forwarding_verified": origin_binding,
+            "managed_endpoint_count": user_n,
+            "remote_session_count": token_n,
+            "last_gateway_review_date": r.get("last_gateway_review_date"),
+            "gateway_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["gateway_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"gateway_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800113_SSLVPN_ZTNA_GATEWAY_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800113_sslvpn_ztna_gateway_markdown(report: dict) -> str:
+    """Render the NIST SP 800-113 and CISA ZTMM enterprise SSL/TLS VPN and zero-trust remote access gateway audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-113 & CISA ZTMM Enterprise SSL/TLS VPN & Zero-Trust Remote Access Gateway Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Remote access gateway | Gateway tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('gateway_name')} | {x.get('gateway_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800113-sslvpn-ztna-gateway-audit")
+def api_contracts_govcon_nist800113_sslvpn_ztna_gateway_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800113_sslvpn_ztna_gateway_audit(
+        None, org_id, status=p.get("status") or None, gateway_tier=p.get("gateway_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800113_sslvpn_ztna_gateway_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800113-sslvpn-ztna-gateway-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v44.20 GovCon / Enterprise NIST SP 800-44 and OWASP enterprise public web server, reverse-proxy and WAF hardening auditor ----------------
+GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_TABLE = "k_govcon_nist80044_webserver_waf_hardening_audits"
+
+
+GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80044_webserver_waf_hardening_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    webserver_name TEXT,
+    webserver_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    inline_waf_blocking_crs_enforced INTEGER DEFAULT 1,
+    strict_http_security_headers_enforced INTEGER DEFAULT 1,
+    reverse_proxy_origin_shielding_enforced INTEGER DEFAULT 1,
+    l7_rate_limit_bot_ddos_configured INTEGER DEFAULT 1,
+    least_privilege_daemon_siem_logs_verified INTEGER DEFAULT 1,
+    public_endpoint_count REAL NOT NULL DEFAULT 0,
+    waf_rule_count REAL NOT NULL DEFAULT 0,
+    last_waf_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80044_webserver_waf_hardening_audits_org_key
+    ON k_govcon_nist80044_webserver_waf_hardening_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_TIERS = (
+    "federal_public_portal_waf", "defense_dmz_reverse_proxy",
+    "enterprise_customer_edge_waf", "api_ingress_reverse_proxy",
+    "internal_intranet_webserver",
+)
+
+
+GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_CONTROLS = (
+    ("WAF-R01", "Inline Web Application Firewall (WAF) Enforced in Blocking Mode with OWASP Core Rule Set (CRS) Against SQLi, XSS, SSRF, and Path Traversal",
+     "OWASP"),
+    ("WAF-R02", "Strict HTTP Security Headers Enforced (HSTS Preload, CSP, X-Content-Type-Options, Referrer-Policy) with Server Version Banners and Directory Listing Disabled",
+     "NIST SP 800-44"),
+    ("WAF-R03", "Reverse-Proxy Origin Shielding Enforced so Backend Web Servers Accept Ingress Only from Verified WAF/Load-Balancer IPs or mTLS Origin Certs",
+     "NIST SP 800-44"),
+    ("WAF-R04", "L7 Rate Limiting, Bot Mitigation, and DDoS Volumetric/Slowloris Thresholds Configured and Tested Across Public Endpoints",
+     "OWASP"),
+    ("WAF-R05", "Quarterly WAF Rulebase Tuning, False-Positive Suppression, and HTTP Security Header Compliance Review Completed Within 90 Days and Web Server Tier Checks",
+     "NIST SP 800-44"),
+    ("WAF-R06", "Least-Privilege Non-Root Web Daemon Execution, Read-Only Document Roots, and Immutable WAF Block/Access Logs Forwarded to SIEM Verified",
+     "NIST SP 800-44"),
+)
+
+GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_CLAUSE_REFS = [
+    "NIST SP 800-44",
+    "OWASP",
+]
+
+
+def ensure_govcon_nist80044_webserver_waf_hardening_audits_table() -> None:
+    """Create k_govcon_nist80044_webserver_waf_hardening_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_SCHEMA)
+    except Exception:
+        pass
+
+
+def _waf4420_norm(v) -> str:
+    """Normalize spellings (Federal-Public-Portal-Waf, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _waf4420_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _waf4420_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _waf4420_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, webserver_name, webserver_tier, "
+        "contract_value_usd, inline_waf_blocking_crs_enforced, strict_http_security_headers_enforced, reverse_proxy_origin_shielding_enforced, "
+        "l7_rate_limit_bot_ddos_configured, least_privilege_daemon_siem_logs_verified, public_endpoint_count, waf_rule_count, "
+        "last_waf_review_date, notes, updated_at "
+        "FROM k_govcon_nist80044_webserver_waf_hardening_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80044_webserver_waf_hardening_audit(s, org_id, *, status=None, webserver_tier=None,
+                                                program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise public web server, reverse-proxy and WAF hardening
+    posture across federal public portal WAF, defense DMZ reverse proxy, enterprise customer edge WAF,
+    API ingress reverse proxy and internal intranet web server tiers
+    for NIST SP 800-44 Guidelines on Securing Public Web Servers
+    and the OWASP Web Security Testing Guide and Core Rule Set (CRS) guidance
+    (public framework IDs and clause references only):
+    WAF-R01 inline web application firewall (WAF) enforced in blocking mode with OWASP Core Rule Set (CRS) against SQLi, XSS, SSRF, and path traversal;
+    WAF-R02 strict HTTP security headers enforced (HSTS preload, CSP, X-Content-Type-Options, Referrer-Policy) with server version banners and directory listing disabled;
+    WAF-R03 reverse-proxy origin shielding enforced so backend web servers accept ingress only from verified WAF/load-balancer IPs or mTLS origin certs;
+    WAF-R04 L7 rate limiting, bot mitigation, and DDoS volumetric/slowloris thresholds configured and tested across public endpoints;
+    WAF-R05 quarterly WAF rulebase tuning, false-positive suppression, and HTTP security header compliance review completed within 90 days and web server tier checks;
+    WAF-R06 least-privilege non-root web daemon execution, read-only document roots, and immutable WAF block/access logs forwarded to SIEM verified.
+
+    Non-compliant: inline web application firewall (WAF) in blocking mode with OWASP Core Rule Set (CRS) against SQLi, XSS, SSRF, and path traversal is not enforced,
+    strict HTTP security headers (HSTS preload, CSP, X-Content-Type-Options, Referrer-Policy) with server version banners and directory listing disabled are not enforced,
+    reverse-proxy origin shielding so backend web servers accept ingress only from verified WAF/load-balancer IPs or mTLS origin certs is not enforced,
+    L7 rate limiting, bot mitigation, and DDoS volumetric/slowloris thresholds are not configured and tested across public endpoints,
+    or least-privilege non-root web daemon execution, read-only document roots, and immutable WAF block/access logs forwarded to SIEM are not verified.
+    At risk: last quarterly WAF rulebase tuning, false-positive suppression, and HTTP security header compliance review missing or more than 90 days old
+    (waf_review_age_days > 90),
+    or a web server tier outside federal_public_portal_waf/defense_dmz_reverse_proxy/
+    enterprise_customer_edge_waf/api_ingress_reverse_proxy/internal_intranet_webserver.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _waf4420_norm(webserver_tier)
+    if tier_filter not in GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_TIERS:
+        tier_filter = ""
+    status_filter = _waf4420_norm(status)
+    if status_filter not in GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _waf4420_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _waf4420_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("webserver_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _waf4420_norm(r.get("webserver_tier"))
+        waf_crs = _waf4420_flag(r.get("inline_waf_blocking_crs_enforced"), 1)
+        headers = _waf4420_flag(r.get("strict_http_security_headers_enforced"), 1)
+        shielding = _waf4420_flag(r.get("reverse_proxy_origin_shielding_enforced"), 1)
+        rate_limit = _waf4420_flag(r.get("l7_rate_limit_bot_ddos_configured"), 1)
+        daemon_logs = _waf4420_flag(r.get("least_privilege_daemon_siem_logs_verified"), 1)
+        endpoint_n = round(max(0.0, _lof_float(r.get("public_endpoint_count"))), 2)
+        rule_n = round(max(0.0, _lof_float(r.get("waf_rule_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_waf_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "inline_waf_blocking_crs_not_enforced": bool(waf_crs == 0),
+            "strict_http_security_headers_not_enforced": bool(headers == 0),
+            "reverse_proxy_origin_shielding_not_enforced": bool(shielding == 0),
+            "l7_rate_limit_bot_ddos_not_configured": bool(rate_limit == 0),
+            "least_privilege_daemon_siem_logs_not_verified": bool(daemon_logs == 0),
+            "stale_waf_review": review_stale,
+            "invalid_webserver_tier": bool(tier not in GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_TIERS),
+        }
+        nc_keys = ("inline_waf_blocking_crs_not_enforced", "strict_http_security_headers_not_enforced",
+                   "reverse_proxy_origin_shielding_not_enforced", "l7_rate_limit_bot_ddos_not_configured",
+                   "least_privilege_daemon_siem_logs_not_verified")
+        ar_keys = ("stale_waf_review", "invalid_webserver_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "WAF-R01": "fail" if flags["inline_waf_blocking_crs_not_enforced"] else "pass",
+            "WAF-R02": "fail" if flags["strict_http_security_headers_not_enforced"] else "pass",
+            "WAF-R03": "fail" if flags["reverse_proxy_origin_shielding_not_enforced"] else "pass",
+            "WAF-R04": "fail" if flags["l7_rate_limit_bot_ddos_not_configured"] else "pass",
+            "WAF-R05": ("at_risk" if (flags["stale_waf_review"] or flags["invalid_webserver_tier"]) else "pass"),
+            "WAF-R06": "fail" if flags["least_privilege_daemon_siem_logs_not_verified"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "webserver_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["inline_waf_blocking_crs_not_enforced"]:
+            add_finding("WAF-R01", "critical", "WAF-R01",
+                        f"{label}: inline web application firewall (WAF) in blocking mode with OWASP Core Rule Set (CRS) "
+                        f"against SQLi, XSS, SSRF, and path traversal is not enforced "
+                        f"(public endpoints {endpoint_n}; WAF rules {rule_n})",
+                        "OWASP",
+                        "Enforce an inline web application firewall (WAF) in blocking mode with the OWASP Core Rule Set (CRS) against SQLi, XSS, SSRF, and path traversal")
+        if flags["strict_http_security_headers_not_enforced"]:
+            add_finding("WAF-R02", "high", "WAF-R02",
+                        f"{label}: strict HTTP security headers (HSTS preload, CSP, X-Content-Type-Options, Referrer-Policy) "
+                        f"with server version banners and directory listing disabled are not enforced",
+                        "NIST SP 800-44",
+                        "Enforce strict HTTP security headers (HSTS preload, CSP, X-Content-Type-Options, Referrer-Policy) and disable server version banners and directory listing")
+        if flags["reverse_proxy_origin_shielding_not_enforced"]:
+            add_finding("WAF-R03", "high", "WAF-R03",
+                        f"{label}: reverse-proxy origin shielding is not enforced so backend web servers accept ingress only "
+                        f"from verified WAF/load-balancer IPs or mTLS origin certs",
+                        "NIST SP 800-44",
+                        "Enforce reverse-proxy origin shielding so backend web servers accept ingress only from verified WAF/load-balancer IPs or mTLS origin certs")
+        if flags["l7_rate_limit_bot_ddos_not_configured"]:
+            add_finding("WAF-R04", "high", "WAF-R04",
+                        f"{label}: L7 rate limiting, bot mitigation, and DDoS volumetric/slowloris thresholds "
+                        f"are not configured and tested across public endpoints",
+                        "OWASP",
+                        "Configure and test L7 rate limiting, bot mitigation, and DDoS volumetric/slowloris thresholds across public endpoints")
+        if flags["stale_waf_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("WAF-R05", "medium", "WAF-R05",
+                        f"{label}: last quarterly WAF rulebase tuning, false-positive suppression, and HTTP security header compliance review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-44",
+                        "Complete the quarterly WAF rulebase tuning, false-positive suppression, and HTTP security header compliance review at least every 90 days")
+        if flags["invalid_webserver_tier"]:
+            add_finding("WAF-R05", "medium", "WAF-R05",
+                        f"{label}: web server tier is missing or not a recognized web server tier",
+                        "NIST SP 800-44",
+                        "Set the web server tier to federal_public_portal_waf, defense_dmz_reverse_proxy, "
+                        "enterprise_customer_edge_waf, api_ingress_reverse_proxy or "
+                        "internal_intranet_webserver")
+        if flags["least_privilege_daemon_siem_logs_not_verified"]:
+            add_finding("WAF-R06", "high", "WAF-R06",
+                        f"{label}: least-privilege non-root web daemon execution, read-only document roots, "
+                        f"and immutable WAF block/access logs forwarded to SIEM are not verified",
+                        "NIST SP 800-44",
+                        "Run web daemons as least-privilege non-root users with read-only document roots and verify immutable WAF block/access logs are forwarded to SIEM")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "webserver_name": name,
+            "webserver_tier": tier,
+            "contract_value_usd": value,
+            "inline_waf_blocking_crs_enforced": waf_crs,
+            "strict_http_security_headers_enforced": headers,
+            "reverse_proxy_origin_shielding_enforced": shielding,
+            "l7_rate_limit_bot_ddos_configured": rate_limit,
+            "least_privilege_daemon_siem_logs_verified": daemon_logs,
+            "public_endpoint_count": endpoint_n,
+            "waf_rule_count": rule_n,
+            "last_waf_review_date": r.get("last_waf_review_date"),
+            "waf_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["webserver_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"webserver_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80044_WEBSERVER_WAF_HARDENING_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80044_webserver_waf_hardening_markdown(report: dict) -> str:
+    """Render the NIST SP 800-44 and OWASP enterprise public web server, reverse-proxy and WAF hardening audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-44 & OWASP Enterprise Public Web Server, Reverse-Proxy & WAF Hardening Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Web server / WAF | Web server tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('webserver_name')} | {x.get('webserver_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80044-webserver-waf-hardening-audit")
+def api_contracts_govcon_nist80044_webserver_waf_hardening_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80044_webserver_waf_hardening_audit(
+        None, org_id, status=p.get("status") or None, webserver_tier=p.get("webserver_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80044_webserver_waf_hardening_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80044-webserver-waf-hardening-audit.md"'},
         )
     return JSONResponse(report)

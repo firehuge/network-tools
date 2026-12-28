@@ -164950,6 +164950,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist800113-sslvpn-ztna-gateway-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800113_sslvpn_ztna_gateway_audits records from the caller organization for NIST SP 800-113 Guide to SSL VPNs and CISA Zero Trust Maturity Model (ZTMM) enterprise SSL/TLS VPN and zero-trust remote access gateway posture across federal_civilian_ztna_gateway, defense_mission_ztna_gateway, enterprise_remote_sslvpn, contractor_partner_ztna_broker and ot_vendor_remote_gateway tiers: FIPS 140-3 TLS 1.3 cipher enforcement with legacy SSLv3/TLS 1.0/1.1 disabled and rapid CVE patch SLA (<=48h for KEV) not enforced on all edge remote-access appliances (NIST SP 800-113), phishing-resistant FIDO2/PIV hardware MFA plus mutual-TLS device certificate posture check not enforced prior to tunnel or ZTNA session grant (CISA ZTMM), per-application least-privilege ZTNA brokering not enforced with full-subnet L3 VPN tunneling and split-tunneling disabled for managed corporate endpoints (NIST SP 800-113), continuous endpoint compliance check (EDR health, disk encryption, OS patch level) and idle-session timeout not enforced on active remote sessions (NIST SP 800-113), or management plane isolation from public internet ingress with full session telemetry, GeoIP/ASN anomaly blocking, and immutable SIEM forwarding not verified (CISA ZTMM) are non-compliant; last quarterly remote-access gateway firmware, certificate-chain, and ZTNA access-policy review missing or older than 90 days, or a gateway tier outside the recognized gateway tiers are at risk (CISA ZTMM). Optional gateway_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist800113SslvpnZtnaGatewayAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-113 & CISA ZTMM Enterprise SSL/TLS VPN & Zero-Trust Remote Access Gateway Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist800114-cisa-telework-byod-audit": {
       "get": {
         "description": "Audits k_govcon_nist800114_cisa_telework_byod_audits records from the caller organization for NIST SP 800-114 Rev 1 User's Guide to Telework and Bring Your Own Device (BYOD) Security, CISA telework and home-network security guidance, NIST SP 800-46 Rev 2 and NIST SP 800-124 Rev 2 enterprise telework, BYOD and home-router endpoint security hygiene posture across defense_cui_remote_fleet, federal_agency_telework, enterprise_byod_mam_tier, executive_travel_laptop and contractor_vdi_remote telework tiers: hardware-backed phishing-resistant MFA (FIDO2 / PIV) not enforced or device posture attestation before remote tunnel / VDI session admission not enforced (NIST SP 800-114 Rev 1), BYOD containerization / MAM selective-wipe not enforced or zero local CUI / PII file sync on unmanaged personal devices not enforced (NIST SP 800-124 Rev 2), always-on encrypted VPN / ZTNA tunnel with DNS-over-HTTPS / TLS filtering not enforced or full-disk encryption (BitLocker / FileVault) not verified (NIST SP 800-46 Rev 2), home-router / SOHO wireless hardening (WPA3 / WPA2-AES) not enforced or home-router UPnP / WPS / WAN-admin disabled and firmware current attestation not enforced (CISA Telework Guidance), or remote endpoint host firewall not enforced or screen-lock timeout (at most 5 minutes) and physical privacy-filter / travel-device policy not enforced (NIST SP 800-114 Rev 1) are non-compliant; last telework agreement and posture attestation review missing or older than 180 days, last BYOD / remote-access policy recertification missing or older than 365 days, or a telework tier outside the recognized telework tiers are at risk (NIST SP 800-53 CA-2). Optional telework_tier and status (compliant, at_risk, non_compliant) filters, as_of date and format=md Markdown export. Read-only and scoped to the caller organization.",
@@ -167325,6 +167393,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-41 Rev 1 & DISA STIG Enterprise Firewall Rulebase Hygiene, Shadow-Rule & Egress Filtering Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist80044-webserver-waf-hardening-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80044_webserver_waf_hardening_audits records from the caller organization for NIST SP 800-44 Guidelines on Securing Public Web Servers and OWASP enterprise public web server, reverse-proxy and WAF hardening posture across federal_public_portal_waf, defense_dmz_reverse_proxy, enterprise_customer_edge_waf, api_ingress_reverse_proxy and internal_intranet_webserver tiers: inline web application firewall (WAF) in blocking mode with OWASP Core Rule Set (CRS) against SQLi, XSS, SSRF, and path traversal not enforced (OWASP), strict HTTP security headers (HSTS preload, CSP, X-Content-Type-Options, Referrer-Policy) with server version banners and directory listing disabled not enforced (NIST SP 800-44), reverse-proxy origin shielding so backend web servers accept ingress only from verified WAF/load-balancer IPs or mTLS origin certs not enforced (NIST SP 800-44), L7 rate limiting, bot mitigation, and DDoS volumetric/slowloris thresholds not configured and tested across public endpoints (OWASP), or least-privilege non-root web daemon execution, read-only document roots, and immutable WAF block/access logs forwarded to SIEM not verified (NIST SP 800-44) are non-compliant; last quarterly WAF rulebase tuning, false-positive suppression, and HTTP security header compliance review missing or older than 90 days, or a web server tier outside the recognized web server tiers are at risk (NIST SP 800-44). Optional webserver_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist80044WebserverWafHardeningAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST SP 800-44 & OWASP Enterprise Public Web Server, Reverse-Proxy & WAF Hardening Auditor",
         "tags": [
           "Contracts"
         ]
@@ -201442,6 +201578,216 @@
         ]
       }
     },
+    "/api/v1/network/aws-asg-launch-config-perimeter/audit": {
+      "post": {
+        "operationId": "auditAwsAsgLaunchConfigPerimeter",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "imdsv1_allowed_configs": {
+                      "description": "Launch configs not enforcing IMDSv2 HttpTokens=required",
+                      "type": "integer"
+                    },
+                    "launch_configs_audited": {
+                      "description": "Total Auto Scaling launch configurations inspected",
+                      "type": "integer"
+                    },
+                    "public_ip_configs": {
+                      "description": "Launch configs assigning public IPv4 addresses",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Auto Scaling launch configs for public IPs and IMDSv2 enforcement",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-athena-workgroup-perimeter/audit": {
+      "post": {
+        "operationId": "auditAwsAthenaWorkgroupPerimeter",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "unencrypted_workgroups": {
+                      "description": "Workgroups missing ResultConfiguration EncryptionConfiguration",
+                      "type": "integer"
+                    },
+                    "unenforced_workgroups": {
+                      "description": "Workgroups with EnforceWorkGroupConfiguration=False",
+                      "type": "integer"
+                    },
+                    "workgroups_audited": {
+                      "description": "Total Athena workgroups inspected",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Athena workgroups for enforcement and result encryption",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-backup-vault-perimeter/audit": {
       "post": {
         "operationId": "auditAwsBackupVaultPerimeter",
@@ -203516,6 +203862,107 @@
           }
         ],
         "summary": "Audit AWS EMR clusters for SecurityConfiguration encryption and S3 LogUri",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-eventbridge-bus-perimeter/audit": {
+      "post": {
+        "operationId": "auditAwsEventBridgeBusPerimeter",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "buses_audited": {
+                      "description": "Total EventBridge buses inspected",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "open_policy_buses": {
+                      "description": "EventBridge buses with unconditioned wildcard Allow policies",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS EventBridge event bus policies for unconditioned wildcard principals",
         "tags": [
           "Firewall"
         ]
@@ -216929,6 +217376,115 @@
           }
         ],
         "summary": "Live Cloudflare DoH CAA RFC 8659 iodef FW Audit",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-cds-dnssec/audit": {
+      "post": {
+        "operationId": "auditCfDohCdsDnssec",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cds_count": {
+                      "description": "Number of CDS answer records returned",
+                      "type": "integer"
+                    },
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data (AD) flag",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited domain name",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "weak_alg_records": {
+                      "description": "CDS records using legacy RSA-SHA1 or DSA algorithms",
+                      "type": "integer"
+                    },
+                    "weak_digest_records": {
+                      "description": "CDS records using SHA-1 digest type 1",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit domain RFC 7344 CDS DNSSEC digest and algorithm posture via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]

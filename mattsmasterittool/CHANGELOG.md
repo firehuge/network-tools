@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [36.6.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon SSL/TLS VPN and zero-trust remote access gateway auditor:**
+  - Added the NIST SP 800-113 and CISA Zero Trust Maturity Model enterprise SSL/TLS VPN and zero-trust remote access gateway auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon public web server, reverse-proxy and WAF hardening auditor:**
+  - Added the NIST SP 800-44 and OWASP enterprise public web server, reverse-proxy and web application firewall hardening auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server container-host and AWS database, function and registry posture auditing:**
+  - Added live, keyless official Fedora CoreOS stream and SHA-256 digest auditing, with container-host release drift and digest mismatch scoring.
+  - Added a Moto AWS DynamoDB point-in-time restore, Lambda active tracing, and ECR repository tag immutability and scan-on-push server posture auditor.
+- **Firewall auditors:**
+  - Added FWV246A-FWV246D: live Cloudflare DNS-over-HTTPS CDS record checks, and AWS Athena workgroup, EventBridge event bus and Auto Scaling launch configuration perimeter sandbox firewall auditors.
+
 ## [36.5.0-beta.1] - 2026-12-28
 
 ### Highlights

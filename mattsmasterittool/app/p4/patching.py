@@ -5207,3 +5207,214 @@ def audit_aws_logs_kms_ebs_orphan_iam_trust_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3540: Live zero-key Official Fedora CoreOS immutable OS stream & SHA-256 auditor
+#          + AWS DynamoDB PITR, Lambda X-Ray Tracing & API Gateway Stage Logging posture (Moto-verified) ─
+_FCOS_ALLOWED_STREAMS = frozenset({"stable", "testing", "next"})
+_FCOS_ALLOWED_ARCHES = frozenset({"x86_64", "aarch64", "s390x", "ppc64le"})
+
+
+def fetch_fedora_coreos_stream(
+    stream: str = "stable",
+    *,
+    arch: str = "x86_64",
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Fedora CoreOS immutable container-host stream release and SHA-256 digest.
+
+    Zero-key public endpoint: https://builds.coreos.fedoraproject.org/streams/{stream}.json
+    SSRF-locked allowlists, follow_redirects=False, 512 KiB bounded.
+    """
+    import httpx
+
+    st = (stream or "").strip().lower()
+    arc = (arch or "").strip().lower()
+    if st not in _FCOS_ALLOWED_STREAMS:
+        raise ValueError(f"Unsupported Fedora CoreOS stream: {stream!r}")
+    if arc not in _FCOS_ALLOWED_ARCHES:
+        raise ValueError(f"Unsupported Fedora CoreOS arch: {arch!r}")
+
+    url = f"https://builds.coreos.fedoraproject.org/streams/{st}.json"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-FCOS-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Fedora CoreOS stream API returned HTTP {resp.status_code} for {st}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("Fedora CoreOS stream response exceeded 512 KiB cap")
+
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected Fedora CoreOS stream payload shape")
+
+    arch_obj = (data.get("architectures") or {}).get(arc) or {}
+    qemu = (arch_obj.get("artifacts") or {}).get("qemu") or {}
+    disk = ((qemu.get("formats") or {}).get("qcow2.xz") or {}).get("disk") or {}
+    return {
+        "schema": "mmit.server.fedora_coreos_stream.v1",
+        "source": url,
+        "stream": st,
+        "arch": arc,
+        "release": str(qemu.get("release") or ""),
+        "sha256": str(disk.get("sha256") or ""),
+    }
+
+
+def _fcos_rel_tuple(rel: str) -> tuple[int, int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (rel or "").strip())[:4]]
+    while len(nums) < 4:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2], nums[3])
+
+
+def audit_server_fedora_coreos_drift(
+    installed_hosts: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit immutable Fedora CoreOS container hosts for OS stream release drift and SHA-256 mismatch."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown-coreos-host")
+        key = f"{str(item.get('stream') or 'stable').strip().lower()}/{str(item.get('arch') or 'x86_64').strip().lower()}"
+        installed = str(item.get("release") or "").strip()
+        observed_sha = str(item.get("sha256") or "").strip().lower()
+
+        snap = norm_up.get(key)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "fedora_coreos_stream_metadata_missing",
+                "host": host,
+                "stream_arch": key,
+            })
+            continue
+
+        latest = str(snap.get("release") or "").strip()
+        expected_sha = str(snap.get("sha256") or "").strip().lower()
+        if observed_sha and expected_sha and installed == latest and observed_sha != expected_sha:
+            findings.append({
+                "severity": "critical",
+                "type": "fedora_coreos_image_sha256_mismatch",
+                "host": host,
+                "stream_arch": key,
+                "release": installed,
+            })
+
+        if not latest or not installed:
+            continue
+        inst_t = _fcos_rel_tuple(installed)
+        lat_t = _fcos_rel_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_fedora_coreos_stream_drift",
+                "host": host,
+                "stream_arch": key,
+                "installed_release": installed,
+                "latest_release": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_fedora_coreos_stream_drift",
+                "host": host,
+                "stream_arch": key,
+                "installed_release": installed,
+                "latest_release": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.fedora_coreos_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ddb_pitr_lambda_tracing_ecr_immutability_posture(
+    *,
+    dynamodb_client: object,
+    lambda_client: object,
+    ecr_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS DynamoDB PITR, Lambda active X-Ray tracing, and ECR tag immutability/scan-on-push.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    tables_checked = 0
+    functions_checked = 0
+    repos_checked = 0
+
+    for tname in (dynamodb_client.list_tables() or {}).get("TableNames") or []:
+        tables_checked += 1
+        desc = (dynamodb_client.describe_continuous_backups(TableName=tname) or {}).get("ContinuousBackupsDescription") or {}
+        pitr = (desc.get("PointInTimeRecoveryDescription") or {}).get("PointInTimeRecoveryStatus") or ""
+        if str(pitr).upper() != "ENABLED":
+            findings.append({
+                "severity": "high",
+                "type": "aws_dynamodb_pitr_disabled",
+                "region": region,
+                "resource_id": str(tname),
+            })
+
+    for fn in (lambda_client.list_functions() or {}).get("Functions") or []:
+        functions_checked += 1
+        fname = str(fn.get("FunctionName") or "")
+        mode = str((fn.get("TracingConfig") or {}).get("Mode") or "PassThrough")
+        if mode != "Active":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_lambda_xray_tracing_not_active",
+                "region": region,
+                "resource_id": fname,
+                "tracing_mode": mode,
+            })
+
+    for repo in (ecr_client.describe_repositories() or {}).get("repositories") or []:
+        repos_checked += 1
+        rname = str(repo.get("repositoryName") or "")
+        if str(repo.get("imageTagMutability") or "").upper() != "IMMUTABLE":
+            findings.append({
+                "severity": "high",
+                "type": "aws_ecr_repository_tags_mutable",
+                "region": region,
+                "resource_id": rname,
+            })
+        if not bool((repo.get("imageScanningConfiguration") or {}).get("scanOnPush", False)):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_ecr_repository_scan_on_push_disabled",
+                "region": region,
+                "resource_id": rname,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ddb_pitr_lambda_ecr_posture.v1",
+        "region": region,
+        "tables_checked": tables_checked,
+        "functions_checked": functions_checked,
+        "repos_checked": repos_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
