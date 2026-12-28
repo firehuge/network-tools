@@ -7372,3 +7372,231 @@ def audit_server_quayio_oci_images_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3370: Live zero-key Canonical Snapcraft Store v2 Ubuntu/Linux server snap auditor
+#          + AWS EBS/RDS server storage & database posture auditor (Moto-verified) ──────
+_SNAPCRAFT_NAME_PAT = r"^[a-z0-9][a-z0-9-]{0,39}$"
+_SNAPCRAFT_ARCH_PAT = r"^[a-z0-9]{2,16}$"
+
+
+def fetch_snapcraft_snap_metadata(
+    snap_name: str,
+    *,
+    architecture: str = "amd64",
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Canonical Snapcraft Store v2 metadata for a Linux server snap.
+
+    Zero-key public endpoint: https://api.snapcraft.io/v2/snaps/info/{snap_name}
+    Requires header Snap-Device-Series: 16. Strictly SSRF-locked, no redirects, 512 KiB cap.
+    """
+    clean_name = (snap_name or "").strip().lower()
+    clean_arch = (architecture or "amd64").strip().lower()
+    import re as _re
+    import httpx
+    if not _re.match(_SNAPCRAFT_NAME_PAT, clean_name):
+        raise ValueError(f"Invalid Snapcraft snap name: {snap_name!r}")
+    if not _re.match(_SNAPCRAFT_ARCH_PAT, clean_arch):
+        raise ValueError(f"Invalid Snapcraft architecture: {architecture!r}")
+
+    url = f"https://api.snapcraft.io/v2/snaps/info/{clean_name}"
+    resp = httpx.get(
+        url,
+        headers={
+            "Snap-Device-Series": "16",
+            "Accept": "application/json",
+            "User-Agent": "MMIT-Server-Snapcraft-Auditor/1.0",
+        },
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Snapcraft API returned HTTP {resp.status_code} for {clean_name}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("Snapcraft response exceeded 512 KiB cap")
+
+    payload = resp.json()
+    snap_obj = payload.get("snap") or {}
+    pub = snap_obj.get("publisher") or {}
+    channels: dict[str, dict] = {}
+    for entry in payload.get("channel-map") or []:
+        ch = entry.get("channel") or {}
+        if str(ch.get("architecture") or "").lower() != clean_arch:
+            continue
+        track = str(ch.get("track") or "latest")
+        risk = str(ch.get("risk") or "stable")
+        channels[f"{track}/{risk}"] = {
+            "version": str(entry.get("version") or ""),
+            "revision": int(entry.get("revision") or 0),
+            "released_at": str(ch.get("released-at") or ""),
+        }
+
+    return {
+        "schema": "mmit.server.snapcraft_metadata.v1",
+        "source": url,
+        "snap_id": str(payload.get("snap-id") or snap_obj.get("snap-id") or ""),
+        "name": str(payload.get("name") or clean_name),
+        "architecture": clean_arch,
+        "default_track": str(payload.get("default-track") or "latest"),
+        "license": str(snap_obj.get("license") or ""),
+        "publisher_username": str(pub.get("username") or ""),
+        "publisher_validation": str(pub.get("validation") or "unproven").lower(),
+        "channels": channels,
+    }
+
+
+def audit_server_snapcraft_snaps_drift(
+    installed_snaps: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit Ubuntu/Linux server Snap packages for confinement, channel risk, publisher trust, and revision drift."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_snaps or []:
+        host = str(item.get("host") or "unknown-server")
+        name = str(item.get("snap") or "").strip().lower()
+        channel = str(item.get("channel") or "latest/stable").strip().lower()
+        confinement = str(item.get("confinement") or "strict").strip().lower()
+        installed_rev = int(item.get("revision") or 0)
+        installed_ver = str(item.get("version") or "").strip()
+
+        if confinement == "devmode":
+            findings.append({
+                "severity": "critical",
+                "type": "snapcraft_devmode_confinement",
+                "host": host,
+                "snap": name,
+                "confinement": confinement,
+            })
+
+        risk = channel.split("/", 1)[-1] if "/" in channel else channel
+        if risk in {"edge", "beta"}:
+            findings.append({
+                "severity": "high",
+                "type": "snapcraft_non_stable_risk_channel",
+                "host": host,
+                "snap": name,
+                "channel": channel,
+            })
+
+        snap = norm_up.get(name)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "snapcraft_metadata_missing",
+                "host": host,
+                "snap": name,
+            })
+            continue
+
+        pub_val = str(snap.get("publisher_validation") or "unproven").lower()
+        if pub_val not in {"verified", "starred"}:
+            findings.append({
+                "severity": "medium",
+                "type": "snapcraft_unverified_publisher",
+                "host": host,
+                "snap": name,
+                "publisher": str(snap.get("publisher_username") or ""),
+                "validation": pub_val,
+            })
+
+        up_ch = (snap.get("channels") or {}).get(channel)
+        if up_ch:
+            up_rev = int(up_ch.get("revision") or 0)
+            up_ver = str(up_ch.get("version") or "").strip()
+            if (up_rev and installed_rev and installed_rev < up_rev) or (
+                up_ver and installed_ver and installed_ver != up_ver
+            ):
+                findings.append({
+                    "severity": "medium",
+                    "type": "snapcraft_revision_or_version_drift",
+                    "host": host,
+                    "snap": name,
+                    "channel": channel,
+                    "installed_version": installed_ver,
+                    "installed_revision": installed_rev,
+                    "upstream_version": up_ver,
+                    "upstream_revision": up_rev,
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.snapcraft_snaps_drift.v1",
+        "snaps_audited": len(installed_snaps or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ebs_and_rds_server_posture(
+    *,
+    ec2_client: object,
+    rds_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS EC2 EBS volume encryption and RDS instance encryption/public-access posture.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    volumes_checked = 0
+    dbs_checked = 0
+
+    for vol in (ec2_client.describe_volumes() or {}).get("Volumes") or []:
+        volumes_checked += 1
+        vid = str(vol.get("VolumeId") or "")
+        if not bool(vol.get("Encrypted", False)):
+            findings.append({
+                "severity": "high",
+                "type": "aws_ebs_volume_unencrypted",
+                "region": region,
+                "resource_id": vid,
+            })
+
+    for db in (rds_client.describe_db_instances() or {}).get("DBInstances") or []:
+        dbs_checked += 1
+        db_id = str(db.get("DBInstanceIdentifier") or "")
+        if bool(db.get("PubliclyAccessible", False)):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_rds_publicly_accessible",
+                "region": region,
+                "resource_id": db_id,
+            })
+        if not bool(db.get("StorageEncrypted", False)):
+            findings.append({
+                "severity": "high",
+                "type": "aws_rds_storage_unencrypted",
+                "region": region,
+                "resource_id": db_id,
+            })
+        if int(db.get("BackupRetentionPeriod") or 0) < 7:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_rds_backup_retention_short",
+                "region": region,
+                "resource_id": db_id,
+                "backup_retention_days": int(db.get("BackupRetentionPeriod") or 0),
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ebs_rds_posture.v1",
+        "region": region,
+        "volumes_checked": volumes_checked,
+        "dbs_checked": dbs_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

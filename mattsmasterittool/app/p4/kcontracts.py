@@ -763,6 +763,7 @@ def migrate():
         ensure_govcon_nist80083_cisa_edr_ransomware_audits_table()
         ensure_govcon_nist80050_fisma_security_training_audits_table()
         ensure_govcon_nist800188_iso20889_dlp_deid_audits_table()
+        ensure_govcon_nist800114_cisa_telework_byod_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -97585,5 +97586,497 @@ def api_contracts_govcon_nist800188_iso20889_dlp_deid_audit(request: Request):
             render_govcon_nist800188_iso20889_dlp_deid_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800188-iso20889-dlp-deid-audit.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v40.70 GovCon / Enterprise NIST SP 800-114 Rev 1 and CISA enterprise telework, BYOD and home-router endpoint security hygiene auditor ----------------
+GOVCON_NIST800114_CISA_TELEWORK_BYOD_TABLE = "k_govcon_nist800114_cisa_telework_byod_audits"
+
+
+GOVCON_NIST800114_CISA_TELEWORK_BYOD_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800114_cisa_telework_byod_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    telework_program_name TEXT,
+    telework_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    hardware_backed_phishing_resistant_mfa_fido2_piv_enforced INTEGER DEFAULT 1,
+    device_posture_attestation_before_remote_tunnel_vdi_admission_enforced INTEGER DEFAULT 1,
+    byod_containerization_mam_selective_wipe_enforced INTEGER DEFAULT 1,
+    zero_local_cui_pii_file_sync_on_unmanaged_personal_devices_enforced INTEGER DEFAULT 1,
+    always_on_encrypted_vpn_ztna_tunnel_doh_dot_filtering_enforced INTEGER DEFAULT 1,
+    full_disk_encryption_bitlocker_filevault_verified INTEGER DEFAULT 1,
+    home_router_soho_wireless_hardening_wpa3_wpa2_aes_enforced INTEGER DEFAULT 1,
+    home_router_upnp_wps_wan_admin_disabled_firmware_current_attested INTEGER DEFAULT 1,
+    remote_endpoint_host_firewall_enforced INTEGER DEFAULT 1,
+    screen_lock_timeout_5_min_and_privacy_filter_travel_device_policy_enforced INTEGER DEFAULT 1,
+    remote_endpoint_count REAL NOT NULL DEFAULT 0,
+    open_telework_finding_count REAL NOT NULL DEFAULT 0,
+    last_telework_agreement_posture_attestation_review_date TEXT,
+    last_byod_remote_access_policy_recertification_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800114_cisa_telework_byod_audits_org_key
+    ON k_govcon_nist800114_cisa_telework_byod_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800114_CISA_TELEWORK_BYOD_TIERS = (
+    "defense_cui_remote_fleet", "federal_agency_telework",
+    "enterprise_byod_mam_tier", "executive_travel_laptop",
+    "contractor_vdi_remote",
+)
+
+
+GOVCON_NIST800114_CISA_TELEWORK_BYOD_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800114_CISA_TELEWORK_BYOD_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800114_CISA_TELEWORK_BYOD_AGREEMENT_REVIEW_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST800114_CISA_TELEWORK_BYOD_POLICY_RECERT_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST800114_CISA_TELEWORK_BYOD_CONTROLS = (
+    ("TLW-01", "Hardware-Backed Phishing-Resistant MFA (FIDO2 / PIV) and Device Posture Attestation Required Before Remote Tunnel / VDI Session Admission Across Defense CUI Remote Fleet, Federal Agency Telework, Enterprise BYOD MAM Tier, Executive Travel Laptop and Contractor VDI Remote",
+     "NIST SP 800-114 Rev 1"),
+    ("TLW-02", "BYOD Containerization / MAM Selective-Wipe Enforcement and Zero Local CUI / PII File Sync on Unmanaged Personal Devices Enforced",
+     "NIST SP 800-124 Rev 2"),
+    ("TLW-03", "Always-On Encrypted VPN / ZTNA Tunnel with DNS-over-HTTPS / TLS Filtering and Full-Disk Encryption (BitLocker / FileVault) Verified",
+     "NIST SP 800-46 Rev 2"),
+    ("TLW-04", "Home-Router / SOHO Wireless Hardening Guidance and Attestation (WPA3 / WPA2-AES, UPnP / WPS / WAN-Admin Disabled, Firmware Current) Enforced",
+     "CISA Telework Guidance"),
+    ("TLW-05", "Remote Endpoint Host Firewall, Screen-Lock Timeout (At Most 5 Minutes) and Physical Privacy-Filter / Travel-Device Policy Enforced",
+     "NIST SP 800-114 Rev 1"),
+    ("TLW-06", "Periodic Telework Agreement and Posture Attestation Review, BYOD / Remote-Access Policy Recertification Currency and Telework Tier Checks",
+     "NIST SP 800-53 CA-2"),
+)
+
+GOVCON_NIST800114_CISA_TELEWORK_BYOD_CLAUSE_REFS = [
+    "NIST SP 800-114 Rev 1",
+    "NIST SP 800-124 Rev 2",
+    "NIST SP 800-46 Rev 2",
+    "CISA Telework Guidance",
+    "NIST SP 800-53 CA-2",
+]
+
+
+def ensure_govcon_nist800114_cisa_telework_byod_audits_table() -> None:
+    """Create k_govcon_nist800114_cisa_telework_byod_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800114_CISA_TELEWORK_BYOD_SCHEMA)
+    except Exception:
+        pass
+
+
+def _tlw4070_norm(v) -> str:
+    """Normalize spellings (Defense-CUI-Remote-Fleet, Federal Agency Telework, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _tlw4070_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _tlw4070_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _tlw4070_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, telework_program_name, telework_tier, "
+        "contract_value_usd, hardware_backed_phishing_resistant_mfa_fido2_piv_enforced, "
+        "device_posture_attestation_before_remote_tunnel_vdi_admission_enforced, "
+        "byod_containerization_mam_selective_wipe_enforced, zero_local_cui_pii_file_sync_on_unmanaged_personal_devices_enforced, "
+        "always_on_encrypted_vpn_ztna_tunnel_doh_dot_filtering_enforced, full_disk_encryption_bitlocker_filevault_verified, "
+        "home_router_soho_wireless_hardening_wpa3_wpa2_aes_enforced, home_router_upnp_wps_wan_admin_disabled_firmware_current_attested, "
+        "remote_endpoint_host_firewall_enforced, screen_lock_timeout_5_min_and_privacy_filter_travel_device_policy_enforced, "
+        "remote_endpoint_count, open_telework_finding_count, "
+        "last_telework_agreement_posture_attestation_review_date, last_byod_remote_access_policy_recertification_date, notes, updated_at "
+        "FROM k_govcon_nist800114_cisa_telework_byod_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800114_cisa_telework_byod_audit(s, org_id, *, telework_tier=None, status=None,
+                                                     as_of=None) -> dict:
+    """Audit GovCon and enterprise telework, BYOD and home-router endpoint programs
+    across defense CUI remote fleet, federal agency telework, enterprise BYOD MAM tier,
+    executive travel laptop and contractor VDI remote for NIST SP 800-114 Rev 1 User's Guide
+    to Telework and Bring Your Own Device (BYOD) Security, CISA telework and home-network
+    security guidance, NIST SP 800-46 Rev 2 Guide to Enterprise Telework, Remote Access,
+    and Bring Your Own Device (BYOD) Security, NIST SP 800-124 Rev 2 mobile device management
+    and NIST SP 800-53 CA-2 control assessments (public framework IDs and clause references only):
+    TLW-01 hardware-backed phishing-resistant MFA (FIDO2 / PIV) and device posture attestation required before remote tunnel / VDI session admission;
+    TLW-02 BYOD containerization / MAM selective-wipe enforcement and zero local CUI / PII file sync on unmanaged personal devices;
+    TLW-03 always-on encrypted VPN / ZTNA tunnel with DNS-over-HTTPS / TLS filtering and full-disk encryption (BitLocker / FileVault) verified;
+    TLW-04 home-router / SOHO wireless hardening guidance and attestation (WPA3 / WPA2-AES, UPnP / WPS / WAN-admin disabled, firmware current) enforced;
+    TLW-05 remote endpoint host firewall, screen-lock timeout (at most 5 minutes) and physical privacy-filter / travel-device policy enforced;
+    TLW-06 periodic telework agreement and posture attestation review, BYOD / remote-access policy recertification currency and telework tier checks.
+
+    Non-compliant: hardware-backed phishing-resistant MFA (FIDO2 / PIV) not enforced,
+    device posture attestation before remote tunnel / VDI session admission not enforced,
+    BYOD containerization / MAM selective-wipe not enforced,
+    zero local CUI / PII file sync on unmanaged personal devices not enforced,
+    always-on encrypted VPN / ZTNA tunnel with DNS-over-HTTPS / TLS filtering not enforced,
+    full-disk encryption (BitLocker / FileVault) not verified,
+    home-router / SOHO wireless hardening (WPA3 / WPA2-AES) not enforced,
+    home-router UPnP / WPS / WAN-admin disabled and firmware current attestation not enforced,
+    remote endpoint host firewall not enforced,
+    or screen-lock timeout (at most 5 minutes) and physical privacy-filter / travel-device policy not enforced.
+    At risk: last telework agreement and posture attestation review missing or more than 180 days old,
+    last BYOD / remote-access policy recertification missing or more than 365 days old,
+    or a telework tier outside defense_cui_remote_fleet/federal_agency_telework/
+    enterprise_byod_mam_tier/executive_travel_laptop/contractor_vdi_remote.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _tlw4070_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _tlw4070_norm(telework_tier)
+    if tier_filter not in GOVCON_NIST800114_CISA_TELEWORK_BYOD_TIERS:
+        tier_filter = ""
+    status_filter = _tlw4070_norm(status)
+    if status_filter not in GOVCON_NIST800114_CISA_TELEWORK_BYOD_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _tlw4070_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("telework_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _tlw4070_norm(r.get("telework_tier"))
+        mfa = _tlw4070_flag(r.get("hardware_backed_phishing_resistant_mfa_fido2_piv_enforced"), 1)
+        posture = _tlw4070_flag(r.get("device_posture_attestation_before_remote_tunnel_vdi_admission_enforced"), 1)
+        mam = _tlw4070_flag(r.get("byod_containerization_mam_selective_wipe_enforced"), 1)
+        nosync = _tlw4070_flag(r.get("zero_local_cui_pii_file_sync_on_unmanaged_personal_devices_enforced"), 1)
+        tunnel = _tlw4070_flag(r.get("always_on_encrypted_vpn_ztna_tunnel_doh_dot_filtering_enforced"), 1)
+        fde = _tlw4070_flag(r.get("full_disk_encryption_bitlocker_filevault_verified"), 1)
+        wireless = _tlw4070_flag(r.get("home_router_soho_wireless_hardening_wpa3_wpa2_aes_enforced"), 1)
+        router_attest = _tlw4070_flag(r.get("home_router_upnp_wps_wan_admin_disabled_firmware_current_attested"), 1)
+        hostfw = _tlw4070_flag(r.get("remote_endpoint_host_firewall_enforced"), 1)
+        screenlock = _tlw4070_flag(r.get("screen_lock_timeout_5_min_and_privacy_filter_travel_device_policy_enforced"), 1)
+        endpoints = round(max(0.0, _lof_float(r.get("remote_endpoint_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_telework_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_telework_agreement_posture_attestation_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800114_CISA_TELEWORK_BYOD_AGREEMENT_REVIEW_MAX_AGE_DAYS)
+        recert_date = _lof_date(r.get("last_byod_remote_access_policy_recertification_date"))
+        recert_age = (today - recert_date).days if recert_date is not None else None
+        recert_stale = bool(recert_date is None
+                            or recert_age > GOVCON_NIST800114_CISA_TELEWORK_BYOD_POLICY_RECERT_MAX_AGE_DAYS)
+
+        flags = {
+            "hardware_backed_phishing_resistant_mfa_fido2_piv_not_enforced": bool(mfa == 0),
+            "device_posture_attestation_before_remote_tunnel_vdi_admission_not_enforced": bool(posture == 0),
+            "byod_containerization_mam_selective_wipe_not_enforced": bool(mam == 0),
+            "zero_local_cui_pii_file_sync_on_unmanaged_personal_devices_not_enforced": bool(nosync == 0),
+            "always_on_encrypted_vpn_ztna_tunnel_doh_dot_filtering_not_enforced": bool(tunnel == 0),
+            "full_disk_encryption_bitlocker_filevault_not_verified": bool(fde == 0),
+            "home_router_soho_wireless_hardening_wpa3_wpa2_aes_not_enforced": bool(wireless == 0),
+            "home_router_upnp_wps_wan_admin_disabled_firmware_current_not_attested": bool(router_attest == 0),
+            "remote_endpoint_host_firewall_not_enforced": bool(hostfw == 0),
+            "screen_lock_timeout_5_min_and_privacy_filter_travel_device_policy_not_enforced": bool(screenlock == 0),
+            "stale_telework_agreement_posture_attestation_review": review_stale,
+            "stale_byod_remote_access_policy_recertification": recert_stale,
+            "invalid_telework_tier": bool(tier not in GOVCON_NIST800114_CISA_TELEWORK_BYOD_TIERS),
+        }
+        nc_keys = (
+            "hardware_backed_phishing_resistant_mfa_fido2_piv_not_enforced",
+            "device_posture_attestation_before_remote_tunnel_vdi_admission_not_enforced",
+            "byod_containerization_mam_selective_wipe_not_enforced",
+            "zero_local_cui_pii_file_sync_on_unmanaged_personal_devices_not_enforced",
+            "always_on_encrypted_vpn_ztna_tunnel_doh_dot_filtering_not_enforced",
+            "full_disk_encryption_bitlocker_filevault_not_verified",
+            "home_router_soho_wireless_hardening_wpa3_wpa2_aes_not_enforced",
+            "home_router_upnp_wps_wan_admin_disabled_firmware_current_not_attested",
+            "remote_endpoint_host_firewall_not_enforced",
+            "screen_lock_timeout_5_min_and_privacy_filter_travel_device_policy_not_enforced",
+        )
+        ar_keys = ("stale_telework_agreement_posture_attestation_review",
+                   "stale_byod_remote_access_policy_recertification",
+                   "invalid_telework_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "TLW-01": ("fail" if (flags["hardware_backed_phishing_resistant_mfa_fido2_piv_not_enforced"]
+                                  or flags["device_posture_attestation_before_remote_tunnel_vdi_admission_not_enforced"]) else "pass"),
+            "TLW-02": ("fail" if (flags["byod_containerization_mam_selective_wipe_not_enforced"]
+                                  or flags["zero_local_cui_pii_file_sync_on_unmanaged_personal_devices_not_enforced"]) else "pass"),
+            "TLW-03": ("fail" if (flags["always_on_encrypted_vpn_ztna_tunnel_doh_dot_filtering_not_enforced"]
+                                  or flags["full_disk_encryption_bitlocker_filevault_not_verified"]) else "pass"),
+            "TLW-04": ("fail" if (flags["home_router_soho_wireless_hardening_wpa3_wpa2_aes_not_enforced"]
+                                  or flags["home_router_upnp_wps_wan_admin_disabled_firmware_current_not_attested"]) else "pass"),
+            "TLW-05": ("fail" if (flags["remote_endpoint_host_firewall_not_enforced"]
+                                  or flags["screen_lock_timeout_5_min_and_privacy_filter_travel_device_policy_not_enforced"]) else "pass"),
+            "TLW-06": ("at_risk" if (flags["stale_telework_agreement_posture_attestation_review"]
+                                     or flags["stale_byod_remote_access_policy_recertification"]
+                                     or flags["invalid_telework_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "telework_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["hardware_backed_phishing_resistant_mfa_fido2_piv_not_enforced"]:
+            add_finding("TLW-01", "critical", "TLW-01",
+                        f"{label}: hardware-backed phishing-resistant MFA (FIDO2 / PIV) required before remote tunnel / VDI session admission "
+                        f"across defense CUI remote fleet, federal agency telework, enterprise BYOD MAM tier, "
+                        f"executive travel laptop and contractor VDI remote is not enforced "
+                        f"(remote endpoints {endpoints}; open telework findings {gaps})",
+                        "NIST SP 800-114 Rev 1",
+                        "Require hardware-backed phishing-resistant MFA (FIDO2 or PIV) before admitting a remote tunnel or VDI session")
+        if flags["device_posture_attestation_before_remote_tunnel_vdi_admission_not_enforced"]:
+            add_finding("TLW-01", "high", "TLW-01",
+                        f"{label}: device posture attestation before remote tunnel / VDI session admission "
+                        f"is not enforced",
+                        "NIST SP 800-114 Rev 1",
+                        "Require device posture attestation before admitting a remote tunnel or VDI session")
+        if flags["byod_containerization_mam_selective_wipe_not_enforced"]:
+            add_finding("TLW-02", "high", "TLW-02",
+                        f"{label}: BYOD containerization / MAM selective-wipe "
+                        f"is not enforced",
+                        "NIST SP 800-124 Rev 2",
+                        "Enforce BYOD containerization with MAM selective wipe for organization data")
+        if flags["zero_local_cui_pii_file_sync_on_unmanaged_personal_devices_not_enforced"]:
+            add_finding("TLW-02", "high", "TLW-02",
+                        f"{label}: zero local CUI / PII file sync on unmanaged personal devices "
+                        f"is not enforced",
+                        "NIST SP 800-124 Rev 2",
+                        "Block local CUI and PII file sync on unmanaged personal devices")
+        if flags["always_on_encrypted_vpn_ztna_tunnel_doh_dot_filtering_not_enforced"]:
+            add_finding("TLW-03", "high", "TLW-03",
+                        f"{label}: always-on encrypted VPN / ZTNA tunnel with DNS-over-HTTPS / TLS filtering "
+                        f"is not enforced (remote endpoints {endpoints}; open telework findings {gaps})",
+                        "NIST SP 800-46 Rev 2",
+                        "Enforce an always-on encrypted VPN or ZTNA tunnel with DNS-over-HTTPS or DNS-over-TLS filtering")
+        if flags["full_disk_encryption_bitlocker_filevault_not_verified"]:
+            add_finding("TLW-03", "high", "TLW-03",
+                        f"{label}: full-disk encryption (BitLocker / FileVault) "
+                        f"is not verified",
+                        "NIST SP 800-46 Rev 2",
+                        "Verify full-disk encryption (BitLocker or FileVault) on every remote endpoint")
+        if flags["home_router_soho_wireless_hardening_wpa3_wpa2_aes_not_enforced"]:
+            add_finding("TLW-04", "high", "TLW-04",
+                        f"{label}: home-router / SOHO wireless hardening (WPA3 / WPA2-AES) "
+                        f"is not enforced",
+                        "CISA Telework Guidance",
+                        "Require WPA3 or WPA2-AES on home-router and SOHO wireless networks used for telework")
+        if flags["home_router_upnp_wps_wan_admin_disabled_firmware_current_not_attested"]:
+            add_finding("TLW-04", "high", "TLW-04",
+                        f"{label}: home-router UPnP / WPS / WAN-admin disabled and firmware current attestation "
+                        f"is not enforced",
+                        "CISA Telework Guidance",
+                        "Attest that home-router UPnP, WPS and WAN administration are disabled and firmware is current")
+        if flags["remote_endpoint_host_firewall_not_enforced"]:
+            add_finding("TLW-05", "high", "TLW-05",
+                        f"{label}: remote endpoint host firewall "
+                        f"is not enforced",
+                        "NIST SP 800-114 Rev 1",
+                        "Enable and enforce the host firewall on every remote endpoint")
+        if flags["screen_lock_timeout_5_min_and_privacy_filter_travel_device_policy_not_enforced"]:
+            add_finding("TLW-05", "high", "TLW-05",
+                        f"{label}: screen-lock timeout (at most 5 minutes) and physical privacy-filter / travel-device policy "
+                        f"is not enforced",
+                        "NIST SP 800-114 Rev 1",
+                        "Enforce a screen-lock timeout of at most 5 minutes and the physical privacy-filter / travel-device policy")
+        if flags["stale_telework_agreement_posture_attestation_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("TLW-06", "medium", "TLW-06",
+                        f"{label}: last telework agreement and posture attestation review {detail} (limit 180 days)",
+                        "NIST SP 800-53 CA-2",
+                        "Review and record each telework agreement and posture attestation at least every 180 days")
+        if flags["stale_byod_remote_access_policy_recertification"]:
+            detail = "has no recorded date" if recert_age is None else f"was {recert_age} days ago"
+            add_finding("TLW-06", "medium", "TLW-06",
+                        f"{label}: last BYOD / remote-access policy recertification {detail} "
+                        f"(limit 365 days)",
+                        "NIST SP 800-53 CA-2",
+                        "Recertify and record the BYOD and remote-access policy at least every 365 days")
+        if flags["invalid_telework_tier"]:
+            add_finding("TLW-06", "medium", "TLW-06",
+                        f"{label}: telework tier is missing or not a recognized telework tier",
+                        "NIST SP 800-53 CA-2",
+                        "Set the telework tier to defense_cui_remote_fleet, federal_agency_telework, "
+                        "enterprise_byod_mam_tier, executive_travel_laptop or "
+                        "contractor_vdi_remote")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "telework_program_name": name,
+            "telework_tier": tier,
+            "contract_value_usd": value,
+            "hardware_backed_phishing_resistant_mfa_fido2_piv_enforced": mfa,
+            "device_posture_attestation_before_remote_tunnel_vdi_admission_enforced": posture,
+            "byod_containerization_mam_selective_wipe_enforced": mam,
+            "zero_local_cui_pii_file_sync_on_unmanaged_personal_devices_enforced": nosync,
+            "always_on_encrypted_vpn_ztna_tunnel_doh_dot_filtering_enforced": tunnel,
+            "full_disk_encryption_bitlocker_filevault_verified": fde,
+            "home_router_soho_wireless_hardening_wpa3_wpa2_aes_enforced": wireless,
+            "home_router_upnp_wps_wan_admin_disabled_firmware_current_attested": router_attest,
+            "remote_endpoint_host_firewall_enforced": hostfw,
+            "screen_lock_timeout_5_min_and_privacy_filter_travel_device_policy_enforced": screenlock,
+            "remote_endpoint_count": endpoints,
+            "open_telework_finding_count": gaps,
+            "last_telework_agreement_posture_attestation_review_date": r.get("last_telework_agreement_posture_attestation_review_date"),
+            "telework_agreement_posture_attestation_review_age_days": review_age,
+            "last_byod_remote_access_policy_recertification_date": r.get("last_byod_remote_access_policy_recertification_date"),
+            "byod_remote_access_policy_recertification_age_days": recert_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["telework_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800114_CISA_TELEWORK_BYOD_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800114_CISA_TELEWORK_BYOD_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"telework_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800114_CISA_TELEWORK_BYOD_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800114_cisa_telework_byod_markdown(report: dict) -> str:
+    """Render the NIST SP 800-114 Rev 1 and CISA enterprise telework, BYOD and home-router endpoint security hygiene audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-114 Rev 1 & CISA Enterprise Telework, BYOD & Home-Router Endpoint Security Hygiene Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Telework program | Telework tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('telework_program_name')} | {x.get('telework_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800114-cisa-telework-byod-audit")
+def api_contracts_govcon_nist800114_cisa_telework_byod_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800114_cisa_telework_byod_audit(
+        None, org_id, telework_tier=p.get("telework_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800114_cisa_telework_byod_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800114-cisa-telework-byod-audit.md"'},
         )
     return JSONResponse(report)

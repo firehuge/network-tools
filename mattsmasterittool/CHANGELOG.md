@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [34.9.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon telework, BYOD and home-router endpoint security auditor:**
+  - Added the NIST SP 800-114 Rev 1 and CISA enterprise telework, BYOD and home-router endpoint security hygiene auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v65:**
+  - Added Certification Pack v65 rollups for the NIST SP 800-50 Rev 1 and FISMA enterprise cybersecurity awareness, role-based training and phishing-simulation hygiene auditor, the NIST SP 800-188 and ISO/IEC 20889 enterprise data de-identification, pseudonymization and sensitive-data loss prevention (DLP) auditor, and the NIST SP 800-114 Rev 1 and CISA enterprise telework, BYOD and home-router endpoint security hygiene auditor, and refreshed the backlog and buyer go-to-market documents.
+- **Server Snapcraft snap auditing:**
+  - Added live, keyless official Canonical Snapcraft Store v2 Ubuntu and Linux server snap auditing, flagging devmode confinement, non-stable edge or beta channels, unverified publishers, missing metadata, and revision or version drift.
+  - Added a Moto AWS EBS and RDS server storage and database posture auditor that checks EBS volume encryption and RDS public accessibility, storage encryption, and backup retention.
+- **Firewall auditors:**
+  - Added FWV229A-FWV229D: live Cloudflare DoH CAA (RFC 8659) certificate authority authorization and iodef reporting, UiPath / Automation Anywhere / Blue Prism RPA orchestration and bot-enclave, SWIFT Alliance Access / FedNow / Fedwire ISO 20022 CSP treasury, and AWS VPC security group, network ACL and Network Firewall sandbox firewall auditors.
+
 ## [34.8.0-beta.1] - 2026-12-27
 
 ### Highlights
