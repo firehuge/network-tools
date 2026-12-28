@@ -6757,3 +6757,121 @@ def audit_server_crandb_r_packages_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ---------------------------------------------------------------------------
+# v3270: Live Zero-Key Official Maven Central (JVM) Server Dependency Auditor
+# ---------------------------------------------------------------------------
+
+MAVEN_CENTRAL_SEARCH_URL = "https://search.maven.org/solrsearch/select"
+_MAVEN_COORD_PATTERN = r"^[A-Za-z0-9_.-]{1,128}$"
+
+
+def _parse_maven_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(ver or ""))]
+    return tuple(nums[:4]) if nums else (0,)
+
+
+def fetch_maven_central_artifact_metadata(
+    group_id: str,
+    artifact_id: str,
+    *,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official Maven Central metadata for a JVM server artifact."""
+    import json
+    import re
+    import httpx
+
+    g = str(group_id or "").strip()
+    a = str(artifact_id or "").strip()
+    if not re.match(_MAVEN_COORD_PATTERN, g) or not re.match(_MAVEN_COORD_PATTERN, a):
+        raise ValueError(f"Invalid Maven coordinates: {group_id!r}:{artifact_id!r}")
+    if ".." in g or ".." in a:
+        raise ValueError(f"Invalid Maven coordinates: {group_id!r}:{artifact_id!r}")
+    params = {"q": f"g:{g} AND a:{a}", "rows": "1", "wt": "json"}
+    resp = httpx.get(
+        MAVEN_CENTRAL_SEARCH_URL,
+        params=params,
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 512 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    docs = (data.get("response") or {}).get("docs") or []
+    if not docs or not isinstance(docs[0], dict):
+        raise ValueError(f"Maven Central artifact not found: {g}:{a}")
+    doc = docs[0]
+    return {
+        "schema": "mmit.server.maven_central_artifact.v1",
+        "source": MAVEN_CENTRAL_SEARCH_URL,
+        "coordinate": f"{doc.get('g') or g}:{doc.get('a') or a}",
+        "group_id": str(doc.get("g") or g),
+        "artifact_id": str(doc.get("a") or a),
+        "latest_version": str(doc.get("latestVersion") or ""),
+        "packaging": str(doc.get("p") or ""),
+        "version_count": int(doc.get("versionCount") or 0),
+        "timestamp_ms": int(doc.get("timestamp") or 0),
+    }
+
+
+def audit_server_maven_central_dependencies_drift(
+    installed_artifacts: list[dict],
+    maven_snapshots: dict,
+) -> dict:
+    """Audit JVM server dependencies against Maven Central latest-version snapshots."""
+    findings: list[dict] = []
+    snaps = maven_snapshots or {}
+    for item in installed_artifacts or []:
+        g = str(item.get("group_id") or "").strip()
+        a = str(item.get("artifact_id") or "").strip()
+        coord = f"{g}:{a}" if g and a else str(item.get("coordinate") or "").strip()
+        installed = str(item.get("installed_version") or "").strip()
+        host = str(item.get("host") or "jvm-server-01")
+        snap = snaps.get(coord) or {}
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest:
+            findings.append({
+                "severity": "high",
+                "type": "maven_central_artifact_metadata_missing",
+                "host": host,
+                "coordinate": coord,
+                "installed_version": installed,
+            })
+            continue
+        inst_t = _parse_maven_ver_tuple(installed)
+        lat_t = _parse_maven_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_maven_central_dependency_drift",
+                "host": host,
+                "coordinate": coord,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_maven_central_dependency_drift",
+                "host": host,
+                "coordinate": coord,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.maven_central_drift.v1",
+        "artifacts_audited": len(installed_artifacts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

@@ -748,6 +748,7 @@ def migrate():
         ensure_govcon_nist800128_cis_config_mgmt_audits_table()
         ensure_govcon_nist80094_cisa_ids_ips_ndr_audits_table()
         ensure_govcon_nist800118_cis_pam_jit_session_audits_table()
+        ensure_govcon_nist800161_slsa_sigstore_oss_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -90230,5 +90231,475 @@ def api_contracts_govcon_nist800118_cis_pam_jit_session_audit(request: Request):
             render_govcon_nist800118_cis_pam_jit_session_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800118-cis-pam-jit-session-audit.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v38.70 GovCon / Enterprise NIST SP 800-161 Rev 1 and EO 14028 open-source software (OSS) dependency provenance, SLSA Level 3 and Sigstore attestation auditor ----------------
+GOVCON_NIST800161_SLSA_SIGSTORE_OSS_TABLE = "k_govcon_nist800161_slsa_sigstore_oss_audits"
+
+
+GOVCON_NIST800161_SLSA_SIGSTORE_OSS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800161_slsa_sigstore_oss_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    oss_program_name TEXT,
+    build_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    hermetic_isolated_build_provenance_enforced INTEGER DEFAULT 1,
+    slsa_l3_hardened_build_platform_enforced INTEGER DEFAULT 1,
+    cryptographic_artifact_signing_enforced INTEGER DEFAULT 1,
+    transparency_log_verification_enforced INTEGER DEFAULT 1,
+    hash_pinned_lockfiles_enforced INTEGER DEFAULT 1,
+    private_mirroring_proxy_enforced INTEGER DEFAULT 1,
+    cyclonedx_spdx_sbom_vex_kev_gate_enforced INTEGER DEFAULT 1,
+    openssf_scorecard_license_policy_enforced INTEGER DEFAULT 1,
+    signed_artifact_count REAL NOT NULL DEFAULT 0,
+    open_provenance_gap_count REAL NOT NULL DEFAULT 0,
+    last_provenance_verification_sweep_date TEXT,
+    last_cscrm_vendor_attestation_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800161_slsa_sigstore_oss_audits_org_key
+    ON k_govcon_nist800161_slsa_sigstore_oss_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800161_SLSA_SIGSTORE_OSS_TIERS = (
+    "slsa_l3_github_oidc", "slsa_l3_gitlab_runner",
+    "tekton_chains_build", "airgapped_gov_ci_forge",
+    "container_registry_cosign",
+)
+
+
+GOVCON_NIST800161_SLSA_SIGSTORE_OSS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800161_SLSA_SIGSTORE_OSS_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800161_SLSA_SIGSTORE_OSS_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800161_SLSA_SIGSTORE_OSS_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800161_SLSA_SIGSTORE_OSS_CONTROLS = (
+    ("SLS-01", "Hermetic Isolated Build-Service Provenance on SLSA v1.0 Level 3 Hardened Build Platforms Across SLSA L3 GitHub OIDC, SLSA L3 GitLab Runner, Tekton Chains Build, Air-Gapped Gov CI Forge and Container Registry Cosign Tiers",
+     "SLSA v1.0 Level 3"),
+    ("SLS-02", "Cryptographic Artifact Signing and Transparency-Log Verification with Sigstore Cosign/Fulcio/Rekor or FIPS HSM Ed25519",
+     "Sigstore Cosign/Rekor"),
+    ("SLS-03", "Hash-Pinned Lockfiles and Private Mirroring Proxy Preventing Typosquatting and Dependency-Confusion Attacks",
+     "EO 14028 Sec 4"),
+    ("SLS-04", "CycloneDX/SPDX SBOM Emission with VEX Triage and KEV Blocking Gate on Release Promotion",
+     "CycloneDX/SPDX SBOM"),
+    ("SLS-05", "OpenSSF Scorecard / Maintainer-Bus-Factor and Copyleft/AGPL License-Policy Enforcement",
+     "NIST SP 800-161 Rev 1"),
+    ("SLS-06", "Periodic Provenance-Verification Sweep and C-SCRM Vendor-Attestation Currency",
+     "NIST SP 800-161 Rev 1"),
+)
+
+GOVCON_NIST800161_SLSA_SIGSTORE_OSS_CLAUSE_REFS = [
+    "NIST SP 800-161 Rev 1",
+    "EO 14028 Sec 4",
+    "SLSA v1.0 Level 3",
+    "Sigstore Cosign/Rekor",
+    "CycloneDX/SPDX SBOM",
+]
+
+
+def ensure_govcon_nist800161_slsa_sigstore_oss_audits_table() -> None:
+    """Create k_govcon_nist800161_slsa_sigstore_oss_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800161_SLSA_SIGSTORE_OSS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sls3870_norm(v) -> str:
+    """Normalize spellings (SLSA-L3-GitHub-OIDC, Tekton Chains Build, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _sls3870_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _sls3870_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _sls3870_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, oss_program_name, build_tier, "
+        "contract_value_usd, hermetic_isolated_build_provenance_enforced, slsa_l3_hardened_build_platform_enforced, "
+        "cryptographic_artifact_signing_enforced, transparency_log_verification_enforced, "
+        "hash_pinned_lockfiles_enforced, private_mirroring_proxy_enforced, "
+        "cyclonedx_spdx_sbom_vex_kev_gate_enforced, openssf_scorecard_license_policy_enforced, "
+        "signed_artifact_count, open_provenance_gap_count, "
+        "last_provenance_verification_sweep_date, last_cscrm_vendor_attestation_review_date, notes, updated_at "
+        "FROM k_govcon_nist800161_slsa_sigstore_oss_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800161_slsa_sigstore_oss_audit(s, org_id, *, build_tier=None, status=None,
+                                                    as_of=None) -> dict:
+    """Audit GovCon and enterprise open-source software (OSS) dependency provenance, SLSA Level 3 and Sigstore attestation programs
+    across SLSA L3 GitHub OIDC, SLSA L3 GitLab runner, Tekton Chains build,
+    air-gapped gov CI forge and container registry Cosign build tiers for NIST SP 800-161 Rev 1,
+    EO 14028 Sec 4, SLSA v1.0 Level 3, Sigstore Cosign/Fulcio/Rekor and CycloneDX/SPDX SBOM
+    (public framework IDs and clause references only):
+    SLS-01 hermetic isolated build-service provenance on SLSA v1.0 Level 3 hardened build platforms;
+    SLS-02 cryptographic artifact signing and transparency-log verification with Sigstore Cosign/Fulcio/Rekor or FIPS HSM Ed25519;
+    SLS-03 hash-pinned lockfiles and private mirroring proxy preventing typosquatting and dependency-confusion attacks;
+    SLS-04 CycloneDX/SPDX SBOM emission with VEX triage and KEV blocking gate on release promotion;
+    SLS-05 OpenSSF Scorecard / maintainer-bus-factor and copyleft/AGPL license-policy enforcement;
+    SLS-06 periodic provenance-verification sweep and C-SCRM vendor-attestation currency.
+
+    Non-compliant: hermetic isolated build-service provenance not enforced,
+    SLSA v1.0 Level 3 hardened build platform not enforced,
+    cryptographic artifact signing not enforced,
+    transparency-log verification not enforced,
+    hash-pinned lockfiles not enforced,
+    private mirroring proxy not enforced,
+    CycloneDX/SPDX SBOM emission with VEX triage and KEV blocking gate not enforced,
+    or OpenSSF Scorecard / maintainer-bus-factor and copyleft/AGPL license-policy enforcement not enforced.
+    At risk: last provenance-verification sweep missing or more than 30 days old,
+    last C-SCRM vendor-attestation review missing or more than 90 days old,
+    or a build tier outside slsa_l3_github_oidc/slsa_l3_gitlab_runner/
+    tekton_chains_build/airgapped_gov_ci_forge/container_registry_cosign.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _sls3870_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _sls3870_norm(build_tier)
+    if tier_filter not in GOVCON_NIST800161_SLSA_SIGSTORE_OSS_TIERS:
+        tier_filter = ""
+    status_filter = _sls3870_norm(status)
+    if status_filter not in GOVCON_NIST800161_SLSA_SIGSTORE_OSS_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _sls3870_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("oss_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _sls3870_norm(r.get("build_tier"))
+        hermetic = _sls3870_flag(r.get("hermetic_isolated_build_provenance_enforced"), 1)
+        hardened = _sls3870_flag(r.get("slsa_l3_hardened_build_platform_enforced"), 1)
+        signing = _sls3870_flag(r.get("cryptographic_artifact_signing_enforced"), 1)
+        tlog = _sls3870_flag(r.get("transparency_log_verification_enforced"), 1)
+        lockfiles = _sls3870_flag(r.get("hash_pinned_lockfiles_enforced"), 1)
+        mirror = _sls3870_flag(r.get("private_mirroring_proxy_enforced"), 1)
+        sbom = _sls3870_flag(r.get("cyclonedx_spdx_sbom_vex_kev_gate_enforced"), 1)
+        scorecard = _sls3870_flag(r.get("openssf_scorecard_license_policy_enforced"), 1)
+        signed = round(max(0.0, _lof_float(r.get("signed_artifact_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_provenance_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_provenance_verification_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST800161_SLSA_SIGSTORE_OSS_SWEEP_MAX_AGE_DAYS)
+        audit_date = _lof_date(r.get("last_cscrm_vendor_attestation_review_date"))
+        audit_age = (today - audit_date).days if audit_date is not None else None
+        audit_stale = bool(audit_date is None
+                           or audit_age > GOVCON_NIST800161_SLSA_SIGSTORE_OSS_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "hermetic_isolated_build_provenance_not_enforced": bool(hermetic == 0),
+            "slsa_l3_hardened_build_platform_not_enforced": bool(hardened == 0),
+            "cryptographic_artifact_signing_not_enforced": bool(signing == 0),
+            "transparency_log_verification_not_enforced": bool(tlog == 0),
+            "hash_pinned_lockfiles_not_enforced": bool(lockfiles == 0),
+            "private_mirroring_proxy_not_enforced": bool(mirror == 0),
+            "cyclonedx_spdx_sbom_vex_kev_gate_not_enforced": bool(sbom == 0),
+            "openssf_scorecard_license_policy_not_enforced": bool(scorecard == 0),
+            "stale_provenance_verification_sweep": sweep_stale,
+            "stale_cscrm_vendor_attestation_review": audit_stale,
+            "invalid_build_tier": bool(tier not in GOVCON_NIST800161_SLSA_SIGSTORE_OSS_TIERS),
+        }
+        nc_keys = (
+            "hermetic_isolated_build_provenance_not_enforced",
+            "slsa_l3_hardened_build_platform_not_enforced",
+            "cryptographic_artifact_signing_not_enforced",
+            "transparency_log_verification_not_enforced",
+            "hash_pinned_lockfiles_not_enforced",
+            "private_mirroring_proxy_not_enforced",
+            "cyclonedx_spdx_sbom_vex_kev_gate_not_enforced",
+            "openssf_scorecard_license_policy_not_enforced",
+        )
+        ar_keys = ("stale_provenance_verification_sweep",
+                   "stale_cscrm_vendor_attestation_review",
+                   "invalid_build_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SLS-01": ("fail" if (flags["hermetic_isolated_build_provenance_not_enforced"]
+                                  or flags["slsa_l3_hardened_build_platform_not_enforced"]) else "pass"),
+            "SLS-02": ("fail" if (flags["cryptographic_artifact_signing_not_enforced"]
+                                  or flags["transparency_log_verification_not_enforced"]) else "pass"),
+            "SLS-03": ("fail" if (flags["hash_pinned_lockfiles_not_enforced"]
+                                  or flags["private_mirroring_proxy_not_enforced"]) else "pass"),
+            "SLS-04": "fail" if flags["cyclonedx_spdx_sbom_vex_kev_gate_not_enforced"] else "pass",
+            "SLS-05": "fail" if flags["openssf_scorecard_license_policy_not_enforced"] else "pass",
+            "SLS-06": ("at_risk" if (flags["stale_provenance_verification_sweep"]
+                                     or flags["stale_cscrm_vendor_attestation_review"]
+                                     or flags["invalid_build_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "oss_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["hermetic_isolated_build_provenance_not_enforced"]:
+            add_finding("SLS-01", "critical", "SLS-01",
+                        f"{label}: hermetic isolated build-service provenance across SLSA L3 GitHub OIDC, SLSA L3 GitLab runner, "
+                        f"Tekton Chains build, air-gapped gov CI forge and container registry Cosign tiers is not enforced "
+                        f"(signed artifacts {signed}; open provenance gaps {gaps})",
+                        "SLSA v1.0 Level 3",
+                        "Run every release build as a hermetic isolated build-service job that emits signed provenance "
+                        "across the SLSA L3 GitHub OIDC, SLSA L3 GitLab runner, Tekton Chains build, "
+                        "air-gapped gov CI forge and container registry Cosign tiers")
+        if flags["slsa_l3_hardened_build_platform_not_enforced"]:
+            add_finding("SLS-01", "high", "SLS-01",
+                        f"{label}: SLSA v1.0 Level 3 hardened build platform with non-falsifiable provenance "
+                        f"is not enforced",
+                        "SLSA v1.0 Level 3",
+                        "Move release builds onto a SLSA v1.0 Level 3 hardened build platform "
+                        "that signs provenance the build tenant cannot alter")
+        if flags["cryptographic_artifact_signing_not_enforced"]:
+            add_finding("SLS-02", "high", "SLS-02",
+                        f"{label}: cryptographic artifact signing with Sigstore Cosign/Fulcio or FIPS HSM Ed25519 "
+                        f"is not enforced",
+                        "Sigstore Cosign/Rekor",
+                        "Sign every released artifact with Sigstore Cosign/Fulcio keyless signing "
+                        "or a FIPS HSM Ed25519 key")
+        if flags["transparency_log_verification_not_enforced"]:
+            add_finding("SLS-02", "high", "SLS-02",
+                        f"{label}: transparency-log verification of artifact signatures in Sigstore Rekor "
+                        f"is not enforced",
+                        "Sigstore Cosign/Rekor",
+                        "Verify every artifact signature against the Sigstore Rekor transparency log "
+                        "before release promotion")
+        if flags["hash_pinned_lockfiles_not_enforced"]:
+            add_finding("SLS-03", "high", "SLS-03",
+                        f"{label}: hash-pinned lockfiles for open-source dependencies "
+                        f"are not enforced",
+                        "EO 14028 Sec 4",
+                        "Pin every open-source dependency in a lockfile with content hashes "
+                        "and reject builds whose lockfile hashes do not match")
+        if flags["private_mirroring_proxy_not_enforced"]:
+            add_finding("SLS-03", "high", "SLS-03",
+                        f"{label}: private mirroring proxy preventing typosquatting and dependency-confusion attacks "
+                        f"is not enforced",
+                        "EO 14028 Sec 4",
+                        "Route every dependency fetch through a private mirroring proxy that blocks "
+                        "typosquatted and dependency-confusion packages")
+        if flags["cyclonedx_spdx_sbom_vex_kev_gate_not_enforced"]:
+            add_finding("SLS-04", "high", "SLS-04",
+                        f"{label}: CycloneDX/SPDX SBOM emission with VEX triage and KEV blocking gate on release promotion "
+                        f"is not enforced (signed artifacts {signed}; open provenance gaps {gaps})",
+                        "CycloneDX/SPDX SBOM",
+                        "Emit a CycloneDX or SPDX SBOM for every release, triage findings with VEX "
+                        "and block release promotion when a known exploited vulnerability (KEV) is open")
+        if flags["openssf_scorecard_license_policy_not_enforced"]:
+            add_finding("SLS-05", "high", "SLS-05",
+                        f"{label}: OpenSSF Scorecard / maintainer-bus-factor and copyleft/AGPL license-policy enforcement "
+                        f"is not enforced",
+                        "NIST SP 800-161 Rev 1",
+                        "Score every open-source dependency with OpenSSF Scorecard and maintainer bus factor "
+                        "and enforce the copyleft/AGPL license policy before adoption")
+        if flags["stale_provenance_verification_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("SLS-06", "medium", "SLS-06",
+                        f"{label}: last provenance-verification sweep {detail} (limit 30 days)",
+                        "NIST SP 800-161 Rev 1",
+                        "Run and record a provenance-verification sweep at least every 30 days")
+        if flags["stale_cscrm_vendor_attestation_review"]:
+            detail = "has no recorded date" if audit_age is None else f"was {audit_age} days ago"
+            add_finding("SLS-06", "medium", "SLS-06",
+                        f"{label}: last C-SCRM vendor-attestation review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-161 Rev 1",
+                        "Review and record C-SCRM vendor attestations at least every 90 days")
+        if flags["invalid_build_tier"]:
+            add_finding("SLS-06", "medium", "SLS-06",
+                        f"{label}: build tier is missing or not a recognized build tier",
+                        "NIST SP 800-161 Rev 1",
+                        "Set the build tier to slsa_l3_github_oidc, slsa_l3_gitlab_runner, "
+                        "tekton_chains_build, airgapped_gov_ci_forge or "
+                        "container_registry_cosign")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "oss_program_name": name,
+            "build_tier": tier,
+            "contract_value_usd": value,
+            "hermetic_isolated_build_provenance_enforced": hermetic,
+            "slsa_l3_hardened_build_platform_enforced": hardened,
+            "cryptographic_artifact_signing_enforced": signing,
+            "transparency_log_verification_enforced": tlog,
+            "hash_pinned_lockfiles_enforced": lockfiles,
+            "private_mirroring_proxy_enforced": mirror,
+            "cyclonedx_spdx_sbom_vex_kev_gate_enforced": sbom,
+            "openssf_scorecard_license_policy_enforced": scorecard,
+            "signed_artifact_count": signed,
+            "open_provenance_gap_count": gaps,
+            "last_provenance_verification_sweep_date": r.get("last_provenance_verification_sweep_date"),
+            "provenance_verification_sweep_age_days": sweep_age,
+            "last_cscrm_vendor_attestation_review_date": r.get("last_cscrm_vendor_attestation_review_date"),
+            "cscrm_vendor_attestation_review_age_days": audit_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["build_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800161_SLSA_SIGSTORE_OSS_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800161_SLSA_SIGSTORE_OSS_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"build_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800161_SLSA_SIGSTORE_OSS_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800161_slsa_sigstore_oss_markdown(report: dict) -> str:
+    """Render the NIST SP 800-161 Rev 1 and EO 14028 open-source software (OSS) dependency provenance, SLSA Level 3 and Sigstore attestation audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-161 Rev 1 & EO 14028 Open-Source Software (OSS) Dependency Provenance, SLSA Level 3 & Sigstore Attestation Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | OSS program | Build tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('oss_program_name')} | {x.get('build_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800161-slsa-sigstore-oss-audit")
+def api_contracts_govcon_nist800161_slsa_sigstore_oss_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800161_slsa_sigstore_oss_audit(
+        None, org_id, build_tier=p.get("build_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800161_slsa_sigstore_oss_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800161-slsa-sigstore-oss-audit.md"'},
         )
     return JSONResponse(report)

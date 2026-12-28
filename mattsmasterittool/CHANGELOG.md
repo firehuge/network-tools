@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [33.9.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon open-source software provenance auditor:**
+  - Added the NIST SP 800-161 Rev 1 and EO 14028 open-source software dependency provenance, SLSA Level 3 and Sigstore attestation auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v60:**
+  - Added Certification Pack v60 rollups for the NIST SP 800-94 and CISA intrusion detection and prevention and network detection and response sensor telemetry auditor, the NIST SP 800-118 and CIS enterprise privileged access management, just-in-time break-glass and session recording auditor, and the NIST SP 800-161 Rev 1 and EO 14028 open-source software provenance, SLSA Level 3 and Sigstore attestation auditor, and refreshed the backlog and buyer go-to-market documents.
+- **Server Maven Central dependency drift auditing:**
+  - Added live, keyless Maven Central (search.maven.org) JVM server dependency auditing flagging missing upstream metadata and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV219A-FWV219D: live Cloudflare DoH SOA zone-timer and DNSSEC hygiene, Dynatrace / AppDynamics / New Relic APM gateway egress, Kemp LoadMaster / A10 Thunder / Radware Alteon ADC offload, and Trellix ePO / Sophos Central / ESET Protect endpoint-relay firewall auditors.
+
 ## [33.8.0-beta.1] - 2026-12-27
 
 ### Highlights
