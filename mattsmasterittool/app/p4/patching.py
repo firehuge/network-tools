@@ -3289,3 +3289,123 @@ def audit_server_jsr_packages_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ---------------------------------------------------------------------------
+# v3340: Live Zero-Key Official Puppet Forge v3 Server Config-Mgmt Auditor
+# ---------------------------------------------------------------------------
+
+PUPPET_FORGE_MODULE_URL_TEMPLATE = "https://forgeapi.puppet.com/v3/modules/{slug}"
+_PUPPET_SLUG_PATTERN = r"^[a-z0-9]+-[a-z0-9_]+$"
+
+
+def _parse_puppet_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(ver or ""))]
+    return tuple(nums[:4]) if nums else (0,)
+
+
+def fetch_puppet_forge_module_metadata(
+    slug: str,
+    *,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official Puppet Forge v3 metadata for an enterprise config-mgmt module."""
+    import json
+    import re
+    import httpx
+
+    clean_slug = str(slug or "").strip().lower().replace("/", "-")
+    if not re.match(_PUPPET_SLUG_PATTERN, clean_slug) or len(clean_slug) > 128:
+        raise ValueError(f"Invalid Puppet Forge module slug: {slug!r}")
+    url = PUPPET_FORGE_MODULE_URL_TEMPLATE.format(slug=clean_slug)
+    resp = httpx.get(
+        url,
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 1024 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or not data.get("slug"):
+        raise ValueError(f"Unexpected Puppet Forge payload for {clean_slug!r}")
+    cr = data.get("current_release") or {}
+    superseded = data.get("superseded_by") or {}
+    return {
+        "schema": "mmit.server.puppet_forge_module.v1",
+        "source": url,
+        "slug": str(data.get("slug") or clean_slug),
+        "latest_version": str(cr.get("version") or ""),
+        "supported": bool(data.get("supported", False)),
+        "deprecated": bool(data.get("deprecated_at")),
+        "deprecated_for": str(data.get("deprecated_for") or ""),
+        "superseded_by": str(superseded.get("slug") or "") if isinstance(superseded, dict) else "",
+        "downloads": int(data.get("downloads") or 0),
+    }
+
+
+def audit_server_puppet_forge_modules_drift(
+    installed_modules: list[dict],
+    forge_snapshots: dict,
+) -> dict:
+    """Audit enterprise Puppet server modules for deprecation, supersession, missing metadata, and drift."""
+    findings: list[dict] = []
+    snaps = forge_snapshots or {}
+    for item in installed_modules or []:
+        slug = str(item.get("slug") or "").strip().lower().replace("/", "-")
+        installed = str(item.get("installed_version") or "").strip()
+        host = str(item.get("host") or "puppet-primary-01")
+        snap = snaps.get(slug) or {}
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest:
+            findings.append({
+                "severity": "high",
+                "type": "puppet_forge_module_metadata_missing",
+                "host": host,
+                "slug": slug,
+                "installed_version": installed,
+            })
+            continue
+        if snap.get("deprecated") or snap.get("superseded_by"):
+            findings.append({
+                "severity": "critical",
+                "type": "deprecated_or_superseded_puppet_module",
+                "host": host,
+                "slug": slug,
+                "installed_version": installed,
+                "superseded_by": str(snap.get("superseded_by") or ""),
+            })
+        inst_t = _parse_puppet_ver_tuple(installed)
+        lat_t = _parse_puppet_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_puppet_forge_module_drift",
+                "host": host,
+                "slug": slug,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_puppet_forge_module_drift",
+                "host": host,
+                "slug": slug,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.puppet_forge_drift.v1",
+        "modules_audited": len(installed_modules or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

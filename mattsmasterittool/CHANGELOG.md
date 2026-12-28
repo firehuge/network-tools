@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [34.6.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon incident response and hypervisor virtualization auditors:**
+  - Added the NIST SP 800-61 Rev 3 and CISA cyber incident response playbook, tabletop exercise and 72-hour CIRCIA reporting auditor, and the NIST SP 800-125 and CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening auditor, and registered both tables in the combined landmark GovCon rollup.
+- **Server Puppet Forge module auditing:**
+  - Added live, keyless Puppet Forge v3 enterprise config-management server module auditing, flagging missing module metadata, deprecated or superseded modules, and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV226A-FWV226D: live Cloudflare DoH HTTPS/SVCB (RFC 9460) ALPN and hint hygiene, FortiAnalyzer / Cortex Data Lake log-collector, Cloudflare Magic Transit / Akamai Prolexic / Radware DefensePro DDoS scrubbing, and Cisco UCS / HPE OneView / Dell OpenManage chassis-management firewall auditors.
+
 ## [34.5.0-beta.1] - 2026-12-27
 
 ### Highlights

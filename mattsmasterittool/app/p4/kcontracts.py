@@ -758,6 +758,8 @@ def migrate():
         ensure_govcon_nist800123_cis_server_hardening_audits_table()
         ensure_govcon_nist800163_masvs_mobile_app_vetting_audits_table()
         ensure_govcon_nist800147b_uefi_bmc_oob_audits_table()
+        ensure_govcon_nist80061_cisa_incident_response_audits_table()
+        ensure_govcon_nist800125_cis_hypervisor_virt_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -95109,5 +95111,998 @@ def api_contracts_govcon_nist800147b_uefi_bmc_oob_audit(request: Request):
             render_govcon_nist800147b_uefi_bmc_oob_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800147b-uefi-bmc-oob-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v40.10 GovCon / Enterprise NIST SP 800-61 Rev 3 and CISA Cyber Incident Response Playbook, tabletop exercise and 72-hour CIRCIA reporting auditor ----------------
+GOVCON_NIST80061_CISA_IR_TABLE = "k_govcon_nist80061_cisa_incident_response_audits"
+
+
+GOVCON_NIST80061_CISA_IR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80061_cisa_incident_response_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    ir_program_name TEXT,
+    ir_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    formal_nist80061r3_ir_plan_cisa_playbooks_enforced INTEGER DEFAULT 1,
+    named_24x7_csirt_oncall_roster_exec_escalation_tree_enforced INTEGER DEFAULT 1,
+    circia_72h_dfars_7012_incident_reporting_workflow_enforced INTEGER DEFAULT 1,
+    ransomware_payment_24h_notification_sla_legal_cisa_portals_enforced INTEGER DEFAULT 1,
+    oob_encrypted_war_room_comms_isolated_ad_email_enforced INTEGER DEFAULT 1,
+    prestaged_immutable_forensic_evidence_chain_of_custody_enforced INTEGER DEFAULT 1,
+    automated_soar_host_isolation_account_revocation_runbooks_tested_enforced INTEGER DEFAULT 1,
+    external_dfir_retainer_sla_4h_enforced INTEGER DEFAULT 1,
+    post_incident_lessons_learned_review_15_business_days_enforced INTEGER DEFAULT 1,
+    root_cause_capa_tracking_sev1_sev2_enforced INTEGER DEFAULT 1,
+    csirt_member_count REAL NOT NULL DEFAULT 0,
+    open_ir_gap_count REAL NOT NULL DEFAULT 0,
+    last_csirt_tabletop_exercise_date TEXT,
+    last_ir_playbook_recertification_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80061_cisa_incident_response_audits_org_key
+    ON k_govcon_nist80061_cisa_incident_response_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80061_CISA_IR_TIERS = (
+    "defense_cui_soc_ir", "federal_civilian_agency_ir",
+    "critical_infra_ot_ir", "cloud_saas_enterprise_ir",
+    "healthcare_hipaa_ir",
+)
+
+
+GOVCON_NIST80061_CISA_IR_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80061_CISA_IR_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80061_CISA_IR_TABLETOP_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST80061_CISA_IR_RECERT_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST80061_CISA_IR_CONTROLS = (
+    ("IRP-01", "Formal NIST SP 800-61 Rev 3 Incident Response Plan and CISA-Aligned Containment/Eradication/Restoration Playbooks with Named 24x7 CSIRT On-Call Roster and Executive Escalation Tree Across Defense CUI SOC, Federal Civilian Agency, Critical Infrastructure OT, Cloud SaaS Enterprise and Healthcare HIPAA IR Tiers",
+     "NIST SP 800-61 Rev 3"),
+    ("IRP-02", "72-Hour CIRCIA / DFARS 252.204-7012 Cyber-Incident Reporting Workflow and 24-Hour Ransomware-Payment Notification SLA Pre-Wired to Legal/CISA Portals",
+     "CIRCIA"),
+    ("IRP-03", "Out-of-Band Encrypted War-Room Comms (Isolated from Corporate AD/Email) and Pre-Staged Immutable Forensic Evidence Preservation (Memory/Disk/Log Chain-of-Custody)",
+     "CISA Cyber Incident Response Playbook"),
+    ("IRP-04", "Automated SOAR Host-Isolation / Account-Revocation Runbooks Tested End-to-End with External DFIR Retainer SLA (<=4h)",
+     "NIST SP 800-53 IR-4"),
+    ("IRP-05", "Formal Post-Incident Lessons-Learned Review and Root-Cause CAPA Tracking Within 15 Business Days of Every Sev-1/Sev-2 Event",
+     "NIST SP 800-53 IR-6"),
+    ("IRP-06", "Periodic CSIRT Tabletop Exercise and IR Playbook Recertification Currency",
+     "NIST SP 800-53 IR-8"),
+)
+
+GOVCON_NIST80061_CISA_IR_CLAUSE_REFS = [
+    "NIST SP 800-61 Rev 3",
+    "CISA Cyber Incident Response Playbook",
+    "CIRCIA",
+    "DFARS 252.204-7012",
+    "NIST SP 800-53 IR-4",
+    "NIST SP 800-53 IR-6",
+    "NIST SP 800-53 IR-8",
+]
+
+
+def ensure_govcon_nist80061_cisa_incident_response_audits_table() -> None:
+    """Create k_govcon_nist80061_cisa_incident_response_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80061_CISA_IR_SCHEMA)
+    except Exception:
+        pass
+
+
+def _irp4010_norm(v) -> str:
+    """Normalize spellings (Defense-CUI-SOC-IR, Healthcare HIPAA IR, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _irp4010_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _irp4010_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _irp4010_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, ir_program_name, ir_tier, "
+        "contract_value_usd, formal_nist80061r3_ir_plan_cisa_playbooks_enforced, "
+        "named_24x7_csirt_oncall_roster_exec_escalation_tree_enforced, "
+        "circia_72h_dfars_7012_incident_reporting_workflow_enforced, ransomware_payment_24h_notification_sla_legal_cisa_portals_enforced, "
+        "oob_encrypted_war_room_comms_isolated_ad_email_enforced, prestaged_immutable_forensic_evidence_chain_of_custody_enforced, "
+        "automated_soar_host_isolation_account_revocation_runbooks_tested_enforced, external_dfir_retainer_sla_4h_enforced, "
+        "post_incident_lessons_learned_review_15_business_days_enforced, root_cause_capa_tracking_sev1_sev2_enforced, "
+        "csirt_member_count, open_ir_gap_count, "
+        "last_csirt_tabletop_exercise_date, last_ir_playbook_recertification_date, notes, updated_at "
+        "FROM k_govcon_nist80061_cisa_incident_response_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80061_cisa_incident_response_audit(s, org_id, *, ir_tier=None, status=None,
+                                                        as_of=None) -> dict:
+    """Audit GovCon and enterprise incident response programs
+    across defense CUI SOC, federal civilian agency, critical infrastructure OT,
+    cloud SaaS enterprise and healthcare HIPAA IR tiers for NIST SP 800-61 Rev 3
+    Incident Response Recommendations and Considerations, CISA Federal Incident
+    and Vulnerability Response Playbooks, CIRCIA 72-hour substantial cyber incident
+    and 24-hour ransomware payment reporting, DFARS 252.204-7012,
+    and NIST SP 800-53 IR-4 incident handling, IR-6 incident reporting
+    and IR-8 incident response plan
+    (public framework IDs and clause references only):
+    IRP-01 formal NIST SP 800-61 Rev 3 incident response plan and CISA-aligned containment/eradication/restoration playbooks with named 24x7 CSIRT on-call roster and executive escalation tree;
+    IRP-02 72-hour CIRCIA / DFARS 252.204-7012 cyber-incident reporting workflow and 24-hour ransomware-payment notification SLA pre-wired to legal/CISA portals;
+    IRP-03 out-of-band encrypted war-room comms (isolated from corporate AD/email) and pre-staged immutable forensic evidence preservation (memory/disk/log chain-of-custody);
+    IRP-04 automated SOAR host-isolation / account-revocation runbooks tested end-to-end with external DFIR retainer SLA (<=4h);
+    IRP-05 formal post-incident lessons-learned review and root-cause CAPA tracking within 15 business days of every Sev-1/Sev-2 event;
+    IRP-06 periodic CSIRT tabletop exercise and IR playbook recertification currency.
+
+    Non-compliant: formal NIST SP 800-61 Rev 3 incident response plan and CISA-aligned playbooks not enforced,
+    named 24x7 CSIRT on-call roster and executive escalation tree not enforced,
+    72-hour CIRCIA / DFARS 252.204-7012 cyber-incident reporting workflow not enforced,
+    24-hour ransomware-payment notification SLA pre-wired to legal/CISA portals not enforced,
+    out-of-band encrypted war-room comms (isolated from corporate AD/email) not enforced,
+    pre-staged immutable forensic evidence preservation (memory/disk/log chain-of-custody) not enforced,
+    automated SOAR host-isolation / account-revocation runbooks tested end-to-end not enforced,
+    external DFIR retainer SLA (<=4h) not enforced,
+    formal post-incident lessons-learned review within 15 business days not enforced,
+    or root-cause CAPA tracking for every Sev-1/Sev-2 event not enforced.
+    At risk: last CSIRT tabletop exercise missing or more than 180 days old,
+    last IR playbook recertification missing or more than 365 days old,
+    or an IR tier outside defense_cui_soc_ir/federal_civilian_agency_ir/
+    critical_infra_ot_ir/cloud_saas_enterprise_ir/healthcare_hipaa_ir.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _irp4010_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _irp4010_norm(ir_tier)
+    if tier_filter not in GOVCON_NIST80061_CISA_IR_TIERS:
+        tier_filter = ""
+    status_filter = _irp4010_norm(status)
+    if status_filter not in GOVCON_NIST80061_CISA_IR_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _irp4010_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("ir_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _irp4010_norm(r.get("ir_tier"))
+        ir_plan = _irp4010_flag(r.get("formal_nist80061r3_ir_plan_cisa_playbooks_enforced"), 1)
+        roster = _irp4010_flag(r.get("named_24x7_csirt_oncall_roster_exec_escalation_tree_enforced"), 1)
+        reporting = _irp4010_flag(r.get("circia_72h_dfars_7012_incident_reporting_workflow_enforced"), 1)
+        ransom_sla = _irp4010_flag(r.get("ransomware_payment_24h_notification_sla_legal_cisa_portals_enforced"), 1)
+        war_room = _irp4010_flag(r.get("oob_encrypted_war_room_comms_isolated_ad_email_enforced"), 1)
+        forensics = _irp4010_flag(r.get("prestaged_immutable_forensic_evidence_chain_of_custody_enforced"), 1)
+        soar = _irp4010_flag(r.get("automated_soar_host_isolation_account_revocation_runbooks_tested_enforced"), 1)
+        dfir = _irp4010_flag(r.get("external_dfir_retainer_sla_4h_enforced"), 1)
+        lessons = _irp4010_flag(r.get("post_incident_lessons_learned_review_15_business_days_enforced"), 1)
+        capa = _irp4010_flag(r.get("root_cause_capa_tracking_sev1_sev2_enforced"), 1)
+        members = round(max(0.0, _lof_float(r.get("csirt_member_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_ir_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        tabletop_date = _lof_date(r.get("last_csirt_tabletop_exercise_date"))
+        tabletop_age = (today - tabletop_date).days if tabletop_date is not None else None
+        tabletop_stale = bool(tabletop_date is None
+                              or tabletop_age > GOVCON_NIST80061_CISA_IR_TABLETOP_MAX_AGE_DAYS)
+        recert_date = _lof_date(r.get("last_ir_playbook_recertification_date"))
+        recert_age = (today - recert_date).days if recert_date is not None else None
+        recert_stale = bool(recert_date is None
+                            or recert_age > GOVCON_NIST80061_CISA_IR_RECERT_MAX_AGE_DAYS)
+
+        flags = {
+            "formal_nist80061r3_ir_plan_cisa_playbooks_not_enforced": bool(ir_plan == 0),
+            "named_24x7_csirt_oncall_roster_exec_escalation_tree_not_enforced": bool(roster == 0),
+            "circia_72h_dfars_7012_incident_reporting_workflow_not_enforced": bool(reporting == 0),
+            "ransomware_payment_24h_notification_sla_legal_cisa_portals_not_enforced": bool(ransom_sla == 0),
+            "oob_encrypted_war_room_comms_isolated_ad_email_not_enforced": bool(war_room == 0),
+            "prestaged_immutable_forensic_evidence_chain_of_custody_not_enforced": bool(forensics == 0),
+            "automated_soar_host_isolation_account_revocation_runbooks_tested_not_enforced": bool(soar == 0),
+            "external_dfir_retainer_sla_4h_not_enforced": bool(dfir == 0),
+            "post_incident_lessons_learned_review_15_business_days_not_enforced": bool(lessons == 0),
+            "root_cause_capa_tracking_sev1_sev2_not_enforced": bool(capa == 0),
+            "stale_csirt_tabletop_exercise": tabletop_stale,
+            "stale_ir_playbook_recertification": recert_stale,
+            "invalid_ir_tier": bool(tier not in GOVCON_NIST80061_CISA_IR_TIERS),
+        }
+        nc_keys = (
+            "formal_nist80061r3_ir_plan_cisa_playbooks_not_enforced",
+            "named_24x7_csirt_oncall_roster_exec_escalation_tree_not_enforced",
+            "circia_72h_dfars_7012_incident_reporting_workflow_not_enforced",
+            "ransomware_payment_24h_notification_sla_legal_cisa_portals_not_enforced",
+            "oob_encrypted_war_room_comms_isolated_ad_email_not_enforced",
+            "prestaged_immutable_forensic_evidence_chain_of_custody_not_enforced",
+            "automated_soar_host_isolation_account_revocation_runbooks_tested_not_enforced",
+            "external_dfir_retainer_sla_4h_not_enforced",
+            "post_incident_lessons_learned_review_15_business_days_not_enforced",
+            "root_cause_capa_tracking_sev1_sev2_not_enforced",
+        )
+        ar_keys = ("stale_csirt_tabletop_exercise",
+                   "stale_ir_playbook_recertification",
+                   "invalid_ir_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "IRP-01": ("fail" if (flags["formal_nist80061r3_ir_plan_cisa_playbooks_not_enforced"]
+                                  or flags["named_24x7_csirt_oncall_roster_exec_escalation_tree_not_enforced"]) else "pass"),
+            "IRP-02": ("fail" if (flags["circia_72h_dfars_7012_incident_reporting_workflow_not_enforced"]
+                                  or flags["ransomware_payment_24h_notification_sla_legal_cisa_portals_not_enforced"]) else "pass"),
+            "IRP-03": ("fail" if (flags["oob_encrypted_war_room_comms_isolated_ad_email_not_enforced"]
+                                  or flags["prestaged_immutable_forensic_evidence_chain_of_custody_not_enforced"]) else "pass"),
+            "IRP-04": ("fail" if (flags["automated_soar_host_isolation_account_revocation_runbooks_tested_not_enforced"]
+                                  or flags["external_dfir_retainer_sla_4h_not_enforced"]) else "pass"),
+            "IRP-05": ("fail" if (flags["post_incident_lessons_learned_review_15_business_days_not_enforced"]
+                                  or flags["root_cause_capa_tracking_sev1_sev2_not_enforced"]) else "pass"),
+            "IRP-06": ("at_risk" if (flags["stale_csirt_tabletop_exercise"]
+                                     or flags["stale_ir_playbook_recertification"]
+                                     or flags["invalid_ir_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "ir_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["formal_nist80061r3_ir_plan_cisa_playbooks_not_enforced"]:
+            add_finding("IRP-01", "critical", "IRP-01",
+                        f"{label}: formal NIST SP 800-61 Rev 3 incident response plan and CISA-aligned "
+                        f"containment/eradication/restoration playbooks across defense CUI SOC, federal civilian agency, "
+                        f"critical infrastructure OT, cloud SaaS enterprise and healthcare HIPAA IR tiers is not enforced "
+                        f"(CSIRT members {members}; open IR gaps {gaps})",
+                        "NIST SP 800-61 Rev 3",
+                        "Adopt a formal NIST SP 800-61 Rev 3 incident response plan with CISA-aligned "
+                        "containment, eradication and restoration playbooks")
+        if flags["named_24x7_csirt_oncall_roster_exec_escalation_tree_not_enforced"]:
+            add_finding("IRP-01", "high", "IRP-01",
+                        f"{label}: named 24x7 CSIRT on-call roster and executive escalation tree "
+                        f"is not enforced",
+                        "NIST SP 800-61 Rev 3",
+                        "Name a 24x7 CSIRT on-call roster and document the executive escalation tree")
+        if flags["circia_72h_dfars_7012_incident_reporting_workflow_not_enforced"]:
+            add_finding("IRP-02", "high", "IRP-02",
+                        f"{label}: 72-hour CIRCIA / DFARS 252.204-7012 cyber-incident reporting workflow "
+                        f"is not enforced",
+                        "CIRCIA",
+                        "Pre-wire a 72-hour CIRCIA / DFARS 252.204-7012 cyber-incident reporting workflow to the CISA portal")
+        if flags["ransomware_payment_24h_notification_sla_legal_cisa_portals_not_enforced"]:
+            add_finding("IRP-02", "high", "IRP-02",
+                        f"{label}: 24-hour ransomware-payment notification SLA pre-wired to legal/CISA portals "
+                        f"is not enforced",
+                        "DFARS 252.204-7012",
+                        "Pre-wire the 24-hour ransomware-payment notification SLA to legal and CISA portals")
+        if flags["oob_encrypted_war_room_comms_isolated_ad_email_not_enforced"]:
+            add_finding("IRP-03", "high", "IRP-03",
+                        f"{label}: out-of-band encrypted war-room comms (isolated from corporate AD/email) "
+                        f"is not enforced (CSIRT members {members}; open IR gaps {gaps})",
+                        "CISA Cyber Incident Response Playbook",
+                        "Stand up out-of-band encrypted war-room comms isolated from corporate AD and email")
+        if flags["prestaged_immutable_forensic_evidence_chain_of_custody_not_enforced"]:
+            add_finding("IRP-03", "high", "IRP-03",
+                        f"{label}: pre-staged immutable forensic evidence preservation (memory/disk/log chain-of-custody) "
+                        f"is not enforced",
+                        "CISA Cyber Incident Response Playbook",
+                        "Pre-stage immutable forensic evidence preservation for memory, disk and logs with chain-of-custody")
+        if flags["automated_soar_host_isolation_account_revocation_runbooks_tested_not_enforced"]:
+            add_finding("IRP-04", "high", "IRP-04",
+                        f"{label}: automated SOAR host-isolation / account-revocation runbooks tested end-to-end "
+                        f"is not enforced",
+                        "NIST SP 800-53 IR-4",
+                        "Test automated SOAR host-isolation and account-revocation runbooks end-to-end")
+        if flags["external_dfir_retainer_sla_4h_not_enforced"]:
+            add_finding("IRP-04", "high", "IRP-04",
+                        f"{label}: external DFIR retainer SLA (<=4h) "
+                        f"is not enforced",
+                        "NIST SP 800-53 IR-4",
+                        "Put an external DFIR retainer in place with a response SLA of 4 hours or less")
+        if flags["post_incident_lessons_learned_review_15_business_days_not_enforced"]:
+            add_finding("IRP-05", "high", "IRP-05",
+                        f"{label}: formal post-incident lessons-learned review within 15 business days "
+                        f"is not enforced",
+                        "NIST SP 800-53 IR-6",
+                        "Hold a formal post-incident lessons-learned review within 15 business days of every Sev-1/Sev-2 event")
+        if flags["root_cause_capa_tracking_sev1_sev2_not_enforced"]:
+            add_finding("IRP-05", "high", "IRP-05",
+                        f"{label}: root-cause CAPA tracking for every Sev-1/Sev-2 event "
+                        f"is not enforced",
+                        "NIST SP 800-53 IR-6",
+                        "Track root-cause CAPA items to closure for every Sev-1/Sev-2 event")
+        if flags["stale_csirt_tabletop_exercise"]:
+            detail = "has no recorded date" if tabletop_age is None else f"was {tabletop_age} days ago"
+            add_finding("IRP-06", "medium", "IRP-06",
+                        f"{label}: last CSIRT tabletop exercise {detail} (limit 180 days)",
+                        "NIST SP 800-53 IR-8",
+                        "Run and record a CSIRT tabletop exercise at least every 180 days")
+        if flags["stale_ir_playbook_recertification"]:
+            detail = "has no recorded date" if recert_age is None else f"was {recert_age} days ago"
+            add_finding("IRP-06", "medium", "IRP-06",
+                        f"{label}: last IR playbook recertification {detail} "
+                        f"(limit 365 days)",
+                        "NIST SP 800-53 IR-8",
+                        "Recertify and record the IR playbooks at least every 365 days")
+        if flags["invalid_ir_tier"]:
+            add_finding("IRP-06", "medium", "IRP-06",
+                        f"{label}: IR tier is missing or not a recognized IR tier",
+                        "NIST SP 800-53 IR-8",
+                        "Set the IR tier to defense_cui_soc_ir, federal_civilian_agency_ir, "
+                        "critical_infra_ot_ir, cloud_saas_enterprise_ir or "
+                        "healthcare_hipaa_ir")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "ir_program_name": name,
+            "ir_tier": tier,
+            "contract_value_usd": value,
+            "formal_nist80061r3_ir_plan_cisa_playbooks_enforced": ir_plan,
+            "named_24x7_csirt_oncall_roster_exec_escalation_tree_enforced": roster,
+            "circia_72h_dfars_7012_incident_reporting_workflow_enforced": reporting,
+            "ransomware_payment_24h_notification_sla_legal_cisa_portals_enforced": ransom_sla,
+            "oob_encrypted_war_room_comms_isolated_ad_email_enforced": war_room,
+            "prestaged_immutable_forensic_evidence_chain_of_custody_enforced": forensics,
+            "automated_soar_host_isolation_account_revocation_runbooks_tested_enforced": soar,
+            "external_dfir_retainer_sla_4h_enforced": dfir,
+            "post_incident_lessons_learned_review_15_business_days_enforced": lessons,
+            "root_cause_capa_tracking_sev1_sev2_enforced": capa,
+            "csirt_member_count": members,
+            "open_ir_gap_count": gaps,
+            "last_csirt_tabletop_exercise_date": r.get("last_csirt_tabletop_exercise_date"),
+            "csirt_tabletop_exercise_age_days": tabletop_age,
+            "last_ir_playbook_recertification_date": r.get("last_ir_playbook_recertification_date"),
+            "ir_playbook_recertification_age_days": recert_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["ir_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80061_CISA_IR_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80061_CISA_IR_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"ir_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80061_CISA_IR_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80061_cisa_incident_response_markdown(report: dict) -> str:
+    """Render the NIST SP 800-61 Rev 3 and CISA Cyber Incident Response Playbook, tabletop exercise and 72-hour CIRCIA reporting audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-61 Rev 3 & CISA Cyber Incident Response Playbook, Tabletop Exercise & 72-Hour CIRCIA Reporting Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | IR program | IR tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('ir_program_name')} | {x.get('ir_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80061-cisa-incident-response-audit")
+def api_contracts_govcon_nist80061_cisa_incident_response_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80061_cisa_incident_response_audit(
+        None, org_id, ir_tier=p.get("ir_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80061_cisa_incident_response_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80061-cisa-incident-response-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v40.20 GovCon / Enterprise NIST SP 800-125 and CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening auditor ----------------
+GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_TABLE = "k_govcon_nist800125_cis_hypervisor_virt_audits"
+
+
+GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800125_cis_hypervisor_virt_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    virt_cluster_name TEXT,
+    virt_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    hypervisor_lockdown_mode_secure_boot_tpm20_attestation_enforced INTEGER DEFAULT 1,
+    management_plane_isolation_enforced INTEGER DEFAULT 1,
+    vswitch_vlan_micro_segmentation_isolation_enforced INTEGER DEFAULT 1,
+    promiscuous_mode_mac_spoof_forged_transmit_blocking_enforced INTEGER DEFAULT 1,
+    vm_escape_cpu_side_channel_l1tf_mds_spectre_mitigations_enforced INTEGER DEFAULT 1,
+    host_guest_clipboard_device_passthrough_disabled_enforced INTEGER DEFAULT 1,
+    vm_snapshot_encryption_immutable_backup_off_host_storage_enforced INTEGER DEFAULT 1,
+    stale_unencrypted_snapshot_retention_over_7_days_blocked_enforced INTEGER DEFAULT 1,
+    hypervisor_critical_patch_currency_30_days_enforced INTEGER DEFAULT 1,
+    centralized_syslog_audit_forwarding_enforced INTEGER DEFAULT 1,
+    hypervisor_host_count REAL NOT NULL DEFAULT 0,
+    open_virt_gap_count REAL NOT NULL DEFAULT 0,
+    last_cis_hypervisor_benchmark_assessment_date TEXT,
+    last_vcenter_cluster_rbac_mfa_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800125_cis_hypervisor_virt_audits_org_key
+    ON k_govcon_nist800125_cis_hypervisor_virt_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_TIERS = (
+    "defense_classified_virt", "federal_cui_vdi_cluster",
+    "enterprise_esxi_kvm_core", "dmz_edge_hypervisor",
+    "dev_test_sandbox_virt",
+)
+
+
+GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_BENCHMARK_MAX_AGE_DAYS = 180
+
+
+GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_RBAC_REVIEW_MAX_AGE_DAYS = 365
+
+
+GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_CONTROLS = (
+    ("HYP-01", "Hypervisor Lockdown Mode, Secure Boot / TPM 2.0 Attestation and Management-Plane Isolation Across Defense Classified Virt, Federal CUI VDI Cluster, Enterprise ESXi/KVM Core, DMZ Edge Hypervisor and Dev/Test Sandbox Virt Tiers",
+     "NIST SP 800-125A Rev 1"),
+    ("HYP-02", "vSwitch / VLAN / Micro-Segmentation Isolation with Promiscuous-Mode and MAC-Spoof / Forged-Transmit Blocking",
+     "NIST SP 800-125B"),
+    ("HYP-03", "VM Escape Mitigation, CPU Side-Channel Mitigations (L1TF/MDS/Spectre) and Disabled Host-Guest Clipboard / Device Passthrough",
+     "NIST SP 800-125"),
+    ("HYP-04", "VM Snapshot Encryption, Immutable Backup / Off-Host Storage and Stale Snapshot Retention Blocking (Over 7 Days or Unencrypted)",
+     "CIS Hypervisor Benchmark"),
+    ("HYP-05", "Hypervisor Patch Currency (Critical Patches Within 30 Days) and Centralized Syslog / Audit Forwarding",
+     "NIST SP 800-53 SI-2"),
+    ("HYP-06", "Periodic CIS Hypervisor Benchmark Assessment, vCenter / Cluster RBAC and MFA Review Currency and Virt Tier Checks",
+     "NIST SP 800-53 AC-2"),
+)
+
+GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_CLAUSE_REFS = [
+    "NIST SP 800-125",
+    "NIST SP 800-125A Rev 1",
+    "NIST SP 800-125B",
+    "CIS Hypervisor Benchmark",
+    "NIST SP 800-53 SI-2",
+    "NIST SP 800-53 AC-2",
+]
+
+
+def ensure_govcon_nist800125_cis_hypervisor_virt_audits_table() -> None:
+    """Create k_govcon_nist800125_cis_hypervisor_virt_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _hyp4020_norm(v) -> str:
+    """Normalize spellings (Defense-Classified-Virt, Federal CUI VDI Cluster, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _hyp4020_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _hyp4020_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _hyp4020_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, virt_cluster_name, virt_tier, "
+        "contract_value_usd, hypervisor_lockdown_mode_secure_boot_tpm20_attestation_enforced, "
+        "management_plane_isolation_enforced, "
+        "vswitch_vlan_micro_segmentation_isolation_enforced, promiscuous_mode_mac_spoof_forged_transmit_blocking_enforced, "
+        "vm_escape_cpu_side_channel_l1tf_mds_spectre_mitigations_enforced, host_guest_clipboard_device_passthrough_disabled_enforced, "
+        "vm_snapshot_encryption_immutable_backup_off_host_storage_enforced, stale_unencrypted_snapshot_retention_over_7_days_blocked_enforced, "
+        "hypervisor_critical_patch_currency_30_days_enforced, centralized_syslog_audit_forwarding_enforced, "
+        "hypervisor_host_count, open_virt_gap_count, "
+        "last_cis_hypervisor_benchmark_assessment_date, last_vcenter_cluster_rbac_mfa_review_date, notes, updated_at "
+        "FROM k_govcon_nist800125_cis_hypervisor_virt_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800125_cis_hypervisor_virt_audit(s, org_id, *, virt_tier=None, status=None,
+                                                      as_of=None) -> dict:
+    """Audit GovCon and enterprise hypervisor and virtualization clusters
+    across defense classified virt, federal CUI VDI cluster, enterprise ESXi/KVM core,
+    DMZ edge hypervisor and dev/test sandbox virt tiers for NIST SP 800-125
+    Guide to Security for Full Virtualization Technologies, NIST SP 800-125A Rev 1
+    Security Recommendations for Server-based Hypervisor Platforms, NIST SP 800-125B
+    Secure Virtual Network Configuration for Virtual Machine Protection, the CIS
+    hypervisor benchmarks, and NIST SP 800-53 SI-2 flaw remediation and AC-2 account management
+    (public framework IDs and clause references only):
+    HYP-01 hypervisor lockdown mode, Secure Boot / TPM 2.0 attestation and management-plane isolation;
+    HYP-02 vSwitch / VLAN / micro-segmentation isolation with promiscuous-mode and MAC-spoof / forged-transmit blocking;
+    HYP-03 VM escape mitigation, CPU side-channel mitigations (L1TF/MDS/Spectre) and disabled host-guest clipboard / device passthrough;
+    HYP-04 VM snapshot encryption, immutable backup / off-host storage and stale snapshot retention blocking (over 7 days or unencrypted);
+    HYP-05 hypervisor patch currency (critical patches within 30 days) and centralized syslog / audit forwarding;
+    HYP-06 periodic CIS hypervisor benchmark assessment, vCenter / cluster RBAC and MFA review currency and virt tier checks.
+
+    Non-compliant: hypervisor lockdown mode and Secure Boot / TPM 2.0 attestation not enforced,
+    management-plane isolation not enforced,
+    vSwitch / VLAN / micro-segmentation isolation not enforced,
+    promiscuous-mode and MAC-spoof / forged-transmit blocking not enforced,
+    VM escape and CPU side-channel mitigations (L1TF/MDS/Spectre) not enforced,
+    host-guest clipboard / device passthrough not disabled,
+    VM snapshot encryption and immutable backup / off-host storage not enforced,
+    stale or unencrypted snapshot retention over 7 days not blocked,
+    hypervisor critical patch currency within 30 days not enforced,
+    or centralized syslog / audit forwarding not enforced.
+    At risk: last CIS hypervisor benchmark assessment missing or more than 180 days old,
+    last vCenter / cluster RBAC and MFA review missing or more than 365 days old,
+    or a virt tier outside defense_classified_virt/federal_cui_vdi_cluster/
+    enterprise_esxi_kvm_core/dmz_edge_hypervisor/dev_test_sandbox_virt.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _hyp4020_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _hyp4020_norm(virt_tier)
+    if tier_filter not in GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_TIERS:
+        tier_filter = ""
+    status_filter = _hyp4020_norm(status)
+    if status_filter not in GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _hyp4020_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("virt_cluster_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _hyp4020_norm(r.get("virt_tier"))
+        lockdown = _hyp4020_flag(r.get("hypervisor_lockdown_mode_secure_boot_tpm20_attestation_enforced"), 1)
+        mgmt = _hyp4020_flag(r.get("management_plane_isolation_enforced"), 1)
+        vswitch = _hyp4020_flag(r.get("vswitch_vlan_micro_segmentation_isolation_enforced"), 1)
+        promisc = _hyp4020_flag(r.get("promiscuous_mode_mac_spoof_forged_transmit_blocking_enforced"), 1)
+        escape = _hyp4020_flag(r.get("vm_escape_cpu_side_channel_l1tf_mds_spectre_mitigations_enforced"), 1)
+        passthru = _hyp4020_flag(r.get("host_guest_clipboard_device_passthrough_disabled_enforced"), 1)
+        snapshot = _hyp4020_flag(r.get("vm_snapshot_encryption_immutable_backup_off_host_storage_enforced"), 1)
+        stale_snap = _hyp4020_flag(r.get("stale_unencrypted_snapshot_retention_over_7_days_blocked_enforced"), 1)
+        patch = _hyp4020_flag(r.get("hypervisor_critical_patch_currency_30_days_enforced"), 1)
+        syslog = _hyp4020_flag(r.get("centralized_syslog_audit_forwarding_enforced"), 1)
+        hosts = round(max(0.0, _lof_float(r.get("hypervisor_host_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_virt_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        benchmark_date = _lof_date(r.get("last_cis_hypervisor_benchmark_assessment_date"))
+        benchmark_age = (today - benchmark_date).days if benchmark_date is not None else None
+        benchmark_stale = bool(benchmark_date is None
+                               or benchmark_age > GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_BENCHMARK_MAX_AGE_DAYS)
+        rbac_date = _lof_date(r.get("last_vcenter_cluster_rbac_mfa_review_date"))
+        rbac_age = (today - rbac_date).days if rbac_date is not None else None
+        rbac_stale = bool(rbac_date is None
+                          or rbac_age > GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_RBAC_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "hypervisor_lockdown_mode_secure_boot_tpm20_attestation_not_enforced": bool(lockdown == 0),
+            "management_plane_isolation_not_enforced": bool(mgmt == 0),
+            "vswitch_vlan_micro_segmentation_isolation_not_enforced": bool(vswitch == 0),
+            "promiscuous_mode_mac_spoof_forged_transmit_blocking_not_enforced": bool(promisc == 0),
+            "vm_escape_cpu_side_channel_l1tf_mds_spectre_mitigations_not_enforced": bool(escape == 0),
+            "host_guest_clipboard_device_passthrough_not_disabled": bool(passthru == 0),
+            "vm_snapshot_encryption_immutable_backup_off_host_storage_not_enforced": bool(snapshot == 0),
+            "stale_unencrypted_snapshot_retention_over_7_days_not_blocked": bool(stale_snap == 0),
+            "hypervisor_critical_patch_currency_30_days_not_enforced": bool(patch == 0),
+            "centralized_syslog_audit_forwarding_not_enforced": bool(syslog == 0),
+            "stale_cis_hypervisor_benchmark_assessment": benchmark_stale,
+            "stale_vcenter_cluster_rbac_mfa_review": rbac_stale,
+            "invalid_virt_tier": bool(tier not in GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_TIERS),
+        }
+        nc_keys = (
+            "hypervisor_lockdown_mode_secure_boot_tpm20_attestation_not_enforced",
+            "management_plane_isolation_not_enforced",
+            "vswitch_vlan_micro_segmentation_isolation_not_enforced",
+            "promiscuous_mode_mac_spoof_forged_transmit_blocking_not_enforced",
+            "vm_escape_cpu_side_channel_l1tf_mds_spectre_mitigations_not_enforced",
+            "host_guest_clipboard_device_passthrough_not_disabled",
+            "vm_snapshot_encryption_immutable_backup_off_host_storage_not_enforced",
+            "stale_unencrypted_snapshot_retention_over_7_days_not_blocked",
+            "hypervisor_critical_patch_currency_30_days_not_enforced",
+            "centralized_syslog_audit_forwarding_not_enforced",
+        )
+        ar_keys = ("stale_cis_hypervisor_benchmark_assessment",
+                   "stale_vcenter_cluster_rbac_mfa_review",
+                   "invalid_virt_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "HYP-01": ("fail" if (flags["hypervisor_lockdown_mode_secure_boot_tpm20_attestation_not_enforced"]
+                                  or flags["management_plane_isolation_not_enforced"]) else "pass"),
+            "HYP-02": ("fail" if (flags["vswitch_vlan_micro_segmentation_isolation_not_enforced"]
+                                  or flags["promiscuous_mode_mac_spoof_forged_transmit_blocking_not_enforced"]) else "pass"),
+            "HYP-03": ("fail" if (flags["vm_escape_cpu_side_channel_l1tf_mds_spectre_mitigations_not_enforced"]
+                                  or flags["host_guest_clipboard_device_passthrough_not_disabled"]) else "pass"),
+            "HYP-04": ("fail" if (flags["vm_snapshot_encryption_immutable_backup_off_host_storage_not_enforced"]
+                                  or flags["stale_unencrypted_snapshot_retention_over_7_days_not_blocked"]) else "pass"),
+            "HYP-05": ("fail" if (flags["hypervisor_critical_patch_currency_30_days_not_enforced"]
+                                  or flags["centralized_syslog_audit_forwarding_not_enforced"]) else "pass"),
+            "HYP-06": ("at_risk" if (flags["stale_cis_hypervisor_benchmark_assessment"]
+                                     or flags["stale_vcenter_cluster_rbac_mfa_review"]
+                                     or flags["invalid_virt_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "virt_cluster_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["hypervisor_lockdown_mode_secure_boot_tpm20_attestation_not_enforced"]:
+            add_finding("HYP-01", "critical", "HYP-01",
+                        f"{label}: hypervisor lockdown mode and Secure Boot / TPM 2.0 attestation "
+                        f"across defense classified virt, federal CUI VDI cluster, enterprise ESXi/KVM core, "
+                        f"DMZ edge hypervisor and dev/test sandbox virt tiers is not enforced "
+                        f"(hypervisor hosts {hosts}; open virt gaps {gaps})",
+                        "NIST SP 800-125A Rev 1",
+                        "Enable hypervisor lockdown mode with Secure Boot and TPM 2.0 attestation")
+        if flags["management_plane_isolation_not_enforced"]:
+            add_finding("HYP-01", "high", "HYP-01",
+                        f"{label}: management-plane isolation "
+                        f"is not enforced",
+                        "NIST SP 800-125A Rev 1",
+                        "Isolate the hypervisor management plane on a dedicated management network")
+        if flags["vswitch_vlan_micro_segmentation_isolation_not_enforced"]:
+            add_finding("HYP-02", "high", "HYP-02",
+                        f"{label}: vSwitch / VLAN / micro-segmentation isolation "
+                        f"is not enforced",
+                        "NIST SP 800-125B",
+                        "Enforce vSwitch, VLAN and micro-segmentation isolation between VM port groups")
+        if flags["promiscuous_mode_mac_spoof_forged_transmit_blocking_not_enforced"]:
+            add_finding("HYP-02", "high", "HYP-02",
+                        f"{label}: promiscuous-mode and MAC-spoof / forged-transmit blocking "
+                        f"is not enforced",
+                        "NIST SP 800-125B",
+                        "Reject promiscuous mode, MAC address changes and forged transmits on every vSwitch port group")
+        if flags["vm_escape_cpu_side_channel_l1tf_mds_spectre_mitigations_not_enforced"]:
+            add_finding("HYP-03", "high", "HYP-03",
+                        f"{label}: VM escape mitigation and CPU side-channel mitigations (L1TF/MDS/Spectre) "
+                        f"is not enforced (hypervisor hosts {hosts}; open virt gaps {gaps})",
+                        "NIST SP 800-125",
+                        "Apply VM escape hardening and CPU side-channel mitigations for L1TF, MDS and Spectre")
+        if flags["host_guest_clipboard_device_passthrough_not_disabled"]:
+            add_finding("HYP-03", "high", "HYP-03",
+                        f"{label}: host-guest clipboard / device passthrough "
+                        f"is not disabled",
+                        "NIST SP 800-125",
+                        "Disable host-guest clipboard sharing and unused device passthrough on every VM")
+        if flags["vm_snapshot_encryption_immutable_backup_off_host_storage_not_enforced"]:
+            add_finding("HYP-04", "high", "HYP-04",
+                        f"{label}: VM snapshot encryption and immutable backup / off-host storage "
+                        f"is not enforced",
+                        "CIS Hypervisor Benchmark",
+                        "Encrypt VM snapshots and keep immutable backups on off-host storage")
+        if flags["stale_unencrypted_snapshot_retention_over_7_days_not_blocked"]:
+            add_finding("HYP-04", "high", "HYP-04",
+                        f"{label}: stale or unencrypted snapshot retention over 7 days "
+                        f"is not blocked",
+                        "CIS Hypervisor Benchmark",
+                        "Remove or consolidate VM snapshots older than 7 days and block unencrypted snapshots")
+        if flags["hypervisor_critical_patch_currency_30_days_not_enforced"]:
+            add_finding("HYP-05", "high", "HYP-05",
+                        f"{label}: hypervisor critical patch currency within 30 days "
+                        f"is not enforced",
+                        "NIST SP 800-53 SI-2",
+                        "Apply critical hypervisor patches within 30 days of release")
+        if flags["centralized_syslog_audit_forwarding_not_enforced"]:
+            add_finding("HYP-05", "high", "HYP-05",
+                        f"{label}: centralized syslog / audit forwarding "
+                        f"is not enforced",
+                        "NIST SP 800-53 SI-2",
+                        "Forward hypervisor syslog and audit events to the centralized log collector")
+        if flags["stale_cis_hypervisor_benchmark_assessment"]:
+            detail = "has no recorded date" if benchmark_age is None else f"was {benchmark_age} days ago"
+            add_finding("HYP-06", "medium", "HYP-06",
+                        f"{label}: last CIS hypervisor benchmark assessment {detail} (limit 180 days)",
+                        "NIST SP 800-53 AC-2",
+                        "Run and record a CIS hypervisor benchmark assessment at least every 180 days")
+        if flags["stale_vcenter_cluster_rbac_mfa_review"]:
+            detail = "has no recorded date" if rbac_age is None else f"was {rbac_age} days ago"
+            add_finding("HYP-06", "medium", "HYP-06",
+                        f"{label}: last vCenter / cluster RBAC and MFA review {detail} "
+                        f"(limit 365 days)",
+                        "NIST SP 800-53 AC-2",
+                        "Review and record vCenter / cluster RBAC and MFA at least every 365 days")
+        if flags["invalid_virt_tier"]:
+            add_finding("HYP-06", "medium", "HYP-06",
+                        f"{label}: virt tier is missing or not a recognized virt tier",
+                        "NIST SP 800-53 AC-2",
+                        "Set the virt tier to defense_classified_virt, federal_cui_vdi_cluster, "
+                        "enterprise_esxi_kvm_core, dmz_edge_hypervisor or "
+                        "dev_test_sandbox_virt")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "virt_cluster_name": name,
+            "virt_tier": tier,
+            "contract_value_usd": value,
+            "hypervisor_lockdown_mode_secure_boot_tpm20_attestation_enforced": lockdown,
+            "management_plane_isolation_enforced": mgmt,
+            "vswitch_vlan_micro_segmentation_isolation_enforced": vswitch,
+            "promiscuous_mode_mac_spoof_forged_transmit_blocking_enforced": promisc,
+            "vm_escape_cpu_side_channel_l1tf_mds_spectre_mitigations_enforced": escape,
+            "host_guest_clipboard_device_passthrough_disabled_enforced": passthru,
+            "vm_snapshot_encryption_immutable_backup_off_host_storage_enforced": snapshot,
+            "stale_unencrypted_snapshot_retention_over_7_days_blocked_enforced": stale_snap,
+            "hypervisor_critical_patch_currency_30_days_enforced": patch,
+            "centralized_syslog_audit_forwarding_enforced": syslog,
+            "hypervisor_host_count": hosts,
+            "open_virt_gap_count": gaps,
+            "last_cis_hypervisor_benchmark_assessment_date": r.get("last_cis_hypervisor_benchmark_assessment_date"),
+            "cis_hypervisor_benchmark_assessment_age_days": benchmark_age,
+            "last_vcenter_cluster_rbac_mfa_review_date": r.get("last_vcenter_cluster_rbac_mfa_review_date"),
+            "vcenter_cluster_rbac_mfa_review_age_days": rbac_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["virt_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"virt_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800125_CIS_HYPERVISOR_VIRT_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800125_cis_hypervisor_virt_markdown(report: dict) -> str:
+    """Render the NIST SP 800-125 and CIS enterprise hypervisor and virtualization isolation, vSwitch segmentation and VM snapshot hardening audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-125 & CIS Enterprise Hypervisor & Virtualization Isolation, vSwitch Segmentation & VM Snapshot Hardening Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Virt cluster | Virt tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('virt_cluster_name')} | {x.get('virt_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800125-cis-hypervisor-virt-audit")
+def api_contracts_govcon_nist800125_cis_hypervisor_virt_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800125_cis_hypervisor_virt_audit(
+        None, org_id, virt_tier=p.get("virt_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800125_cis_hypervisor_virt_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800125-cis-hypervisor-virt-audit.md"'},
         )
     return JSONResponse(report)
