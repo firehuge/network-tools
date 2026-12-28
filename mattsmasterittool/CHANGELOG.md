@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [39.5.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon hybrid satellite network security auditor:**
+  - Added the NIST IR 8441 hybrid satellite network and space ground-segment cybersecurity auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v88:**
+  - Added Enterprise Certification Pack v88, rolling up the NIST SP 800-204C DevSecOps CI/CD attestation, ISO/IEC 29134 privacy impact assessment, and NIST IR 8441 hybrid satellite network security programs.
+- **Server Memcached lifecycle and AWS S3 bucket ownership, IAM role session duration and EC2 detailed monitoring posture auditing:**
+  - Added live, keyless Memcached release lifecycle auditing, with cache fleet end-of-life and patch drift scoring.
+  - Added a Moto AWS S3 bucket ownership, IAM role session duration, and EC2 detailed monitoring posture auditor.
+- **Firewall auditors:**
+  - Added FWV275A-FWV275D: live Cloudflare DNS-over-HTTPS MB record checks, and AWS QuickSight sharing, MediaStore container policy, and Kinesis Video Streams customer-managed KMS encryption sandbox firewall auditors.
+
 ## [39.4.0-beta.1] - 2026-12-28
 
 ### Highlights

@@ -13245,6 +13245,145 @@ def v87_cloudapi_vrot_privacy_rollups(org_id=None):
     return out
 
 
+V88_MILESTONE = "38.0.0-beta.1"
+V88_FRAMEWORKS_ADDED = [
+    "NIST SP 800-204C DevSecOps Primitives & Microservice CI/CD Attestation programs: CI/CD builds execute inside ephemeral single-use isolated runners with zero persistent state, source repositories require cryptographically signed commits, peer review and immutable release tags, every pull request passes deterministic SAST, dependency SCA and secret-leak gates before merge, every container image and artifact ships with signed SLSA build provenance and CycloneDX/SPDX SBOM, cluster admission controllers reject unsigned or unattested container digests at deploy time, Terraform/Helm manifests pass policy-as-code checks in CI with continuous runtime drift detection, CI/CD pipelines authenticate to registries and clouds with short-lived OIDC workload tokens and zero static keys, all build logs, promotion approvals and deployment digests archived to WORM tamper-evident storage, and quarterly NIST SP 800-204C DevSecOps primitives and microservice CI/CD attestation review completed within 90 days and system type checks",
+    "ISO/IEC 29134 Privacy Impact Assessment (PIA) Methodology & Governance programs: formal threshold screening defines when new systems or major PII changes trigger a full PIA per ISO/IEC 29134, end-to-end PII collection, storage, transfer, and disposal flows are mapped before system launch, affected PII principals, privacy counsel, and security teams are consulted with findings logged, privacy harms to individuals are scored for likelihood and severity with residual risk thresholds, risk-treatment plans assign named owners, deadlines, and privacy-enhancing controls such as pseudonymization, completed PIA reports receive formal data protection officer and executive sponsor approval before go-live, sanitized PIA executive summaries are published for transparency in line with federal E-Government Act Section 208, PIAs are reviewed annually and re-run whenever processing scope, third-party sharing, or retention changes, and quarterly ISO/IEC 29134 privacy impact assessment methodology and governance review completed within 90 days and system type checks",
+    "NIST IR 8441 Hybrid Satellite Network (HSN) & Space Ground-Segment Cybersecurity programs: ground-station telemetry, tracking, and command (TT&C) networks isolated from corporate IT and public WANs per NIST IR 8441, spacecraft uplink command links enforce FIPS-approved authenticated encryption and replay protection, mission payload and telemetry downlinks use end-to-end cryptographic protection across hybrid RF and optical links, ground-segment RF spectrum and GNSS timing feeds continuously monitored for jamming and spoofing, LEO/MEO/GEO hybrid satcom failover paths and terrestrial backhaul cutovers drilled semi-annually, modem, baseband, and antenna controller firmware images require cryptographic signature verification before install, multi-tenant hybrid satcom transponders and virtual beams enforce strict traffic isolation and key separation, space-ground cyber incident response, safe-mode cutover, and key-zeroization playbooks tested annually, and quarterly NIST IR 8441 hybrid satellite network (HSN) and space ground-segment cybersecurity review completed within 90 days and system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V88_TABLES = {
+    "nist800204c_devsecops_cicd": "k_govcon_nist800204c_devsecops_cicd_audits",
+    "iso29134_privacy_impact_pia": "k_govcon_iso29134_privacy_impact_pia_audits",
+    "nist8441_hybrid_satellite_hsn": "k_govcon_nist8441_hybrid_satellite_hsn_audits",
+}
+V88_BUILDERS = {
+    "nist800204c_devsecops_cicd": "build_v4970_nist800204c_devsecops_cicd_audits",
+    "iso29134_privacy_impact_pia": "build_v4980_iso29134_privacy_impact_pia_audits",
+    "nist8441_hybrid_satellite_hsn": "build_v4990_nist8441_hybrid_satellite_hsn_audits",
+}
+V88_AUDIT_ENDPOINTS = {
+    "nist800204c_devsecops_cicd": "/api/v1/kcontracts/nist800204c-devsecops-cicd-audits",
+    "iso29134_privacy_impact_pia": "/api/v1/kcontracts/iso29134-privacy-impact-pia-audits",
+    "nist8441_hybrid_satellite_hsn": "/api/v1/kcontracts/nist8441-hybrid-satellite-hsn-audits",
+}
+# (output key, summary key, kind) per register. The v4970-v4990 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V88_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V88_CONTROL_PREFIXES = {
+    "nist800204c_devsecops_cicd": "DSO-",
+    "iso29134_privacy_impact_pia": "PIA-",
+    "nist8441_hybrid_satellite_hsn": "HSN-",
+}
+
+
+def _v88_summary(group, org):
+    """Return the auditor summary for one v88 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V88_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4970-v4990 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V88_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v88_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v88_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v88_devsecops_pia_hsn_rollups(org_id=None):
+    """Live 38.0.0-beta.1 rollups for the caller organization: NIST SP 800-204C DevSecOps Primitives & Microservice CI/CD Attestation programs; ISO/IEC 29134 Privacy Impact Assessment (PIA) Methodology & Governance programs; and NIST IR 8441 Hybrid Satellite Network (HSN) & Space Ground-Segment Cybersecurity programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v88_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V88_MILESTONE,
+        "cert_pack_tier": "v88",
+    }
+    blocks = {}
+    for group in V88_TABLES:
+        summ = _v88_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V88_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4970-v4990 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v88_control_counts(summ, V88_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V88_TABLES[group]))
+        block["audit_endpoint"] = V88_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V88_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V88_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v88_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V88_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V88_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V88_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V88_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v88_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V88_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V88_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -13345,6 +13484,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v85 = v85_rfid_esi_policy_rollups(org_id)
     v86 = v86_threat_siem_5g_rollups(org_id)
     v87 = v87_cloudapi_vrot_privacy_rollups(org_id)
+    v88 = v88_devsecops_pia_hsn_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -13468,6 +13608,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v85_milestone": V85_MILESTONE,
         "v86_milestone": V86_MILESTONE,
         "v87_milestone": V87_MILESTONE,
+        "v88_milestone": V88_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -13583,6 +13724,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v85_rfid_esi_policy_rollups": v85,
         "v86_threat_siem_5g_rollups": v86,
         "v87_cloudapi_vrot_privacy_rollups": v87,
+        "v88_devsecops_pia_hsn_rollups": v88,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -14258,7 +14400,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84, v85, v86 and v87 rollups in the Markdown export (v87 follows v86).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84, v85, v86, v87 and v88 rollups in the Markdown export (v88 follows v87).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -14460,6 +14602,11 @@ def render_certification_pack_markdown(rep):
          (("nist800228_cloud_api_prot", "NIST SP 800-228 cloud-native API protection and mesh-gateway security"),
           ("iso27070_vrot_confidential_vm", "ISO/IEC 27070 virtualized root-of-trust (vRoT) and confidential VM attestation"),
           ("iso29100_pii_consent_privacy", "ISO/IEC 29100 privacy framework and PII principal consent lifecycle"))),
+        ("v88", "v88_devsecops_pia_hsn_rollups",
+         "NIST SP 800-204C DevSecOps Primitives & Microservice CI/CD Attestation, ISO/IEC 29134 Privacy Impact Assessment (PIA) Methodology & Governance & NIST IR 8441 Hybrid Satellite Network (HSN) & Space Ground-Segment Cybersecurity Rollup",
+         (("nist800204c_devsecops_cicd", "NIST SP 800-204C DevSecOps primitives and microservice CI/CD attestation"),
+          ("iso29134_privacy_impact_pia", "ISO/IEC 29134 privacy impact assessment (PIA) methodology and governance"),
+          ("nist8441_hybrid_satellite_hsn", "NIST IR 8441 hybrid satellite network (HSN) and space ground-segment cybersecurity"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

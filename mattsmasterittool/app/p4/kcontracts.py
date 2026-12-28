@@ -832,6 +832,7 @@ def migrate():
         ensure_iso29100_pii_consent_privacy_audits_table()
         ensure_nist800204c_devsecops_cicd_audits_table()
         ensure_iso29134_privacy_impact_pia_audits_table()
+        ensure_nist8441_hybrid_satellite_hsn_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -129180,5 +129181,493 @@ def api_kcontracts_iso29134_privacy_impact_pia_audits(request: Request):
             render_v4980_iso29134_privacy_impact_pia_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iso29134-privacy-impact-pia-audits.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v49.90 GovCon / Enterprise NIST IR 8441 Hybrid Satellite Network (HSN) & Space Ground-Segment Cybersecurity Auditor ----------------
+NIST8441_HYBRID_SATELLITE_HSN_TABLE = "k_govcon_nist8441_hybrid_satellite_hsn_audits"
+
+
+NIST8441_HYBRID_SATELLITE_HSN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist8441_hybrid_satellite_hsn_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    ground_segment_network_isolation_enforced INTEGER DEFAULT 1,
+    ttc_uplink_command_auth_fips_enabled INTEGER DEFAULT 1,
+    downlink_telemetry_encryption_enforced INTEGER DEFAULT 1,
+    rf_jamming_spoofing_anomaly_monitored INTEGER DEFAULT 1,
+    multi_orbit_failover_routing_tested INTEGER DEFAULT 1,
+    ground_antenna_firmware_signed_verified INTEGER DEFAULT 1,
+    tenant_beam_slice_isolation_audited INTEGER DEFAULT 1,
+    space_incident_contingency_playbook_drilled INTEGER DEFAULT 1,
+    ground_station_count REAL NOT NULL DEFAULT 0,
+    satcom_link_count REAL NOT NULL DEFAULT 0,
+    last_hsn_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_nist8441_hybrid_satellite_hsn_audits_org_key
+    ON k_govcon_nist8441_hybrid_satellite_hsn_audits (org_id, audit_key);
+"""
+
+
+NIST8441_HYBRID_SATELLITE_HSN_SYSTEM_TYPES = (
+    "federal_civilian_hybrid_satellite_hsn", "defense_mission_hybrid_satellite_hsn",
+    "enterprise_corporate_hybrid_satellite_hsn", "healthcare_clinical_hybrid_satellite_hsn",
+    "contractor_shared_service_hybrid_satellite_hsn",
+)
+
+
+NIST8441_HYBRID_SATELLITE_HSN_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+NIST8441_HYBRID_SATELLITE_HSN_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+NIST8441_HYBRID_SATELLITE_HSN_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+NIST8441_HYBRID_SATELLITE_HSN_REVIEW_MAX_AGE_DAYS = 90
+
+
+NIST8441_HYBRID_SATELLITE_HSN_CONTROLS = (
+    ("HSN-R01", "Ground-Station Telemetry, Tracking, and Command (TT&C) Networks Isolated from Corporate IT and Public WANs per NIST IR 8441",
+     "NIST-IR-8441-PR"),
+    ("HSN-R02", "Spacecraft Uplink Command Links Enforce FIPS-Approved Authenticated Encryption and Replay Protection",
+     "NIST-800-53-SC-8"),
+    ("HSN-R03", "Mission Payload and Telemetry Downlinks Use End-to-End Cryptographic Protection Across Hybrid RF and Optical Links",
+     "NIST-800-53-SC-8"),
+    ("HSN-R04", "Ground-Segment RF Spectrum and GNSS Timing Feeds Continuously Monitored for Jamming and Spoofing",
+     "NIST-IR-8441-DE"),
+    ("HSN-R05", "LEO/MEO/GEO Hybrid Satcom Failover Paths and Terrestrial Backhaul Cutovers Drilled Semi-Annually",
+     "NIST-800-53-CP-10"),
+    ("HSN-R06", "Modem, Baseband, and Antenna Controller Firmware Images Require Cryptographic Signature Verification Before Install",
+     "SPD-5-SPACE"),
+    ("HSN-R07", "Multi-Tenant Hybrid Satcom Transponders and Virtual Beams Enforce Strict Traffic Isolation and Key Separation",
+     "NIST-IR-8441-PR"),
+    ("HSN-R08", "Space-Ground Cyber Incident Response, Safe-Mode Cutover, and Key-Zeroization Playbooks Tested Annually",
+     "NIST-IR-8441-RS"),
+    ("HSN-R09", "Quarterly NIST IR 8441 Hybrid Satellite Network (HSN) and Space Ground-Segment Cybersecurity Review Completed Within 90 Days and System Type Checks",
+     "NIST-IR-8441-ID"),
+)
+
+
+NIST8441_HYBRID_SATELLITE_HSN_CLAUSE_REFS = [
+    "NIST-IR-8441-ID",
+    "NIST-IR-8441-PR",
+    "NIST-IR-8441-DE",
+    "NIST-IR-8441-RS",
+    "NIST-IR-8441-RC",
+    "SPD-5-SPACE",
+    "NIST-800-53-SC-8",
+    "NIST-800-53-CP-10",
+]
+
+
+
+def ensure_nist8441_hybrid_satellite_hsn_audits_table() -> None:
+    """Create k_govcon_nist8441_hybrid_satellite_hsn_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(NIST8441_HYBRID_SATELLITE_HSN_SCHEMA)
+    except Exception:
+        pass
+
+
+def _hsn4990_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Hybrid-Satellite-Hsn, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _hsn4990_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _hsn4990_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, ground_segment_network_isolation_enforced, ttc_uplink_command_auth_fips_enabled, downlink_telemetry_encryption_enforced, "
+        "rf_jamming_spoofing_anomaly_monitored, multi_orbit_failover_routing_tested, ground_antenna_firmware_signed_verified, "
+        "tenant_beam_slice_isolation_audited, space_incident_contingency_playbook_drilled, ground_station_count, satcom_link_count, "
+        "last_hsn_review_date, notes, updated_at "
+        "FROM k_govcon_nist8441_hybrid_satellite_hsn_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _hsn4990_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4990_nist8441_hybrid_satellite_hsn_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise NIST IR 8441 hybrid satellite network (HSN) and space ground-segment cybersecurity posture across
+    federal civilian hybrid satellite HSN, defense mission hybrid satellite HSN, enterprise corporate hybrid satellite HSN, healthcare clinical
+    hybrid satellite HSN and contractor shared service hybrid satellite HSN system types for NIST IR 8441 hybrid satellite network guidance,
+    Space Policy Directive 5 and NIST SP 800-53 (public framework IDs and clause references only):
+    HSN-R01 ground-station telemetry, tracking, and command (TT&C) networks isolated from corporate IT and public WANs per NIST IR 8441 (NIST-IR-8441-PR);
+    HSN-R02 spacecraft uplink command links enforce FIPS-approved authenticated encryption and replay protection (NIST-800-53-SC-8);
+    HSN-R03 mission payload and telemetry downlinks use end-to-end cryptographic protection across hybrid RF and optical links (NIST-800-53-SC-8);
+    HSN-R04 ground-segment RF spectrum and GNSS timing feeds continuously monitored for jamming and spoofing (NIST-IR-8441-DE);
+    HSN-R05 LEO/MEO/GEO hybrid satcom failover paths and terrestrial backhaul cutovers drilled semi-annually (NIST-800-53-CP-10);
+    HSN-R06 modem, baseband, and antenna controller firmware images require cryptographic signature verification before install (SPD-5-SPACE);
+    HSN-R07 multi-tenant hybrid satcom transponders and virtual beams enforce strict traffic isolation and key separation (NIST-IR-8441-PR);
+    HSN-R08 space-ground cyber incident response, safe-mode cutover, and key-zeroization playbooks tested annually (NIST-IR-8441-RS);
+    HSN-R09 quarterly NIST IR 8441 hybrid satellite network (HSN) and space ground-segment cybersecurity review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of HSN-R01 through HSN-R08 is not enforced, enabled, monitored, tested, verified, audited, or drilled.
+    At risk: last quarterly NIST IR 8441 hybrid satellite network (HSN) and space ground-segment cybersecurity review missing or more than
+    90 days old (hsn_review_age_days > 90), or a system type outside
+    federal_civilian_hybrid_satellite_hsn/defense_mission_hybrid_satellite_hsn/enterprise_corporate_hybrid_satellite_hsn/
+    healthcare_clinical_hybrid_satellite_hsn/contractor_shared_service_hybrid_satellite_hsn.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _hsn4990_norm(system_type)
+    if type_filter not in NIST8441_HYBRID_SATELLITE_HSN_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _hsn4990_norm(status)
+    if status_filter not in NIST8441_HYBRID_SATELLITE_HSN_STATUSES:
+        status_filter = ""
+    severity_filter = _hsn4990_norm(severity)
+    if severity_filter not in NIST8441_HYBRID_SATELLITE_HSN_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _hsn4990_rows(s, org_filter)
+        if rows:
+            links = _hsn4990_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _hsn4990_norm(r.get("system_type"))
+        pdp = _hsn4990_flag(r.get("ground_segment_network_isolation_enforced"), 1)
+        pip = _hsn4990_flag(r.get("ttc_uplink_command_auth_fips_enabled"), 1)
+        pap = _hsn4990_flag(r.get("downlink_telemetry_encryption_enforced"), 1)
+        deny = _hsn4990_flag(r.get("rf_jamming_spoofing_anomaly_monitored"), 1)
+        fresh = _hsn4990_flag(r.get("multi_orbit_failover_routing_tested"), 1)
+        unit = _hsn4990_flag(r.get("ground_antenna_firmware_signed_verified"), 1)
+        log = _hsn4990_flag(r.get("tenant_beam_slice_isolation_audited"), 1)
+        sod = _hsn4990_flag(r.get("space_incident_contingency_playbook_drilled"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("ground_station_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("satcom_link_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_hsn_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > NIST8441_HYBRID_SATELLITE_HSN_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "ground_segment_network_isolation_not_enforced": bool(pdp == 0),
+            "ttc_uplink_command_auth_fips_not_enabled": bool(pip == 0),
+            "downlink_telemetry_encryption_not_enforced": bool(pap == 0),
+            "rf_jamming_spoofing_anomaly_not_monitored": bool(deny == 0),
+            "multi_orbit_failover_routing_not_tested": bool(fresh == 0),
+            "ground_antenna_firmware_signed_not_verified": bool(unit == 0),
+            "tenant_beam_slice_isolation_not_audited": bool(log == 0),
+            "space_incident_contingency_playbook_not_drilled": bool(sod == 0),
+            "stale_hsn_review": review_stale,
+            "invalid_system_type": bool(stype not in NIST8441_HYBRID_SATELLITE_HSN_SYSTEM_TYPES),
+        }
+        nc_keys = ("ground_segment_network_isolation_not_enforced", "ttc_uplink_command_auth_fips_not_enabled",
+                   "downlink_telemetry_encryption_not_enforced", "rf_jamming_spoofing_anomaly_not_monitored",
+                   "multi_orbit_failover_routing_not_tested", "ground_antenna_firmware_signed_not_verified",
+                   "tenant_beam_slice_isolation_not_audited", "space_incident_contingency_playbook_not_drilled")
+        ar_keys = ("stale_hsn_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "HSN-R01": "fail" if flags["ground_segment_network_isolation_not_enforced"] else "pass",
+            "HSN-R02": "fail" if flags["ttc_uplink_command_auth_fips_not_enabled"] else "pass",
+            "HSN-R03": "fail" if flags["downlink_telemetry_encryption_not_enforced"] else "pass",
+            "HSN-R04": "fail" if flags["rf_jamming_spoofing_anomaly_not_monitored"] else "pass",
+            "HSN-R05": "fail" if flags["multi_orbit_failover_routing_not_tested"] else "pass",
+            "HSN-R06": "fail" if flags["ground_antenna_firmware_signed_not_verified"] else "pass",
+            "HSN-R07": "fail" if flags["tenant_beam_slice_isolation_not_audited"] else "pass",
+            "HSN-R08": "fail" if flags["space_incident_contingency_playbook_not_drilled"] else "pass",
+            "HSN-R09": ("at_risk" if (flags["stale_hsn_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["ground_segment_network_isolation_not_enforced"]:
+            add_finding("HSN-R01", "critical", "HSN-R01",
+                        f"{label}: ground-station telemetry, tracking, and command (TT&C) networks are not isolated from corporate IT and public WANs per NIST IR 8441 (NIST-IR-8441-PR) (ground stations {policy_n}; satcom links {pdp_n})",
+                        "NIST-IR-8441-PR",
+                        "Isolate ground-station telemetry, tracking, and command (TT&C) networks from corporate IT and public WANs per NIST IR 8441")
+        if flags["ttc_uplink_command_auth_fips_not_enabled"]:
+            add_finding("HSN-R02", "high", "HSN-R02",
+                        f"{label}: spacecraft uplink command links do not "
+                        f"enforce FIPS-approved authenticated encryption and replay protection (NIST-800-53-SC-8)",
+                        "NIST-800-53-SC-8",
+                        "Enforce FIPS-approved authenticated encryption and replay protection on spacecraft uplink command links")
+        if flags["downlink_telemetry_encryption_not_enforced"]:
+            add_finding("HSN-R03", "critical", "HSN-R03",
+                        f"{label}: mission payload and telemetry downlinks do not "
+                        f"use end-to-end cryptographic protection across hybrid RF and optical links (NIST-800-53-SC-8)",
+                        "NIST-800-53-SC-8",
+                        "Apply end-to-end cryptographic protection to mission payload and telemetry downlinks across hybrid RF and optical links")
+        if flags["rf_jamming_spoofing_anomaly_not_monitored"]:
+            add_finding("HSN-R04", "high", "HSN-R04",
+                        f"{label}: ground-segment RF spectrum and GNSS timing feeds are not "
+                        f"continuously monitored for jamming and spoofing (NIST-IR-8441-DE)",
+                        "NIST-IR-8441-DE",
+                        "Continuously monitor ground-segment RF spectrum and GNSS timing feeds for jamming and spoofing")
+        if flags["multi_orbit_failover_routing_not_tested"]:
+            add_finding("HSN-R05", "high", "HSN-R05",
+                        f"{label}: LEO/MEO/GEO hybrid satcom failover paths and terrestrial backhaul cutovers are not "
+                        f"drilled semi-annually (NIST-800-53-CP-10)",
+                        "NIST-800-53-CP-10",
+                        "Drill LEO/MEO/GEO hybrid satcom failover paths and terrestrial backhaul cutovers semi-annually")
+        if flags["ground_antenna_firmware_signed_not_verified"]:
+            add_finding("HSN-R06", "high", "HSN-R06",
+                        f"{label}: modem, baseband, and antenna controller firmware images do not "
+                        f"require cryptographic signature verification before install (SPD-5-SPACE)",
+                        "SPD-5-SPACE",
+                        "Require cryptographic signature verification of modem, baseband, and antenna controller firmware images before install")
+        if flags["tenant_beam_slice_isolation_not_audited"]:
+            add_finding("HSN-R07", "high", "HSN-R07",
+                        f"{label}: multi-tenant hybrid satcom transponders and virtual beams do not "
+                        f"enforce strict traffic isolation and key separation (NIST-IR-8441-PR)",
+                        "NIST-IR-8441-PR",
+                        "Audit multi-tenant hybrid satcom transponders and virtual beams for strict traffic isolation and key separation")
+        if flags["space_incident_contingency_playbook_not_drilled"]:
+            add_finding("HSN-R08", "critical", "HSN-R08",
+                        f"{label}: space-ground cyber incident response, safe-mode cutover, and key-zeroization playbooks are not "
+                        f"tested annually (NIST-IR-8441-RS)",
+                        "NIST-IR-8441-RS",
+                        "Test space-ground cyber incident response, safe-mode cutover, and key-zeroization playbooks annually")
+        if flags["stale_hsn_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("HSN-R09", "medium", "HSN-R09",
+                        f"{label}: last quarterly NIST IR 8441 hybrid satellite network (HSN) and space ground-segment cybersecurity review "
+                        f"{detail} (limit 90 days)",
+                        "NIST-IR-8441-ID",
+                        "Complete the quarterly NIST IR 8441 hybrid satellite network (HSN) and space ground-segment cybersecurity review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("HSN-R09", "medium", "HSN-R09",
+                        f"{label}: system type is missing or not a recognized NIST IR 8441 hybrid satellite network (HSN) and space ground-segment cybersecurity system type",
+                        "NIST-IR-8441-ID",
+                        "Set the system type to federal_civilian_hybrid_satellite_hsn, defense_mission_hybrid_satellite_hsn, "
+                        "enterprise_corporate_hybrid_satellite_hsn, healthcare_clinical_hybrid_satellite_hsn or contractor_shared_service_hybrid_satellite_hsn")
+
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "ground_segment_network_isolation_enforced": pdp,
+            "ttc_uplink_command_auth_fips_enabled": pip,
+            "downlink_telemetry_encryption_enforced": pap,
+            "rf_jamming_spoofing_anomaly_monitored": deny,
+            "multi_orbit_failover_routing_tested": fresh,
+            "ground_antenna_firmware_signed_verified": unit,
+            "tenant_beam_slice_isolation_audited": log,
+            "space_incident_contingency_playbook_drilled": sod,
+            "ground_station_count": policy_n,
+            "satcom_link_count": pdp_n,
+            "last_hsn_review_date": r.get("last_hsn_review_date"),
+            "hsn_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (NIST8441_HYBRID_SATELLITE_HSN_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in NIST8441_HYBRID_SATELLITE_HSN_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(NIST8441_HYBRID_SATELLITE_HSN_CLAUSE_REFS),
+    }
+
+
+def render_v4990_nist8441_hybrid_satellite_hsn_markdown(report: dict) -> str:
+    """Render the NIST IR 8441 hybrid satellite network (HSN) and space ground-segment cybersecurity audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST IR 8441 Hybrid Satellite Network (HSN) and Space Ground-Segment Cybersecurity Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/nist8441-hybrid-satellite-hsn-audits")
+def api_kcontracts_nist8441_hybrid_satellite_hsn_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4990_nist8441_hybrid_satellite_hsn_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4990_nist8441_hybrid_satellite_hsn_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nist8441-hybrid-satellite-hsn-audits.md"'},
         )
     return JSONResponse(report)
