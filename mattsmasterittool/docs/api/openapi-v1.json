@@ -167262,6 +167262,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist80053-iso27036-cloud-exit-offboard-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80053_iso27036_cloud_exit_offboard_audits records from the caller organization for NIST SP 800-53 Rev 5 Security and Privacy Controls for Information Systems and Organizations and ISO/IEC 27036 Information Security for Supplier Relationships enterprise cloud/SaaS exit-strategy, data-portability and vendor offboarding posture across federal_civilian_cloud_exit, defense_mission_cloud_exit, enterprise_saas_cloud_exit, managed_service_cloud_exit and critical_infrastructure_cloud_exit tiers: contractual data-portability export format or transition-assistance SLA not documented in the supplier agreement (ISO/IEC 27036), customer-managed encryption key (CMEK) cryptographic-shredding or tenant-key revocation procedure not verified (NIST SP 800-53 Rev 5), vendor access revocation, SSO federation de-provisioning or API-token invalidation checklist not enforced (NIST SP 800-53 Rev 5), signed certificate of data destruction or residual-backup purge attestation not required on offboarding (NIST SP 800-53 Rev 5), or escrow-verified infrastructure-as-code or configuration export not archived outside the supplier boundary (ISO/IEC 27036) are non-compliant; last tabletop cloud-exit and alternate-provider migration readiness drill missing or older than 90 days, or an exit tier outside the recognized exit tiers are at risk (ISO/IEC 27036). Optional exit_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist80053Iso27036CloudExitOffboardAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-53 Rev 5 & ISO/IEC 27036 Enterprise Cloud/SaaS Exit-Strategy, Data-Portability & Vendor Offboarding Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist80053-tia942-datacenter-physical-audit": {
       "get": {
         "description": "Audits k_govcon_nist80053_tia942_datacenter_physical_audits records from the caller organization for NIST SP 800-53 Rev 5 Physical and Environmental Protection (PE) and TIA-942 / Uptime Tier III physical data-center and environmental security readiness across uptime_tier_iii_concurrently_maintainable, uptime_tier_iv_fault_tolerant, tia942_rated_3_facility, federal_civilian_datacenter_facility and dod_mission_datacenter_facility facility tiers: dual-factor biometric and badge mantrap access control not enforced (NIST SP 800-53 Rev 5 PE-3), 90-day CCTV and physical access-log retention not met (NIST SP 800-53 Rev 5 PE-6), N+1 redundant UPS and backup diesel power load-test not ready (NIST SP 800-53 Rev 5 PE-11 & TIA-942), or clean-agent fire suppression and VESDA smoke detection inspection not current (NIST SP 800-53 Rev 5 PE-13 & TIA-942) are non-compliant; last environmental HVAC, humidity and water-leak telemetry alert test missing or older than 30 days, last quarterly escorted-visitor and badge-revocation audit missing or older than 90 days, or a facility tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional facility_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
@@ -168685,6 +168753,74 @@
           }
         ],
         "summary": "GovCon OFAC Sanctions (31 CFR Part 501), FCPA Anti-Bribery (15 U.S.C. 78dd-1) & CFIUS/FOCI (32 CFR 117.11) Foreign-Ownership Screening Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-omb-m2107-ipv6-transition-audit": {
+      "get": {
+        "description": "Audits k_govcon_omb_m2107_ipv6_transition_audits records from the caller organization for OMB M-21-07 Completing the Transition to Internet Protocol Version 6 (IPv6) and NIST SP 800-119 Guidelines for the Secure Deployment of IPv6 enterprise IPv6-only transition, dual-stack parity and federal network addressing compliance posture across federal_civilian_ipv6_transition, defense_mission_ipv6_transition, enterprise_network_ipv6_transition, cloud_service_ipv6_transition and critical_infrastructure_ipv6_transition tiers: enterprise IPv6-only transition plan or USGv6-r1 acquisition profile not enforced across new IT procurements (OMB M-21-07), IPv6 firewall, ACL, IDS/IPS or SIEM telemetry parity not enforced with IPv4 security policies (NIST SP 800-119), public-facing DNS (AAAA), web, mail or VPN services not reachable natively over IPv6 (OMB M-21-07), RA Guard, DHCPv6 Guard, NDP inspection or rogue-router suppression not enabled on access switches (NIST SP 800-119), or IPv6 IPAM address-plan allocation, BGPv6 RPKI/ROA or legacy IPv4-decommission waiver register not maintained (NIST SP 800-119) are non-compliant; last IPv6-only enclave readiness and milestone-drift assessment missing or older than 90 days, or a transition tier outside the recognized transition tiers are at risk (OMB M-21-07). Optional transition_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconOmbM2107Ipv6TransitionAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise OMB M-21-07 & NIST SP 800-119 Enterprise IPv6-Only Transition, Dual-Stack Parity & Federal Network Addressing Compliance Auditor",
         "tags": [
           "Contracts"
         ]
@@ -201165,6 +201301,115 @@
         ]
       }
     },
+    "/api/v1/network/aws-cwlogs-perimeter/audit": {
+      "post": {
+        "operationId": "auditAwsCwLogsPerimeter",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "log_groups_audited": {
+                      "description": "Total CloudWatch Log groups inspected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "retention_gap_groups": {
+                      "description": "Log groups with unset or < 90 day retention",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "unencrypted_groups": {
+                      "description": "Log groups without KMS CMK encryption",
+                      "type": "integer"
+                    },
+                    "wildcard_policies": {
+                      "description": "Resource policies with wildcard principals",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS CloudWatch Logs KMS, retention, and policy perimeter posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-dhcp-options-sandbox/audit": {
       "post": {
         "operationId": "auditAwsDhcpOptionsSandbox",
@@ -201265,6 +201510,115 @@
           }
         ],
         "summary": "Audit AWS VPC DHCP Options DNS and NetBIOS Integrity via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-dynamodb-perimeter/audit": {
+      "post": {
+        "operationId": "auditAwsDynamoDbPerimeter",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "non_kms_tables": {
+                      "description": "Tables without KMS CMK encryption enabled",
+                      "type": "integer"
+                    },
+                    "pitr_disabled_tables": {
+                      "description": "Tables without Point-in-Time Recovery enabled",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "tables_audited": {
+                      "description": "Total DynamoDB tables inspected",
+                      "type": "integer"
+                    },
+                    "unprotected_tables": {
+                      "description": "Tables without Deletion Protection enabled",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS DynamoDB KMS, PITR, and deletion-protection posture",
         "tags": [
           "Firewall"
         ]
@@ -203162,6 +203516,115 @@
           }
         ],
         "summary": "Audit AWS S3 Public Access Block and TLS Bucket Policies via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-secretsmanager-perimeter/audit": {
+      "post": {
+        "operationId": "auditAwsSecretsManagerPerimeter",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "non_cmk_secrets": {
+                      "description": "Secrets not encrypted with a customer-managed KMS key",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "secrets_audited": {
+                      "description": "Total Secrets Manager secrets inspected",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    },
+                    "unrotated_secrets": {
+                      "description": "Secrets without automatic rotation enabled",
+                      "type": "integer"
+                    },
+                    "wildcard_policy_secrets": {
+                      "description": "Secrets with wildcard resource policy principal",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Secrets Manager rotation, KMS, and policy perimeter posture",
         "tags": [
           "Firewall"
         ]
@@ -214628,6 +215091,115 @@
           }
         ],
         "summary": "Live Cloudflare DoH DNSKEY RFC 4034 Crypto Hygiene FW Audit",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-hinfo-exposure/audit": {
+      "post": {
+        "operationId": "auditCfDohHinfoExposure",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data (AD) flag",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited domain name",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Total findings detected",
+                      "type": "integer"
+                    },
+                    "hinfo_count": {
+                      "description": "Number of HINFO answer records returned",
+                      "type": "integer"
+                    },
+                    "leaked_os_records": {
+                      "description": "HINFO records exposing OS or CPU strings",
+                      "type": "integer"
+                    },
+                    "rfc8482_minimal": {
+                      "description": "Whether response matches RFC 8482 minimal HINFO",
+                      "type": "boolean"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit domain HINFO OS/hardware exposure via live Cloudflare DoH",
         "tags": [
           "Firewall"
         ]

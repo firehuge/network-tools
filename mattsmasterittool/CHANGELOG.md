@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [36.0.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon cloud exit and vendor offboarding auditor:**
+  - Added the NIST SP 800-53 Rev 5 and ISO/IEC 27036 enterprise cloud and SaaS exit strategy, data portability and vendor offboarding auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon IPv6 transition auditor:**
+  - Added the OMB M-21-07 and NIST SP 800-119 enterprise IPv6-only transition, dual-stack parity and federal network addressing compliance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server release and AWS identity posture auditing:**
+  - Added live, keyless official Microsoft VS Code Server release and SHA-256 auditing, with jump host drift and digest mismatch scoring.
+  - Added a Moto AWS IAM console user MFA, multiple active access keys, and directly attached user policy server posture auditor.
+- **Firewall auditors:**
+  - Added FWV240A-FWV240D: live Cloudflare DNS-over-HTTPS HINFO exposure checks, and AWS Secrets Manager, CloudWatch Logs and DynamoDB perimeter sandbox firewall auditors.
+
 ## [35.9.0-beta.1] - 2026-12-28
 
 ### Highlights

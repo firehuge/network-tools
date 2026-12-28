@@ -4585,3 +4585,212 @@ def audit_aws_ec2_ebs_default_imds_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3480: Live zero-key Official Microsoft VS Code Server release & SHA-256 auditor
+#          + AWS IAM Console MFA, Multi-Key & Direct-Policy server posture (Moto-verified) ─
+_VSCODE_ALLOWED_PLATFORMS = frozenset({
+    "server-linux-x64",
+    "server-linux-arm64",
+    "server-linux-alpine",
+    "server-alpine-arm64",
+    "linux-x64",
+    "win32-x64",
+    "darwin-arm64",
+})
+_VSCODE_ALLOWED_CHANNELS = frozenset({"stable", "insider"})
+
+
+def fetch_vscode_server_release(
+    platform: str = "server-linux-x64",
+    *,
+    channel: str = "stable",
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Microsoft VS Code Server release metadata and SHA-256 digest.
+
+    Zero-key public endpoint:
+      https://update.code.visualstudio.com/api/update/{platform}/{channel}/latest
+    SSRF-locked allowlist, follow_redirects=False, 256 KiB bounded.
+    """
+    import httpx
+
+    plat = (platform or "").strip().lower()
+    chan = (channel or "").strip().lower()
+    if plat not in _VSCODE_ALLOWED_PLATFORMS:
+        raise ValueError(f"Unsupported VS Code platform: {platform!r}")
+    if chan not in _VSCODE_ALLOWED_CHANNELS:
+        raise ValueError(f"Unsupported VS Code channel: {channel!r}")
+
+    url = f"https://update.code.visualstudio.com/api/update/{plat}/{chan}/latest"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-VSCode-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"VS Code Update API returned HTTP {resp.status_code} for {plat}/{chan}")
+    if len(resp.content) > 256 * 1024:
+        raise ValueError("VS Code Update API response exceeded 256 KiB cap")
+
+    data = resp.json()
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected VS Code Update API payload shape")
+
+    return {
+        "schema": "mmit.server.vscode_release_metadata.v1",
+        "source": url,
+        "platform": plat,
+        "channel": chan,
+        "product_version": str(data.get("productVersion") or data.get("name") or ""),
+        "commit": str(data.get("version") or ""),
+        "sha256": str(data.get("sha256hash") or ""),
+    }
+
+
+def _vsc_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_vscode_drift(
+    installed_hosts: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise Linux/jumpbox VS Code Server deployments for version drift and SHA-256 mismatch."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_hosts or []:
+        host = str(item.get("host") or "unknown-jumpbox")
+        plat = str(item.get("platform") or "server-linux-x64").strip().lower()
+        installed = str(item.get("product_version") or "").strip()
+        observed_sha = str(item.get("sha256") or "").strip().lower()
+
+        snap = norm_up.get(plat)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "vscode_release_metadata_missing",
+                "host": host,
+                "platform": plat,
+            })
+            continue
+
+        latest = str(snap.get("product_version") or "").strip()
+        expected_sha = str(snap.get("sha256") or "").strip().lower()
+        if observed_sha and expected_sha and installed == latest and observed_sha != expected_sha:
+            findings.append({
+                "severity": "critical",
+                "type": "vscode_server_sha256_mismatch",
+                "host": host,
+                "platform": plat,
+                "product_version": installed,
+            })
+
+        if not latest or not installed:
+            continue
+        inst_t = _vsc_ver_tuple(installed)
+        lat_t = _vsc_ver_tuple(latest)
+        if inst_t[0] < lat_t[0] or (inst_t[0] == lat_t[0] and lat_t[1] - inst_t[1] >= 2):
+            findings.append({
+                "severity": "high",
+                "type": "major_vscode_server_drift",
+                "host": host,
+                "platform": plat,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_vscode_server_drift",
+                "host": host,
+                "platform": plat,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.vscode_drift.v1",
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_iam_users_mfa_and_keys_server_posture(
+    *,
+    iam_client: object,
+) -> dict:
+    """Audit AWS IAM users for console MFA, multiple active access keys, and directly attached policies.
+
+    CIS AWS Foundations 1.10 / 1.12 / 1.15. Works identically against real AWS or Moto local simulator.
+    """
+    findings: list[dict] = []
+    users_checked = 0
+
+    for u in (iam_client.list_users() or {}).get("Users") or []:
+        uname = str(u.get("UserName") or "")
+        if not uname:
+            continue
+        users_checked += 1
+
+        has_console = False
+        try:
+            iam_client.get_login_profile(UserName=uname)
+            has_console = True
+        except Exception:
+            has_console = False
+
+        if has_console:
+            mfas = (iam_client.list_mfa_devices(UserName=uname) or {}).get("MFADevices") or []
+            if not mfas:
+                findings.append({
+                    "severity": "critical",
+                    "type": "aws_iam_console_user_missing_mfa",
+                    "resource_id": uname,
+                })
+
+        keys = (iam_client.list_access_keys(UserName=uname) or {}).get("AccessKeyMetadata") or []
+        active_keys = [k for k in keys if str(k.get("Status") or "").lower() == "active"]
+        if len(active_keys) > 1:
+            findings.append({
+                "severity": "high",
+                "type": "aws_iam_user_multiple_active_access_keys",
+                "resource_id": uname,
+                "active_key_count": len(active_keys),
+            })
+
+        attached = (iam_client.list_attached_user_policies(UserName=uname) or {}).get("AttachedPolicies") or []
+        inline = (iam_client.list_user_policies(UserName=uname) or {}).get("PolicyNames") or []
+        if attached or inline:
+            findings.append({
+                "severity": "medium",
+                "type": "aws_iam_user_direct_policy_attached",
+                "resource_id": uname,
+                "direct_policy_count": len(attached) + len(inline),
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_iam_users_mfa_keys_posture.v1",
+        "users_checked": users_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

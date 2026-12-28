@@ -779,6 +779,8 @@ def migrate():
         ensure_govcon_nist80037_omb_a130_rmf_poam_audits_table()
         ensure_govcon_nist80053a_iso19011_control_assessment_audits_table()
         ensure_govcon_nist80047_isa_mou_interconnection_audits_table()
+        ensure_govcon_nist80053_iso27036_cloud_exit_offboard_audits_table()
+        ensure_govcon_omb_m2107_ipv6_transition_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -104418,5 +104420,809 @@ def api_contracts_govcon_nist80047_isa_mou_interconnection_audit(request: Reques
             render_govcon_nist80047_isa_mou_interconnection_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80047-isa-mou-interconnection-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v42.90 GovCon / Enterprise NIST SP 800-53 Rev 5 and ISO/IEC 27036 enterprise cloud/SaaS exit-strategy, data-portability and vendor offboarding auditor ----------------
+GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_TABLE = "k_govcon_nist80053_iso27036_cloud_exit_offboard_audits"
+
+
+GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80053_iso27036_cloud_exit_offboard_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    exit_program_name TEXT,
+    exit_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    portability_sla_contracted INTEGER DEFAULT 1,
+    cmek_crypto_shred_verified INTEGER DEFAULT 1,
+    access_revocation_enforced INTEGER DEFAULT 1,
+    destruction_attestation_required INTEGER DEFAULT 1,
+    iac_escrow_export_archived INTEGER DEFAULT 1,
+    cloud_service_count REAL NOT NULL DEFAULT 0,
+    open_exit_finding_count REAL NOT NULL DEFAULT 0,
+    last_exit_drill_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80053_iso27036_cloud_exit_offboard_audits_org_key
+    ON k_govcon_nist80053_iso27036_cloud_exit_offboard_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_TIERS = (
+    "federal_civilian_cloud_exit", "defense_mission_cloud_exit",
+    "enterprise_saas_cloud_exit", "managed_service_cloud_exit",
+    "critical_infrastructure_cloud_exit",
+)
+
+
+GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_DRILL_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_CONTROLS = (
+    ("EXT-R01", "Contractual Data-Portability Export Format and Transition-Assistance SLA Documented in Supplier Agreement",
+     "ISO/IEC 27036"),
+    ("EXT-R02", "Customer-Managed Encryption Key (CMEK) Cryptographic-Shredding and Tenant-Key Revocation Procedure Verified",
+     "NIST SP 800-53 Rev 5"),
+    ("EXT-R03", "Vendor Access Revocation, SSO Federation De-Provisioning and API-Token Invalidation Checklist Enforced",
+     "NIST SP 800-53 Rev 5"),
+    ("EXT-R04", "Signed Certificate of Data Destruction and Residual-Backup Purge Attestation Required on Offboarding",
+     "NIST SP 800-53 Rev 5"),
+    ("EXT-R05", "Tabletop Cloud-Exit and Alternate-Provider Migration Readiness Drill Completed Within 90 Days and Exit Tier Checks",
+     "ISO/IEC 27036"),
+    ("EXT-R06", "Escrow-Verified Infrastructure-as-Code and Configuration Export Archived Outside Supplier Boundary",
+     "ISO/IEC 27036"),
+)
+
+GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_CLAUSE_REFS = [
+    "NIST SP 800-53 Rev 5",
+    "ISO/IEC 27036",
+]
+
+
+def ensure_govcon_nist80053_iso27036_cloud_exit_offboard_audits_table() -> None:
+    """Create k_govcon_nist80053_iso27036_cloud_exit_offboard_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ext4290_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Cloud-Exit, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ext4290_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ext4290_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _ext4290_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, exit_program_name, exit_tier, "
+        "contract_value_usd, portability_sla_contracted, cmek_crypto_shred_verified, access_revocation_enforced, "
+        "destruction_attestation_required, iac_escrow_export_archived, cloud_service_count, open_exit_finding_count, "
+        "last_exit_drill_date, notes, updated_at "
+        "FROM k_govcon_nist80053_iso27036_cloud_exit_offboard_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80053_iso27036_cloud_exit_offboard_audit(s, org_id, *, status=None, exit_tier=None,
+                                                              program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise cloud/SaaS exit-strategy, data-portability and vendor offboarding
+    posture across federal civilian cloud exit, defense mission cloud exit, enterprise SaaS cloud exit,
+    managed service cloud exit and critical infrastructure cloud exit tiers for NIST SP 800-53 Rev 5
+    Security and Privacy Controls for Information Systems and Organizations and ISO/IEC 27036
+    Information Security for Supplier Relationships
+    (public framework IDs and clause references only):
+    EXT-R01 contractual data-portability export format and transition-assistance SLA documented in supplier agreement;
+    EXT-R02 customer-managed encryption key (CMEK) cryptographic-shredding and tenant-key revocation procedure verified;
+    EXT-R03 vendor access revocation, SSO federation de-provisioning and API-token invalidation checklist enforced;
+    EXT-R04 signed certificate of data destruction and residual-backup purge attestation required on offboarding;
+    EXT-R05 tabletop cloud-exit and alternate-provider migration readiness drill completed within 90 days and exit tier checks;
+    EXT-R06 escrow-verified infrastructure-as-code and configuration export archived outside supplier boundary.
+
+    Non-compliant: contractual data-portability export format or transition-assistance SLA not documented in the supplier agreement,
+    customer-managed encryption key (CMEK) cryptographic-shredding or tenant-key revocation procedure not verified,
+    vendor access revocation, SSO federation de-provisioning or API-token invalidation checklist not enforced,
+    signed certificate of data destruction or residual-backup purge attestation not required on offboarding,
+    or escrow-verified infrastructure-as-code or configuration export not archived outside the supplier boundary.
+    At risk: last tabletop cloud-exit and alternate-provider migration readiness drill missing or more than 90 days old
+    (exit_drill_age_days > 90),
+    or an exit tier outside federal_civilian_cloud_exit/defense_mission_cloud_exit/
+    enterprise_saas_cloud_exit/managed_service_cloud_exit/critical_infrastructure_cloud_exit.
+    Optional status, exit_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ext4290_norm(exit_tier)
+    if tier_filter not in GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_TIERS:
+        tier_filter = ""
+    status_filter = _ext4290_norm(status)
+    if status_filter not in GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _ext4290_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _ext4290_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("exit_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ext4290_norm(r.get("exit_tier"))
+        portability = _ext4290_flag(r.get("portability_sla_contracted"), 1)
+        cmek = _ext4290_flag(r.get("cmek_crypto_shred_verified"), 1)
+        revocation = _ext4290_flag(r.get("access_revocation_enforced"), 1)
+        destruction = _ext4290_flag(r.get("destruction_attestation_required"), 1)
+        escrow = _ext4290_flag(r.get("iac_escrow_export_archived"), 1)
+        scoped_n = round(max(0.0, _lof_float(r.get("cloud_service_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_exit_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        drill_date = _lof_date(r.get("last_exit_drill_date"))
+        drill_age = (today - drill_date).days if drill_date is not None else None
+        drill_stale = bool(drill_date is None
+                           or drill_age > GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_DRILL_MAX_AGE_DAYS)
+
+        flags = {
+            "portability_sla_not_contracted": bool(portability == 0),
+            "cmek_crypto_shred_not_verified": bool(cmek == 0),
+            "access_revocation_not_enforced": bool(revocation == 0),
+            "destruction_attestation_not_required": bool(destruction == 0),
+            "iac_escrow_export_not_archived": bool(escrow == 0),
+            "stale_exit_drill": drill_stale,
+            "invalid_exit_tier": bool(tier not in GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_TIERS),
+        }
+        nc_keys = ("portability_sla_not_contracted", "cmek_crypto_shred_not_verified",
+                   "access_revocation_not_enforced", "destruction_attestation_not_required",
+                   "iac_escrow_export_not_archived")
+        ar_keys = ("stale_exit_drill", "invalid_exit_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "EXT-R01": "fail" if flags["portability_sla_not_contracted"] else "pass",
+            "EXT-R02": "fail" if flags["cmek_crypto_shred_not_verified"] else "pass",
+            "EXT-R03": "fail" if flags["access_revocation_not_enforced"] else "pass",
+            "EXT-R04": "fail" if flags["destruction_attestation_not_required"] else "pass",
+            "EXT-R05": ("at_risk" if (flags["stale_exit_drill"] or flags["invalid_exit_tier"]) else "pass"),
+            "EXT-R06": "fail" if flags["iac_escrow_export_not_archived"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "exit_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["portability_sla_not_contracted"]:
+            add_finding("EXT-R01", "critical", "EXT-R01",
+                        f"{label}: contractual data-portability export format and transition-assistance SLA "
+                        f"are not documented in the supplier agreement "
+                        f"(cloud services {scoped_n}; open exit findings {gaps})",
+                        "ISO/IEC 27036",
+                        "Document the contractual data-portability export format and transition-assistance SLA in the supplier agreement")
+        if flags["cmek_crypto_shred_not_verified"]:
+            add_finding("EXT-R02", "high", "EXT-R02",
+                        f"{label}: customer-managed encryption key (CMEK) cryptographic-shredding and tenant-key revocation procedure "
+                        f"are not verified",
+                        "NIST SP 800-53 Rev 5",
+                        "Verify the customer-managed encryption key (CMEK) cryptographic-shredding and tenant-key revocation procedure")
+        if flags["access_revocation_not_enforced"]:
+            add_finding("EXT-R03", "high", "EXT-R03",
+                        f"{label}: vendor access revocation, SSO federation de-provisioning and API-token invalidation checklist "
+                        f"are not enforced",
+                        "NIST SP 800-53 Rev 5",
+                        "Enforce the vendor access revocation, SSO federation de-provisioning and API-token invalidation checklist")
+        if flags["destruction_attestation_not_required"]:
+            add_finding("EXT-R04", "high", "EXT-R04",
+                        f"{label}: signed certificate of data destruction and residual-backup purge attestation "
+                        f"are not required on offboarding",
+                        "NIST SP 800-53 Rev 5",
+                        "Require a signed certificate of data destruction and residual-backup purge attestation on offboarding")
+        if flags["stale_exit_drill"]:
+            detail = "has no recorded date" if drill_age is None else f"was {drill_age} days ago"
+            add_finding("EXT-R05", "medium", "EXT-R05",
+                        f"{label}: last tabletop cloud-exit and alternate-provider migration readiness drill {detail} "
+                        f"(limit 90 days)",
+                        "ISO/IEC 27036",
+                        "Complete the tabletop cloud-exit and alternate-provider migration readiness drill at least every 90 days")
+        if flags["invalid_exit_tier"]:
+            add_finding("EXT-R05", "medium", "EXT-R05",
+                        f"{label}: exit tier is missing or not a recognized exit tier",
+                        "ISO/IEC 27036",
+                        "Set the exit tier to federal_civilian_cloud_exit, defense_mission_cloud_exit, "
+                        "enterprise_saas_cloud_exit, managed_service_cloud_exit or "
+                        "critical_infrastructure_cloud_exit")
+        if flags["iac_escrow_export_not_archived"]:
+            add_finding("EXT-R06", "high", "EXT-R06",
+                        f"{label}: escrow-verified infrastructure-as-code and configuration export "
+                        f"are not archived outside the supplier boundary",
+                        "ISO/IEC 27036",
+                        "Archive the escrow-verified infrastructure-as-code and configuration export outside the supplier boundary")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "exit_program_name": name,
+            "exit_tier": tier,
+            "contract_value_usd": value,
+            "portability_sla_contracted": portability,
+            "cmek_crypto_shred_verified": cmek,
+            "access_revocation_enforced": revocation,
+            "destruction_attestation_required": destruction,
+            "iac_escrow_export_archived": escrow,
+            "cloud_service_count": scoped_n,
+            "open_exit_finding_count": gaps,
+            "last_exit_drill_date": r.get("last_exit_drill_date"),
+            "exit_drill_age_days": drill_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["exit_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"exit_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80053_ISO27036_CLOUD_EXIT_OFFBOARD_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80053_iso27036_cloud_exit_offboard_markdown(report: dict) -> str:
+    """Render the NIST SP 800-53 Rev 5 and ISO/IEC 27036 enterprise cloud/SaaS exit-strategy, data-portability and vendor offboarding audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-53 Rev 5 & ISO/IEC 27036 Enterprise Cloud/SaaS Exit-Strategy, Data-Portability & Vendor Offboarding Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Cloud-exit program | Exit tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('exit_program_name')} | {x.get('exit_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80053-iso27036-cloud-exit-offboard-audit")
+def api_contracts_govcon_nist80053_iso27036_cloud_exit_offboard_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80053_iso27036_cloud_exit_offboard_audit(
+        None, org_id, status=p.get("status") or None, exit_tier=p.get("exit_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80053_iso27036_cloud_exit_offboard_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80053-iso27036-cloud-exit-offboard-audit.md"'},
+        )
+    return JSONResponse(report)
+# ---------------- v43.00 GovCon / Enterprise OMB M-21-07 and NIST SP 800-119 enterprise IPv6-only transition, dual-stack parity and federal network addressing compliance auditor ----------------
+GOVCON_OMB_M2107_IPV6_TRANSITION_TABLE = "k_govcon_omb_m2107_ipv6_transition_audits"
+
+
+GOVCON_OMB_M2107_IPV6_TRANSITION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_omb_m2107_ipv6_transition_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    transition_program_name TEXT,
+    transition_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    usgv6_r1_procurement_enforced INTEGER DEFAULT 1,
+    ipv6_security_parity_enforced INTEGER DEFAULT 1,
+    public_ipv6_reachability_verified INTEGER DEFAULT 1,
+    ndp_ra_guard_enforced INTEGER DEFAULT 1,
+    ipv6_ipam_bgp_waiver_tracked INTEGER DEFAULT 1,
+    ipv6_subnet_count REAL NOT NULL DEFAULT 0,
+    open_ipv6_finding_count REAL NOT NULL DEFAULT 0,
+    last_ipv6_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_omb_m2107_ipv6_transition_audits_org_key
+    ON k_govcon_omb_m2107_ipv6_transition_audits (org_id, program_code);
+"""
+
+
+GOVCON_OMB_M2107_IPV6_TRANSITION_TIERS = (
+    "federal_civilian_ipv6_transition", "defense_mission_ipv6_transition",
+    "enterprise_network_ipv6_transition", "cloud_service_ipv6_transition",
+    "critical_infrastructure_ipv6_transition",
+)
+
+
+GOVCON_OMB_M2107_IPV6_TRANSITION_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_OMB_M2107_IPV6_TRANSITION_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_OMB_M2107_IPV6_TRANSITION_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_OMB_M2107_IPV6_TRANSITION_CONTROLS = (
+    ("IP6-R01", "Enterprise IPv6-Only Transition Plan and USGv6-r1 Acquisition Profile Enforced Across New IT Procurements",
+     "OMB M-21-07"),
+    ("IP6-R02", "IPv6 Firewall, ACL, IDS/IPS and SIEM Telemetry Parity Enforced with IPv4 Security Policies",
+     "NIST SP 800-119"),
+    ("IP6-R03", "Public-Facing DNS (AAAA), Web, Mail and VPN Services Reachable Natively over IPv6",
+     "OMB M-21-07"),
+    ("IP6-R04", "RA Guard, DHCPv6 Guard, NDP Inspection and Rogue-Router Suppression Enabled on Access Switches",
+     "NIST SP 800-119"),
+    ("IP6-R05", "IPv6-Only Enclave Readiness and Milestone-Drift Assessment Completed Within 90 Days and Transition Tier Checks",
+     "OMB M-21-07"),
+    ("IP6-R06", "IPv6 IPAM Address-Plan Allocation, BGPv6 RPKI/ROA and Legacy IPv4-Decommission Waiver Register Maintained",
+     "NIST SP 800-119"),
+)
+
+GOVCON_OMB_M2107_IPV6_TRANSITION_CLAUSE_REFS = [
+    "OMB M-21-07",
+    "NIST SP 800-119",
+]
+
+
+def ensure_govcon_omb_m2107_ipv6_transition_audits_table() -> None:
+    """Create k_govcon_omb_m2107_ipv6_transition_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_OMB_M2107_IPV6_TRANSITION_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ip64300_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-IPv6-Transition, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ip64300_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ip64300_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _ip64300_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, transition_program_name, transition_tier, "
+        "contract_value_usd, usgv6_r1_procurement_enforced, ipv6_security_parity_enforced, public_ipv6_reachability_verified, "
+        "ndp_ra_guard_enforced, ipv6_ipam_bgp_waiver_tracked, ipv6_subnet_count, open_ipv6_finding_count, "
+        "last_ipv6_review_date, notes, updated_at "
+        "FROM k_govcon_omb_m2107_ipv6_transition_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_omb_m2107_ipv6_transition_audit(s, org_id, *, status=None, transition_tier=None,
+                                                              program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise IPv6-only transition, dual-stack parity and federal network addressing
+    posture across federal civilian IPv6 transition, defense mission IPv6 transition, enterprise network IPv6 transition,
+    cloud service IPv6 transition and critical infrastructure IPv6 transition tiers for OMB M-21-07
+    Completing the Transition to Internet Protocol Version 6 (IPv6) and NIST SP 800-119
+    Guidelines for the Secure Deployment of IPv6
+    (public framework IDs and clause references only):
+    IP6-R01 enterprise IPv6-only transition plan and USGv6-r1 acquisition profile enforced across new IT procurements;
+    IP6-R02 IPv6 firewall, ACL, IDS/IPS and SIEM telemetry parity enforced with IPv4 security policies;
+    IP6-R03 public-facing DNS (AAAA), web, mail and VPN services reachable natively over IPv6;
+    IP6-R04 RA Guard, DHCPv6 Guard, NDP inspection and rogue-router suppression enabled on access switches;
+    IP6-R05 IPv6-only enclave readiness and milestone-drift assessment completed within 90 days and transition tier checks;
+    IP6-R06 IPv6 IPAM address-plan allocation, BGPv6 RPKI/ROA and legacy IPv4-decommission waiver register maintained.
+
+    Non-compliant: enterprise IPv6-only transition plan or USGv6-r1 acquisition profile not enforced across new IT procurements,
+    IPv6 firewall, ACL, IDS/IPS or SIEM telemetry parity not enforced with IPv4 security policies,
+    public-facing DNS (AAAA), web, mail or VPN services not reachable natively over IPv6,
+    RA Guard, DHCPv6 Guard, NDP inspection or rogue-router suppression not enabled on access switches,
+    or IPv6 IPAM address-plan allocation, BGPv6 RPKI/ROA or legacy IPv4-decommission waiver register not maintained.
+    At risk: last IPv6-only enclave readiness and milestone-drift assessment missing or more than 90 days old
+    (ipv6_review_age_days > 90),
+    or a transition tier outside federal_civilian_ipv6_transition/defense_mission_ipv6_transition/
+    enterprise_network_ipv6_transition/cloud_service_ipv6_transition/critical_infrastructure_ipv6_transition.
+    Optional status, transition_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ip64300_norm(transition_tier)
+    if tier_filter not in GOVCON_OMB_M2107_IPV6_TRANSITION_TIERS:
+        tier_filter = ""
+    status_filter = _ip64300_norm(status)
+    if status_filter not in GOVCON_OMB_M2107_IPV6_TRANSITION_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _ip64300_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _ip64300_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("transition_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ip64300_norm(r.get("transition_tier"))
+        usgv6 = _ip64300_flag(r.get("usgv6_r1_procurement_enforced"), 1)
+        parity = _ip64300_flag(r.get("ipv6_security_parity_enforced"), 1)
+        reach = _ip64300_flag(r.get("public_ipv6_reachability_verified"), 1)
+        ndpguard = _ip64300_flag(r.get("ndp_ra_guard_enforced"), 1)
+        ipam = _ip64300_flag(r.get("ipv6_ipam_bgp_waiver_tracked"), 1)
+        scoped_n = round(max(0.0, _lof_float(r.get("ipv6_subnet_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_ipv6_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_ipv6_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                           or review_age > GOVCON_OMB_M2107_IPV6_TRANSITION_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "usgv6_r1_procurement_not_enforced": bool(usgv6 == 0),
+            "ipv6_security_parity_not_enforced": bool(parity == 0),
+            "public_ipv6_reachability_not_verified": bool(reach == 0),
+            "ndp_ra_guard_not_enforced": bool(ndpguard == 0),
+            "ipv6_ipam_bgp_waiver_not_tracked": bool(ipam == 0),
+            "stale_ipv6_review": review_stale,
+            "invalid_transition_tier": bool(tier not in GOVCON_OMB_M2107_IPV6_TRANSITION_TIERS),
+        }
+        nc_keys = ("usgv6_r1_procurement_not_enforced", "ipv6_security_parity_not_enforced",
+                   "public_ipv6_reachability_not_verified", "ndp_ra_guard_not_enforced",
+                   "ipv6_ipam_bgp_waiver_not_tracked")
+        ar_keys = ("stale_ipv6_review", "invalid_transition_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "IP6-R01": "fail" if flags["usgv6_r1_procurement_not_enforced"] else "pass",
+            "IP6-R02": "fail" if flags["ipv6_security_parity_not_enforced"] else "pass",
+            "IP6-R03": "fail" if flags["public_ipv6_reachability_not_verified"] else "pass",
+            "IP6-R04": "fail" if flags["ndp_ra_guard_not_enforced"] else "pass",
+            "IP6-R05": ("at_risk" if (flags["stale_ipv6_review"] or flags["invalid_transition_tier"]) else "pass"),
+            "IP6-R06": "fail" if flags["ipv6_ipam_bgp_waiver_not_tracked"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "transition_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["usgv6_r1_procurement_not_enforced"]:
+            add_finding("IP6-R01", "critical", "IP6-R01",
+                        f"{label}: enterprise IPv6-only transition plan and USGv6-r1 acquisition profile "
+                        f"are not enforced across new IT procurements "
+                        f"(IPv6 subnets {scoped_n}; open IPv6 findings {gaps})",
+                        "OMB M-21-07",
+                        "Enforce the enterprise IPv6-only transition plan and USGv6-r1 acquisition profile across new IT procurements")
+        if flags["ipv6_security_parity_not_enforced"]:
+            add_finding("IP6-R02", "high", "IP6-R02",
+                        f"{label}: IPv6 firewall, ACL, IDS/IPS and SIEM telemetry parity "
+                        f"is not enforced with IPv4 security policies",
+                        "NIST SP 800-119",
+                        "Enforce IPv6 firewall, ACL, IDS/IPS and SIEM telemetry parity with IPv4 security policies")
+        if flags["public_ipv6_reachability_not_verified"]:
+            add_finding("IP6-R03", "high", "IP6-R03",
+                        f"{label}: public-facing DNS (AAAA), web, mail and VPN services "
+                        f"are not reachable natively over IPv6",
+                        "OMB M-21-07",
+                        "Make public-facing DNS (AAAA), web, mail and VPN services reachable natively over IPv6")
+        if flags["ndp_ra_guard_not_enforced"]:
+            add_finding("IP6-R04", "high", "IP6-R04",
+                        f"{label}: RA Guard, DHCPv6 Guard, NDP inspection and rogue-router suppression "
+                        f"are not enabled on access switches",
+                        "NIST SP 800-119",
+                        "Enable RA Guard, DHCPv6 Guard, NDP inspection and rogue-router suppression on access switches")
+        if flags["stale_ipv6_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("IP6-R05", "medium", "IP6-R05",
+                        f"{label}: last IPv6-only enclave readiness and milestone-drift assessment {detail} "
+                        f"(limit 90 days)",
+                        "OMB M-21-07",
+                        "Complete the IPv6-only enclave readiness and milestone-drift assessment at least every 90 days")
+        if flags["invalid_transition_tier"]:
+            add_finding("IP6-R05", "medium", "IP6-R05",
+                        f"{label}: transition tier is missing or not a recognized transition tier",
+                        "OMB M-21-07",
+                        "Set the transition tier to federal_civilian_ipv6_transition, defense_mission_ipv6_transition, "
+                        "enterprise_network_ipv6_transition, cloud_service_ipv6_transition or "
+                        "critical_infrastructure_ipv6_transition")
+        if flags["ipv6_ipam_bgp_waiver_not_tracked"]:
+            add_finding("IP6-R06", "high", "IP6-R06",
+                        f"{label}: IPv6 IPAM address-plan allocation, BGPv6 RPKI/ROA and legacy IPv4-decommission waiver register "
+                        f"are not maintained",
+                        "NIST SP 800-119",
+                        "Maintain the IPv6 IPAM address-plan allocation, BGPv6 RPKI/ROA and legacy IPv4-decommission waiver register")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "transition_program_name": name,
+            "transition_tier": tier,
+            "contract_value_usd": value,
+            "usgv6_r1_procurement_enforced": usgv6,
+            "ipv6_security_parity_enforced": parity,
+            "public_ipv6_reachability_verified": reach,
+            "ndp_ra_guard_enforced": ndpguard,
+            "ipv6_ipam_bgp_waiver_tracked": ipam,
+            "ipv6_subnet_count": scoped_n,
+            "open_ipv6_finding_count": gaps,
+            "last_ipv6_review_date": r.get("last_ipv6_review_date"),
+            "ipv6_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["transition_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_OMB_M2107_IPV6_TRANSITION_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_OMB_M2107_IPV6_TRANSITION_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"transition_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_OMB_M2107_IPV6_TRANSITION_CLAUSE_REFS),
+    }
+
+
+def render_govcon_omb_m2107_ipv6_transition_markdown(report: dict) -> str:
+    """Render the OMB M-21-07 and NIST SP 800-119 enterprise IPv6-only transition, dual-stack parity and federal network addressing compliance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# OMB M-21-07 & NIST SP 800-119 Enterprise IPv6-Only Transition, Dual-Stack Parity & Federal Network Addressing Compliance Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | IPv6 transition program | Transition tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('transition_program_name')} | {x.get('transition_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-omb-m2107-ipv6-transition-audit")
+def api_contracts_govcon_omb_m2107_ipv6_transition_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_omb_m2107_ipv6_transition_audit(
+        None, org_id, status=p.get("status") or None, transition_tier=p.get("transition_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_omb_m2107_ipv6_transition_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-omb-m2107-ipv6-transition-audit.md"'},
         )
     return JSONResponse(report)
