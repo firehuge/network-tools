@@ -757,6 +757,7 @@ def migrate():
         ensure_govcon_nist800213_eo14028_iot_baseline_audits_table()
         ensure_govcon_nist800123_cis_server_hardening_audits_table()
         ensure_govcon_nist800163_masvs_mobile_app_vetting_audits_table()
+        ensure_govcon_nist800147b_uefi_bmc_oob_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -94611,5 +94612,502 @@ def api_contracts_govcon_nist800163_masvs_mobile_app_vetting_audit(request: Requ
             render_govcon_nist800163_masvs_mobile_app_vetting_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800163-masvs-mobile-app-vetting-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v39.90 GovCon / Enterprise NIST SP 800-147B and UEFI Secure Boot enterprise server BIOS/UEFI protection and BMC/Redfish out-of-band hardening auditor ----------------
+GOVCON_NIST800147B_UEFI_BMC_OOB_TABLE = "k_govcon_nist800147b_uefi_bmc_oob_audits"
+
+
+GOVCON_NIST800147B_UEFI_BMC_OOB_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800147b_uefi_bmc_oob_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    bmc_fleet_program_name TEXT,
+    bmc_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    signed_bios_uefi_firmware_updates_hw_root_verified_enforced INTEGER DEFAULT 1,
+    spi_flash_write_protection_locked_enforced INTEGER DEFAULT 1,
+    uefi_secure_boot_current_dbx_revocation_enforced INTEGER DEFAULT 1,
+    legacy_csm_bios_boot_disabled_enforced INTEGER DEFAULT 1,
+    dedicated_airgapped_oob_bmc_mgmt_vlan_redfish_tls13_only_enforced INTEGER DEFAULT 1,
+    legacy_ipmi_rakp_cipher0_http_telnet_snmpv1v2c_disabled_enforced INTEGER DEFAULT 1,
+    unique_per_host_bmc_admin_passwords_zero_factory_defaults_enforced INTEGER DEFAULT 1,
+    ldap_oidc_mfa_rbac_virtual_media_kvm_idle_timeout_locking_enforced INTEGER DEFAULT 1,
+    immutable_bmc_uefi_audit_log_tls_syslog_siem_enforced INTEGER DEFAULT 1,
+    chassis_intrusion_bios_setting_drift_alerting_enforced INTEGER DEFAULT 1,
+    bmc_host_count REAL NOT NULL DEFAULT 0,
+    open_bmc_gap_count REAL NOT NULL DEFAULT 0,
+    last_uefi_bmc_firmware_cve_sweep_date TEXT,
+    last_nist800147b_baseline_recertification_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800147b_uefi_bmc_oob_audits_org_key
+    ON k_govcon_nist800147b_uefi_bmc_oob_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800147B_UEFI_BMC_OOB_TIERS = (
+    "datacenter_baremetal_bmc", "hypervisor_rack_bmc",
+    "hpc_gpu_cluster_bmc", "edge_branch_server_bmc",
+    "storage_appliance_bmc",
+)
+
+
+GOVCON_NIST800147B_UEFI_BMC_OOB_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800147B_UEFI_BMC_OOB_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800147B_UEFI_BMC_OOB_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800147B_UEFI_BMC_OOB_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800147B_UEFI_BMC_OOB_CONTROLS = (
+    ("BMC-01", "Cryptographically Signed BIOS/UEFI Firmware Updates (RSA-3072/ECDSA-P384 Hardware Root Verification Before Flash) with SPI Flash Write-Protection Locked Across Datacenter Bare-Metal, Hypervisor Rack, HPC GPU Cluster, Edge Branch Server and Storage Appliance BMC Tiers",
+     "NIST SP 800-147B"),
+    ("BMC-02", "UEFI Secure Boot Enforced with Current Microsoft/OEM DBX Revocation List Applied and Legacy/CSM BIOS Boot Disabled",
+     "UEFI 2.10"),
+    ("BMC-03", "Dedicated Air-Gapped Out-of-Band BMC Management VLAN (iDRAC/iLO/OpenBMC/IMM) with Redfish TLS 1.3 Only and Legacy IPMI v1.5 / RAKP-HMAC-SHA1 Cipher-0 / HTTP / Telnet / SNMPv1-v2c Disabled",
+     "DMTF Redfish"),
+    ("BMC-04", "Unique Per-Host BMC Admin Passwords (Zero Factory Defaults) with LDAP/OIDC + MFA RBAC and Virtual-Media/KVM Idle-Timeout Locking",
+     "NIST SP 800-53 CM-6"),
+    ("BMC-05", "Immutable BMC/UEFI Audit Log Forwarding over TLS Syslog to SIEM and Chassis Intrusion/BIOS-Setting-Drift Alerting",
+     "NIST SP 800-53 SI-7"),
+    ("BMC-06", "Periodic UEFI/BMC Firmware CVE Sweep and NIST SP 800-147B Baseline Recertification Currency",
+     "NIST SP 800-147B"),
+)
+
+GOVCON_NIST800147B_UEFI_BMC_OOB_CLAUSE_REFS = [
+    "NIST SP 800-147B",
+    "UEFI 2.10",
+    "DMTF Redfish",
+    "NIST SP 800-53 SI-7",
+    "NIST SP 800-53 CM-6",
+]
+
+
+def ensure_govcon_nist800147b_uefi_bmc_oob_audits_table() -> None:
+    """Create k_govcon_nist800147b_uefi_bmc_oob_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800147B_UEFI_BMC_OOB_SCHEMA)
+    except Exception:
+        pass
+
+
+def _bmc3990_norm(v) -> str:
+    """Normalize spellings (Datacenter-Baremetal-BMC, Storage Appliance BMC, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _bmc3990_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _bmc3990_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _bmc3990_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, bmc_fleet_program_name, bmc_tier, "
+        "contract_value_usd, signed_bios_uefi_firmware_updates_hw_root_verified_enforced, "
+        "spi_flash_write_protection_locked_enforced, "
+        "uefi_secure_boot_current_dbx_revocation_enforced, legacy_csm_bios_boot_disabled_enforced, "
+        "dedicated_airgapped_oob_bmc_mgmt_vlan_redfish_tls13_only_enforced, legacy_ipmi_rakp_cipher0_http_telnet_snmpv1v2c_disabled_enforced, "
+        "unique_per_host_bmc_admin_passwords_zero_factory_defaults_enforced, ldap_oidc_mfa_rbac_virtual_media_kvm_idle_timeout_locking_enforced, "
+        "immutable_bmc_uefi_audit_log_tls_syslog_siem_enforced, chassis_intrusion_bios_setting_drift_alerting_enforced, "
+        "bmc_host_count, open_bmc_gap_count, "
+        "last_uefi_bmc_firmware_cve_sweep_date, last_nist800147b_baseline_recertification_date, notes, updated_at "
+        "FROM k_govcon_nist800147b_uefi_bmc_oob_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800147b_uefi_bmc_oob_audit(s, org_id, *, bmc_tier=None, status=None,
+                                               as_of=None) -> dict:
+    """Audit GovCon and enterprise server BIOS/UEFI and BMC fleets
+    across datacenter bare-metal, hypervisor rack, HPC GPU cluster,
+    edge branch server and storage appliance BMC tiers for NIST SP 800-147B
+    BIOS Protection Guidelines for Servers, UEFI 2.10 Secure Boot and DBX revocation,
+    DMTF Redfish / IPMI-Over-LAN hardening,
+    and NIST SP 800-53 SI-7 software, firmware and information integrity
+    and CM-6 configuration settings
+    (public framework IDs and clause references only):
+    BMC-01 cryptographically signed BIOS/UEFI firmware updates (RSA-3072/ECDSA-P384 hardware root verification before flash) with SPI flash write-protection locked;
+    BMC-02 UEFI Secure Boot enforced with current Microsoft/OEM DBX revocation list applied and Legacy/CSM BIOS boot disabled;
+    BMC-03 dedicated air-gapped out-of-band BMC management VLAN (iDRAC/iLO/OpenBMC/IMM) with Redfish TLS 1.3 only and legacy IPMI v1.5 / RAKP-HMAC-SHA1 cipher-0 / HTTP / Telnet / SNMPv1-v2c disabled;
+    BMC-04 unique per-host BMC admin passwords (zero factory defaults) with LDAP/OIDC + MFA RBAC and virtual-media/KVM idle-timeout locking;
+    BMC-05 immutable BMC/UEFI audit log forwarding over TLS syslog to SIEM and chassis intrusion/BIOS-setting-drift alerting;
+    BMC-06 periodic UEFI/BMC firmware CVE sweep and NIST SP 800-147B baseline recertification currency.
+
+    Non-compliant: cryptographically signed BIOS/UEFI firmware updates (RSA-3072/ECDSA-P384 hardware root verification before flash) not enforced,
+    SPI flash write-protection not locked,
+    UEFI Secure Boot with current Microsoft/OEM DBX revocation list not enforced,
+    Legacy/CSM BIOS boot not disabled,
+    dedicated air-gapped out-of-band BMC management VLAN with Redfish TLS 1.3 only not enforced,
+    legacy IPMI v1.5 / RAKP-HMAC-SHA1 cipher-0 / HTTP / Telnet / SNMPv1-v2c not disabled,
+    unique per-host BMC admin passwords (zero factory defaults) not enforced,
+    LDAP/OIDC + MFA RBAC and virtual-media/KVM idle-timeout locking not enforced,
+    immutable BMC/UEFI audit log forwarding over TLS syslog to SIEM not enforced,
+    or chassis intrusion/BIOS-setting-drift alerting not enforced.
+    At risk: last UEFI/BMC firmware CVE sweep missing or more than 30 days old,
+    last NIST SP 800-147B baseline recertification missing or more than 90 days old,
+    or a BMC tier outside datacenter_baremetal_bmc/hypervisor_rack_bmc/
+    hpc_gpu_cluster_bmc/edge_branch_server_bmc/storage_appliance_bmc.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _bmc3990_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _bmc3990_norm(bmc_tier)
+    if tier_filter not in GOVCON_NIST800147B_UEFI_BMC_OOB_TIERS:
+        tier_filter = ""
+    status_filter = _bmc3990_norm(status)
+    if status_filter not in GOVCON_NIST800147B_UEFI_BMC_OOB_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _bmc3990_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("bmc_fleet_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _bmc3990_norm(r.get("bmc_tier"))
+        signed_fw = _bmc3990_flag(r.get("signed_bios_uefi_firmware_updates_hw_root_verified_enforced"), 1)
+        spi_locked = _bmc3990_flag(r.get("spi_flash_write_protection_locked_enforced"), 1)
+        secure_boot = _bmc3990_flag(r.get("uefi_secure_boot_current_dbx_revocation_enforced"), 1)
+        csm_off = _bmc3990_flag(r.get("legacy_csm_bios_boot_disabled_enforced"), 1)
+        oob_vlan = _bmc3990_flag(r.get("dedicated_airgapped_oob_bmc_mgmt_vlan_redfish_tls13_only_enforced"), 1)
+        legacy_off = _bmc3990_flag(r.get("legacy_ipmi_rakp_cipher0_http_telnet_snmpv1v2c_disabled_enforced"), 1)
+        unique_pw = _bmc3990_flag(r.get("unique_per_host_bmc_admin_passwords_zero_factory_defaults_enforced"), 1)
+        mfa_rbac = _bmc3990_flag(r.get("ldap_oidc_mfa_rbac_virtual_media_kvm_idle_timeout_locking_enforced"), 1)
+        log_forward = _bmc3990_flag(r.get("immutable_bmc_uefi_audit_log_tls_syslog_siem_enforced"), 1)
+        drift_alert = _bmc3990_flag(r.get("chassis_intrusion_bios_setting_drift_alerting_enforced"), 1)
+        hosts = round(max(0.0, _lof_float(r.get("bmc_host_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_bmc_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_uefi_bmc_firmware_cve_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST800147B_UEFI_BMC_OOB_SWEEP_MAX_AGE_DAYS)
+        recert_date = _lof_date(r.get("last_nist800147b_baseline_recertification_date"))
+        recert_age = (today - recert_date).days if recert_date is not None else None
+        recert_stale = bool(recert_date is None
+                            or recert_age > GOVCON_NIST800147B_UEFI_BMC_OOB_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "signed_bios_uefi_firmware_updates_hw_root_verified_not_enforced": bool(signed_fw == 0),
+            "spi_flash_write_protection_locked_not_enforced": bool(spi_locked == 0),
+            "uefi_secure_boot_current_dbx_revocation_not_enforced": bool(secure_boot == 0),
+            "legacy_csm_bios_boot_disabled_not_enforced": bool(csm_off == 0),
+            "dedicated_airgapped_oob_bmc_mgmt_vlan_redfish_tls13_only_not_enforced": bool(oob_vlan == 0),
+            "legacy_ipmi_rakp_cipher0_http_telnet_snmpv1v2c_disabled_not_enforced": bool(legacy_off == 0),
+            "unique_per_host_bmc_admin_passwords_zero_factory_defaults_not_enforced": bool(unique_pw == 0),
+            "ldap_oidc_mfa_rbac_virtual_media_kvm_idle_timeout_locking_not_enforced": bool(mfa_rbac == 0),
+            "immutable_bmc_uefi_audit_log_tls_syslog_siem_not_enforced": bool(log_forward == 0),
+            "chassis_intrusion_bios_setting_drift_alerting_not_enforced": bool(drift_alert == 0),
+            "stale_uefi_bmc_firmware_cve_sweep": sweep_stale,
+            "stale_nist800147b_baseline_recertification": recert_stale,
+            "invalid_bmc_tier": bool(tier not in GOVCON_NIST800147B_UEFI_BMC_OOB_TIERS),
+        }
+        nc_keys = (
+            "signed_bios_uefi_firmware_updates_hw_root_verified_not_enforced",
+            "spi_flash_write_protection_locked_not_enforced",
+            "uefi_secure_boot_current_dbx_revocation_not_enforced",
+            "legacy_csm_bios_boot_disabled_not_enforced",
+            "dedicated_airgapped_oob_bmc_mgmt_vlan_redfish_tls13_only_not_enforced",
+            "legacy_ipmi_rakp_cipher0_http_telnet_snmpv1v2c_disabled_not_enforced",
+            "unique_per_host_bmc_admin_passwords_zero_factory_defaults_not_enforced",
+            "ldap_oidc_mfa_rbac_virtual_media_kvm_idle_timeout_locking_not_enforced",
+            "immutable_bmc_uefi_audit_log_tls_syslog_siem_not_enforced",
+            "chassis_intrusion_bios_setting_drift_alerting_not_enforced",
+        )
+        ar_keys = ("stale_uefi_bmc_firmware_cve_sweep",
+                   "stale_nist800147b_baseline_recertification",
+                   "invalid_bmc_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "BMC-01": ("fail" if (flags["signed_bios_uefi_firmware_updates_hw_root_verified_not_enforced"]
+                                  or flags["spi_flash_write_protection_locked_not_enforced"]) else "pass"),
+            "BMC-02": ("fail" if (flags["uefi_secure_boot_current_dbx_revocation_not_enforced"]
+                                  or flags["legacy_csm_bios_boot_disabled_not_enforced"]) else "pass"),
+            "BMC-03": ("fail" if (flags["dedicated_airgapped_oob_bmc_mgmt_vlan_redfish_tls13_only_not_enforced"]
+                                  or flags["legacy_ipmi_rakp_cipher0_http_telnet_snmpv1v2c_disabled_not_enforced"]) else "pass"),
+            "BMC-04": ("fail" if (flags["unique_per_host_bmc_admin_passwords_zero_factory_defaults_not_enforced"]
+                                  or flags["ldap_oidc_mfa_rbac_virtual_media_kvm_idle_timeout_locking_not_enforced"]) else "pass"),
+            "BMC-05": ("fail" if (flags["immutable_bmc_uefi_audit_log_tls_syslog_siem_not_enforced"]
+                                  or flags["chassis_intrusion_bios_setting_drift_alerting_not_enforced"]) else "pass"),
+            "BMC-06": ("at_risk" if (flags["stale_uefi_bmc_firmware_cve_sweep"]
+                                     or flags["stale_nist800147b_baseline_recertification"]
+                                     or flags["invalid_bmc_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "bmc_fleet_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["signed_bios_uefi_firmware_updates_hw_root_verified_not_enforced"]:
+            add_finding("BMC-01", "critical", "BMC-01",
+                        f"{label}: cryptographically signed BIOS/UEFI firmware updates (RSA-3072/ECDSA-P384 hardware "
+                        f"root verification before flash) across datacenter bare-metal, hypervisor rack, HPC GPU cluster, "
+                        f"edge branch server and storage appliance BMC tiers is not enforced "
+                        f"(BMC hosts {hosts}; open BMC gaps {gaps})",
+                        "NIST SP 800-147B",
+                        "Require cryptographically signed BIOS/UEFI firmware updates verified against the "
+                        "RSA-3072/ECDSA-P384 hardware root of trust before every flash")
+        if flags["spi_flash_write_protection_locked_not_enforced"]:
+            add_finding("BMC-01", "high", "BMC-01",
+                        f"{label}: SPI flash write-protection locked "
+                        f"is not enforced",
+                        "NIST SP 800-147B",
+                        "Lock SPI flash write-protection on every server so BIOS/UEFI firmware cannot be rewritten")
+        if flags["uefi_secure_boot_current_dbx_revocation_not_enforced"]:
+            add_finding("BMC-02", "high", "BMC-02",
+                        f"{label}: UEFI Secure Boot enforced with current Microsoft/OEM DBX revocation list applied "
+                        f"is not enforced",
+                        "UEFI 2.10",
+                        "Enforce UEFI Secure Boot and apply the current Microsoft/OEM DBX revocation list on every server")
+        if flags["legacy_csm_bios_boot_disabled_not_enforced"]:
+            add_finding("BMC-02", "high", "BMC-02",
+                        f"{label}: Legacy/CSM BIOS boot disabled "
+                        f"is not enforced",
+                        "UEFI 2.10",
+                        "Disable Legacy/CSM BIOS boot on every server and boot only in native UEFI mode")
+        if flags["dedicated_airgapped_oob_bmc_mgmt_vlan_redfish_tls13_only_not_enforced"]:
+            add_finding("BMC-03", "high", "BMC-03",
+                        f"{label}: dedicated air-gapped out-of-band BMC management VLAN (iDRAC/iLO/OpenBMC/IMM) "
+                        f"with Redfish TLS 1.3 only is not enforced (BMC hosts {hosts}; open BMC gaps {gaps})",
+                        "DMTF Redfish",
+                        "Place every BMC (iDRAC/iLO/OpenBMC/IMM) on a dedicated air-gapped out-of-band management "
+                        "VLAN and allow Redfish over TLS 1.3 only")
+        if flags["legacy_ipmi_rakp_cipher0_http_telnet_snmpv1v2c_disabled_not_enforced"]:
+            add_finding("BMC-03", "high", "BMC-03",
+                        f"{label}: legacy IPMI v1.5 / RAKP-HMAC-SHA1 cipher-0 / HTTP / Telnet / SNMPv1-v2c disabled "
+                        f"is not enforced",
+                        "DMTF Redfish",
+                        "Disable legacy IPMI v1.5, RAKP-HMAC-SHA1 cipher-0, HTTP, Telnet and SNMPv1-v2c on every BMC")
+        if flags["unique_per_host_bmc_admin_passwords_zero_factory_defaults_not_enforced"]:
+            add_finding("BMC-04", "high", "BMC-04",
+                        f"{label}: unique per-host BMC admin passwords (zero factory defaults) "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-6",
+                        "Set a unique per-host BMC admin password on every server and remove every factory default")
+        if flags["ldap_oidc_mfa_rbac_virtual_media_kvm_idle_timeout_locking_not_enforced"]:
+            add_finding("BMC-04", "high", "BMC-04",
+                        f"{label}: LDAP/OIDC + MFA RBAC and virtual-media/KVM idle-timeout locking "
+                        f"is not enforced",
+                        "NIST SP 800-53 CM-6",
+                        "Require LDAP/OIDC with MFA and RBAC for BMC admin access and lock idle virtual-media "
+                        "and KVM sessions with a timeout")
+        if flags["immutable_bmc_uefi_audit_log_tls_syslog_siem_not_enforced"]:
+            add_finding("BMC-05", "high", "BMC-05",
+                        f"{label}: immutable BMC/UEFI audit log forwarding over TLS syslog to SIEM "
+                        f"is not enforced",
+                        "NIST SP 800-53 SI-7",
+                        "Forward immutable BMC/UEFI audit logs over TLS syslog to the SIEM")
+        if flags["chassis_intrusion_bios_setting_drift_alerting_not_enforced"]:
+            add_finding("BMC-05", "high", "BMC-05",
+                        f"{label}: chassis intrusion/BIOS-setting-drift alerting "
+                        f"is not enforced",
+                        "NIST SP 800-53 SI-7",
+                        "Alert on chassis intrusion and BIOS-setting drift for every server")
+        if flags["stale_uefi_bmc_firmware_cve_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("BMC-06", "medium", "BMC-06",
+                        f"{label}: last UEFI/BMC firmware CVE sweep {detail} (limit 30 days)",
+                        "NIST SP 800-147B",
+                        "Sweep and record UEFI/BMC firmware CVEs at least every 30 days")
+        if flags["stale_nist800147b_baseline_recertification"]:
+            detail = "has no recorded date" if recert_age is None else f"was {recert_age} days ago"
+            add_finding("BMC-06", "medium", "BMC-06",
+                        f"{label}: last NIST SP 800-147B baseline recertification {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-147B",
+                        "Recertify and record the NIST SP 800-147B baseline at least every 90 days")
+        if flags["invalid_bmc_tier"]:
+            add_finding("BMC-06", "medium", "BMC-06",
+                        f"{label}: BMC tier is missing or not a recognized BMC tier",
+                        "NIST SP 800-147B",
+                        "Set the BMC tier to datacenter_baremetal_bmc, hypervisor_rack_bmc, "
+                        "hpc_gpu_cluster_bmc, edge_branch_server_bmc or "
+                        "storage_appliance_bmc")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "bmc_fleet_program_name": name,
+            "bmc_tier": tier,
+            "contract_value_usd": value,
+            "signed_bios_uefi_firmware_updates_hw_root_verified_enforced": signed_fw,
+            "spi_flash_write_protection_locked_enforced": spi_locked,
+            "uefi_secure_boot_current_dbx_revocation_enforced": secure_boot,
+            "legacy_csm_bios_boot_disabled_enforced": csm_off,
+            "dedicated_airgapped_oob_bmc_mgmt_vlan_redfish_tls13_only_enforced": oob_vlan,
+            "legacy_ipmi_rakp_cipher0_http_telnet_snmpv1v2c_disabled_enforced": legacy_off,
+            "unique_per_host_bmc_admin_passwords_zero_factory_defaults_enforced": unique_pw,
+            "ldap_oidc_mfa_rbac_virtual_media_kvm_idle_timeout_locking_enforced": mfa_rbac,
+            "immutable_bmc_uefi_audit_log_tls_syslog_siem_enforced": log_forward,
+            "chassis_intrusion_bios_setting_drift_alerting_enforced": drift_alert,
+            "bmc_host_count": hosts,
+            "open_bmc_gap_count": gaps,
+            "last_uefi_bmc_firmware_cve_sweep_date": r.get("last_uefi_bmc_firmware_cve_sweep_date"),
+            "uefi_bmc_firmware_cve_sweep_age_days": sweep_age,
+            "last_nist800147b_baseline_recertification_date": r.get("last_nist800147b_baseline_recertification_date"),
+            "nist800147b_baseline_recertification_age_days": recert_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["bmc_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800147B_UEFI_BMC_OOB_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800147B_UEFI_BMC_OOB_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"bmc_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800147B_UEFI_BMC_OOB_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800147b_uefi_bmc_oob_markdown(report: dict) -> str:
+    """Render the NIST SP 800-147B and UEFI Secure Boot enterprise server BIOS/UEFI protection and BMC/Redfish out-of-band hardening audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-147B & UEFI Secure Boot Enterprise Server BIOS/UEFI Protection & BMC/Redfish Out-of-Band Hardening Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | BMC fleet program | BMC tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('bmc_fleet_program_name')} | {x.get('bmc_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800147b-uefi-bmc-oob-audit")
+def api_contracts_govcon_nist800147b_uefi_bmc_oob_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800147b_uefi_bmc_oob_audit(
+        None, org_id, bmc_tier=p.get("bmc_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800147b_uefi_bmc_oob_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800147b-uefi-bmc-oob-audit.md"'},
         )
     return JSONResponse(report)

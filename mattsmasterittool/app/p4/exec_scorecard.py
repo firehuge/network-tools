@@ -9773,6 +9773,144 @@ def v62_nac_fw_iot_rollups(org_id=None):
     out["org_id"] = org if _v31_org_ok(org) else None
     return out
 
+V63_MILESTONE = "34.2.0-beta.1"
+V63_FRAMEWORKS_ADDED = [
+    "NIST SP 800-123 and CIS enterprise general server hardening, minimal-package and SSH/kernel baseline programs: minimal-package OS builds with unneeded daemons, compilers and legacy protocols (Telnet/rsh/FTP/SNMPv1-v2c) removed across Linux bare-metal production, Windows AD member, DMZ web ingress, database tier host and hypervisor host server tiers, SSHv2 / WinRM FIPS-only hardening with root SSH login and password auth disabled (certificate/FIDO2 key auth only) and strict host-based firewall (nftables/firewalld/Windows Firewall) active, kernel and MAC enforcement (SELinux/AppArmor enforcing or Windows HVCI, ASLR, sysctl network hardening, noexec/nosuid/nodev on /tmp and /var/tmp), automated CIS/STIG security-patch cadence and FIM (auditd/AIDE/Sysmon) alerting, immutable audit log forwarding over TLS to SIEM with NTP/chrony NTS time-sync verified, and periodic CIS Level 2 benchmark scan and OS baseline recertification current",
+    "NIST SP 800-163 Rev 1 and OWASP MASVS enterprise mobile application vetting, code-signing and SDK privacy programs: formal pre-deployment SAST/DAST/IAST binary vetting against OWASP MASVS-L2 with zero unapproved sideloaded APKs/IPAs across mission field iOS, Android Enterprise work, BYOD managed container, executive secure comms and third-party SaaS mobile app tiers, enterprise code-signing key protection in FIPS HSM with Apple/Google managed app-store distribution and signature-pinning enforced, TLS 1.3 with certificate pinning / ATS / Android Network Security Config and zero cleartext HTTP or insecure WebView bridges, hardware Keychain/Keystore encrypted local storage and jailbreak/root/debugger tamper detection active, third-party SDK and privacy-manifest inventory blocking unauthorized telemetry/ad-tracking SDKs with least-privilege permissions (camera/mic/location/clipboard), and periodic mobile app re-vetting on every release and MASVS compliance review current",
+    "NIST SP 800-147B and UEFI Secure Boot enterprise server BIOS/UEFI protection and BMC/Redfish out-of-band hardening programs: cryptographically signed BIOS/UEFI firmware updates (RSA-3072/ECDSA-P384 hardware root verification before flash) with SPI flash write-protection locked across datacenter bare-metal, hypervisor rack, HPC GPU cluster, edge branch server and storage appliance BMC tiers, UEFI Secure Boot enforced with current Microsoft/OEM DBX revocation list applied and legacy/CSM BIOS boot disabled, dedicated air-gapped out-of-band BMC management VLAN (iDRAC/iLO/OpenBMC/IMM) with Redfish TLS 1.3 only and legacy IPMI v1.5 / RAKP-HMAC-SHA1 cipher-0 / HTTP / Telnet / SNMPv1-v2c disabled, unique per-host BMC admin passwords (zero factory defaults) with LDAP/OIDC + MFA RBAC and virtual-media/KVM idle-timeout locking, immutable BMC/UEFI audit log forwarding over TLS syslog to SIEM with chassis intrusion/BIOS-setting-drift alerting, and periodic UEFI/BMC firmware CVE sweep and NIST SP 800-147B baseline recertification current",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V63_TABLES = {
+    "nist800123_cis_server_hardening": "k_govcon_nist800123_cis_server_hardening_audits",
+    "nist800163_masvs_mobile_app_vetting": "k_govcon_nist800163_masvs_mobile_app_vetting_audits",
+    "nist800147b_uefi_bmc_oob": "k_govcon_nist800147b_uefi_bmc_oob_audits",
+}
+V63_BUILDERS = {
+    "nist800123_cis_server_hardening": "build_govcon_nist800123_cis_server_hardening_audit",
+    "nist800163_masvs_mobile_app_vetting": "build_govcon_nist800163_masvs_mobile_app_vetting_audit",
+    "nist800147b_uefi_bmc_oob": "build_govcon_nist800147b_uefi_bmc_oob_audit",
+}
+V63_AUDIT_ENDPOINTS = {
+    "nist800123_cis_server_hardening": "/api/v1/contracts/govcon-nist800123-cis-server-hardening-audit",
+    "nist800163_masvs_mobile_app_vetting": "/api/v1/contracts/govcon-nist800163-masvs-mobile-app-vetting-audit",
+    "nist800147b_uefi_bmc_oob": "/api/v1/contracts/govcon-nist800147b-uefi-bmc-oob-audit",
+}
+# (output key, summary key, kind) per register. The v3970-v3990 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V63_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V63_CONTROL_PREFIXES = {
+    "nist800123_cis_server_hardening": "SRV-",
+    "nist800163_masvs_mobile_app_vetting": "MAV-",
+    "nist800147b_uefi_bmc_oob": "BMC-",
+}
+
+
+def _v63_summary(group, org):
+    """Return the auditor summary for one v63 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V63_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V63_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v63_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v63_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v63_srv_mobile_bmc_rollups(org_id=None):
+    """Live 34.2.0-beta.1 rollups for the caller's organization: NIST SP 800-123 and CIS enterprise general server hardening, minimal-package and SSH/kernel baseline programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-163 Rev 1 and OWASP MASVS enterprise mobile application vetting, code-signing and SDK privacy programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-147B and UEFI Secure Boot enterprise server BIOS/UEFI protection and BMC/Redfish out-of-band hardening programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v63_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V63_MILESTONE,
+        "cert_pack_tier": "v63",
+    }
+    blocks = {}
+    for group in V63_TABLES:
+        summ = _v63_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V63_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v3970-v3990 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v63_control_counts(summ, V63_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V63_TABLES[group]))
+        block["audit_endpoint"] = V63_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V63_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V63_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v63_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V63_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V63_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V63_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V63_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v63_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V63_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V63_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -9848,6 +9986,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v60 = v60_ndr_pam_slsa_rollups(org_id)
     v61 = v61_vpn_ipsec_entropy_rollups(org_id)
     v62 = v62_nac_fw_iot_rollups(org_id)
+    v63 = v63_srv_mobile_bmc_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -9946,6 +10085,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v60_milestone": V60_MILESTONE,
         "v61_milestone": V61_MILESTONE,
         "v62_milestone": V62_MILESTONE,
+        "v63_milestone": V63_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -10036,6 +10176,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v60_ndr_pam_slsa_rollups": v60,
         "v61_vpn_ipsec_entropy_rollups": v61,
         "v62_nac_fw_iot_rollups": v62,
+        "v63_srv_mobile_bmc_rollups": v63,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -10711,7 +10852,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61 and v62 rollups in the Markdown export (v62 follows v61).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62 and v63 rollups in the Markdown export (v63 follows v62).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -10788,6 +10929,11 @@ def render_certification_pack_markdown(rep):
          (("nist800153_8021x_wpa3_nac", "NIST SP 800-153 / IEEE 802.1X enterprise wireless (WPA3-Enterprise / EAP-TLS), rogue-AP and wired NAC port-security"),
           ("nist80041_stig_firewall_rulebase", "NIST SP 800-41 Rev 1 / DISA STIG enterprise firewall rulebase hygiene, shadow-rule and egress filtering"),
           ("nist800213_eo14028_iot_baseline", "NIST SP 800-213 / EO 14028 federal IoT edge device cybersecurity baseline, SBOM and signed OTA firmware"))),
+        ("v63", "v63_srv_mobile_bmc_rollups",
+         "NIST SP 800-123 / CIS Enterprise General Server Hardening, Minimal-Package & SSH/Kernel Baseline, NIST SP 800-163 Rev 1 / OWASP MASVS Enterprise Mobile Application Vetting, Code-Signing & SDK Privacy & NIST SP 800-147B / UEFI Secure Boot Enterprise Server BIOS/UEFI Protection & BMC/Redfish Out-of-Band Hardening Rollup",
+         (("nist800123_cis_server_hardening", "NIST SP 800-123 / CIS enterprise general server hardening, minimal-package and SSH/kernel baseline"),
+          ("nist800163_masvs_mobile_app_vetting", "NIST SP 800-163 Rev 1 / OWASP MASVS enterprise mobile application vetting, code-signing and SDK privacy"),
+          ("nist800147b_uefi_bmc_oob", "NIST SP 800-147B / UEFI Secure Boot enterprise server BIOS/UEFI protection and BMC/Redfish out-of-band hardening"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

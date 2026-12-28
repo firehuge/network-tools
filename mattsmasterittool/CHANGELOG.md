@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [34.5.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon server BIOS/UEFI and BMC out-of-band hardening auditor:**
+  - Added the NIST SP 800-147B and UEFI Secure Boot enterprise server BIOS/UEFI protection and BMC/Redfish out-of-band hardening auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v63:**
+  - Added Certification Pack v63 rollups for the NIST SP 800-123 and CIS enterprise general server hardening, minimal-package and SSH/kernel baseline auditor, the NIST SP 800-163 Rev 1 and OWASP MASVS enterprise mobile application vetting, code-signing and SDK privacy auditor, and the NIST SP 800-147B and UEFI Secure Boot enterprise server BIOS/UEFI protection and BMC/Redfish out-of-band hardening auditor, and refreshed the backlog and buyer go-to-market documents.
+- **Server Flathub Flatpak app auditing:**
+  - Added live, keyless Flathub v2 (flathub.org AppStream) Linux endpoint Flatpak app auditing, flagging missing upstream metadata, major, minor or patch version drift, and proprietary licenses.
+- **Firewall auditors:**
+  - Added FWV225A-FWV225D: live Cloudflare DoH TLS-RPT (RFC 8460) and DNSSEC hygiene, FortiClient EMS / Cisco Secure Client / GlobalProtect HIP VPN, Infoblox BloxOne / Cisco Umbrella / Akamai ETP protective-DNS, and Oracle Exadata / SAP HANA / IBM Db2 tier-0 database firewall auditors.
+
 ## [34.4.0-beta.1] - 2026-12-27
 
 ### Highlights

@@ -7128,3 +7128,127 @@ def audit_wordpress_server_plugins_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ---------------------------------------------------------------------------
+# v3330: Live Zero-Key Official Flathub v2 Linux Endpoint Flatpak App Auditor
+# ---------------------------------------------------------------------------
+
+FLATHUB_APPSTREAM_URL_TEMPLATE = "https://flathub.org/api/v2/appstream/{app_id}"
+_FLATHUB_APP_ID_PATTERN = r"^[A-Za-z][A-Za-z0-9_.-]{2,127}$"
+
+
+def _parse_flathub_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(ver or ""))]
+    return tuple(nums[:4]) if nums else (0,)
+
+
+def fetch_flathub_appstream_metadata(
+    app_id: str,
+    *,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official Flathub v2 AppStream metadata for a Linux Flatpak app."""
+    import json
+    import re
+    import httpx
+
+    aid = str(app_id or "").strip()
+    if not re.match(_FLATHUB_APP_ID_PATTERN, aid) or ".." in aid or "." not in aid:
+        raise ValueError(f"Invalid Flathub app_id: {app_id!r}")
+    url = FLATHUB_APPSTREAM_URL_TEMPLATE.format(app_id=aid)
+    resp = httpx.get(
+        url,
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 512 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or not data.get("id"):
+        raise ValueError(f"Unexpected Flathub AppStream payload for {aid!r}")
+    releases = data.get("releases") or []
+    latest_ver = ""
+    latest_ts = ""
+    if isinstance(releases, list) and releases and isinstance(releases[0], dict):
+        latest_ver = str(releases[0].get("version") or "")
+        latest_ts = str(releases[0].get("timestamp") or "")
+    return {
+        "schema": "mmit.server.flathub_app.v1",
+        "source": url,
+        "app_id": str(data.get("id") or aid),
+        "name": str(data.get("name") or ""),
+        "developer_name": str(data.get("developer_name") or ""),
+        "license": str(data.get("project_license") or ""),
+        "is_free_license": bool(data.get("is_free_license", False)),
+        "latest_version": latest_ver,
+        "latest_release_timestamp": latest_ts,
+    }
+
+
+def audit_linux_endpoint_flathub_apps_drift(
+    installed_apps: list[dict],
+    flathub_snapshots: dict,
+) -> dict:
+    """Audit Linux enterprise workstation/server Flatpak apps against Flathub v2 AppStream snapshots."""
+    findings: list[dict] = []
+    snaps = flathub_snapshots or {}
+    for item in installed_apps or []:
+        aid = str(item.get("app_id") or "").strip()
+        installed = str(item.get("installed_version") or "").strip()
+        host = str(item.get("host") or "linux-wkst-01")
+        snap = snaps.get(aid) or {}
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest:
+            findings.append({
+                "severity": "high",
+                "type": "flathub_app_metadata_missing",
+                "host": host,
+                "app_id": aid,
+                "installed_version": installed,
+            })
+            continue
+        inst_t = _parse_flathub_ver_tuple(installed)
+        lat_t = _parse_flathub_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_flathub_flatpak_drift",
+                "host": host,
+                "app_id": aid,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_flathub_flatpak_drift",
+                "host": host,
+                "app_id": aid,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        if snap.get("is_free_license") is False:
+            findings.append({
+                "severity": "low",
+                "type": "proprietary_flathub_flatpak_license",
+                "host": host,
+                "app_id": aid,
+                "license": str(snap.get("license") or ""),
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    low = sum(1 for f in findings if f["severity"] == "low")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8 - low * 3)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.flathub_flatpak_drift.v1",
+        "apps_audited": len(installed_apps or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
