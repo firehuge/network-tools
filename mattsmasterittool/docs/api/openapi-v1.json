@@ -164882,6 +164882,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist800122-omb-m1712-pii-privacy-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800122_omb_m1712_pii_privacy_audits records from the caller organization for NIST SP 800-122 Guide to Protecting the Confidentiality of Personally Identifiable Information (PII) and OMB M-17-12 Preparing for and Responding to a Breach of Personally Identifiable Information PII protection, minimization, breach response and privacy-impact hygiene posture across federal_benefits_pii_privacy, defense_personnel_pii_privacy, enterprise_hr_pii_privacy, healthcare_member_pii_privacy and citizen_services_pii_privacy tiers: PII inventory, SSN minimization and collection-limitation controls not enforced (NIST SP 800-122), encryption of PII at rest and in transit with strict role-based least-privilege access not enforced (NIST SP 800-122), Privacy Impact Assessment (PIA) and System of Records Notice (SORN) not current and signed (OMB M-17-12), OMB M-17-12 breach-response playbook, US-CERT/CISA 1-hour major-incident reporting and credit-monitoring readiness not verified (OMB M-17-12), or non-production test-data masking and synthetic-data substitution not enforced (NIST SP 800-122) are non-compliant; last PII retention-schedule and automated purge-cycle review missing or older than 90 days, or a privacy tier outside the recognized privacy tiers are at risk (NIST SP 800-122). Optional privacy_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist800122OmbM1712PiiPrivacyAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-122 & OMB M-17-12 Enterprise PII Protection, Minimization, Breach Response & Privacy-Impact Hygiene Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist800123-cis-server-hardening-audit": {
       "get": {
         "description": "Audits k_govcon_nist800123_cis_server_hardening_audits records from the caller organization for NIST SP 800-123 Guide to General Server Security, CIS Linux and Windows Server Level 2 Benchmarks, DISA OS STIG and NIST SP 800-53 CM-6 / CM-7 enterprise general server hardening, minimal-package and SSH/kernel baseline posture across linux_baremetal_prod_srv, windows_ad_member_srv, dmz_web_ingress_srv, database_tier_host_srv and hypervisor_host_srv server tiers: minimal-package OS build not enforced or unneeded daemons, compilers or legacy protocols (Telnet/rsh/FTP/SNMPv1-v2c) present (NIST SP 800-53 CM-7), SSHv2 / WinRM FIPS-only hardening with root SSH login and password auth disabled (certificate/FIDO2 key auth only) not enforced or strict host-based firewall (nftables/firewalld/Windows Firewall) not active (NIST SP 800-123), kernel and MAC enforcement (SELinux/AppArmor enforcing or Windows HVCI, ASLR) not enforced or noexec/nosuid/nodev on /tmp and /var/tmp with sysctl network hardening not enforced (CIS Server Level 2), automated CIS/STIG security-patch cadence (critical CVEs <=14d, kernel livepatch/reboot SLA) not enforced or FIM (auditd/AIDE/Sysmon) alerting on /etc, binaries and privilege escalation not enforced (DISA OS STIG), or immutable audit log forwarding over TLS to SIEM not enforced or NTP/chrony NTS time-sync not verified (NIST SP 800-53 CM-6) are non-compliant; last CIS Level 2 benchmark scan missing or older than 30 days, last OS baseline recertification missing or older than 90 days, or a server tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional server_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
@@ -165149,6 +165217,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-128 & CIS Benchmark Security-Focused Configuration Management & Baseline Change-Control Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist800131a-fips140-crypto-sunset-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800131a_fips140_crypto_sunset_audits records from the caller organization for NIST SP 800-131A Rev 2 Transitions: Recommendation for Transitioning the Use of Cryptographic Algorithms and Key Lengths and FIPS 140-3 cryptographic algorithm transition, legacy cipher sunset and post-quantum readiness posture across federal_pki_crypto_transition, defense_cui_crypto_transition, enterprise_tls_crypto_transition, cloud_kms_crypto_transition and critical_infrastructure_crypto_transition tiers: SHA-1, MD5, 3DES, RC4 and RSA-1024 legacy algorithms not eliminated from active production (NIST SP 800-131A Rev 2), FIPS 140-3 verified cryptographic modules not enforced across transit and at-rest workloads (FIPS 140-3), minimum key-strength floor (AES-256, RSA-2048+/ECDSA P-256+, SHA-256+) not enforced (NIST SP 800-131A Rev 2), cryptographic bill-of-materials (CBOM) and certificate-chain agility inventory not maintained (FIPS 140-3), or automated cipher-suite downgrade blocking and TLS/SSH weak-kex telemetry not enabled (FIPS 140-3) are non-compliant; last post-quantum (ML-KEM / ML-DSA) transition roadmap and algorithm-sunset review missing or older than 90 days, or a crypto tier outside the recognized crypto tiers are at risk (NIST SP 800-131A Rev 2). Optional crypto_tier, status (compliant, at_risk, non_compliant), program_code and limit filters and format=md Markdown export. Read-only and scoped to the caller organization.",
+        "operationId": "getGovconNist800131aFips140CryptoSunsetAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-131A Rev 2 & FIPS 140-3 Cryptographic Algorithm Transition, Legacy Cipher Sunset & Post-Quantum Readiness Auditor",
         "tags": [
           "Contracts"
         ]
@@ -200000,6 +200136,111 @@
         ]
       }
     },
+    "/api/v1/network/aws-acm-tls-sandbox/audit": {
+      "post": {
+        "operationId": "auditAwsAcmTlsSandbox",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cert_count": {
+                      "description": "Total ACM certificates inspected",
+                      "type": "integer"
+                    },
+                    "finding_count": {
+                      "description": "Number of ACM TLS certificate findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "mode": {
+                      "description": "Execution mode (sandbox/live/offline)",
+                      "type": "string"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk level (pass/low/medium/high/critical)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS ACM TLS Certificate Transparency and Key Hygiene via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/aws-alb-elbv2-tls-sandbox-sim/audit": {
       "post": {
         "operationId": "auditAwsAlbElbv2TlsSandboxSim",
@@ -200532,6 +200773,220 @@
           }
         ],
         "summary": "Audit AWS VPC Network ACL Stateless Rules via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-nat-igw-ha-sandbox/audit": {
+      "post": {
+        "operationId": "auditAwsNatIgwHaSandbox",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of NAT/IGW egress HA findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "igw_count": {
+                      "description": "Total Internet Gateways inspected",
+                      "type": "integer"
+                    },
+                    "mode": {
+                      "description": "Execution mode (sandbox/live/offline)",
+                      "type": "string"
+                    },
+                    "nat_count": {
+                      "description": "Total NAT Gateways inspected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk level (pass/low/medium/high/critical)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS NAT Gateway Multi-AZ HA and IGW Orphans via boto3 Sandbox",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/aws-prefix-list-sandbox/audit": {
+      "post": {
+        "operationId": "auditAwsPrefixListSandbox",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of prefix-list CIDR hygiene findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "mode": {
+                      "description": "Execution mode (sandbox/live/offline)",
+                      "type": "string"
+                    },
+                    "prefix_list_count": {
+                      "description": "Customer-managed prefix lists inspected",
+                      "type": "integer"
+                    },
+                    "region": {
+                      "description": "AWS region audited",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk level (pass/low/medium/high/critical)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS Managed Prefix List CIDR Hygiene via boto3 Sandbox",
         "tags": [
           "Firewall"
         ]
@@ -212123,6 +212578,111 @@
           }
         ],
         "summary": "Audit Live Cloudflare DoH MTA-STS (RFC 8461) & DNSSEC FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cf-doh-srv/audit": {
+      "post": {
+        "operationId": "auditCfDohSrv",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of SRV exposure/redundancy findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed findings list",
+                      "type": "array"
+                    },
+                    "qname": {
+                      "description": "Queried SRV owner name (_service._proto.domain)",
+                      "type": "string"
+                    },
+                    "risk_level": {
+                      "description": "Overall risk level (pass/low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "srv_count": {
+                      "description": "Number of active SRV targets returned",
+                      "type": "integer"
+                    },
+                    "targets": {
+                      "description": "Comma-separated host:port targets advertised",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Cloudflare DoH SRV RFC 2782 Service Discovery Exposure",
         "tags": [
           "Firewall"
         ]

@@ -3965,3 +3965,200 @@ def audit_aws_logs_sns_efs_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3420: Live zero-key Official Hackage Haskell server package auditor
+#          + AWS Step Functions / CodeBuild server CI/CD & workflow posture (Moto-verified) ─
+_HACKAGE_PKG_PAT = r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}$"
+
+
+def fetch_hackage_package_versions(
+    package_name: str,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official Hackage preferred/deprecated version metadata for a Haskell server package.
+
+    Zero-key public endpoint: https://hackage.haskell.org/package/{package_name}/preferred.json
+    SSRF-locked, follow_redirects=False, 512 KiB bounded.
+    """
+    import re as _re
+    import httpx
+
+    clean = (package_name or "").strip()
+    if not _re.match(_HACKAGE_PKG_PAT, clean) or ".." in clean:
+        raise ValueError(f"Invalid Hackage package name: {package_name!r}")
+
+    url = f"https://hackage.haskell.org/package/{clean}/preferred.json"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Hackage-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Hackage API returned HTTP {resp.status_code} for {clean}")
+    if len(resp.content) > 512 * 1024:
+        raise ValueError("Hackage response exceeded 512 KiB cap")
+
+    payload = resp.json()
+    normal = [str(v) for v in (payload.get("normal-version") or []) if v]
+    deprecated = [str(v) for v in (payload.get("deprecated-version") or []) if v]
+    return {
+        "schema": "mmit.server.hackage_metadata.v1",
+        "source": url,
+        "package": clean,
+        "latest_version": normal[0] if normal else "",
+        "normal_count": len(normal),
+        "deprecated_versions": deprecated,
+    }
+
+
+def _hackage_ver_tuple(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_hackage_packages_drift(
+    installed_packages: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit Haskell server dependencies against Hackage deprecated and normal release lists."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in installed_packages or []:
+        host = str(item.get("host") or "unknown-server")
+        pkg = str(item.get("package") or "").strip()
+        installed = str(item.get("version") or "").strip()
+
+        snap = norm_up.get(pkg.lower())
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "hackage_metadata_missing",
+                "host": host,
+                "package": pkg,
+            })
+            continue
+
+        if installed and installed in set(snap.get("deprecated_versions") or []):
+            findings.append({
+                "severity": "critical",
+                "type": "hackage_deprecated_version_installed",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+            })
+
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest or not installed:
+            continue
+        inst_t = _hackage_ver_tuple(installed)
+        lat_t = _hackage_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_hackage_package_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_hackage_package_drift",
+                "host": host,
+                "package": pkg,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.hackage_drift.v1",
+        "packages_audited": len(installed_packages or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_sfn_and_codebuild_server_posture(
+    *,
+    sfn_client: object,
+    codebuild_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS Step Functions logging/tracing and CodeBuild privilegedMode/KMS CI/CD posture.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    machines_checked = 0
+    projects_checked = 0
+
+    for sm in (sfn_client.list_state_machines() or {}).get("stateMachines") or []:
+        machines_checked += 1
+        arn = str(sm.get("stateMachineArn") or "")
+        name = str(sm.get("name") or arn)
+        desc = sfn_client.describe_state_machine(stateMachineArn=arn) or {}
+        log_lvl = str((desc.get("loggingConfiguration") or {}).get("level") or "OFF").upper()
+        if log_lvl == "OFF":
+            findings.append({
+                "severity": "medium",
+                "type": "aws_sfn_logging_disabled",
+                "region": region,
+                "resource_id": name,
+            })
+        if not bool((desc.get("tracingConfiguration") or {}).get("enabled", False)):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_sfn_xray_tracing_disabled",
+                "region": region,
+                "resource_id": name,
+            })
+
+    proj_names = (codebuild_client.list_projects() or {}).get("projects") or []
+    if proj_names:
+        for proj in (codebuild_client.batch_get_projects(names=proj_names) or {}).get("projects") or []:
+            projects_checked += 1
+            pname = str(proj.get("name") or "")
+            env = proj.get("environment") or {}
+            if bool(env.get("privilegedMode", False)):
+                findings.append({
+                    "severity": "high",
+                    "type": "aws_codebuild_privileged_mode_enabled",
+                    "region": region,
+                    "resource_id": pname,
+                })
+            if not str(proj.get("encryptionKey") or "").strip():
+                findings.append({
+                    "severity": "medium",
+                    "type": "aws_codebuild_kms_key_missing",
+                    "region": region,
+                    "resource_id": pname,
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_sfn_codebuild_posture.v1",
+        "region": region,
+        "machines_checked": machines_checked,
+        "projects_checked": projects_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

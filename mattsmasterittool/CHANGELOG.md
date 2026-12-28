@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [35.4.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon cryptographic transition auditor:**
+  - Added the NIST SP 800-131A Rev 2 and FIPS 140-3 cryptographic algorithm transition, legacy cipher sunset and post-quantum readiness auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon PII privacy auditor:**
+  - Added the NIST SP 800-122 and OMB M-17-12 enterprise PII protection, minimization, breach response and privacy-impact hygiene auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server package auditing:**
+  - Added live, keyless official Hackage Haskell server package auditing, flagging deprecated versions in use, missing metadata, and major, minor or patch version drift.
+  - Added a Moto AWS Step Functions and CodeBuild server workflow and CI/CD posture auditor that checks Step Functions execution logging and X-Ray tracing, and CodeBuild privileged mode and KMS encryption key settings.
+- **Firewall auditors:**
+  - Added FWV234A-FWV234D: live Cloudflare DNS-over-HTTPS SRV service record checks, and AWS NAT gateway and internet gateway egress, managed prefix list and ACM TLS certificate sandbox firewall auditors.
+
 ## [35.3.0-beta.1] - 2026-12-28
 
 ### Highlights

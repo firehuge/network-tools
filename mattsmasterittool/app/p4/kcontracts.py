@@ -770,6 +770,8 @@ def migrate():
         ensure_govcon_nist80095_owasp_api_gateway_audits_table()
         ensure_govcon_nist800210_cisa_cloud_iam_abac_audits_table()
         ensure_govcon_nist800160_cisa_cyber_resilience_audits_table()
+        ensure_govcon_nist800131a_fips140_crypto_sunset_audits_table()
+        ensure_govcon_nist800122_omb_m1712_pii_privacy_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -100791,5 +100793,808 @@ def api_contracts_govcon_nist800160_cisa_cyber_resilience_audit(request: Request
             render_govcon_nist800160_cisa_cyber_resilience_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800160-cisa-cyber-resilience-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v41.70 GovCon / Enterprise NIST SP 800-131A Rev 2 and FIPS 140-3 cryptographic algorithm transition, legacy cipher sunset and post-quantum readiness auditor ----------------
+GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_TABLE = "k_govcon_nist800131a_fips140_crypto_sunset_audits"
+
+
+GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800131a_fips140_crypto_sunset_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    crypto_transition_program_name TEXT,
+    crypto_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    legacy_cipher_retired INTEGER DEFAULT 1,
+    fips140_module_enforced INTEGER DEFAULT 1,
+    min_key_strength_enforced INTEGER DEFAULT 1,
+    cbom_agility_enforced INTEGER DEFAULT 1,
+    downgrade_block_enforced INTEGER DEFAULT 1,
+    protected_workload_count REAL NOT NULL DEFAULT 0,
+    open_crypto_finding_count REAL NOT NULL DEFAULT 0,
+    last_crypto_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800131a_fips140_crypto_sunset_audits_org_key
+    ON k_govcon_nist800131a_fips140_crypto_sunset_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_TIERS = (
+    "federal_pki_crypto_transition", "defense_cui_crypto_transition",
+    "enterprise_tls_crypto_transition", "cloud_kms_crypto_transition",
+    "critical_infrastructure_crypto_transition",
+)
+
+
+GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_CONTROLS = (
+    ("CRY-R01", "SHA-1, MD5, 3DES, RC4 and RSA-1024 Legacy Algorithms Eliminated From Active Production",
+     "NIST SP 800-131A Rev 2"),
+    ("CRY-R02", "FIPS 140-3 Verified Cryptographic Modules Enforced Across Transit and At-Rest Workloads",
+     "FIPS 140-3"),
+    ("CRY-R03", "Minimum Key-Strength Floor Enforced (AES-256, RSA-2048+/ECDSA P-256+, SHA-256+)",
+     "NIST SP 800-131A Rev 2"),
+    ("CRY-R04", "Cryptographic Bill-of-Materials (CBOM) and Certificate-Chain Agility Inventory Maintained",
+     "FIPS 140-3"),
+    ("CRY-R05", "Post-Quantum (ML-KEM / ML-DSA) Transition Roadmap and Algorithm-Sunset Review Within 90 Days and Crypto Tier Checks",
+     "NIST SP 800-131A Rev 2"),
+    ("CRY-R06", "Automated Cipher-Suite Downgrade Blocking and TLS/SSH Weak-Kex Telemetry Enabled",
+     "FIPS 140-3"),
+)
+
+GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_CLAUSE_REFS = [
+    "NIST SP 800-131A Rev 2",
+    "FIPS 140-3",
+]
+
+
+def ensure_govcon_nist800131a_fips140_crypto_sunset_audits_table() -> None:
+    """Create k_govcon_nist800131a_fips140_crypto_sunset_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cry4170_norm(v) -> str:
+    """Normalize spellings (Federal-PKI-Crypto-Transition, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _cry4170_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _cry4170_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _cry4170_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, crypto_transition_program_name, crypto_tier, "
+        "contract_value_usd, legacy_cipher_retired, fips140_module_enforced, min_key_strength_enforced, "
+        "cbom_agility_enforced, downgrade_block_enforced, protected_workload_count, open_crypto_finding_count, "
+        "last_crypto_review_date, notes, updated_at "
+        "FROM k_govcon_nist800131a_fips140_crypto_sunset_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800131a_fips140_crypto_sunset_audit(s, org_id, *, status=None, crypto_tier=None,
+                                                        program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise cryptographic algorithm transition, legacy cipher sunset and
+    post-quantum readiness across federal PKI crypto transition, defense CUI crypto transition,
+    enterprise TLS crypto transition, cloud KMS crypto transition and critical infrastructure
+    crypto transition tiers for NIST SP 800-131A Rev 2 and FIPS 140-3
+    (public framework IDs and clause references only):
+    CRY-R01 SHA-1, MD5, 3DES, RC4 and RSA-1024 legacy algorithms eliminated from active production;
+    CRY-R02 FIPS 140-3 verified cryptographic modules enforced across transit and at-rest workloads;
+    CRY-R03 minimum key-strength floor enforced (AES-256, RSA-2048+/ECDSA P-256+, SHA-256+);
+    CRY-R04 cryptographic bill-of-materials (CBOM) and certificate-chain agility inventory maintained;
+    CRY-R05 post-quantum (ML-KEM / ML-DSA) transition roadmap and algorithm-sunset review within 90 days and crypto tier checks;
+    CRY-R06 automated cipher-suite downgrade blocking and TLS/SSH weak-kex telemetry enabled.
+
+    Non-compliant: SHA-1, MD5, 3DES, RC4 or RSA-1024 legacy algorithms not eliminated from active production,
+    FIPS 140-3 verified cryptographic modules not enforced across transit and at-rest workloads,
+    minimum key-strength floor (AES-256, RSA-2048+/ECDSA P-256+, SHA-256+) not enforced,
+    cryptographic bill-of-materials (CBOM) and certificate-chain agility inventory not maintained,
+    or automated cipher-suite downgrade blocking and TLS/SSH weak-kex telemetry not enabled.
+    At risk: last post-quantum (ML-KEM / ML-DSA) transition roadmap and algorithm-sunset review missing or more than 90 days old,
+    or a crypto tier outside federal_pki_crypto_transition/defense_cui_crypto_transition/
+    enterprise_tls_crypto_transition/cloud_kms_crypto_transition/critical_infrastructure_crypto_transition.
+    Optional status, crypto_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _cry4170_norm(crypto_tier)
+    if tier_filter not in GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_TIERS:
+        tier_filter = ""
+    status_filter = _cry4170_norm(status)
+    if status_filter not in GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _cry4170_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _cry4170_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("crypto_transition_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _cry4170_norm(r.get("crypto_tier"))
+        legacy = _cry4170_flag(r.get("legacy_cipher_retired"), 1)
+        fips = _cry4170_flag(r.get("fips140_module_enforced"), 1)
+        strength = _cry4170_flag(r.get("min_key_strength_enforced"), 1)
+        cbom = _cry4170_flag(r.get("cbom_agility_enforced"), 1)
+        downgrade = _cry4170_flag(r.get("downgrade_block_enforced"), 1)
+        workloads = round(max(0.0, _lof_float(r.get("protected_workload_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_crypto_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_crypto_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "legacy_cipher_not_retired": bool(legacy == 0),
+            "fips140_module_not_enforced": bool(fips == 0),
+            "min_key_strength_not_enforced": bool(strength == 0),
+            "cbom_agility_not_enforced": bool(cbom == 0),
+            "downgrade_block_not_enforced": bool(downgrade == 0),
+            "stale_crypto_review": review_stale,
+            "invalid_crypto_tier": bool(tier not in GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_TIERS),
+        }
+        nc_keys = ("legacy_cipher_not_retired", "fips140_module_not_enforced",
+                   "min_key_strength_not_enforced", "cbom_agility_not_enforced",
+                   "downgrade_block_not_enforced")
+        ar_keys = ("stale_crypto_review", "invalid_crypto_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "CRY-R01": "fail" if flags["legacy_cipher_not_retired"] else "pass",
+            "CRY-R02": "fail" if flags["fips140_module_not_enforced"] else "pass",
+            "CRY-R03": "fail" if flags["min_key_strength_not_enforced"] else "pass",
+            "CRY-R04": "fail" if flags["cbom_agility_not_enforced"] else "pass",
+            "CRY-R05": ("at_risk" if (flags["stale_crypto_review"] or flags["invalid_crypto_tier"]) else "pass"),
+            "CRY-R06": "fail" if flags["downgrade_block_not_enforced"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "crypto_transition_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["legacy_cipher_not_retired"]:
+            add_finding("CRY-R01", "critical", "CRY-R01",
+                        f"{label}: SHA-1, MD5, 3DES, RC4 and RSA-1024 legacy algorithms "
+                        f"are not eliminated from active production (protected workloads {workloads}; open crypto findings {gaps})",
+                        "NIST SP 800-131A Rev 2",
+                        "Eliminate SHA-1, MD5, 3DES, RC4 and RSA-1024 legacy algorithms from active production")
+        if flags["fips140_module_not_enforced"]:
+            add_finding("CRY-R02", "high", "CRY-R02",
+                        f"{label}: FIPS 140-3 verified cryptographic modules "
+                        f"are not enforced across transit and at-rest workloads",
+                        "FIPS 140-3",
+                        "Enforce FIPS 140-3 verified cryptographic modules across transit and at-rest workloads")
+        if flags["min_key_strength_not_enforced"]:
+            add_finding("CRY-R03", "high", "CRY-R03",
+                        f"{label}: minimum key-strength floor (AES-256, RSA-2048+/ECDSA P-256+, SHA-256+) "
+                        f"is not enforced",
+                        "NIST SP 800-131A Rev 2",
+                        "Enforce the minimum key-strength floor (AES-256, RSA-2048+/ECDSA P-256+, SHA-256+)")
+        if flags["cbom_agility_not_enforced"]:
+            add_finding("CRY-R04", "high", "CRY-R04",
+                        f"{label}: cryptographic bill-of-materials (CBOM) and certificate-chain agility inventory "
+                        f"is not maintained",
+                        "FIPS 140-3",
+                        "Maintain a cryptographic bill-of-materials (CBOM) and certificate-chain agility inventory")
+        if flags["stale_crypto_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("CRY-R05", "medium", "CRY-R05",
+                        f"{label}: last post-quantum (ML-KEM / ML-DSA) transition roadmap and algorithm-sunset review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-131A Rev 2",
+                        "Review the post-quantum (ML-KEM / ML-DSA) transition roadmap and algorithm sunset at least every 90 days")
+        if flags["invalid_crypto_tier"]:
+            add_finding("CRY-R05", "medium", "CRY-R05",
+                        f"{label}: crypto tier is missing or not a recognized crypto tier",
+                        "NIST SP 800-131A Rev 2",
+                        "Set the crypto tier to federal_pki_crypto_transition, defense_cui_crypto_transition, "
+                        "enterprise_tls_crypto_transition, cloud_kms_crypto_transition or "
+                        "critical_infrastructure_crypto_transition")
+        if flags["downgrade_block_not_enforced"]:
+            add_finding("CRY-R06", "high", "CRY-R06",
+                        f"{label}: automated cipher-suite downgrade blocking and TLS/SSH weak-kex telemetry "
+                        f"is not enabled",
+                        "FIPS 140-3",
+                        "Enable automated cipher-suite downgrade blocking and TLS/SSH weak-kex telemetry")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "crypto_transition_program_name": name,
+            "crypto_tier": tier,
+            "contract_value_usd": value,
+            "legacy_cipher_retired": legacy,
+            "fips140_module_enforced": fips,
+            "min_key_strength_enforced": strength,
+            "cbom_agility_enforced": cbom,
+            "downgrade_block_enforced": downgrade,
+            "protected_workload_count": workloads,
+            "open_crypto_finding_count": gaps,
+            "last_crypto_review_date": r.get("last_crypto_review_date"),
+            "crypto_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["crypto_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"crypto_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800131A_FIPS140_CRYPTO_SUNSET_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800131a_fips140_crypto_sunset_markdown(report: dict) -> str:
+    """Render the NIST SP 800-131A Rev 2 and FIPS 140-3 cryptographic algorithm transition, legacy cipher sunset and post-quantum readiness audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-131A Rev 2 & FIPS 140-3 Cryptographic Algorithm Transition, Legacy Cipher Sunset & Post-Quantum Readiness Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | Crypto transition program | Crypto tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('crypto_transition_program_name')} | {x.get('crypto_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800131a-fips140-crypto-sunset-audit")
+def api_contracts_govcon_nist800131a_fips140_crypto_sunset_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800131a_fips140_crypto_sunset_audit(
+        None, org_id, status=p.get("status") or None, crypto_tier=p.get("crypto_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800131a_fips140_crypto_sunset_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800131a-fips140-crypto-sunset-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v41.80 GovCon / Enterprise NIST SP 800-122 and OMB M-17-12 PII protection, minimization, breach response and privacy-impact hygiene auditor ----------------
+GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_TABLE = "k_govcon_nist800122_omb_m1712_pii_privacy_audits"
+
+
+GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800122_omb_m1712_pii_privacy_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    pii_privacy_program_name TEXT,
+    privacy_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    pii_minimization_enforced INTEGER DEFAULT 1,
+    pii_encryption_access_enforced INTEGER DEFAULT 1,
+    pia_sorn_current INTEGER DEFAULT 1,
+    breach_response_verified INTEGER DEFAULT 1,
+    test_data_masking_enforced INTEGER DEFAULT 1,
+    protected_record_count REAL NOT NULL DEFAULT 0,
+    open_privacy_finding_count REAL NOT NULL DEFAULT 0,
+    last_privacy_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800122_omb_m1712_pii_privacy_audits_org_key
+    ON k_govcon_nist800122_omb_m1712_pii_privacy_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_TIERS = (
+    "federal_benefits_pii_privacy", "defense_personnel_pii_privacy",
+    "enterprise_hr_pii_privacy", "healthcare_member_pii_privacy",
+    "citizen_services_pii_privacy",
+)
+
+
+GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_CONTROLS = (
+    ("PII-R01", "PII Inventory, SSN Minimization and Collection-Limitation Controls Enforced",
+     "NIST SP 800-122"),
+    ("PII-R02", "Encryption of PII at Rest and in Transit With Strict Role-Based Least-Privilege Access",
+     "NIST SP 800-122"),
+    ("PII-R03", "Privacy Impact Assessment (PIA) and System of Records Notice (SORN) Current and Signed",
+     "OMB M-17-12"),
+    ("PII-R04", "OMB M-17-12 Breach-Response Playbook, US-CERT/CISA 1-Hour Major-Incident Reporting and Credit-Monitoring Readiness Verified",
+     "OMB M-17-12"),
+    ("PII-R05", "PII Retention-Schedule and Automated Purge-Cycle Review Within 90 Days and Privacy Tier Checks",
+     "NIST SP 800-122"),
+    ("PII-R06", "Non-Production Test-Data Masking and Synthetic-Data Substitution Enforced",
+     "NIST SP 800-122"),
+)
+
+GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_CLAUSE_REFS = [
+    "NIST SP 800-122",
+    "OMB M-17-12",
+]
+
+
+def ensure_govcon_nist800122_omb_m1712_pii_privacy_audits_table() -> None:
+    """Create k_govcon_nist800122_omb_m1712_pii_privacy_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pii4180_norm(v) -> str:
+    """Normalize spellings (Federal-Benefits-PII-Privacy, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pii4180_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pii4180_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _pii4180_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, pii_privacy_program_name, privacy_tier, "
+        "contract_value_usd, pii_minimization_enforced, pii_encryption_access_enforced, pia_sorn_current, "
+        "breach_response_verified, test_data_masking_enforced, protected_record_count, open_privacy_finding_count, "
+        "last_privacy_review_date, notes, updated_at "
+        "FROM k_govcon_nist800122_omb_m1712_pii_privacy_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800122_omb_m1712_pii_privacy_audit(s, org_id, *, status=None, privacy_tier=None,
+                                                       program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise PII protection, minimization, breach response and
+    privacy-impact hygiene across federal benefits PII privacy, defense personnel PII privacy,
+    enterprise HR PII privacy, healthcare member PII privacy and citizen services
+    PII privacy tiers for NIST SP 800-122 and OMB M-17-12
+    (public framework IDs and clause references only):
+    PII-R01 PII inventory, SSN minimization and collection-limitation controls enforced;
+    PII-R02 encryption of PII at rest and in transit with strict role-based least-privilege access;
+    PII-R03 Privacy Impact Assessment (PIA) and System of Records Notice (SORN) current and signed;
+    PII-R04 OMB M-17-12 breach-response playbook, US-CERT/CISA 1-hour major-incident reporting and credit-monitoring readiness verified;
+    PII-R05 PII retention-schedule and automated purge-cycle review within 90 days and privacy tier checks;
+    PII-R06 non-production test-data masking and synthetic-data substitution enforced.
+
+    Non-compliant: PII inventory, SSN minimization or collection-limitation controls not enforced,
+    encryption of PII at rest and in transit with strict role-based least-privilege access not enforced,
+    Privacy Impact Assessment (PIA) or System of Records Notice (SORN) not current and signed,
+    OMB M-17-12 breach-response playbook, US-CERT/CISA 1-hour major-incident reporting or credit-monitoring readiness not verified,
+    or non-production test-data masking and synthetic-data substitution not enforced.
+    At risk: last PII retention-schedule and automated purge-cycle review missing or more than 90 days old,
+    or a privacy tier outside federal_benefits_pii_privacy/defense_personnel_pii_privacy/
+    enterprise_hr_pii_privacy/healthcare_member_pii_privacy/citizen_services_pii_privacy.
+    Optional status, privacy_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _pii4180_norm(privacy_tier)
+    if tier_filter not in GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_TIERS:
+        tier_filter = ""
+    status_filter = _pii4180_norm(status)
+    if status_filter not in GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _pii4180_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _pii4180_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("pii_privacy_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _pii4180_norm(r.get("privacy_tier"))
+        minimization = _pii4180_flag(r.get("pii_minimization_enforced"), 1)
+        encryption = _pii4180_flag(r.get("pii_encryption_access_enforced"), 1)
+        pia = _pii4180_flag(r.get("pia_sorn_current"), 1)
+        breach = _pii4180_flag(r.get("breach_response_verified"), 1)
+        masking = _pii4180_flag(r.get("test_data_masking_enforced"), 1)
+        records_n = round(max(0.0, _lof_float(r.get("protected_record_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_privacy_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_privacy_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "pii_minimization_not_enforced": bool(minimization == 0),
+            "pii_encryption_access_not_enforced": bool(encryption == 0),
+            "pia_sorn_not_current": bool(pia == 0),
+            "breach_response_not_verified": bool(breach == 0),
+            "test_data_masking_not_enforced": bool(masking == 0),
+            "stale_privacy_review": review_stale,
+            "invalid_privacy_tier": bool(tier not in GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_TIERS),
+        }
+        nc_keys = ("pii_minimization_not_enforced", "pii_encryption_access_not_enforced",
+                   "pia_sorn_not_current", "breach_response_not_verified",
+                   "test_data_masking_not_enforced")
+        ar_keys = ("stale_privacy_review", "invalid_privacy_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PII-R01": "fail" if flags["pii_minimization_not_enforced"] else "pass",
+            "PII-R02": "fail" if flags["pii_encryption_access_not_enforced"] else "pass",
+            "PII-R03": "fail" if flags["pia_sorn_not_current"] else "pass",
+            "PII-R04": "fail" if flags["breach_response_not_verified"] else "pass",
+            "PII-R05": ("at_risk" if (flags["stale_privacy_review"] or flags["invalid_privacy_tier"]) else "pass"),
+            "PII-R06": "fail" if flags["test_data_masking_not_enforced"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "pii_privacy_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["pii_minimization_not_enforced"]:
+            add_finding("PII-R01", "critical", "PII-R01",
+                        f"{label}: PII inventory, SSN minimization and collection-limitation controls "
+                        f"are not enforced (protected records {records_n}; open privacy findings {gaps})",
+                        "NIST SP 800-122",
+                        "Enforce the PII inventory, SSN minimization and collection-limitation controls")
+        if flags["pii_encryption_access_not_enforced"]:
+            add_finding("PII-R02", "high", "PII-R02",
+                        f"{label}: encryption of PII at rest and in transit with strict role-based least-privilege access "
+                        f"is not enforced",
+                        "NIST SP 800-122",
+                        "Enforce encryption of PII at rest and in transit with strict role-based least-privilege access")
+        if flags["pia_sorn_not_current"]:
+            add_finding("PII-R03", "high", "PII-R03",
+                        f"{label}: Privacy Impact Assessment (PIA) and System of Records Notice (SORN) "
+                        f"are not current and signed",
+                        "OMB M-17-12",
+                        "Bring the Privacy Impact Assessment (PIA) and System of Records Notice (SORN) current and signed")
+        if flags["breach_response_not_verified"]:
+            add_finding("PII-R04", "high", "PII-R04",
+                        f"{label}: OMB M-17-12 breach-response playbook, US-CERT/CISA 1-hour major-incident reporting "
+                        f"and credit-monitoring readiness are not verified",
+                        "OMB M-17-12",
+                        "Verify the OMB M-17-12 breach-response playbook, US-CERT/CISA 1-hour major-incident reporting "
+                        "and credit-monitoring readiness")
+        if flags["stale_privacy_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("PII-R05", "medium", "PII-R05",
+                        f"{label}: last PII retention-schedule and automated purge-cycle review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-122",
+                        "Review the PII retention schedule and automated purge cycle at least every 90 days")
+        if flags["invalid_privacy_tier"]:
+            add_finding("PII-R05", "medium", "PII-R05",
+                        f"{label}: privacy tier is missing or not a recognized privacy tier",
+                        "NIST SP 800-122",
+                        "Set the privacy tier to federal_benefits_pii_privacy, defense_personnel_pii_privacy, "
+                        "enterprise_hr_pii_privacy, healthcare_member_pii_privacy or "
+                        "citizen_services_pii_privacy")
+        if flags["test_data_masking_not_enforced"]:
+            add_finding("PII-R06", "high", "PII-R06",
+                        f"{label}: non-production test-data masking and synthetic-data substitution "
+                        f"is not enforced",
+                        "NIST SP 800-122",
+                        "Enforce non-production test-data masking and synthetic-data substitution")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "pii_privacy_program_name": name,
+            "privacy_tier": tier,
+            "contract_value_usd": value,
+            "pii_minimization_enforced": minimization,
+            "pii_encryption_access_enforced": encryption,
+            "pia_sorn_current": pia,
+            "breach_response_verified": breach,
+            "test_data_masking_enforced": masking,
+            "protected_record_count": records_n,
+            "open_privacy_finding_count": gaps,
+            "last_privacy_review_date": r.get("last_privacy_review_date"),
+            "privacy_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["privacy_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"privacy_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800122_OMB_M1712_PII_PRIVACY_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800122_omb_m1712_pii_privacy_markdown(report: dict) -> str:
+    """Render the NIST SP 800-122 and OMB M-17-12 PII protection, minimization, breach response and privacy-impact hygiene audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-122 & OMB M-17-12 PII Protection, Minimization, Breach Response & Privacy-Impact Hygiene Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | PII privacy program | Privacy tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('pii_privacy_program_name')} | {x.get('privacy_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800122-omb-m1712-pii-privacy-audit")
+def api_contracts_govcon_nist800122_omb_m1712_pii_privacy_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800122_omb_m1712_pii_privacy_audit(
+        None, org_id, status=p.get("status") or None, privacy_tier=p.get("privacy_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800122_omb_m1712_pii_privacy_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800122-omb-m1712-pii-privacy-audit.md"'},
         )
     return JSONResponse(report)
