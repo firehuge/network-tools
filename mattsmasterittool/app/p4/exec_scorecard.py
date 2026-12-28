@@ -11994,6 +11994,145 @@ def v78_ssp_ttx_hipaa_rollups(org_id=None):
     return out
 
 
+V83_MILESTONE = "37.1.0-beta.1"
+V83_FRAMEWORKS_ADDED = [
+    "NIST SP 800-223 high-performance computing (HPC) security and research enclave programs: access, management, compute and storage HPC zones strictly segmented, stateless compute-node PXE/boot images cryptographically signed and verified on boot, workload scheduler enforces cgroup/namespace tenant isolation and exclusive node allocation, parallel filesystem Lustre/GPFS enforces per-project POSIX/NFSv4 ACLs and encryption, InfiniBand / high-speed interconnect partitioned via PKeys with subnet manager hardening, dedicated data transfer nodes isolated in science DMZ with MFA and rate-limited egress, post-job GPU VRAM and host RAM epilogue scrubbing verified between tenant runs, cluster BMC/IPMI out-of-band management fabric air-gapped from user login/compute nodes, and quarterly NIST SP 800-223 high-performance computing (HPC) security and research enclave review completed within 90 days and system type checks",
+    "NIST FIPS 203/204/205 (ML-KEM / ML-DSA / SLH-DSA) enterprise PQC migration and hybrid TLS programs: cryptographic bill of materials inventories all RSA/ECDSA/ECDH keys, certs and protocols, TLS 1.3 key exchange uses FIPS 203 ML-KEM-768/1024 hybrid groups such as X25519MLKEM768, enterprise PKI and code-signing CAs support FIPS 204 ML-DSA-65/87 certificate chains, stateless hash-based FIPS 205 SLH-DSA root/offline anchor signing staged for long-lived artifacts, harvest-now-decrypt-later high-shelf-life datasets prioritized for immediate PQC transport and storage protection, HSMs and KMS modules have verified FIPS 140-3 Level 3 PQC firmware upgrade paths, applications decouple cipher/OID selection from code so algorithms swap via config without rebuilds, time-bound deprecation schedule sunsets RSA-2048/ECC-only endpoints ahead of NIST IR 8547 / CNSA 2.0 dates, and quarterly NIST FIPS 203/204/205 enterprise PQC migration and hybrid TLS review completed within 90 days and system type checks",
+    "ISO/IEC 27041 and ISO/IEC 27043 incident investigation readiness and forensic method assurance programs: pre-incident readiness processes, telemetry retention and legal-hold scenarios defined, investigative methods and forensic tools verified for suitability and adequacy, forensic acquisition and parsing tools pass repeatable benchmark testing before case use, incident detection, first-responder triage and formal authorization recorded with UTC timestamps, concurrent principles (chain of custody, authorization, documentation and information flow) enforced end-to-end, disk, memory and cloud-log acquisitions protected with SHA-256 dual-hash manifests and write-blocking, examiner training records, proficiency tests and blind peer review verified before final reporting, case closure, evidence disposition or return and readiness-plan feedback loop completed after every incident, and quarterly ISO/IEC 27041 and ISO/IEC 27043 incident investigation readiness and forensic method assurance review completed within 90 days and system type checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V83_TABLES = {
+    "nist800223_hpc_enclave_sec": "k_govcon_nist800223_hpc_enclave_sec_audits",
+    "fips203_204_205_pqc_migration": "k_govcon_fips203_204_205_pqc_migration_audits",
+    "iso27041_27043_incident_assurance": "k_govcon_iso27041_27043_incident_assurance_audits",
+}
+V83_BUILDERS = {
+    "nist800223_hpc_enclave_sec": "build_v4770_nist800223_hpc_enclave_sec_audits",
+    "fips203_204_205_pqc_migration": "build_v4780_fips203_204_205_pqc_migration_audits",
+    "iso27041_27043_incident_assurance": "build_v4790_iso27041_27043_incident_assurance_audits",
+}
+V83_AUDIT_ENDPOINTS = {
+    "nist800223_hpc_enclave_sec": "/api/v1/kcontracts/nist800223-hpc-enclave-sec-audits",
+    "fips203_204_205_pqc_migration": "/api/v1/kcontracts/fips203-204-205-pqc-migration-audits",
+    "iso27041_27043_incident_assurance": "/api/v1/kcontracts/iso27041-27043-incident-assurance-audits",
+}
+# (output key, summary key, kind) per register. The v4770-v4790 auditors report total / compliant / at_risk /
+# non_compliant, portfolio_value_usd, at_risk_or_non_compliant_value_usd and readiness_pct, plus a per-control rollup.
+V83_FIELDS = (
+    ("total_records", "total", "int"),
+    ("compliant_count", "compliant", "int"),
+    ("at_risk_count", "at_risk", "int"),
+    ("non_compliant_count", "non_compliant", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_or_non_compliant_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V83_CONTROL_PREFIXES = {
+    "nist800223_hpc_enclave_sec": "HPC-",
+    "fips203_204_205_pqc_migration": "PQC-",
+    "iso27041_27043_incident_assurance": "IIA-",
+}
+
+
+def _v83_summary(group, org):
+    """Return the auditor summary for one v83 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V83_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v4770-v4790 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V83_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v83_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v83_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v83_hpc_pqc_incident_rollups(org_id=None):
+    """Live 37.1.0-beta.1 rollups for the caller organization: NIST SP 800-223 high-performance computing (HPC) security and research enclave programs; NIST FIPS 203/204/205 (ML-KEM / ML-DSA / SLH-DSA) enterprise PQC migration and hybrid TLS programs; and ISO/IEC 27041 and ISO/IEC 27043 incident investigation readiness and forensic method assurance programs, each with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts, plus a combined v83_summary."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V83_MILESTONE,
+        "cert_pack_tier": "v83",
+    }
+    blocks = {}
+    for group in V83_TABLES:
+        summ = _v83_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V83_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4770-v4790 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v83_control_counts(summ, V83_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V83_TABLES[group]))
+        block["audit_endpoint"] = V83_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V83_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V83_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v83_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V83_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V83_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V83_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V83_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v83_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V83_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V83_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 V82_MILESTONE = "37.1.0-beta.1"
 V82_FRAMEWORKS_ADDED = [
     "NIST SP 800-162 enterprise attribute-based access control (ABAC) policy engine and XACML/OPA governance programs: policy decision point and policy enforcement point separated with mutual TLS, policy information point subject, resource and context attributes sourced from signed feeds, policy admin point XACML/OPA Rego bundles version-controlled and peer-reviewed, default-deny combining algorithm enforced on missing attributes or policy conflicts, subject clearance, role and device-posture attribute cache TTL bounded and re-checked, CI policy unit tests verify deny/permit boundaries prior to bundle promotion, every PDP permit/deny decision and attribute snapshot written to append-only audit log, toxic-combination / separation-of-duty constraints enforced dynamically at decision time, and quarterly NIST SP 800-162 enterprise ABAC policy engine and XACML/OPA governance review completed within 90 days and system type checks",
@@ -12645,6 +12784,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v80 = v80_ckms_ipv6_energy_rollups(org_id)
     v81 = v81_email_pqc_evidence_rollups(org_id)
     v82 = v82_abac_erm_privacy_rollups(org_id)
+    v83 = v83_hpc_pqc_incident_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -12763,6 +12903,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v80_milestone": V80_MILESTONE,
         "v81_milestone": V81_MILESTONE,
         "v82_milestone": V82_MILESTONE,
+        "v83_milestone": V83_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -12873,6 +13014,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v80_ckms_ipv6_energy_rollups": v80,
         "v81_email_pqc_evidence_rollups": v81,
         "v82_abac_erm_privacy_rollups": v82,
+        "v83_hpc_pqc_incident_rollups": v83,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -13548,7 +13690,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81 and v82 rollups in the Markdown export (v82 follows v81).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82 and v83 rollups in the Markdown export (v83 follows v82).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -13725,6 +13867,11 @@ def render_certification_pack_markdown(rep):
          (("nist800162_abac_policy_engine", "NIST SP 800-162 enterprise attribute-based access control (ABAC) policy engine and XACML/OPA governance"),
           ("nist800221_ict_erm_risk", "NIST SP 800-221 enterprise impact of ICT risk management (ERM) governance"),
           ("nist800226_diff_privacy", "NIST SP 800-226 guidelines for evaluating differential privacy guarantees"))),
+        ("v83", "v83_hpc_pqc_incident_rollups",
+         "NIST SP 800-223 High-Performance Computing (HPC) Security & Research Enclave, NIST FIPS 203/204/205 (ML-KEM / ML-DSA / SLH-DSA) Enterprise PQC Migration & Hybrid TLS & ISO/IEC 27041 & ISO/IEC 27043 Incident Investigation Readiness & Forensic Method Assurance Rollup",
+         (("nist800223_hpc_enclave_sec", "NIST SP 800-223 high-performance computing (HPC) security and research enclave"),
+          ("fips203_204_205_pqc_migration", "NIST FIPS 203/204/205 (ML-KEM / ML-DSA / SLH-DSA) enterprise PQC migration and hybrid TLS"),
+          ("iso27041_27043_incident_assurance", "ISO/IEC 27041 & ISO/IEC 27043 incident investigation readiness and forensic method assurance"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

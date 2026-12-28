@@ -11359,3 +11359,206 @@ def audit_aws_dms_ssmdoc_fsx_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+def fetch_rhel_release_lifecycle(timeout_s: float = 10.0) -> dict:
+    """Fetch live zero-key Red Hat Enterprise Linux (RHEL) release & EOL lifecycle JSON."""
+    import httpx
+
+    url = "https://endoflife.date/api/rhel.json"
+    resp = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+    resp.raise_for_status()
+    if len(resp.content) > 512_000:
+        raise ValueError("rhel_lifecycle_response_too_large")
+    raw = resp.json()
+    if not isinstance(raw, list):
+        raise ValueError("rhel_lifecycle_unexpected_payload")
+
+    by_cycle: dict[str, dict] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        cycle = str(item.get("cycle") or "").strip()
+        if not cycle:
+            continue
+        eol_val = item.get("eol")
+        eol_str = "" if isinstance(eol_val, bool) else str(eol_val or "")
+        by_cycle[cycle] = {
+            "cycle": cycle,
+            "eol": eol_str,
+            "eol_flag": bool(eol_val) if isinstance(eol_val, bool) else False,
+            "latest": str(item.get("latest") or ""),
+        }
+
+    return {
+        "schema": "mmit.server.rhel_release_lifecycle.v1",
+        "source_url": url,
+        "cycle_count": len(by_cycle),
+        "by_cycle": by_cycle,
+    }
+
+
+def audit_rhel_server_fleet_lifecycle(
+    installed_hosts: list[dict],
+    *,
+    by_cycle: dict | None = None,
+    as_of_date: str = "2026-12-28",
+) -> dict:
+    """Audit RHEL server fleet against live RHEL release & EOL lifecycle data."""
+    import re as _re
+
+    cycles = by_cycle if isinstance(by_cycle, dict) else fetch_rhel_release_lifecycle()["by_cycle"]
+    today = str(as_of_date or "2026-12-28")
+    findings: list[dict] = []
+
+    for entry in (installed_hosts or []):
+        host = str(entry.get("host") or "")
+        ver = str(entry.get("installed_version") or "").strip()
+        m = _re.match(r"^(\d+)", ver)
+        cycle = m.group(1) if m else ""
+        info = cycles.get(cycle) if cycle else None
+        if not info:
+            findings.append({
+                "severity": "critical",
+                "type": "rhel_eol_or_unknown_cycle",
+                "host": host,
+                "installed_version": ver,
+                "cycle": cycle,
+            })
+            continue
+        eol_str = str(info.get("eol") or "")
+        is_eol = bool(info.get("eol_flag")) or (bool(eol_str) and eol_str < today)
+        if is_eol:
+            findings.append({
+                "severity": "critical",
+                "type": "rhel_eol_release",
+                "host": host,
+                "installed_version": ver,
+                "cycle": cycle,
+                "eol_date": eol_str,
+            })
+            continue
+        latest = str(info.get("latest") or "")
+        if latest and _parse_ver_tuple(ver) < _parse_ver_tuple(latest):
+            findings.append({
+                "severity": "medium",
+                "type": "rhel_minor_release_drift",
+                "host": host,
+                "installed_version": ver,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.rhel_fleet_lifecycle.v1",
+        "as_of_date": today,
+        "hosts_audited": len(installed_hosts or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_ami_rdssnap_snspol_posture(
+    *,
+    ec2_client: object,
+    rds_client: object,
+    sns_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS owned AMIs public exposure, RDS manual snapshots public/encryption, and SNS topic policies.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    import json as _json
+
+    findings: list[dict] = []
+    amis_checked = 0
+    snaps_checked = 0
+    topics_checked = 0
+
+    for img in (ec2_client.describe_images(Owners=["self"]) or {}).get("Images") or []:
+        amis_checked += 1
+        iid = str(img.get("ImageId") or img.get("Name") or "")
+        if bool(img.get("Public")):
+            findings.append({
+                "severity": "critical",
+                "type": "aws_ec2_ami_publicly_shared",
+                "region": region,
+                "resource_id": iid,
+            })
+
+    for sn in (rds_client.describe_db_snapshots(SnapshotType="manual") or {}).get("DBSnapshots") or []:
+        snaps_checked += 1
+        sid = str(sn.get("DBSnapshotIdentifier") or "")
+        if not bool(sn.get("Encrypted")):
+            findings.append({
+                "severity": "high",
+                "type": "aws_rds_snapshot_unencrypted",
+                "region": region,
+                "resource_id": sid,
+            })
+        attrs = ((rds_client.describe_db_snapshot_attributes(DBSnapshotIdentifier=sid) or {}).get("DBSnapshotAttributesResult") or {}).get("DBSnapshotAttributes") or []
+        for a in attrs:
+            if str(a.get("AttributeName") or "").lower() == "restore":
+                vals = [str(v).lower() for v in (a.get("AttributeValues") or [])]
+                if "all" in vals:
+                    findings.append({
+                        "severity": "critical",
+                        "type": "aws_rds_snapshot_publicly_shared",
+                        "region": region,
+                        "resource_id": sid,
+                    })
+
+    for tp in (sns_client.list_topics() or {}).get("Topics") or []:
+        tarn = str(tp.get("TopicArn") or "")
+        if not tarn:
+            continue
+        topics_checked += 1
+        attrs = (sns_client.get_topic_attributes(TopicArn=tarn) or {}).get("Attributes") or {}
+        raw_pol = attrs.get("Policy") or ""
+        try:
+            doc = _json.loads(raw_pol) if isinstance(raw_pol, str) and raw_pol.strip() else {}
+        except Exception:
+            doc = {}
+        stmts = doc.get("Statement") if isinstance(doc, dict) else []
+        if isinstance(stmts, dict):
+            stmts = [stmts]
+        for st in stmts or []:
+            if not isinstance(st, dict) or str(st.get("Effect") or "").lower() != "allow":
+                continue
+            if st.get("Condition"):
+                continue
+            princ = st.get("Principal")
+            is_wild = princ == "*" or (
+                isinstance(princ, dict)
+                and (princ.get("AWS") == "*" or (isinstance(princ.get("AWS"), list) and "*" in princ.get("AWS")))
+            )
+            if is_wild:
+                findings.append({
+                    "severity": "high",
+                    "type": "aws_sns_topic_public_wildcard_policy",
+                    "region": region,
+                    "resource_id": tarn.split(":")[-1],
+                })
+                break
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_ami_rdssnap_snspol_posture.v1",
+        "region": region,
+        "amis_checked": amis_checked,
+        "snapshots_checked": snaps_checked,
+        "topics_checked": topics_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

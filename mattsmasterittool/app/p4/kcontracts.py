@@ -817,6 +817,7 @@ def migrate():
         ensure_nist800226_diff_privacy_audits_table()
         ensure_nist800223_hpc_enclave_sec_audits_table()
         ensure_fips203_204_205_pqc_migration_audits_table()
+        ensure_iso27041_27043_incident_assurance_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -121878,5 +121879,489 @@ def api_kcontracts_fips203_204_205_pqc_migration_audits(request: Request):
             render_v4780_fips203_204_205_pqc_migration_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-fips203-204-205-pqc-migration-audits.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v47.90 GovCon / Enterprise ISO/IEC 27041 & ISO/IEC 27043 Incident Investigation Readiness & Forensic Method Assurance Auditor ----------------
+ISO27041_27043_INCIDENT_ASSURANCE_TABLE = "k_govcon_iso27041_27043_incident_assurance_audits"
+
+
+ISO27041_27043_INCIDENT_ASSURANCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_iso27041_27043_incident_assurance_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    audit_key TEXT,
+    contract_code TEXT,
+    system_name TEXT,
+    system_type TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    readiness_scenario_plan_maintained INTEGER DEFAULT 1,
+    method_suitability_adequacy_verified INTEGER DEFAULT 1,
+    independent_tool_test_protocol_current INTEGER DEFAULT 1,
+    incident_initialization_triage_logged INTEGER DEFAULT 1,
+    concurrent_chain_of_custody_enforced INTEGER DEFAULT 1,
+    acquisitive_evidence_integrity_hashed INTEGER DEFAULT 1,
+    examiner_competency_peer_review_active INTEGER DEFAULT 1,
+    post_incident_closure_lessons_applied INTEGER DEFAULT 1,
+    case_count REAL NOT NULL DEFAULT 0,
+    evidence_count REAL NOT NULL DEFAULT 0,
+    last_incident_assurance_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS k_govcon_iso27041_27043_incident_assurance_audits_org_key
+    ON k_govcon_iso27041_27043_incident_assurance_audits (org_id, audit_key);
+"""
+
+
+ISO27041_27043_INCIDENT_ASSURANCE_SYSTEM_TYPES = (
+    "federal_civilian_incident_assurance", "defense_mission_incident_assurance",
+    "enterprise_corporate_incident_assurance", "healthcare_clinical_incident_assurance",
+    "contractor_shared_service_incident_assurance",
+)
+
+
+ISO27041_27043_INCIDENT_ASSURANCE_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+ISO27041_27043_INCIDENT_ASSURANCE_SEVERITIES = ("critical", "high", "medium", "low")
+
+
+ISO27041_27043_INCIDENT_ASSURANCE_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+ISO27041_27043_INCIDENT_ASSURANCE_REVIEW_MAX_AGE_DAYS = 90
+
+
+ISO27041_27043_INCIDENT_ASSURANCE_CONTROLS = (
+    ("IIA-R01", "Pre-Incident Readiness Processes, Telemetry Retention and Legal-Hold Scenarios Defined",
+     "ISO-27043-6"),
+    ("IIA-R02", "Investigative Methods and Forensic Tools Verified for Suitability and Adequacy",
+     "ISO-27041-5"),
+    ("IIA-R03", "Forensic Acquisition and Parsing Tools Pass Repeatable Benchmark Testing Before Case Use",
+     "ISO-27041-6"),
+    ("IIA-R04", "Incident Detection, First-Responder Triage and Formal Authorization Recorded with UTC Timestamps",
+     "ISO-27043-7"),
+    ("IIA-R05", "Concurrent Principles (Chain of Custody, Authorization, Documentation and Information Flow) Enforced End-to-End",
+     "ISO-27043-8"),
+    ("IIA-R06", "Disk, Memory and Cloud-Log Acquisitions Protected with SHA-256 Dual-Hash Manifests and Write-Blocking",
+     "NIST-800-86"),
+    ("IIA-R07", "Examiner Training Records, Proficiency Tests and Blind Peer Review Verified Before Final Reporting",
+     "ISO-27041-7"),
+    ("IIA-R08", "Case Closure, Evidence Disposition or Return and Readiness-Plan Feedback Loop Completed After Every Incident",
+     "ISO-27043-9"),
+    ("IIA-R09", "Quarterly ISO/IEC 27041 and ISO/IEC 27043 Incident Investigation Readiness and Forensic Method Assurance Review Completed Within 90 Days and System Type Checks",
+     "ISO-27043-6"),
+)
+
+
+ISO27041_27043_INCIDENT_ASSURANCE_CLAUSE_REFS = [
+    "ISO-27041-5",
+    "ISO-27041-6",
+    "ISO-27041-7",
+    "ISO-27043-6",
+    "ISO-27043-7",
+    "ISO-27043-8",
+    "ISO-27043-9",
+    "NIST-800-86",
+]
+
+
+def ensure_iso27041_27043_incident_assurance_audits_table() -> None:
+    """Create k_govcon_iso27041_27043_incident_assurance_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(ISO27041_27043_INCIDENT_ASSURANCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _iia4790_norm(v) -> str:
+    """Normalize spellings (Federal-Civilian-Incident-Assurance, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _iia4790_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _iia4790_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, audit_key, contract_code, system_name, system_type, "
+        "contract_value_usd, readiness_scenario_plan_maintained, method_suitability_adequacy_verified, independent_tool_test_protocol_current, "
+        "incident_initialization_triage_logged, concurrent_chain_of_custody_enforced, acquisitive_evidence_integrity_hashed, "
+        "examiner_competency_peer_review_active, post_incident_closure_lessons_applied, case_count, evidence_count, "
+        "last_incident_assurance_review_date, notes, updated_at "
+        "FROM k_govcon_iso27041_27043_incident_assurance_audits WHERE org_id = ? ORDER BY audit_key, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def _iia4790_contract_links(s, org_filter):
+    """Map contract_no -> fin_customer_contracts id for the caller organization (read-only; empty when unavailable)."""
+    sql = "SELECT id, contract_no FROM fin_customer_contracts WHERE org_id = ? AND contract_no IS NOT NULL"
+    rows = []
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        rows = _safe_rows(sql, (org_filter,))
+    else:
+        try:
+            rows = [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+        except Exception:
+            rows = []
+    out = {}
+    for r in rows:
+        no = str(r.get("contract_no") or "").strip().upper()
+        if no and no not in out:
+            out[no] = _lof_org_int(r.get("id"))
+    return out
+
+
+def build_v4790_iso27041_27043_incident_assurance_audits(s, org_id, *, status=None, severity=None, contract_code=None,
+                                               system_type=None, search=None) -> dict:
+    """Audit GovCon and enterprise ISO/IEC 27041 and ISO/IEC 27043 Incident Investigation Readiness and Forensic Method Assurance posture across
+    federal civilian incident assurance, defense mission incident assurance, enterprise corporate incident assurance, healthcare clinical
+    incident assurance and contractor shared service incident assurance system types for ISO/IEC 27041, ISO/IEC 27043 and NIST SP 800-86
+    digital evidence guidance (public framework IDs and clause references only):
+    IIA-R01 pre-incident readiness processes, telemetry retention and legal-hold scenarios defined (ISO-27043-6);
+    IIA-R02 investigative methods and forensic tools verified for suitability and adequacy (ISO-27041-5);
+    IIA-R03 forensic acquisition and parsing tools pass repeatable benchmark testing before case use (ISO-27041-6);
+    IIA-R04 incident detection, first-responder triage and formal authorization recorded with UTC timestamps (ISO-27043-7);
+    IIA-R05 concurrent principles (chain of custody, authorization, documentation and information flow) enforced end-to-end (ISO-27043-8);
+    IIA-R06 disk, memory and cloud-log acquisitions protected with SHA-256 dual-hash manifests and write-blocking (NIST-800-86);
+    IIA-R07 examiner training records, proficiency tests and blind peer review verified before final reporting (ISO-27041-7);
+    IIA-R08 case closure, evidence disposition or return and readiness-plan feedback loop completed after every incident (ISO-27043-9);
+    IIA-R09 quarterly ISO/IEC 27041 and ISO/IEC 27043 Incident Investigation Readiness and Forensic Method Assurance review completed within 90 days
+    and system type checks.
+
+    Non-compliant: any of IIA-R01 through IIA-R08 is not maintained, verified, current, logged, enforced, hashed, active, or applied.
+    At risk: last quarterly ISO/IEC 27041 and ISO/IEC 27043 Incident Investigation Readiness and Forensic Method Assurance review missing or more than
+    90 days old (incident_assurance_review_age_days > 90), or a system type outside
+    federal_civilian_incident_assurance/defense_mission_incident_assurance/enterprise_corporate_incident_assurance/
+    healthcare_clinical_incident_assurance/contractor_shared_service_incident_assurance.
+    Each item carries a severity: critical or high when non-compliant, medium when at risk, low when compliant.
+    contract_code links each record to fin_customer_contracts.contract_no within the same organization.
+    Filters: status, severity, contract_code, system_type and free-text search over audit key, contract code,
+    system name, system type and notes. Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    type_filter = _iia4790_norm(system_type)
+    if type_filter not in ISO27041_27043_INCIDENT_ASSURANCE_SYSTEM_TYPES:
+        type_filter = ""
+    status_filter = _iia4790_norm(status)
+    if status_filter not in ISO27041_27043_INCIDENT_ASSURANCE_STATUSES:
+        status_filter = ""
+    severity_filter = _iia4790_norm(severity)
+    if severity_filter not in ISO27041_27043_INCIDENT_ASSURANCE_SEVERITIES:
+        severity_filter = ""
+    code_filter = str(contract_code or "").strip().upper()
+    search_filter = str(search or "").strip().lower()
+    rows = []
+    links = {}
+    if org_filter is not None:
+        rows = _iia4790_rows(s, org_filter)
+        if rows:
+            links = _iia4790_contract_links(s, org_filter)
+
+    items: list[dict] = []
+    for r in rows:
+        key = str(r.get("audit_key") or "").strip()
+        ccode = str(r.get("contract_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        stype = _iia4790_norm(r.get("system_type"))
+        pdp = _iia4790_flag(r.get("readiness_scenario_plan_maintained"), 1)
+        pip = _iia4790_flag(r.get("method_suitability_adequacy_verified"), 1)
+        pap = _iia4790_flag(r.get("independent_tool_test_protocol_current"), 1)
+        deny = _iia4790_flag(r.get("incident_initialization_triage_logged"), 1)
+        fresh = _iia4790_flag(r.get("concurrent_chain_of_custody_enforced"), 1)
+        unit = _iia4790_flag(r.get("acquisitive_evidence_integrity_hashed"), 1)
+        log = _iia4790_flag(r.get("examiner_competency_peer_review_active"), 1)
+        sod = _iia4790_flag(r.get("post_incident_closure_lessons_applied"), 1)
+        policy_n = round(max(0.0, _lof_float(r.get("case_count"))), 2)
+        pdp_n = round(max(0.0, _lof_float(r.get("evidence_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_incident_assurance_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > ISO27041_27043_INCIDENT_ASSURANCE_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "readiness_scenario_plan_missing": bool(pdp == 0),
+            "method_suitability_adequacy_not_verified": bool(pip == 0),
+            "independent_tool_test_protocol_not_current": bool(pap == 0),
+            "incident_initialization_triage_not_logged": bool(deny == 0),
+            "concurrent_chain_of_custody_not_enforced": bool(fresh == 0),
+            "acquisitive_evidence_integrity_not_hashed": bool(unit == 0),
+            "examiner_competency_peer_review_not_active": bool(log == 0),
+            "post_incident_closure_lessons_not_applied": bool(sod == 0),
+            "stale_incident_assurance_review": review_stale,
+            "invalid_system_type": bool(stype not in ISO27041_27043_INCIDENT_ASSURANCE_SYSTEM_TYPES),
+        }
+        nc_keys = ("readiness_scenario_plan_missing", "method_suitability_adequacy_not_verified",
+                   "independent_tool_test_protocol_not_current", "incident_initialization_triage_not_logged",
+                   "concurrent_chain_of_custody_not_enforced", "acquisitive_evidence_integrity_not_hashed",
+                   "examiner_competency_peer_review_not_active", "post_incident_closure_lessons_not_applied")
+        ar_keys = ("stale_incident_assurance_review", "invalid_system_type")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "IIA-R01": "fail" if flags["readiness_scenario_plan_missing"] else "pass",
+            "IIA-R02": "fail" if flags["method_suitability_adequacy_not_verified"] else "pass",
+            "IIA-R03": "fail" if flags["independent_tool_test_protocol_not_current"] else "pass",
+            "IIA-R04": "fail" if flags["incident_initialization_triage_not_logged"] else "pass",
+            "IIA-R05": "fail" if flags["concurrent_chain_of_custody_not_enforced"] else "pass",
+            "IIA-R06": "fail" if flags["acquisitive_evidence_integrity_not_hashed"] else "pass",
+            "IIA-R07": "fail" if flags["examiner_competency_peer_review_not_active"] else "pass",
+            "IIA-R08": "fail" if flags["post_incident_closure_lessons_not_applied"] else "pass",
+            "IIA-R09": ("at_risk" if (flags["stale_incident_assurance_review"] or flags["invalid_system_type"]) else "pass"),
+        }
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, sev, control, message, clause_ref, action):
+            found.append({"code": code, "severity": sev, "control": control, "audit_key": key,
+                          "contract_code": ccode, "system_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["readiness_scenario_plan_missing"]:
+            add_finding("IIA-R01", "critical", "IIA-R01",
+                        f"{label}: pre-incident readiness processes, telemetry retention and legal-hold scenarios are not defined per ISO/IEC 27043 (ISO-27043-6) (cases {policy_n}; evidence items {pdp_n})",
+                        "ISO-27043-6",
+                        "Define pre-incident readiness processes, telemetry retention and legal-hold scenarios per ISO/IEC 27043")
+        if flags["method_suitability_adequacy_not_verified"]:
+            add_finding("IIA-R02", "high", "IIA-R02",
+                        f"{label}: investigative methods and forensic tools are not "
+                        f"verified for suitability and adequacy per ISO/IEC 27041 (ISO-27041-5)",
+                        "ISO-27041-5",
+                        "Verify investigative methods and forensic tools for suitability and adequacy per ISO/IEC 27041")
+        if flags["independent_tool_test_protocol_not_current"]:
+            add_finding("IIA-R03", "critical", "IIA-R03",
+                        f"{label}: forensic acquisition and parsing tools do not pass "
+                        f"repeatable benchmark testing before case use (ISO-27041-6)",
+                        "ISO-27041-6",
+                        "Run repeatable benchmark testing of forensic acquisition and parsing tools before case use")
+        if flags["incident_initialization_triage_not_logged"]:
+            add_finding("IIA-R04", "high", "IIA-R04",
+                        f"{label}: incident detection, first-responder triage and formal authorization are not "
+                        f"recorded with UTC timestamps (ISO-27043-7)",
+                        "ISO-27043-7",
+                        "Record incident detection, first-responder triage and formal authorization with UTC timestamps")
+        if flags["concurrent_chain_of_custody_not_enforced"]:
+            add_finding("IIA-R05", "high", "IIA-R05",
+                        f"{label}: concurrent principles (chain of custody, authorization, documentation and information flow) are not "
+                        f"enforced end-to-end (ISO-27043-8)",
+                        "ISO-27043-8",
+                        "Enforce concurrent principles (chain of custody, authorization, documentation and information flow) end-to-end")
+        if flags["acquisitive_evidence_integrity_not_hashed"]:
+            add_finding("IIA-R06", "high", "IIA-R06",
+                        f"{label}: disk, memory and cloud-log acquisitions are not "
+                        f"protected with SHA-256 dual-hash manifests and write-blocking (NIST-800-86)",
+                        "NIST-800-86",
+                        "Protect disk, memory and cloud-log acquisitions with SHA-256 dual-hash manifests and write-blocking")
+        if flags["examiner_competency_peer_review_not_active"]:
+            add_finding("IIA-R07", "high", "IIA-R07",
+                        f"{label}: examiner training records, proficiency tests and blind peer review are not "
+                        f"verified before final reporting (ISO-27041-7)",
+                        "ISO-27041-7",
+                        "Verify examiner training records, proficiency tests and blind peer review before final reporting")
+        if flags["post_incident_closure_lessons_not_applied"]:
+            add_finding("IIA-R08", "critical", "IIA-R08",
+                        f"{label}: case closure, evidence disposition or return and readiness-plan feedback loop are not "
+                        f"completed after every incident (ISO-27043-9)",
+                        "ISO-27043-9",
+                        "Complete case closure, evidence disposition or return and the readiness-plan feedback loop after every incident")
+        if flags["stale_incident_assurance_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("IIA-R09", "medium", "IIA-R09",
+                        f"{label}: last quarterly ISO/IEC 27041 and ISO/IEC 27043 Incident Investigation Readiness and Forensic Method Assurance review "
+                        f"{detail} (limit 90 days)",
+                        "ISO-27043-6",
+                        "Complete the quarterly ISO/IEC 27041 and ISO/IEC 27043 Incident Investigation Readiness and Forensic Method Assurance review at least every 90 days")
+        if flags["invalid_system_type"]:
+            add_finding("IIA-R09", "medium", "IIA-R09",
+                        f"{label}: system type is missing or not a recognized ISO/IEC 27041 and ISO/IEC 27043 Incident Investigation Readiness and Forensic Method Assurance system type",
+                        "ISO-27043-6",
+                        "Set the system type to federal_civilian_incident_assurance, defense_mission_incident_assurance, "
+                        "enterprise_corporate_incident_assurance, healthcare_clinical_incident_assurance or contractor_shared_service_incident_assurance")
+
+        if nc:
+            state = "non_compliant"
+            sev_rank = {"critical": 0, "high": 1}
+            item_sev = min((f["severity"] for f in found if f["severity"] in sev_rank), key=lambda v: sev_rank[v])
+        elif ar:
+            state = "at_risk"
+            item_sev = "medium"
+        else:
+            state = "compliant"
+            item_sev = "low"
+
+        linked_id = _lof_org_int(r.get("contract_id"))
+        if linked_id is None and ccode:
+            linked_id = links.get(ccode.upper())
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "linked_contract_id": linked_id,
+            "audit_key": key,
+            "contract_code": ccode,
+            "system_name": name,
+            "system_type": stype,
+            "contract_value_usd": value,
+            "readiness_scenario_plan_maintained": pdp,
+            "method_suitability_adequacy_verified": pip,
+            "independent_tool_test_protocol_current": pap,
+            "incident_initialization_triage_logged": deny,
+            "concurrent_chain_of_custody_enforced": fresh,
+            "acquisitive_evidence_integrity_hashed": unit,
+            "examiner_competency_peer_review_active": log,
+            "post_incident_closure_lessons_applied": sod,
+            "case_count": policy_n,
+            "evidence_count": pdp_n,
+            "last_incident_assurance_review_date": r.get("last_incident_assurance_review_date"),
+            "incident_assurance_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        item["severity"] = item_sev
+        items.append(item)
+
+    if type_filter:
+        items = [x for x in items if x["system_type"] == type_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if severity_filter:
+        items = [x for x in items if x["severity"] == severity_filter]
+    if code_filter:
+        items = [x for x in items if x["contract_code"].upper() == code_filter]
+    if search_filter:
+        items = [x for x in items if search_filter in " ".join(
+            (x["audit_key"], x["contract_code"], x["system_name"], x["system_type"], x["notes"])).lower()]
+    items.sort(key=lambda x: (ISO27041_27043_INCIDENT_ASSURANCE_SEVERITY_ORDER[x["status"]], x["audit_key"], x["id"]))
+
+    n = len(items)
+    compliant_n = sum(1 for x in items if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in items if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in items if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in ISO27041_27043_INCIDENT_ASSURANCE_CONTROLS:
+        passing = sum(1 for x in items if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in items if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in items if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total": n,
+        "compliant": compliant_n,
+        "at_risk": at_risk_n,
+        "non_compliant": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in items), 2),
+        "at_risk_or_non_compliant_value_usd": round(
+            sum(x["contract_value_usd"] for x in items if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    findings = [f for x in items for f in x["findings"]]
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"status": status_filter or None, "severity": severity_filter or None,
+                    "contract_code": code_filter or None, "system_type": type_filter or None,
+                    "search": search_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "clause_refs": list(ISO27041_27043_INCIDENT_ASSURANCE_CLAUSE_REFS),
+    }
+
+
+def render_v4790_iso27041_27043_incident_assurance_markdown(report: dict) -> str:
+    """Render the ISO/IEC 27041 and ISO/IEC 27043 Incident Investigation Readiness and Forensic Method Assurance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# ISO/IEC 27041 & ISO/IEC 27043 Incident Investigation Readiness & Forensic Method Assurance Audit",
+        "",
+        f"- Report time: {report.get('report_time', '')}",
+        f"- As of date: {report.get('as_of_date', '')}",
+        f"- Total: {sm.get('total', 0)}",
+        f"- Compliant: {sm.get('compliant', 0)}",
+        f"- At risk: {sm.get('at_risk', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At risk or non-compliant value (USD): {sm.get('at_risk_or_non_compliant_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Items",
+        "",
+        "| Audit key | Contract | System | System type | Status | Severity | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("items") or []:
+        lines.append(
+            f"| {x.get('audit_key')} | {x.get('contract_code')} | {x.get('system_name')} | {x.get('system_type')} | "
+            f"{x.get('status')} | {x.get('severity')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('audit_key')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/kcontracts/iso27041-27043-incident-assurance-audits")
+def api_kcontracts_iso27041_27043_incident_assurance_audits(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_v4790_iso27041_27043_incident_assurance_audits(
+        None, org_id, status=p.get("status") or None, severity=p.get("severity") or None,
+        contract_code=p.get("contract_code") or None, system_type=p.get("system_type") or None,
+        search=p.get("search") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_v4790_iso27041_27043_incident_assurance_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27041-27043-incident-assurance-audits.md"'},
         )
     return JSONResponse(report)

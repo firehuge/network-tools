@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [38.5.0-beta.1] - 2026-12-28
+
+### Highlights
+- **GovCon incident investigation readiness and forensic method assurance auditor:**
+  - Added the ISO/IEC 27041 and ISO/IEC 27043 incident investigation readiness and forensic method assurance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Enterprise Certification Pack v83:**
+  - Added Enterprise Certification Pack v83, rolling up the NIST SP 800-223 high-performance computing security and research enclave, NIST FIPS 203, 204 and 205 post-quantum migration and hybrid TLS, and ISO/IEC 27041 and ISO/IEC 27043 incident investigation readiness and forensic method assurance auditors.
+- **Server RHEL lifecycle and AWS AMI, RDS snapshot and SNS policy posture auditing:**
+  - Added live, keyless RHEL release lifecycle auditing, with server fleet RHEL end-of-life and minor-release drift scoring, plus GA Gate G1 upgrade migration safety verification.
+  - Added a Moto AWS owned AMI public exposure, RDS manual snapshot encryption and public restore sharing, and SNS topic unconditioned wildcard policy posture auditor.
+- **Firewall auditors:**
+  - Added FWV265A-FWV265D: live Cloudflare DNS-over-HTTPS RFC 8749 historic DLV retirement checks, and AWS EC2 VPC Interface Endpoint private DNS and multi-AZ HA, IAM OIDC provider audience and HTTPS hygiene, and CloudWatch Logs CIS 4.x metric filter posture sandbox firewall auditors.
+
 ## [38.4.0-beta.1] - 2026-12-28
 
 ### Highlights
