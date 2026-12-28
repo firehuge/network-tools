@@ -2792,3 +2792,132 @@ def audit_endpoint_homebrew_casks_drift(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ---------------------------------------------------------------------------
+# v3260: Live Zero-Key Official Grafana Plugins Registry Observability Auditor
+# ---------------------------------------------------------------------------
+
+GRAFANA_PLUGIN_URL_TEMPLATE = "https://grafana.com/api/plugins/{slug}"
+_GRAFANA_SLUG_PATTERN = r"^[a-z0-9][a-z0-9-]{1,63}$"
+
+
+def _parse_grafana_ver_tuple(ver: str) -> tuple[int, ...]:
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(ver or ""))]
+    return tuple(nums[:4]) if nums else (0,)
+
+
+def fetch_grafana_plugin_metadata(
+    slug: str,
+    *,
+    timeout: float = 15.0,
+) -> dict:
+    """Fetch live zero-key official Grafana Plugins Registry metadata for an observability plugin."""
+    import json
+    import re
+    import httpx
+
+    clean_slug = str(slug or "").strip().lower()
+    if not re.match(_GRAFANA_SLUG_PATTERN, clean_slug):
+        raise ValueError(f"Invalid Grafana plugin slug: {slug!r}")
+    url = GRAFANA_PLUGIN_URL_TEMPLATE.format(slug=clean_slug)
+    resp = httpx.get(
+        url,
+        timeout=timeout,
+        follow_redirects=False,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-Auditor/1.0"},
+    )
+    resp.raise_for_status()
+    raw = resp.content[: 512 * 1024]
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or not data.get("slug"):
+        raise ValueError(f"Unexpected Grafana plugin payload for {clean_slug!r}")
+    return {
+        "schema": "mmit.server.grafana_plugin.v1",
+        "source": url,
+        "slug": str(data.get("slug") or clean_slug),
+        "name": str(data.get("name") or ""),
+        "type_code": str(data.get("typeCode") or ""),
+        "status": str(data.get("status") or ""),
+        "latest_version": str(data.get("version") or ""),
+        "version_status": str(data.get("versionStatus") or ""),
+        "signature_type": str(data.get("versionSignatureType") or ""),
+        "signed_by_org": str(data.get("versionSignedByOrgName") or ""),
+    }
+
+
+def audit_server_grafana_plugins_drift(
+    installed_plugins: list[dict],
+    registry_snapshots: dict,
+) -> dict:
+    """Audit observability-server Grafana plugins for deprecation, unsigned status, and version drift."""
+    findings: list[dict] = []
+    snaps = registry_snapshots or {}
+    for item in installed_plugins or []:
+        slug = str(item.get("slug") or "").strip().lower()
+        installed = str(item.get("installed_version") or "").strip()
+        host = str(item.get("host") or "grafana-01")
+        snap = snaps.get(slug) or {}
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest:
+            findings.append({
+                "severity": "high",
+                "type": "grafana_plugin_metadata_missing",
+                "host": host,
+                "slug": slug,
+                "installed_version": installed,
+            })
+            continue
+        status = str(snap.get("status") or "").strip().lower()
+        if status and status != "active":
+            findings.append({
+                "severity": "critical",
+                "type": "inactive_or_deprecated_grafana_plugin",
+                "host": host,
+                "slug": slug,
+                "status": status,
+                "installed_version": installed,
+            })
+        sig_type = str(snap.get("signature_type") or "").strip().lower()
+        if sig_type not in ("grafana", "commercial", "community"):
+            findings.append({
+                "severity": "high",
+                "type": "unsigned_or_unverified_grafana_plugin",
+                "host": host,
+                "slug": slug,
+                "signature_type": sig_type or "unsigned",
+            })
+        inst_t = _parse_grafana_ver_tuple(installed)
+        lat_t = _parse_grafana_ver_tuple(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_grafana_plugin_drift",
+                "host": host,
+                "slug": slug,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_grafana_plugin_drift",
+                "host": host,
+                "slug": slug,
+                "installed_version": installed,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.grafana_plugins_drift.v1",
+        "plugins_audited": len(installed_plugins or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

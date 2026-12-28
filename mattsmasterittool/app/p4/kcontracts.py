@@ -746,6 +746,8 @@ def migrate():
         ensure_govcon_nist80088_nsa_media_sanitization_audits_table()
         ensure_govcon_nist800111_fips140_fde_escrow_audits_table()
         ensure_govcon_nist800128_cis_config_mgmt_audits_table()
+        ensure_govcon_nist80094_cisa_ids_ips_ndr_audits_table()
+        ensure_govcon_nist800118_cis_pam_jit_session_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -89293,5 +89295,940 @@ def api_contracts_govcon_nist800128_cis_config_mgmt_audit(request: Request):
             render_govcon_nist800128_cis_config_mgmt_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800128-cis-config-mgmt-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v38.50 GovCon / Enterprise NIST SP 800-94 and CISA intrusion detection/prevention (IDS/IPS) and NDR sensor telemetry auditor ----------------
+GOVCON_NIST80094_CISA_IDS_IPS_NDR_TABLE = "k_govcon_nist80094_cisa_ids_ips_ndr_audits"
+
+
+GOVCON_NIST80094_CISA_IDS_IPS_NDR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80094_cisa_ids_ips_ndr_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    sensor_program_name TEXT,
+    sensor_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    sensor_placement_tap_span_mirror_visibility_enforced INTEGER DEFAULT 1,
+    encrypted_traffic_metadata_ja4_tls_fingerprinting_enforced INTEGER DEFAULT 1,
+    fail_open_fail_closed_bypass_policy_enforced INTEGER DEFAULT 1,
+    automated_signature_ruleset_currency_sla_enforced INTEGER DEFAULT 1,
+    lossless_pcap_ring_buffer_drop_rate_threshold_enforced INTEGER DEFAULT 1,
+    out_of_band_sensor_management_plane_enforced INTEGER DEFAULT 1,
+    siem_soar_alert_forwarding_clock_sync_enforced INTEGER DEFAULT 1,
+    alert_tuning_false_positive_hygiene_enforced INTEGER DEFAULT 1,
+    monitored_sensor_count REAL NOT NULL DEFAULT 0,
+    open_sensor_visibility_gap_count REAL NOT NULL DEFAULT 0,
+    last_sensor_health_sweep_date TEXT,
+    last_ruleset_effectiveness_audit_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80094_cisa_ids_ips_ndr_audits_org_key
+    ON k_govcon_nist80094_cisa_ids_ips_ndr_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST80094_CISA_IDS_IPS_NDR_TIERS = (
+    "perimeter_inline_ips", "dmz_suricata_sensor",
+    "east_west_zeek_ndr", "cloud_vpc_traffic_mirror",
+    "ot_passive_tap_ids",
+)
+
+
+GOVCON_NIST80094_CISA_IDS_IPS_NDR_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80094_CISA_IDS_IPS_NDR_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80094_CISA_IDS_IPS_NDR_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST80094_CISA_IDS_IPS_NDR_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80094_CISA_IDS_IPS_NDR_CONTROLS = (
+    ("NDR-01", "Sensor Placement and Tap/SPAN/Mirroring Visibility Across Perimeter, DMZ, East-West Core, Cloud VPC Traffic Mirror and OT/ICS Segments",
+     "NIST SP 800-94"),
+    ("NDR-02", "Encrypted-Traffic Metadata / JA4-TLS Fingerprinting and Fail-Open/Fail-Closed Bypass Policy",
+     "NIST SP 800-94"),
+    ("NDR-03", "Automated ET/Snort/CISA Signature Ruleset Currency Within SLA",
+     "CISA EINSTEIN/NCPS"),
+    ("NDR-04", "Lossless Packet-Capture Ring Buffer / Drop-Rate Threshold (Below 1% Drops) and Out-of-Band Sensor Management Plane",
+     "NIST SP 800-53 SI-4"),
+    ("NDR-05", "SIEM/SOAR Alert Forwarding with Clock Sync (NTP/PTP) and Alert-Tuning False-Positive Hygiene",
+     "NIST SP 800-53 SI-4"),
+    ("NDR-06", "Periodic Sensor Health Sweep and Ruleset-Effectiveness Audit Current",
+     "Suricata/Zeek/Snort/NDR Sensor Hygiene"),
+)
+
+GOVCON_NIST80094_CISA_IDS_IPS_NDR_CLAUSE_REFS = [
+    "NIST SP 800-94",
+    "NIST SP 800-53 SI-4",
+    "CISA EINSTEIN/NCPS",
+    "Suricata/Zeek/Snort/NDR Sensor Hygiene",
+]
+
+
+def ensure_govcon_nist80094_cisa_ids_ips_ndr_audits_table() -> None:
+    """Create k_govcon_nist80094_cisa_ids_ips_ndr_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80094_CISA_IDS_IPS_NDR_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ndr3850_norm(v) -> str:
+    """Normalize spellings (Perimeter-Inline-IPS, East West Zeek NDR, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _ndr3850_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _ndr3850_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _ndr3850_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, sensor_program_name, sensor_tier, "
+        "contract_value_usd, sensor_placement_tap_span_mirror_visibility_enforced, encrypted_traffic_metadata_ja4_tls_fingerprinting_enforced, "
+        "fail_open_fail_closed_bypass_policy_enforced, automated_signature_ruleset_currency_sla_enforced, "
+        "lossless_pcap_ring_buffer_drop_rate_threshold_enforced, out_of_band_sensor_management_plane_enforced, "
+        "siem_soar_alert_forwarding_clock_sync_enforced, alert_tuning_false_positive_hygiene_enforced, "
+        "monitored_sensor_count, open_sensor_visibility_gap_count, "
+        "last_sensor_health_sweep_date, last_ruleset_effectiveness_audit_date, notes, updated_at "
+        "FROM k_govcon_nist80094_cisa_ids_ips_ndr_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80094_cisa_ids_ips_ndr_audit(s, org_id, *, sensor_tier=None, status=None,
+                                                  as_of=None) -> dict:
+    """Audit GovCon and enterprise intrusion detection/prevention (IDS/IPS) and NDR sensor telemetry programs
+    across perimeter inline IPS, DMZ Suricata sensor, east-west Zeek NDR,
+    cloud VPC traffic mirror and OT passive tap IDS tiers for NIST SP 800-94,
+    NIST SP 800-53 SI-4, CISA EINSTEIN/NCPS and Suricata/Zeek/Snort/NDR sensor hygiene
+    (public framework IDs and clause references only):
+    NDR-01 sensor placement and tap/SPAN/mirroring visibility across perimeter, DMZ, east-west core, cloud VPC traffic mirror and OT/ICS segments;
+    NDR-02 encrypted-traffic metadata / JA4-TLS fingerprinting and fail-open/fail-closed bypass policy;
+    NDR-03 automated ET/Snort/CISA signature ruleset currency within SLA;
+    NDR-04 lossless packet-capture ring buffer / drop-rate threshold (below 1% drops) and out-of-band sensor management plane;
+    NDR-05 SIEM/SOAR alert forwarding with clock sync (NTP/PTP) and alert-tuning false-positive hygiene;
+    NDR-06 periodic sensor health sweep and ruleset-effectiveness audit current.
+
+    Non-compliant: sensor placement and tap/SPAN/mirroring visibility not enforced,
+    encrypted-traffic metadata / JA4-TLS fingerprinting not enforced,
+    fail-open/fail-closed bypass policy not enforced,
+    automated ET/Snort/CISA signature ruleset currency within SLA not enforced,
+    lossless packet-capture ring buffer / drop-rate threshold (below 1% drops) not enforced,
+    out-of-band sensor management plane not enforced,
+    SIEM/SOAR alert forwarding with clock sync (NTP/PTP) not enforced,
+    or alert-tuning false-positive hygiene not enforced.
+    At risk: last sensor health sweep missing or more than 30 days old,
+    last ruleset-effectiveness audit missing or more than 90 days old,
+    or a sensor tier outside perimeter_inline_ips/dmz_suricata_sensor/
+    east_west_zeek_ndr/cloud_vpc_traffic_mirror/ot_passive_tap_ids.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _ndr3850_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _ndr3850_norm(sensor_tier)
+    if tier_filter not in GOVCON_NIST80094_CISA_IDS_IPS_NDR_TIERS:
+        tier_filter = ""
+    status_filter = _ndr3850_norm(status)
+    if status_filter not in GOVCON_NIST80094_CISA_IDS_IPS_NDR_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _ndr3850_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("sensor_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _ndr3850_norm(r.get("sensor_tier"))
+        placement = _ndr3850_flag(r.get("sensor_placement_tap_span_mirror_visibility_enforced"), 1)
+        ja4 = _ndr3850_flag(r.get("encrypted_traffic_metadata_ja4_tls_fingerprinting_enforced"), 1)
+        bypass = _ndr3850_flag(r.get("fail_open_fail_closed_bypass_policy_enforced"), 1)
+        ruleset = _ndr3850_flag(r.get("automated_signature_ruleset_currency_sla_enforced"), 1)
+        pcap = _ndr3850_flag(r.get("lossless_pcap_ring_buffer_drop_rate_threshold_enforced"), 1)
+        oob = _ndr3850_flag(r.get("out_of_band_sensor_management_plane_enforced"), 1)
+        siem = _ndr3850_flag(r.get("siem_soar_alert_forwarding_clock_sync_enforced"), 1)
+        tuning = _ndr3850_flag(r.get("alert_tuning_false_positive_hygiene_enforced"), 1)
+        sensors = round(max(0.0, _lof_float(r.get("monitored_sensor_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_sensor_visibility_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_sensor_health_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST80094_CISA_IDS_IPS_NDR_SWEEP_MAX_AGE_DAYS)
+        audit_date = _lof_date(r.get("last_ruleset_effectiveness_audit_date"))
+        audit_age = (today - audit_date).days if audit_date is not None else None
+        audit_stale = bool(audit_date is None
+                           or audit_age > GOVCON_NIST80094_CISA_IDS_IPS_NDR_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "sensor_placement_tap_span_mirror_visibility_not_enforced": bool(placement == 0),
+            "encrypted_traffic_metadata_ja4_tls_fingerprinting_not_enforced": bool(ja4 == 0),
+            "fail_open_fail_closed_bypass_policy_not_enforced": bool(bypass == 0),
+            "automated_signature_ruleset_currency_sla_not_enforced": bool(ruleset == 0),
+            "lossless_pcap_ring_buffer_drop_rate_threshold_not_enforced": bool(pcap == 0),
+            "out_of_band_sensor_management_plane_not_enforced": bool(oob == 0),
+            "siem_soar_alert_forwarding_clock_sync_not_enforced": bool(siem == 0),
+            "alert_tuning_false_positive_hygiene_not_enforced": bool(tuning == 0),
+            "stale_sensor_health_sweep": sweep_stale,
+            "stale_ruleset_effectiveness_audit": audit_stale,
+            "invalid_sensor_tier": bool(tier not in GOVCON_NIST80094_CISA_IDS_IPS_NDR_TIERS),
+        }
+        nc_keys = (
+            "sensor_placement_tap_span_mirror_visibility_not_enforced",
+            "encrypted_traffic_metadata_ja4_tls_fingerprinting_not_enforced",
+            "fail_open_fail_closed_bypass_policy_not_enforced",
+            "automated_signature_ruleset_currency_sla_not_enforced",
+            "lossless_pcap_ring_buffer_drop_rate_threshold_not_enforced",
+            "out_of_band_sensor_management_plane_not_enforced",
+            "siem_soar_alert_forwarding_clock_sync_not_enforced",
+            "alert_tuning_false_positive_hygiene_not_enforced",
+        )
+        ar_keys = ("stale_sensor_health_sweep",
+                   "stale_ruleset_effectiveness_audit",
+                   "invalid_sensor_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "NDR-01": "fail" if flags["sensor_placement_tap_span_mirror_visibility_not_enforced"] else "pass",
+            "NDR-02": ("fail" if (flags["encrypted_traffic_metadata_ja4_tls_fingerprinting_not_enforced"]
+                                  or flags["fail_open_fail_closed_bypass_policy_not_enforced"]) else "pass"),
+            "NDR-03": "fail" if flags["automated_signature_ruleset_currency_sla_not_enforced"] else "pass",
+            "NDR-04": ("fail" if (flags["lossless_pcap_ring_buffer_drop_rate_threshold_not_enforced"]
+                                  or flags["out_of_band_sensor_management_plane_not_enforced"]) else "pass"),
+            "NDR-05": ("fail" if (flags["siem_soar_alert_forwarding_clock_sync_not_enforced"]
+                                  or flags["alert_tuning_false_positive_hygiene_not_enforced"]) else "pass"),
+            "NDR-06": ("at_risk" if (flags["stale_sensor_health_sweep"]
+                                     or flags["stale_ruleset_effectiveness_audit"]
+                                     or flags["invalid_sensor_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "sensor_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["sensor_placement_tap_span_mirror_visibility_not_enforced"]:
+            add_finding("NDR-01", "critical", "NDR-01",
+                        f"{label}: sensor placement and tap/SPAN/mirroring visibility across perimeter, DMZ, "
+                        f"east-west core, cloud VPC traffic mirror and OT/ICS segments is not enforced "
+                        f"(monitored sensors {sensors}; open sensor visibility gaps {gaps})",
+                        "NIST SP 800-94",
+                        "Place IDS/IPS and NDR sensors with tap, SPAN or traffic-mirror visibility on the perimeter, "
+                        "DMZ, east-west core, cloud VPC traffic mirror and OT/ICS segments")
+        if flags["encrypted_traffic_metadata_ja4_tls_fingerprinting_not_enforced"]:
+            add_finding("NDR-02", "high", "NDR-02",
+                        f"{label}: encrypted-traffic metadata / JA4-TLS fingerprinting "
+                        f"is not enforced",
+                        "NIST SP 800-94",
+                        "Enable encrypted-traffic metadata collection and JA4-TLS fingerprinting "
+                        "on every IDS/IPS and NDR sensor")
+        if flags["fail_open_fail_closed_bypass_policy_not_enforced"]:
+            add_finding("NDR-02", "high", "NDR-02",
+                        f"{label}: fail-open/fail-closed bypass policy "
+                        f"is not enforced",
+                        "NIST SP 800-94",
+                        "Define and enforce a documented fail-open or fail-closed bypass policy "
+                        "for every inline IPS sensor")
+        if flags["automated_signature_ruleset_currency_sla_not_enforced"]:
+            add_finding("NDR-03", "high", "NDR-03",
+                        f"{label}: automated ET/Snort/CISA signature ruleset currency within SLA "
+                        f"is not enforced",
+                        "CISA EINSTEIN/NCPS",
+                        "Automate ET, Snort and CISA signature ruleset updates and verify ruleset currency "
+                        "within the defined SLA")
+        if flags["lossless_pcap_ring_buffer_drop_rate_threshold_not_enforced"]:
+            add_finding("NDR-04", "high", "NDR-04",
+                        f"{label}: lossless packet-capture ring buffer / drop-rate threshold (below 1% drops) "
+                        f"is not enforced (monitored sensors {sensors}; open sensor visibility gaps {gaps})",
+                        "NIST SP 800-53 SI-4",
+                        "Size the packet-capture ring buffer for lossless capture and keep the sensor "
+                        "drop rate below 1%")
+        if flags["out_of_band_sensor_management_plane_not_enforced"]:
+            add_finding("NDR-04", "high", "NDR-04",
+                        f"{label}: out-of-band sensor management plane "
+                        f"is not enforced",
+                        "NIST SP 800-53 SI-4",
+                        "Manage every IDS/IPS and NDR sensor through a dedicated out-of-band management plane")
+        if flags["siem_soar_alert_forwarding_clock_sync_not_enforced"]:
+            add_finding("NDR-05", "high", "NDR-05",
+                        f"{label}: SIEM/SOAR alert forwarding with clock sync (NTP/PTP) "
+                        f"is not enforced",
+                        "NIST SP 800-53 SI-4",
+                        "Forward sensor alerts to the SIEM/SOAR platform and keep sensor clocks synced "
+                        "with NTP or PTP")
+        if flags["alert_tuning_false_positive_hygiene_not_enforced"]:
+            add_finding("NDR-05", "high", "NDR-05",
+                        f"{label}: alert-tuning false-positive hygiene "
+                        f"is not enforced",
+                        "NIST SP 800-53 SI-4",
+                        "Tune sensor alert rules on a recurring schedule and track false-positive hygiene")
+        if flags["stale_sensor_health_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("NDR-06", "medium", "NDR-06",
+                        f"{label}: last sensor health sweep {detail} (limit 30 days)",
+                        "Suricata/Zeek/Snort/NDR Sensor Hygiene",
+                        "Run and record a sensor health sweep at least every 30 days")
+        if flags["stale_ruleset_effectiveness_audit"]:
+            detail = "has no recorded date" if audit_age is None else f"was {audit_age} days ago"
+            add_finding("NDR-06", "medium", "NDR-06",
+                        f"{label}: last ruleset-effectiveness audit {detail} "
+                        f"(limit 90 days)",
+                        "Suricata/Zeek/Snort/NDR Sensor Hygiene",
+                        "Confirm and record a current ruleset-effectiveness audit at least every 90 days")
+        if flags["invalid_sensor_tier"]:
+            add_finding("NDR-06", "medium", "NDR-06",
+                        f"{label}: sensor tier is missing or not a recognized sensor tier",
+                        "Suricata/Zeek/Snort/NDR Sensor Hygiene",
+                        "Set the sensor tier to perimeter_inline_ips, dmz_suricata_sensor, "
+                        "east_west_zeek_ndr, cloud_vpc_traffic_mirror or "
+                        "ot_passive_tap_ids")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "sensor_program_name": name,
+            "sensor_tier": tier,
+            "contract_value_usd": value,
+            "sensor_placement_tap_span_mirror_visibility_enforced": placement,
+            "encrypted_traffic_metadata_ja4_tls_fingerprinting_enforced": ja4,
+            "fail_open_fail_closed_bypass_policy_enforced": bypass,
+            "automated_signature_ruleset_currency_sla_enforced": ruleset,
+            "lossless_pcap_ring_buffer_drop_rate_threshold_enforced": pcap,
+            "out_of_band_sensor_management_plane_enforced": oob,
+            "siem_soar_alert_forwarding_clock_sync_enforced": siem,
+            "alert_tuning_false_positive_hygiene_enforced": tuning,
+            "monitored_sensor_count": sensors,
+            "open_sensor_visibility_gap_count": gaps,
+            "last_sensor_health_sweep_date": r.get("last_sensor_health_sweep_date"),
+            "sensor_health_sweep_age_days": sweep_age,
+            "last_ruleset_effectiveness_audit_date": r.get("last_ruleset_effectiveness_audit_date"),
+            "ruleset_effectiveness_audit_age_days": audit_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["sensor_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80094_CISA_IDS_IPS_NDR_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80094_CISA_IDS_IPS_NDR_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"sensor_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80094_CISA_IDS_IPS_NDR_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80094_cisa_ids_ips_ndr_markdown(report: dict) -> str:
+    """Render the NIST SP 800-94 and CISA intrusion detection/prevention (IDS/IPS) and NDR sensor telemetry audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-94 & CISA Intrusion Detection/Prevention (IDS/IPS) & NDR Sensor Telemetry Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | Sensor program | Sensor tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('sensor_program_name')} | {x.get('sensor_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80094-cisa-ids-ips-ndr-audit")
+def api_contracts_govcon_nist80094_cisa_ids_ips_ndr_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80094_cisa_ids_ips_ndr_audit(
+        None, org_id, sensor_tier=p.get("sensor_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80094_cisa_ids_ips_ndr_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80094-cisa-ids-ips-ndr-audit.md"'},
+        )
+    return JSONResponse(report)
+
+# ---------------- v38.60 GovCon / Enterprise NIST SP 800-118 and CIS privileged access management (PAM), just-in-time break-glass and session recording auditor ----------------
+GOVCON_NIST800118_CIS_PAM_JIT_SESSION_TABLE = "k_govcon_nist800118_cis_pam_jit_session_audits"
+
+
+GOVCON_NIST800118_CIS_PAM_JIT_SESSION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist800118_cis_pam_jit_session_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    record_code TEXT,
+    pam_program_name TEXT,
+    pam_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    privileged_account_vaulting_enforced INTEGER DEFAULT 1,
+    automated_credential_rotation_enforced INTEGER DEFAULT 1,
+    zero_standing_privilege_jit_elevation_enforced INTEGER DEFAULT 1,
+    time_bounded_lease_ticket_linked_approval_enforced INTEGER DEFAULT 1,
+    dual_control_break_glass_escrow_enforced INTEGER DEFAULT 1,
+    realtime_soc_alert_on_break_glass_checkout_enforced INTEGER DEFAULT 1,
+    phishing_resistant_fido2_piv_mfa_enforced INTEGER DEFAULT 1,
+    immutable_session_recording_keystroke_worm_retention_enforced INTEGER DEFAULT 1,
+    vaulted_privileged_account_count REAL NOT NULL DEFAULT 0,
+    open_standing_privilege_gap_count REAL NOT NULL DEFAULT 0,
+    last_vault_health_sweep_date TEXT,
+    last_privileged_entitlement_recertification_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist800118_cis_pam_jit_session_audits_org_key
+    ON k_govcon_nist800118_cis_pam_jit_session_audits (org_id, record_code);
+"""
+
+
+GOVCON_NIST800118_CIS_PAM_JIT_SESSION_TIERS = (
+    "tier0_ad_domain_admin", "cloud_root_iam_admin",
+    "network_core_bastion", "database_dba_vault",
+    "ephemeral_jit_workstation",
+)
+
+
+GOVCON_NIST800118_CIS_PAM_JIT_SESSION_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST800118_CIS_PAM_JIT_SESSION_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST800118_CIS_PAM_JIT_SESSION_SWEEP_MAX_AGE_DAYS = 30
+
+
+GOVCON_NIST800118_CIS_PAM_JIT_SESSION_AUDIT_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST800118_CIS_PAM_JIT_SESSION_CONTROLS = (
+    ("PAM-01", "Privileged Account Vaulting and Automated Credential Rotation Across Tier-0 AD Domain Admin, Cloud Root IAM Admin, Network Core Bastion, Database DBA Vault and Ephemeral JIT Workstation Tiers",
+     "NIST SP 800-118"),
+    ("PAM-02", "Zero-Standing-Privilege Just-in-Time (JIT) Elevation with Time-Bounded Lease and Ticket-Linked Approval",
+     "Zero-Standing-Privilege PAM"),
+    ("PAM-03", "Dual-Control Break-Glass Emergency Account Escrow with Real-Time SOC Alert on Checkout",
+     "NIST SP 800-53 AC-2"),
+    ("PAM-04", "Phishing-Resistant FIDO2/PIV MFA on All Privileged Bastion and Vault Logins",
+     "CIS Controls v8 Control 6"),
+    ("PAM-05", "Immutable SSH/RDP/HTTPS Session Recording and Command Keystroke Logging with WORM Retention",
+     "NIST SP 800-53 AU-12"),
+    ("PAM-06", "Periodic Privileged-Entitlement Recertification and Vault-Health Audit Current",
+     "CIS Controls v8 Control 5"),
+)
+
+GOVCON_NIST800118_CIS_PAM_JIT_SESSION_CLAUSE_REFS = [
+    "NIST SP 800-118",
+    "NIST SP 800-53 AC-2",
+    "NIST SP 800-53 AU-12",
+    "CIS Controls v8 Control 5",
+    "CIS Controls v8 Control 6",
+    "Zero-Standing-Privilege PAM",
+]
+
+
+def ensure_govcon_nist800118_cis_pam_jit_session_audits_table() -> None:
+    """Create k_govcon_nist800118_cis_pam_jit_session_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST800118_CIS_PAM_JIT_SESSION_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pam3860_norm(v) -> str:
+    """Normalize spellings (Tier0-AD-Domain-Admin, Network Core Bastion, AT RISK) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _pam3860_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _pam3860_as_of(as_of):
+    if isinstance(as_of, dt.datetime):
+        return as_of.date()
+    if isinstance(as_of, dt.date):
+        return as_of
+    parsed = _lof_date(as_of)
+    return parsed if parsed is not None else dt.date.today()
+
+
+def _pam3860_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, record_code, pam_program_name, pam_tier, "
+        "contract_value_usd, privileged_account_vaulting_enforced, automated_credential_rotation_enforced, "
+        "zero_standing_privilege_jit_elevation_enforced, time_bounded_lease_ticket_linked_approval_enforced, "
+        "dual_control_break_glass_escrow_enforced, realtime_soc_alert_on_break_glass_checkout_enforced, "
+        "phishing_resistant_fido2_piv_mfa_enforced, immutable_session_recording_keystroke_worm_retention_enforced, "
+        "vaulted_privileged_account_count, open_standing_privilege_gap_count, "
+        "last_vault_health_sweep_date, last_privileged_entitlement_recertification_date, notes, updated_at "
+        "FROM k_govcon_nist800118_cis_pam_jit_session_audits WHERE org_id = ? ORDER BY record_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist800118_cis_pam_jit_session_audit(s, org_id, *, pam_tier=None, status=None,
+                                                     as_of=None) -> dict:
+    """Audit GovCon and enterprise privileged access management (PAM), just-in-time break-glass and session recording programs
+    across tier-0 AD domain admin, cloud root IAM admin, network core bastion,
+    database DBA vault and ephemeral JIT workstation tiers for NIST SP 800-118,
+    NIST SP 800-53 AC-2/AC-6/AU-12, CIS Controls v8 Control 5/6 and zero-standing-privilege PAM
+    (public framework IDs and clause references only):
+    PAM-01 privileged account vaulting and automated credential rotation across tier-0 AD domain admin, cloud root IAM admin, network core bastion, database DBA vault and ephemeral JIT workstation tiers;
+    PAM-02 zero-standing-privilege just-in-time (JIT) elevation with time-bounded lease and ticket-linked approval;
+    PAM-03 dual-control break-glass emergency account escrow with real-time SOC alert on checkout;
+    PAM-04 phishing-resistant FIDO2/PIV MFA on all privileged bastion and vault logins;
+    PAM-05 immutable SSH/RDP/HTTPS session recording and command keystroke logging with WORM retention;
+    PAM-06 periodic privileged-entitlement recertification and vault-health audit current.
+
+    Non-compliant: privileged account vaulting not enforced,
+    automated credential rotation not enforced,
+    zero-standing-privilege JIT elevation not enforced,
+    time-bounded lease and ticket-linked approval not enforced,
+    dual-control break-glass emergency account escrow not enforced,
+    real-time SOC alert on break-glass checkout not enforced,
+    phishing-resistant FIDO2/PIV MFA on privileged bastion and vault logins not enforced,
+    or immutable SSH/RDP/HTTPS session recording and command keystroke logging with WORM retention not enforced.
+    At risk: last vault-health sweep missing or more than 30 days old,
+    last privileged-entitlement recertification missing or more than 90 days old,
+    or a PAM tier outside tier0_ad_domain_admin/cloud_root_iam_admin/
+    network_core_bastion/database_dba_vault/ephemeral_jit_workstation.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = _pam3860_as_of(as_of)
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _pam3860_norm(pam_tier)
+    if tier_filter not in GOVCON_NIST800118_CIS_PAM_JIT_SESSION_TIERS:
+        tier_filter = ""
+    status_filter = _pam3860_norm(status)
+    if status_filter not in GOVCON_NIST800118_CIS_PAM_JIT_SESSION_STATUSES:
+        status_filter = ""
+    rows = []
+    if org_filter is not None:
+        rows = _pam3860_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("record_code") or "").strip()
+        name = str(r.get("pam_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _pam3860_norm(r.get("pam_tier"))
+        vaulting = _pam3860_flag(r.get("privileged_account_vaulting_enforced"), 1)
+        rotation = _pam3860_flag(r.get("automated_credential_rotation_enforced"), 1)
+        jit = _pam3860_flag(r.get("zero_standing_privilege_jit_elevation_enforced"), 1)
+        lease = _pam3860_flag(r.get("time_bounded_lease_ticket_linked_approval_enforced"), 1)
+        breakglass = _pam3860_flag(r.get("dual_control_break_glass_escrow_enforced"), 1)
+        soc_alert = _pam3860_flag(r.get("realtime_soc_alert_on_break_glass_checkout_enforced"), 1)
+        mfa = _pam3860_flag(r.get("phishing_resistant_fido2_piv_mfa_enforced"), 1)
+        recording = _pam3860_flag(r.get("immutable_session_recording_keystroke_worm_retention_enforced"), 1)
+        vaulted = round(max(0.0, _lof_float(r.get("vaulted_privileged_account_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_standing_privilege_gap_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        sweep_date = _lof_date(r.get("last_vault_health_sweep_date"))
+        sweep_age = (today - sweep_date).days if sweep_date is not None else None
+        sweep_stale = bool(sweep_date is None
+                           or sweep_age > GOVCON_NIST800118_CIS_PAM_JIT_SESSION_SWEEP_MAX_AGE_DAYS)
+        audit_date = _lof_date(r.get("last_privileged_entitlement_recertification_date"))
+        audit_age = (today - audit_date).days if audit_date is not None else None
+        audit_stale = bool(audit_date is None
+                           or audit_age > GOVCON_NIST800118_CIS_PAM_JIT_SESSION_AUDIT_MAX_AGE_DAYS)
+
+        flags = {
+            "privileged_account_vaulting_not_enforced": bool(vaulting == 0),
+            "automated_credential_rotation_not_enforced": bool(rotation == 0),
+            "zero_standing_privilege_jit_elevation_not_enforced": bool(jit == 0),
+            "time_bounded_lease_ticket_linked_approval_not_enforced": bool(lease == 0),
+            "dual_control_break_glass_escrow_not_enforced": bool(breakglass == 0),
+            "realtime_soc_alert_on_break_glass_checkout_not_enforced": bool(soc_alert == 0),
+            "phishing_resistant_fido2_piv_mfa_not_enforced": bool(mfa == 0),
+            "immutable_session_recording_keystroke_worm_retention_not_enforced": bool(recording == 0),
+            "stale_vault_health_sweep": sweep_stale,
+            "stale_privileged_entitlement_recertification": audit_stale,
+            "invalid_pam_tier": bool(tier not in GOVCON_NIST800118_CIS_PAM_JIT_SESSION_TIERS),
+        }
+        nc_keys = (
+            "privileged_account_vaulting_not_enforced",
+            "automated_credential_rotation_not_enforced",
+            "zero_standing_privilege_jit_elevation_not_enforced",
+            "time_bounded_lease_ticket_linked_approval_not_enforced",
+            "dual_control_break_glass_escrow_not_enforced",
+            "realtime_soc_alert_on_break_glass_checkout_not_enforced",
+            "phishing_resistant_fido2_piv_mfa_not_enforced",
+            "immutable_session_recording_keystroke_worm_retention_not_enforced",
+        )
+        ar_keys = ("stale_vault_health_sweep",
+                   "stale_privileged_entitlement_recertification",
+                   "invalid_pam_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "PAM-01": ("fail" if (flags["privileged_account_vaulting_not_enforced"]
+                                  or flags["automated_credential_rotation_not_enforced"]) else "pass"),
+            "PAM-02": ("fail" if (flags["zero_standing_privilege_jit_elevation_not_enforced"]
+                                  or flags["time_bounded_lease_ticket_linked_approval_not_enforced"]) else "pass"),
+            "PAM-03": ("fail" if (flags["dual_control_break_glass_escrow_not_enforced"]
+                                  or flags["realtime_soc_alert_on_break_glass_checkout_not_enforced"]) else "pass"),
+            "PAM-04": "fail" if flags["phishing_resistant_fido2_piv_mfa_not_enforced"] else "pass",
+            "PAM-05": "fail" if flags["immutable_session_recording_keystroke_worm_retention_not_enforced"] else "pass",
+            "PAM-06": ("at_risk" if (flags["stale_vault_health_sweep"]
+                                     or flags["stale_privileged_entitlement_recertification"]
+                                     or flags["invalid_pam_tier"]) else "pass"),
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "record_code": key,
+                          "pam_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["privileged_account_vaulting_not_enforced"]:
+            add_finding("PAM-01", "critical", "PAM-01",
+                        f"{label}: privileged account vaulting across tier-0 AD domain admin, cloud root IAM admin, "
+                        f"network core bastion, database DBA vault and ephemeral JIT workstation tiers is not enforced "
+                        f"(vaulted privileged accounts {vaulted}; open standing-privilege gaps {gaps})",
+                        "NIST SP 800-118",
+                        "Vault every privileged account across the tier-0 AD domain admin, cloud root IAM admin, "
+                        "network core bastion, database DBA vault and ephemeral JIT workstation tiers")
+        if flags["automated_credential_rotation_not_enforced"]:
+            add_finding("PAM-01", "high", "PAM-01",
+                        f"{label}: automated credential rotation for vaulted privileged accounts "
+                        f"is not enforced",
+                        "NIST SP 800-118",
+                        "Enable automated credential rotation for every vaulted privileged account "
+                        "and rotate after each privileged checkout")
+        if flags["zero_standing_privilege_jit_elevation_not_enforced"]:
+            add_finding("PAM-02", "high", "PAM-02",
+                        f"{label}: zero-standing-privilege just-in-time (JIT) elevation "
+                        f"is not enforced",
+                        "Zero-Standing-Privilege PAM",
+                        "Remove standing privileged rights and grant privileged elevation only "
+                        "through just-in-time (JIT) requests")
+        if flags["time_bounded_lease_ticket_linked_approval_not_enforced"]:
+            add_finding("PAM-02", "high", "PAM-02",
+                        f"{label}: time-bounded lease and ticket-linked approval for JIT elevation "
+                        f"is not enforced",
+                        "Zero-Standing-Privilege PAM",
+                        "Issue every JIT elevation as a time-bounded lease linked to an approved change or incident ticket")
+        if flags["dual_control_break_glass_escrow_not_enforced"]:
+            add_finding("PAM-03", "high", "PAM-03",
+                        f"{label}: dual-control break-glass emergency account escrow "
+                        f"is not enforced",
+                        "NIST SP 800-53 AC-2",
+                        "Keep break-glass emergency accounts in escrow under dual control "
+                        "so no single person can check one out alone")
+        if flags["realtime_soc_alert_on_break_glass_checkout_not_enforced"]:
+            add_finding("PAM-03", "high", "PAM-03",
+                        f"{label}: real-time SOC alert on break-glass checkout "
+                        f"is not enforced",
+                        "NIST SP 800-53 AC-2",
+                        "Send a real-time SOC alert on every break-glass emergency account checkout")
+        if flags["phishing_resistant_fido2_piv_mfa_not_enforced"]:
+            add_finding("PAM-04", "high", "PAM-04",
+                        f"{label}: phishing-resistant FIDO2/PIV MFA on all privileged bastion and vault logins "
+                        f"is not enforced (vaulted privileged accounts {vaulted}; open standing-privilege gaps {gaps})",
+                        "CIS Controls v8 Control 6",
+                        "Require phishing-resistant FIDO2 or PIV hardware-token MFA "
+                        "on every privileged bastion and vault login")
+        if flags["immutable_session_recording_keystroke_worm_retention_not_enforced"]:
+            add_finding("PAM-05", "high", "PAM-05",
+                        f"{label}: immutable SSH/RDP/HTTPS session recording and command keystroke logging with WORM retention "
+                        f"is not enforced",
+                        "NIST SP 800-53 AU-12",
+                        "Record every privileged SSH, RDP and HTTPS session with command keystroke logging "
+                        "and keep the recordings in immutable WORM retention")
+        if flags["stale_vault_health_sweep"]:
+            detail = "has no recorded date" if sweep_age is None else f"was {sweep_age} days ago"
+            add_finding("PAM-06", "medium", "PAM-06",
+                        f"{label}: last vault-health sweep {detail} (limit 30 days)",
+                        "CIS Controls v8 Control 5",
+                        "Run and record a vault-health sweep at least every 30 days")
+        if flags["stale_privileged_entitlement_recertification"]:
+            detail = "has no recorded date" if audit_age is None else f"was {audit_age} days ago"
+            add_finding("PAM-06", "medium", "PAM-06",
+                        f"{label}: last privileged-entitlement recertification {detail} "
+                        f"(limit 90 days)",
+                        "CIS Controls v8 Control 5",
+                        "Recertify and record privileged entitlements at least every 90 days")
+        if flags["invalid_pam_tier"]:
+            add_finding("PAM-06", "medium", "PAM-06",
+                        f"{label}: PAM tier is missing or not a recognized PAM tier",
+                        "CIS Controls v8 Control 5",
+                        "Set the PAM tier to tier0_ad_domain_admin, cloud_root_iam_admin, "
+                        "network_core_bastion, database_dba_vault or "
+                        "ephemeral_jit_workstation")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "record_code": key,
+            "pam_program_name": name,
+            "pam_tier": tier,
+            "contract_value_usd": value,
+            "privileged_account_vaulting_enforced": vaulting,
+            "automated_credential_rotation_enforced": rotation,
+            "zero_standing_privilege_jit_elevation_enforced": jit,
+            "time_bounded_lease_ticket_linked_approval_enforced": lease,
+            "dual_control_break_glass_escrow_enforced": breakglass,
+            "realtime_soc_alert_on_break_glass_checkout_enforced": soc_alert,
+            "phishing_resistant_fido2_piv_mfa_enforced": mfa,
+            "immutable_session_recording_keystroke_worm_retention_enforced": recording,
+            "vaulted_privileged_account_count": vaulted,
+            "open_standing_privilege_gap_count": gaps,
+            "last_vault_health_sweep_date": r.get("last_vault_health_sweep_date"),
+            "vault_health_sweep_age_days": sweep_age,
+            "last_privileged_entitlement_recertification_date": r.get("last_privileged_entitlement_recertification_date"),
+            "privileged_entitlement_recertification_age_days": audit_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["pam_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    records.sort(key=lambda x: (GOVCON_NIST800118_CIS_PAM_JIT_SESSION_SEVERITY_ORDER[x["status"]], x["record_code"], x["id"]))
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST800118_CIS_PAM_JIT_SESSION_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"pam_tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST800118_CIS_PAM_JIT_SESSION_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist800118_cis_pam_jit_session_markdown(report: dict) -> str:
+    """Render the NIST SP 800-118 and CIS privileged access management (PAM), just-in-time break-glass and session recording audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-118 & CIS Enterprise Privileged Access Management (PAM), Just-in-Time Break-Glass & Session Recording Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Record | PAM program | PAM tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('record_code')} | {x.get('pam_program_name')} | {x.get('pam_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('record_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist800118-cis-pam-jit-session-audit")
+def api_contracts_govcon_nist800118_cis_pam_jit_session_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist800118_cis_pam_jit_session_audit(
+        None, org_id, pam_tier=p.get("pam_tier") or None, status=p.get("status") or None,
+        as_of=p.get("as_of") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist800118_cis_pam_jit_session_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800118-cis-pam-jit-session-audit.md"'},
         )
     return JSONResponse(report)

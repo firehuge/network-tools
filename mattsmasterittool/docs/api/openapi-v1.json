@@ -164746,6 +164746,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-nist800118-cis-pam-jit-session-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist800118_cis_pam_jit_session_audits records from the caller organization for NIST SP 800-118, NIST SP 800-53 AC-2/AC-6/AU-12, CIS Controls v8 Control 5/6 and zero-standing-privilege PAM privileged access management (PAM), just-in-time break-glass and session recording posture across tier0_ad_domain_admin, cloud_root_iam_admin, network_core_bastion, database_dba_vault and ephemeral_jit_workstation PAM tiers: privileged account vaulting or automated credential rotation not enforced (NIST SP 800-118), zero-standing-privilege just-in-time (JIT) elevation or time-bounded lease and ticket-linked approval not enforced (Zero-Standing-Privilege PAM), dual-control break-glass emergency account escrow or real-time SOC alert on checkout not enforced (NIST SP 800-53 AC-2), phishing-resistant FIDO2/PIV MFA on all privileged bastion and vault logins not enforced (CIS Controls v8 Control 6), or immutable SSH/RDP/HTTPS session recording and command keystroke logging with WORM retention not enforced (NIST SP 800-53 AU-12) are non-compliant; last vault-health sweep missing or older than 30 days, last privileged-entitlement recertification missing or older than 90 days, or a PAM tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional pam_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist800118CisPamJitSessionAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-118 & CIS Enterprise Privileged Access Management (PAM), Just-in-Time Break-Glass & Session Recording Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-nist800124-cisa-mdm-endpoint-audit": {
       "get": {
         "description": "Audits k_govcon_nist800124_cisa_mdm_endpoint_audits records from the caller organization for NIST SP 800-124 Rev 2 and CISA mobile device enterprise MDM, BYOD and zero-trust endpoint readiness across corporate_owned_fully_managed_fleet, byod_personally_owned_fleet, cope_corporate_owned_personally_enabled_fleet, federal_civilian_mobile_fleet and dod_mission_mobile_fleet fleet tiers: full-disk and hardware-backed encryption not enforced (NIST SP 800-124 Rev 2), MDM/UEM enrollment and zero-trust conditional-access gating not enforced (NIST SP 800-124 Rev 2 & CISA MDM), jailbreak, root and bootloader-tamper quarantine not enforced (NIST SP 800-124 Rev 2), or managed-app containerization and remote-wipe capability not verified (NIST SP 800-124 Rev 2 & CISA MDM) are non-compliant; last mobile OS security patch missing or older than 30 days, last BYOD and managed-fleet compliance attestation review missing or older than 90 days, or a fleet tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional fleet_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
@@ -166169,6 +166237,74 @@
           }
         ],
         "summary": "GovCon/Enterprise NIST SP 800-88 Rev 1 & NSA/CSS Media Sanitization, Cryptographic Erasure & ITAD Asset-Disposal Auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/govcon-nist80094-cisa-ids-ips-ndr-audit": {
+      "get": {
+        "description": "Audits k_govcon_nist80094_cisa_ids_ips_ndr_audits records from the caller organization for NIST SP 800-94, NIST SP 800-53 SI-4, CISA EINSTEIN/NCPS and Suricata/Zeek/Snort/NDR sensor hygiene intrusion detection/prevention (IDS/IPS) and NDR sensor telemetry posture across perimeter_inline_ips, dmz_suricata_sensor, east_west_zeek_ndr, cloud_vpc_traffic_mirror and ot_passive_tap_ids sensor tiers: sensor placement and tap/SPAN/mirroring visibility across perimeter, DMZ, east-west core, cloud VPC traffic mirror and OT/ICS segments not enforced (NIST SP 800-94), encrypted-traffic metadata / JA4-TLS fingerprinting or fail-open/fail-closed bypass policy not enforced (NIST SP 800-94), automated ET/Snort/CISA signature ruleset currency within SLA not enforced (CISA EINSTEIN/NCPS), lossless packet-capture ring buffer / drop-rate threshold (below 1% drops) or out-of-band sensor management plane not enforced (NIST SP 800-53 SI-4), or SIEM/SOAR alert forwarding with clock sync (NTP/PTP) or alert-tuning false-positive hygiene not enforced (NIST SP 800-53 SI-4) are non-compliant; last sensor health sweep missing or older than 30 days, last ruleset-effectiveness audit missing or older than 90 days, or a sensor tier outside the five recognized tiers is at risk. Read-only; returns empty zeros when the table is absent. Optional sensor_tier, status (compliant, at_risk, non_compliant), as_of (YYYY-MM-DD) and format (md) parameters.",
+        "operationId": "getGovconNist80094CisaIdsIpsNdrAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GovCon/Enterprise NIST SP 800-94 & CISA Intrusion Detection/Prevention (IDS/IPS) & NDR Sensor Telemetry Auditor",
         "tags": [
           "Contracts"
         ]
@@ -227544,6 +227680,111 @@
         ]
       }
     },
+    "/api/v1/network/fw-aviatrix-alkira-prosimo-transit/audit": {
+      "post": {
+        "operationId": "auditFwAviatrixAlkiraProsimoTransit",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Platform vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Aviatrix Alkira Prosimo Multi-Cloud Transit FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/fw-bacula-bareos-urbackup-backup-agent/audit": {
       "post": {
         "operationId": "auditFwBaculaBareosUrbackupBackupAgent",
@@ -228124,6 +228365,119 @@
           }
         ],
         "summary": "Audit Live Cloudflare DoH MX & DNSSEC FW Posture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-cf-doh-ns-delegation/audit": {
+      "post": {
+        "operationId": "auditFwCfDohNsDelegation",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dnssec_ad": {
+                      "description": "DNSSEC Authenticated Data (AD) flag",
+                      "type": "boolean"
+                    },
+                    "domain": {
+                      "description": "Audited domain",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "nameservers": {
+                      "description": "Authoritative NS hostnames",
+                      "type": "array"
+                    },
+                    "ns_count": {
+                      "description": "Number of authoritative NS records",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "source_mode": {
+                      "description": "Live API or offline payload",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Live Cloudflare DoH NS Delegation & Diversity FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -229639,6 +229993,111 @@
           }
         ],
         "summary": "Audit perimeter/core firewall HA pairs for encrypted HA control/state-sync + backup heartbeat, 100% OS/content/config-hash parity, quarterly live failover drills & power/uplink diversity",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-hpe-ilo-dell-idrac-supermicro-bmc/audit": {
+      "post": {
+        "operationId": "auditFwHpeIloDellIdracSupermicroBmc",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Platform vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit HPE iLO Dell iDRAC Supermicro BMC OOB FW Posture",
         "tags": [
           "Firewall"
         ]
@@ -231314,6 +231773,111 @@
           }
         ],
         "summary": "Audit edge firewall NAT/PAT tables for zero unapproved RDP/SSH/DB DNAT, <75% PAT pool utilization, RFC 6302 NAT logging & zero orphaned DNAT rules",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/fw-netapp-ontap-pure-powerstore-san/audit": {
+      "post": {
+        "operationId": "auditFwNetappOntapPurePowerstoreSan",
+        "parameters": [
+          {
+            "description": "Client-supplied idempotency key for safe retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "finding_count": {
+                      "description": "Number of findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Audit findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Posture grade A-F",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Platform vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NetApp ONTAP Pure PowerStore SAN-NAS FW Posture",
         "tags": [
           "Firewall"
         ]

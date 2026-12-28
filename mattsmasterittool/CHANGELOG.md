@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [33.8.0-beta.1] - 2026-12-27
+
+### Highlights
+- **GovCon intrusion detection and prevention auditor:**
+  - Added the NIST SP 800-94 and CISA intrusion detection/prevention (IDS/IPS) and network detection and response (NDR) sensor telemetry auditor, and registered its table in the combined landmark GovCon rollup.
+- **GovCon privileged access management auditor:**
+  - Added the NIST SP 800-118 and CIS enterprise privileged access management (PAM), just-in-time break-glass and session recording auditor, and registered its table in the combined landmark GovCon rollup.
+- **Server Grafana plugin drift auditing:**
+  - Added live, keyless Grafana Plugins Registry (grafana.com) observability-server plugin auditing flagging inactive or deprecated plugins, unsigned or unverified plugin signatures, missing registry metadata, and major, minor or patch version drift.
+- **Firewall auditors:**
+  - Added FWV218A-FWV218D: live Cloudflare DoH NS delegation and diversity hygiene, Aviatrix / Alkira / Prosimo multi-cloud transit, NetApp ONTAP / Pure Storage / PowerStore SAN and NAS, and HPE iLO / Dell iDRAC / Supermicro BMC out-of-band firewall auditors.
+
 ## [33.7.0-beta.1] - 2026-12-27
 
 ### Highlights
