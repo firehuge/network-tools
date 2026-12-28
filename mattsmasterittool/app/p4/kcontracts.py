@@ -772,6 +772,7 @@ def migrate():
         ensure_govcon_nist800160_cisa_cyber_resilience_audits_table()
         ensure_govcon_nist800131a_fips140_crypto_sunset_audits_table()
         ensure_govcon_nist800122_omb_m1712_pii_privacy_audits_table()
+        ensure_govcon_nist80070_disa_scap_checklist_audits_table()
         ensure_govcon_bid_protest_cases_table()
         ensure_govcon_wawf_prompt_pay_invoices_table()
         ensure_govcon_ethics_pia_programs_table()
@@ -101596,5 +101597,407 @@ def api_contracts_govcon_nist800122_omb_m1712_pii_privacy_audit(request: Request
             render_govcon_nist800122_omb_m1712_pii_privacy_markdown(report),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist800122-omb-m1712-pii-privacy-audit.md"'},
+        )
+    return JSONResponse(report)
+
+
+# ---------------- v41.90 GovCon / Enterprise NIST SP 800-70 Rev 4 and DISA STIG enterprise security checklist, SCAP/OVAL baseline compliance and waiver governance auditor ----------------
+GOVCON_NIST80070_DISA_SCAP_CHECKLIST_TABLE = "k_govcon_nist80070_disa_scap_checklist_audits"
+
+
+GOVCON_NIST80070_DISA_SCAP_CHECKLIST_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nist80070_disa_scap_checklist_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    program_code TEXT,
+    scap_checklist_program_name TEXT,
+    checklist_tier TEXT,
+    contract_value_usd REAL NOT NULL DEFAULT 0,
+    stig_baseline_enforced INTEGER DEFAULT 1,
+    scap_oval_scan_enforced INTEGER DEFAULT 1,
+    cat1_findings_remediated INTEGER DEFAULT 1,
+    waiver_governance_enforced INTEGER DEFAULT 1,
+    xccdf_evidence_archived INTEGER DEFAULT 1,
+    scanned_host_count REAL NOT NULL DEFAULT 0,
+    open_checklist_finding_count REAL NOT NULL DEFAULT 0,
+    last_checklist_review_date TEXT,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_nist80070_disa_scap_checklist_audits_org_key
+    ON k_govcon_nist80070_disa_scap_checklist_audits (org_id, program_code);
+"""
+
+
+GOVCON_NIST80070_DISA_SCAP_CHECKLIST_TIERS = (
+    "federal_host_scap_checklist", "defense_stig_scap_checklist",
+    "enterprise_server_scap_checklist", "cloud_image_scap_checklist",
+    "critical_infrastructure_scap_checklist",
+)
+
+
+GOVCON_NIST80070_DISA_SCAP_CHECKLIST_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_NIST80070_DISA_SCAP_CHECKLIST_SEVERITY_ORDER = {"non_compliant": 0, "at_risk": 1, "compliant": 2}
+
+
+GOVCON_NIST80070_DISA_SCAP_CHECKLIST_REVIEW_MAX_AGE_DAYS = 90
+
+
+GOVCON_NIST80070_DISA_SCAP_CHECKLIST_CONTROLS = (
+    ("SCP-R01", "NCP Tier-4 / DISA STIG Benchmark Baseline Mapped and Enforced on Production Hosts",
+     "NIST SP 800-70 Rev 4"),
+    ("SCP-R02", "Scheduled SCAP/OVAL Compliance Scanning and XCCDF Scoring Pipeline Active",
+     "NIST SP 800-70 Rev 4"),
+    ("SCP-R03", "CAT-I / Critical Checklist Findings Remediated or Time-Boxed Under Signed POA&M",
+     "DISA STIG"),
+    ("SCP-R04", "Security-Waiver / Tailoring Exceptions Have CISO Sign-Off, Compensating Control and Expiry",
+     "DISA STIG"),
+    ("SCP-R05", "Benchmark-Version Currency and Checklist Drift Review Within 90 Days and Checklist Tier Checks",
+     "NIST SP 800-70 Rev 4"),
+    ("SCP-R06", "Immutable XCCDF/ARF Audit Evidence Archived for Continuous Assessment",
+     "NIST SP 800-70 Rev 4"),
+)
+
+GOVCON_NIST80070_DISA_SCAP_CHECKLIST_CLAUSE_REFS = [
+    "NIST SP 800-70 Rev 4",
+    "DISA STIG",
+]
+
+
+def ensure_govcon_nist80070_disa_scap_checklist_audits_table() -> None:
+    """Create k_govcon_nist80070_disa_scap_checklist_audits if missing (schema migration only; the audit endpoint never creates it)."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NIST80070_DISA_SCAP_CHECKLIST_SCHEMA)
+    except Exception:
+        pass
+
+
+def _scp4190_norm(v) -> str:
+    """Normalize spellings (Federal-Host-SCAP-Checklist, At Risk) to lower snake case."""
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+
+
+def _scp4190_flag(v, default: int = 1) -> int:
+    return 1 if _ci_int(v, default) else 0
+
+
+def _scp4190_limit(v):
+    if v is None or str(v).strip() == "":
+        return None
+    try:
+        n = int(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _scp4190_rows(s, org_filter):
+    sql = (
+        "SELECT id, org_id, contract_id, program_code, scap_checklist_program_name, checklist_tier, "
+        "contract_value_usd, stig_baseline_enforced, scap_oval_scan_enforced, cat1_findings_remediated, "
+        "waiver_governance_enforced, xccdf_evidence_archived, scanned_host_count, open_checklist_finding_count, "
+        "last_checklist_review_date, notes, updated_at "
+        "FROM k_govcon_nist80070_disa_scap_checklist_audits WHERE org_id = ? ORDER BY program_code, id"
+    )
+    db = getattr(s, "db", None) if s is not None else None
+    if db is None and s is not None and hasattr(s, "execute"):
+        db = s
+    if db is None:
+        return _safe_rows(sql, (org_filter,))
+    try:
+        return [dict(r) for r in db.execute(sql, (org_filter,)).fetchall()]
+    except Exception:
+        return []
+
+
+def build_govcon_nist80070_disa_scap_checklist_audit(s, org_id, *, status=None, checklist_tier=None,
+                                                       program_code=None, limit=None) -> dict:
+    """Audit GovCon and enterprise security checklist, SCAP/OVAL baseline compliance and
+    waiver governance across federal host SCAP checklist, defense STIG SCAP checklist,
+    enterprise server SCAP checklist, cloud image SCAP checklist and critical infrastructure
+    SCAP checklist tiers for NIST SP 800-70 Rev 4 and DISA STIG
+    (public framework IDs and clause references only):
+    SCP-R01 NCP Tier-4 / DISA STIG benchmark baseline mapped and enforced on production hosts;
+    SCP-R02 scheduled SCAP/OVAL compliance scanning and XCCDF scoring pipeline active;
+    SCP-R03 CAT-I / critical checklist findings remediated or time-boxed under signed POA&M;
+    SCP-R04 security-waiver / tailoring exceptions have CISO sign-off, compensating control and expiry;
+    SCP-R05 benchmark-version currency and checklist drift review within 90 days and checklist tier checks;
+    SCP-R06 immutable XCCDF/ARF audit evidence archived for continuous assessment.
+
+    Non-compliant: NCP Tier-4 / DISA STIG benchmark baseline not mapped and enforced on production hosts,
+    scheduled SCAP/OVAL compliance scanning and XCCDF scoring pipeline not active,
+    CAT-I / critical checklist findings not remediated or time-boxed under signed POA&M,
+    security-waiver / tailoring exceptions missing CISO sign-off, compensating control or expiry,
+    or immutable XCCDF/ARF audit evidence not archived for continuous assessment.
+    At risk: last benchmark-version currency and checklist drift review missing or more than 90 days old,
+    or a checklist tier outside federal_host_scap_checklist/defense_stig_scap_checklist/
+    enterprise_server_scap_checklist/cloud_image_scap_checklist/critical_infrastructure_scap_checklist.
+    Optional status, checklist_tier and program_code filters and a positive limit on returned records.
+    Read-only: never creates the table. Strictly scoped to the caller's org_id."""
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _lof_org_int(org_id)
+    tier_filter = _scp4190_norm(checklist_tier)
+    if tier_filter not in GOVCON_NIST80070_DISA_SCAP_CHECKLIST_TIERS:
+        tier_filter = ""
+    status_filter = _scp4190_norm(status)
+    if status_filter not in GOVCON_NIST80070_DISA_SCAP_CHECKLIST_STATUSES:
+        status_filter = ""
+    code_filter = str(program_code or "").strip().upper()
+    limit_n = _scp4190_limit(limit)
+    rows = []
+    if org_filter is not None:
+        rows = _scp4190_rows(s, org_filter)
+
+    records: list[dict] = []
+    for r in rows:
+        key = str(r.get("program_code") or "").strip()
+        name = str(r.get("scap_checklist_program_name") or "").strip()
+        label = f"{key} ({name})".strip()
+        tier = _scp4190_norm(r.get("checklist_tier"))
+        stig = _scp4190_flag(r.get("stig_baseline_enforced"), 1)
+        scan = _scp4190_flag(r.get("scap_oval_scan_enforced"), 1)
+        cat1 = _scp4190_flag(r.get("cat1_findings_remediated"), 1)
+        waiver = _scp4190_flag(r.get("waiver_governance_enforced"), 1)
+        evidence = _scp4190_flag(r.get("xccdf_evidence_archived"), 1)
+        hosts_n = round(max(0.0, _lof_float(r.get("scanned_host_count"))), 2)
+        gaps = round(max(0.0, _lof_float(r.get("open_checklist_finding_count"))), 2)
+        value = round(max(0.0, _lof_float(r.get("contract_value_usd"))), 2)
+
+        review_date = _lof_date(r.get("last_checklist_review_date"))
+        review_age = (today - review_date).days if review_date is not None else None
+        review_stale = bool(review_date is None
+                            or review_age > GOVCON_NIST80070_DISA_SCAP_CHECKLIST_REVIEW_MAX_AGE_DAYS)
+
+        flags = {
+            "stig_baseline_not_enforced": bool(stig == 0),
+            "scap_oval_scan_not_enforced": bool(scan == 0),
+            "cat1_findings_not_remediated": bool(cat1 == 0),
+            "waiver_governance_not_enforced": bool(waiver == 0),
+            "xccdf_evidence_not_archived": bool(evidence == 0),
+            "stale_checklist_review": review_stale,
+            "invalid_checklist_tier": bool(tier not in GOVCON_NIST80070_DISA_SCAP_CHECKLIST_TIERS),
+        }
+        nc_keys = ("stig_baseline_not_enforced", "scap_oval_scan_not_enforced",
+                   "cat1_findings_not_remediated", "waiver_governance_not_enforced",
+                   "xccdf_evidence_not_archived")
+        ar_keys = ("stale_checklist_review", "invalid_checklist_tier")
+        nc = any(flags[k] for k in nc_keys)
+        ar = any(flags[k] for k in ar_keys)
+
+        control_state = {
+            "SCP-R01": "fail" if flags["stig_baseline_not_enforced"] else "pass",
+            "SCP-R02": "fail" if flags["scap_oval_scan_not_enforced"] else "pass",
+            "SCP-R03": "fail" if flags["cat1_findings_not_remediated"] else "pass",
+            "SCP-R04": "fail" if flags["waiver_governance_not_enforced"] else "pass",
+            "SCP-R05": ("at_risk" if (flags["stale_checklist_review"] or flags["invalid_checklist_tier"]) else "pass"),
+            "SCP-R06": "fail" if flags["xccdf_evidence_not_archived"] else "pass",
+        }
+
+        found: list[dict] = []
+        actions: list[str] = []
+
+        def add_finding(code, severity, control, message, clause_ref, action):
+            found.append({"code": code, "severity": severity, "control": control, "program_code": key,
+                          "scap_checklist_program_name": name, "message": message, "clause_ref": clause_ref})
+            actions.append(action)
+
+        if flags["stig_baseline_not_enforced"]:
+            add_finding("SCP-R01", "critical", "SCP-R01",
+                        f"{label}: NCP Tier-4 / DISA STIG benchmark baseline is not mapped and enforced "
+                        f"on production hosts (scanned hosts {hosts_n}; open checklist findings {gaps})",
+                        "NIST SP 800-70 Rev 4",
+                        "Map and enforce the NCP Tier-4 / DISA STIG benchmark baseline on production hosts")
+        if flags["scap_oval_scan_not_enforced"]:
+            add_finding("SCP-R02", "high", "SCP-R02",
+                        f"{label}: scheduled SCAP/OVAL compliance scanning and XCCDF scoring pipeline "
+                        f"is not active",
+                        "NIST SP 800-70 Rev 4",
+                        "Activate the scheduled SCAP/OVAL compliance scanning and XCCDF scoring pipeline")
+        if flags["cat1_findings_not_remediated"]:
+            add_finding("SCP-R03", "high", "SCP-R03",
+                        f"{label}: CAT-I / critical checklist findings are not remediated or time-boxed "
+                        f"under signed POA&M",
+                        "DISA STIG",
+                        "Remediate CAT-I / critical checklist findings or time-box them under signed POA&M")
+        if flags["waiver_governance_not_enforced"]:
+            add_finding("SCP-R04", "high", "SCP-R04",
+                        f"{label}: security-waiver / tailoring exceptions do not have CISO sign-off, "
+                        f"compensating control and expiry",
+                        "DISA STIG",
+                        "Require CISO sign-off, a compensating control and an expiry on every security-waiver / "
+                        "tailoring exception")
+        if flags["stale_checklist_review"]:
+            detail = "has no recorded date" if review_age is None else f"was {review_age} days ago"
+            add_finding("SCP-R05", "medium", "SCP-R05",
+                        f"{label}: last benchmark-version currency and checklist drift review {detail} "
+                        f"(limit 90 days)",
+                        "NIST SP 800-70 Rev 4",
+                        "Review benchmark-version currency and checklist drift at least every 90 days")
+        if flags["invalid_checklist_tier"]:
+            add_finding("SCP-R05", "medium", "SCP-R05",
+                        f"{label}: checklist tier is missing or not a recognized checklist tier",
+                        "NIST SP 800-70 Rev 4",
+                        "Set the checklist tier to federal_host_scap_checklist, defense_stig_scap_checklist, "
+                        "enterprise_server_scap_checklist, cloud_image_scap_checklist or "
+                        "critical_infrastructure_scap_checklist")
+        if flags["xccdf_evidence_not_archived"]:
+            add_finding("SCP-R06", "high", "SCP-R06",
+                        f"{label}: immutable XCCDF/ARF audit evidence is not archived "
+                        f"for continuous assessment",
+                        "NIST SP 800-70 Rev 4",
+                        "Archive immutable XCCDF/ARF audit evidence for continuous assessment")
+
+        if nc:
+            state = "non_compliant"
+        elif ar:
+            state = "at_risk"
+        else:
+            state = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _lof_org_int(r.get("org_id")),
+            "contract_id": _lof_org_int(r.get("contract_id")),
+            "program_code": key,
+            "scap_checklist_program_name": name,
+            "checklist_tier": tier,
+            "contract_value_usd": value,
+            "stig_baseline_enforced": stig,
+            "scap_oval_scan_enforced": scan,
+            "cat1_findings_remediated": cat1,
+            "waiver_governance_enforced": waiver,
+            "xccdf_evidence_archived": evidence,
+            "scanned_host_count": hosts_n,
+            "open_checklist_finding_count": gaps,
+            "last_checklist_review_date": r.get("last_checklist_review_date"),
+            "checklist_review_age_days": review_age,
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["control_results"] = control_state
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["remediation_actions"] = actions
+        item["status"] = state
+        records.append(item)
+
+    if tier_filter:
+        records = [x for x in records if x["checklist_tier"] == tier_filter]
+    if status_filter:
+        records = [x for x in records if x["status"] == status_filter]
+    if code_filter:
+        records = [x for x in records if x["program_code"].upper() == code_filter]
+    records.sort(key=lambda x: (GOVCON_NIST80070_DISA_SCAP_CHECKLIST_SEVERITY_ORDER[x["status"]], x["program_code"], x["id"]))
+    matched = len(records)
+    if limit_n is not None:
+        records = records[:limit_n]
+
+    findings = [f for x in records for f in x["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for x in records if x["status"] == "compliant")
+    at_risk_n = sum(1 for x in records if x["status"] == "at_risk")
+    non_compliant_n = sum(1 for x in records if x["status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "red"
+    elif at_risk_n:
+        overall = "amber"
+    else:
+        overall = "green"
+    control_rollup = []
+    for cid, title, ref in GOVCON_NIST80070_DISA_SCAP_CHECKLIST_CONTROLS:
+        passing = sum(1 for x in records if x["control_results"][cid] == "pass")
+        failing = sum(1 for x in records if x["control_results"][cid] == "fail")
+        risky = sum(1 for x in records if x["control_results"][cid] == "at_risk")
+        control_rollup.append({
+            "control": cid, "title": title, "clause_ref": ref,
+            "passing_count": passing, "failing_count": failing, "at_risk_count": risky,
+            "pass_pct": round(passing * 100.0 / n, 1) if n else 0.0,
+        })
+    summary = {
+        "total_records": n,
+        "matched_records": matched,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "portfolio_value_usd": round(sum(x["contract_value_usd"] for x in records), 2),
+        "at_risk_value_usd": round(sum(x["contract_value_usd"] for x in records if x["status"] != "compliant"), 2),
+        "readiness_pct": round(compliant_n * 100.0 / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "control_rollup": control_rollup,
+    }
+    return {
+        "report_time": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"checklist_tier": tier_filter or None, "status": status_filter or None,
+                    "program_code": code_filter or None, "limit": limit_n},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "clause_refs": list(GOVCON_NIST80070_DISA_SCAP_CHECKLIST_CLAUSE_REFS),
+    }
+
+
+def render_govcon_nist80070_disa_scap_checklist_markdown(report: dict) -> str:
+    """Render the NIST SP 800-70 Rev 4 and DISA STIG enterprise security checklist, SCAP/OVAL baseline compliance and waiver governance audit report as Markdown."""
+    sm = report.get("summary") or {}
+    lines = [
+        "# NIST SP 800-70 Rev 4 & DISA STIG Enterprise Security Checklist, SCAP/OVAL Baseline Compliance & Waiver Governance Audit",
+        "",
+        f"- Report time: {report.get('report_time')}",
+        f"- As of date: {report.get('as_of_date')}",
+        f"- Organization: {report.get('org_id')}",
+        f"- Records: {sm.get('total_records', 0)}",
+        f"- Compliant: {sm.get('compliant_count', 0)}",
+        f"- At risk: {sm.get('at_risk_count', 0)}",
+        f"- Non-compliant: {sm.get('non_compliant_count', 0)}",
+        f"- Portfolio value (USD): {sm.get('portfolio_value_usd', 0.0)}",
+        f"- At-risk / non-compliant value (USD): {sm.get('at_risk_value_usd', 0.0)}",
+        f"- Readiness: {sm.get('readiness_pct', 0.0)}%",
+        f"- Overall status: {sm.get('overall_status', 'green')}",
+        "",
+        "## Records",
+        "",
+        "| Program | SCAP checklist program | Checklist tier | Status | Value (USD) | Findings |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in report.get("records") or []:
+        lines.append(
+            f"| {x.get('program_code')} | {x.get('scap_checklist_program_name')} | {x.get('checklist_tier')} | "
+            f"{x.get('status')} | {x.get('contract_value_usd')} | {x.get('finding_count')} |"
+        )
+    lines += ["", "## Findings", ""]
+    findings = report.get("findings") or []
+    if not findings:
+        lines.append("No findings.")
+    for f in findings:
+        lines.append(f"- [{f.get('severity')}] {f.get('code')} {f.get('program_code')}: "
+                     f"{f.get('message')} ({f.get('clause_ref')})")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/api/v1/contracts/govcon-nist80070-disa-scap-checklist-audit")
+def api_contracts_govcon_nist80070_disa_scap_checklist_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    report = build_govcon_nist80070_disa_scap_checklist_audit(
+        None, org_id, status=p.get("status") or None, checklist_tier=p.get("checklist_tier") or None,
+        program_code=p.get("program_code") or None, limit=p.get("limit") or None)
+    fmt = str(p.get("format") or "json").strip().lower()
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_nist80070_disa_scap_checklist_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-nist80070-disa-scap-checklist-audit.md"'},
         )
     return JSONResponse(report)

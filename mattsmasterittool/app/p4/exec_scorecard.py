@@ -10465,6 +10465,145 @@ def v67_apigw_cloudiam_resilience_rollups(org_id=None):
     return out
 
 
+V68_MILESTONE = "34.8.0-beta.1"
+V68_FRAMEWORKS_ADDED = [
+    "NIST SP 800-131A Rev 2 and FIPS 140-3 cryptographic algorithm transition, legacy cipher sunset and post-quantum readiness programs: SHA-1, MD5, 3DES, RC4 and RSA-1024 legacy algorithms eliminated from active production across federal PKI crypto transition, defense CUI crypto transition, enterprise TLS crypto transition, cloud KMS crypto transition and critical infrastructure crypto transition, FIPS 140-3 verified cryptographic modules enforced across transit and at-rest workloads, minimum key-strength floor enforced (AES-256, RSA-2048+/ECDSA P-256+, SHA-256+), cryptographic bill-of-materials (CBOM) and certificate-chain agility inventory maintained, post-quantum (ML-KEM / ML-DSA) transition roadmap and algorithm-sunset review within 90 days, and cipher-suite downgrade blocking and TLS/SSH weak-kex telemetry enabled with crypto tier checks",
+    "NIST SP 800-122 and OMB M-17-12 enterprise PII protection, minimization, breach response and privacy-impact hygiene programs: PII inventory, SSN minimization and collection-limitation controls enforced across federal benefits PII privacy, defense personnel PII privacy, enterprise HR PII privacy, healthcare member PII privacy and citizen services PII privacy, encryption of PII at rest and in transit with strict role-based least-privilege access, Privacy Impact Assessment (PIA) and System of Records Notice (SORN) current and signed, OMB M-17-12 breach-response playbook, US-CERT/CISA 1-hour major-incident reporting and credit-monitoring readiness verified, PII retention-schedule and purge-cycle review within 90 days, and non-production test-data masking and synthetic-data substitution enforced with privacy tier checks",
+    "NIST SP 800-70 Rev 4 and DISA STIG enterprise security checklist, SCAP/OVAL baseline compliance and waiver governance programs: NCP Tier-4 / DISA STIG benchmark baseline mapped and enforced on production hosts across federal host SCAP checklist, defense STIG SCAP checklist, enterprise server SCAP checklist, cloud image SCAP checklist and critical infrastructure SCAP checklist, scheduled SCAP/OVAL compliance scanning and XCCDF scoring pipeline active, CAT-I / critical checklist findings remediated or time-boxed under signed POA&M, security-waiver / tailoring exceptions have CISO sign-off, compensating control and expiry, benchmark-version currency and checklist drift review within 90 days, and immutable XCCDF/ARF audit evidence archived for continuous assessment with checklist tier checks",
+]
+# Each register is read through its own fixed auditor builder (no table names built at runtime). A register that is
+# not provisioned yet counts as zero and is never created here.
+V68_TABLES = {
+    "nist800131a_fips140_crypto_sunset": "k_govcon_nist800131a_fips140_crypto_sunset_audits",
+    "nist800122_omb_m1712_pii_privacy": "k_govcon_nist800122_omb_m1712_pii_privacy_audits",
+    "nist80070_disa_scap_checklist": "k_govcon_nist80070_disa_scap_checklist_audits",
+}
+V68_BUILDERS = {
+    "nist800131a_fips140_crypto_sunset": "build_govcon_nist800131a_fips140_crypto_sunset_audit",
+    "nist800122_omb_m1712_pii_privacy": "build_govcon_nist800122_omb_m1712_pii_privacy_audit",
+    "nist80070_disa_scap_checklist": "build_govcon_nist80070_disa_scap_checklist_audit",
+}
+V68_AUDIT_ENDPOINTS = {
+    "nist800131a_fips140_crypto_sunset": "/api/v1/contracts/govcon-nist800131a-fips140-crypto-sunset-audit",
+    "nist800122_omb_m1712_pii_privacy": "/api/v1/contracts/govcon-nist800122-omb-m1712-pii-privacy-audit",
+    "nist80070_disa_scap_checklist": "/api/v1/contracts/govcon-nist80070-disa-scap-checklist-audit",
+}
+# (output key, summary key, kind) per register. The v4170-v4190 auditors report compliant_count / at_risk_count /
+# non_compliant_count, portfolio_value_usd, at_risk_value_usd and readiness_pct, plus a per-control rollup.
+V68_FIELDS = (
+    ("total_records", "total_records", "int"),
+    ("compliant_count", "compliant_count", "int"),
+    ("at_risk_count", "at_risk_count", "int"),
+    ("non_compliant_count", "non_compliant_count", "int"),
+    ("portfolio_value_usd", "portfolio_value_usd", "usd"),
+    ("at_risk_value_usd", "at_risk_value_usd", "usd"),
+    ("readiness_pct", "readiness_pct", "pct"),
+)
+V68_CONTROL_PREFIXES = {
+    "nist800131a_fips140_crypto_sunset": "CRY-",
+    "nist800122_omb_m1712_pii_privacy": "PII-",
+    "nist80070_disa_scap_checklist": "SCP-",
+}
+
+
+def _v68_summary(group, org):
+    """Return the auditor summary for one v68 register scoped to the caller organization, or {} when unavailable."""
+    if not _v31_org_ok(org):
+        return {}
+    try:
+        if not _table_present(V68_TABLES[group]):
+            return {}
+        from . import kcontracts as kc_mod
+        # The v3650-v3670 and v3690-v3750 builders take the session first; None reads through the shared query helper.
+        rep = getattr(kc_mod, V68_BUILDERS[group])(None, org_id=org) or {}
+        return rep.get("summary") or {}
+    except Exception:
+        return {}
+
+
+def _v68_control_counts(summ, prefix):
+    """Return {control: {failing_count, at_risk_count}} for the auditor per-control rollup (fixed prefix filter)."""
+    out = {}
+    rollup = summ.get("control_rollup") if isinstance(summ, dict) else None
+    if not isinstance(rollup, list):
+        return out
+    for item in rollup:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("control") or "")
+        if not cid.startswith(prefix):
+            continue
+        out[cid] = {
+            "failing_count": _v30_int(item, "failing_count"),
+            "at_risk_count": _v30_int(item, "at_risk_count"),
+        }
+    return out
+
+
+def _v68_status(total, readiness):
+    if total == 0:
+        return "empty"
+    if readiness >= 80:
+        return "green"
+    if readiness >= 50:
+        return "amber"
+    return "red"
+
+
+def v68_crypto_pii_scap_rollups(org_id=None):
+    """Live 34.8.0-beta.1 rollups for the caller's organization: NIST SP 800-131A Rev 2 and FIPS 140-3 cryptographic algorithm transition, legacy cipher sunset and post-quantum readiness programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; NIST SP 800-122 and OMB M-17-12 enterprise PII protection, minimization, breach response and privacy-impact hygiene programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; and NIST SP 800-70 Rev 4 and DISA STIG enterprise security checklist, SCAP/OVAL baseline compliance and waiver governance programs with status counts, portfolio value, at-risk value, readiness and per-control failing and at-risk counts; plus a combined v68_summary with a per-domain breakdown and a green / amber / red / empty status. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    out = {
+        "signed_landmark_version": V68_MILESTONE,
+        "cert_pack_tier": "v68",
+    }
+    blocks = {}
+    for group in V68_TABLES:
+        summ = _v68_summary(group, org)
+        block = {}
+        for out_key, src_key, kind in V68_FIELDS:
+            if kind == "int":
+                block[out_key] = _v30_int(summ, src_key)
+            elif kind == "usd":
+                block[out_key] = _v30_usd(summ, src_key)
+            else:
+                # The v4170-v4190 auditors report 0.0 readiness for an empty register.
+                block[out_key] = _v30_pct(summ, src_key) if summ else 0.0
+        block["control_counts"] = _v68_control_counts(summ, V68_CONTROL_PREFIXES[group])
+        block["register_present"] = bool(_v31_org_ok(org) and _table_present(V68_TABLES[group]))
+        block["audit_endpoint"] = V68_AUDIT_ENDPOINTS[group]
+        blocks[group] = block
+        out[group] = block
+    total = sum(blocks[g]["total_records"] for g in V68_TABLES)
+    compliant = sum(blocks[g]["compliant_count"] for g in V68_TABLES)
+    readiness = round(compliant * 100.0 / total, 1) if total else 0.0
+    out["v68_summary"] = {
+        "total_records": total,
+        "compliant_records": compliant,
+        "at_risk_records": sum(blocks[g]["at_risk_count"] for g in V68_TABLES),
+        "non_compliant_records": sum(blocks[g]["non_compliant_count"] for g in V68_TABLES),
+        "total_portfolio_usd": round(sum(blocks[g]["portfolio_value_usd"] for g in V68_TABLES), 2),
+        "at_risk_or_non_compliant_usd": round(sum(blocks[g]["at_risk_value_usd"] for g in V68_TABLES), 2),
+        "combined_readiness_pct": readiness,
+        "status": _v68_status(total, readiness),
+        "domains": {
+            g: {
+                "total_records": blocks[g]["total_records"],
+                "compliant_count": blocks[g]["compliant_count"],
+                "at_risk_count": blocks[g]["at_risk_count"],
+                "non_compliant_count": blocks[g]["non_compliant_count"],
+                "portfolio_usd": blocks[g]["portfolio_value_usd"],
+                "at_risk_usd": blocks[g]["at_risk_value_usd"],
+                "readiness_pct": blocks[g]["readiness_pct"],
+            }
+            for g in V68_TABLES
+        },
+    }
+    out["frameworks_added"] = list(V68_FRAMEWORKS_ADDED)
+    out["org_id"] = org if _v31_org_ok(org) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -10545,6 +10684,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v65 = v65_training_dlp_telework_rollups(org_id)
     v66 = v66_tprm_restoration_db_rollups(org_id)
     v67 = v67_apigw_cloudiam_resilience_rollups(org_id)
+    v68 = v68_crypto_pii_scap_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -10648,6 +10788,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v65_milestone": V65_MILESTONE,
         "v66_milestone": V66_MILESTONE,
         "v67_milestone": V67_MILESTONE,
+        "v68_milestone": V68_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -10743,6 +10884,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v65_training_dlp_telework_rollups": v65,
         "v66_tprm_restoration_db_rollups": v66,
         "v67_apigw_cloudiam_resilience_rollups": v67,
+        "v68_crypto_pii_scap_rollups": v68,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -11418,7 +11560,7 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
                   "",
                   "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
-    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66 and v67 rollups in the Markdown export (v67 follows v66).
+    # Certification Pack v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67 and v68 rollups in the Markdown export (v68 follows v67).
     for tier, block_key, heading, groups in (
         ("v48", "v48_asvs_ics_opsres_rollups",
          "OWASP ASVS v5.0 / OWASP API Security Top 10, IEC 62443-4-2 / ISA/IEC 62443-2-1 ICS & UK FCA PS21/3 / PRA SS1/21 Ops Resilience Rollup",
@@ -11520,6 +11662,11 @@ def render_certification_pack_markdown(rep):
          (("nist80095_owasp_api_gateway", "NIST SP 800-95 / OWASP API Security Top 10 enterprise API gateway security, BOLA/BFLA enforcement, schema checking and rate-limit hygiene"),
           ("nist800210_cisa_cloud_iam_abac", "NIST SP 800-210 / CISA multi-tenant cloud IAM boundaries, cross-account trust policy and ABAC policy-as-code"),
           ("nist800160_cisa_cyber_resilience", "NIST SP 800-160 Vol 2 Rev 1 / CISA enterprise cyber-resilient architecture, adaptive segmentation and mission-essential failover"))),
+        ("v68", "v68_crypto_pii_scap_rollups",
+         "NIST SP 800-131A Rev 2 / FIPS 140-3 Cryptographic Algorithm Transition, Legacy Cipher Sunset & Post-Quantum Readiness, NIST SP 800-122 / OMB M-17-12 Enterprise PII Protection, Minimization, Breach Response & Privacy-Impact Hygiene & NIST SP 800-70 Rev 4 / DISA STIG Enterprise Security Checklist, SCAP/OVAL Baseline Compliance & Waiver Governance Rollup",
+         (("nist800131a_fips140_crypto_sunset", "NIST SP 800-131A Rev 2 / FIPS 140-3 cryptographic algorithm transition, legacy cipher sunset and post-quantum readiness"),
+          ("nist800122_omb_m1712_pii_privacy", "NIST SP 800-122 / OMB M-17-12 enterprise PII protection, minimization, breach response and privacy-impact hygiene"),
+          ("nist80070_disa_scap_checklist", "NIST SP 800-70 Rev 4 / DISA STIG enterprise security checklist, SCAP/OVAL baseline compliance and waiver governance"))),
     ):
         blk = rep.get(block_key) or {}
         if not blk:

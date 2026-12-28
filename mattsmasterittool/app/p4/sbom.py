@@ -8036,3 +8036,219 @@ def audit_aws_ecs_kinesis_backup_server_posture(
         "grade": grade,
         "findings": findings,
     }
+
+
+# ── v3430: Live zero-key Official Terraform Registry Modules v1 IaC server module auditor
+#          + AWS Glue / Athena / GuardDuty server analytics & threat-detection posture (Moto-verified) ─
+_TF_MOD_SEG_PAT = r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+
+
+def fetch_terraform_module_metadata(
+    namespace: str,
+    name: str,
+    provider: str,
+    *,
+    timeout: float = 8.0,
+) -> dict:
+    """Fetch official HashiCorp Terraform Registry Modules v1 metadata for an enterprise IaC module.
+
+    Zero-key public endpoint: https://registry.terraform.io/v1/modules/{namespace}/{name}/{provider}
+    SSRF-locked, follow_redirects=False, 2 MiB bounded.
+    """
+    import re as _re
+    import httpx
+
+    ns = (namespace or "").strip()
+    nm = (name or "").strip()
+    pr = (provider or "").strip()
+    for label, val in (("namespace", ns), ("name", nm), ("provider", pr)):
+        if not _re.match(_TF_MOD_SEG_PAT, val):
+            raise ValueError(f"Invalid Terraform module {label}: {val!r}")
+
+    url = f"https://registry.terraform.io/v1/modules/{ns}/{nm}/{pr}"
+    resp = httpx.get(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "MMIT-Server-TerraformModules-Auditor/1.0"},
+        timeout=min(max(float(timeout), 1.0), 15.0),
+        follow_redirects=False,
+    )
+    if resp.status_code != 200:
+        raise ValueError(f"Terraform Registry Modules API returned HTTP {resp.status_code} for {ns}/{nm}/{pr}")
+    if len(resp.content) > 2 * 1024 * 1024:
+        raise ValueError("Terraform Registry Modules response exceeded 2 MiB cap")
+
+    payload = resp.json()
+    return {
+        "schema": "mmit.server.terraform_module_metadata.v1",
+        "source": url,
+        "module_id": f"{ns}/{nm}/{pr}",
+        "latest_version": str(payload.get("version") or ""),
+        "verified": bool(payload.get("verified", False)),
+        "downloads": int(payload.get("downloads") or 0),
+        "published_at": str(payload.get("published_at") or ""),
+    }
+
+
+def _tf_mod_semver(ver: str) -> tuple[int, int, int]:
+    import re as _re
+    nums = [int(x) for x in _re.findall(r"\d+", (ver or "").strip())[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2])
+
+
+def audit_server_terraform_modules_drift(
+    pinned_modules: list[dict],
+    upstream_snapshots: dict[str, dict],
+) -> dict:
+    """Audit enterprise IaC Terraform Registry module pins for unpinned ranges and version drift."""
+    findings: list[dict] = []
+    norm_up = {str(k).strip().lower(): v for k, v in (upstream_snapshots or {}).items()}
+
+    for item in pinned_modules or []:
+        repo = str(item.get("repo") or "unknown-iac-repo")
+        mod_id = str(item.get("module") or "").strip().lower()
+        pinned = str(item.get("version") or "").strip()
+
+        if not pinned or pinned in {"*", "latest"} or pinned.startswith(">="):
+            findings.append({
+                "severity": "high",
+                "type": "terraform_module_unpinned_version",
+                "repo": repo,
+                "module": mod_id,
+                "pinned_version": pinned or "(none)",
+            })
+
+        snap = norm_up.get(mod_id)
+        if not snap:
+            findings.append({
+                "severity": "high",
+                "type": "terraform_module_metadata_missing",
+                "repo": repo,
+                "module": mod_id,
+            })
+            continue
+
+        latest = str(snap.get("latest_version") or "").strip()
+        if not latest or not pinned or pinned in {"*", "latest"}:
+            continue
+        inst_t = _tf_mod_semver(pinned)
+        lat_t = _tf_mod_semver(latest)
+        if inst_t[0] < lat_t[0]:
+            findings.append({
+                "severity": "high",
+                "type": "major_terraform_module_drift",
+                "repo": repo,
+                "module": mod_id,
+                "pinned_version": pinned,
+                "latest_version": latest,
+            })
+        elif inst_t < lat_t:
+            findings.append({
+                "severity": "medium",
+                "type": "minor_or_patch_terraform_module_drift",
+                "repo": repo,
+                "module": mod_id,
+                "pinned_version": pinned,
+                "latest_version": latest,
+            })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.terraform_modules_drift.v1",
+        "modules_audited": len(pinned_modules or []),
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }
+
+
+def audit_aws_asg_athena_guardduty_server_posture(
+    *,
+    autoscaling_client: object,
+    athena_client: object,
+    guardduty_client: object,
+    region: str = "us-east-1",
+) -> dict:
+    """Audit AWS AutoScaling launch-config public IPs, Athena WorkGroup enforcement/encryption, and GuardDuty.
+
+    Accepts live boto3 clients (works identically against real AWS or Moto local simulator).
+    """
+    findings: list[dict] = []
+    launch_configs_checked = 0
+    workgroups_checked = 0
+    detectors_checked = 0
+
+    for lc in (autoscaling_client.describe_launch_configurations() or {}).get("LaunchConfigurations") or []:
+        launch_configs_checked += 1
+        lc_name = str(lc.get("LaunchConfigurationName") or "")
+        if bool(lc.get("AssociatePublicIpAddress", False)):
+            findings.append({
+                "severity": "high",
+                "type": "aws_asg_launch_config_public_ip_enabled",
+                "region": region,
+                "resource_id": lc_name,
+            })
+
+    for wg in (athena_client.list_work_groups() or {}).get("WorkGroups") or []:
+        wname = str(wg.get("Name") or "")
+        if not wname:
+            continue
+        workgroups_checked += 1
+        detail = (athena_client.get_work_group(WorkGroup=wname) or {}).get("WorkGroup") or {}
+        cfg = detail.get("Configuration") or {}
+        if not bool(cfg.get("EnforceWorkGroupConfiguration", False)):
+            findings.append({
+                "severity": "medium",
+                "type": "aws_athena_workgroup_config_not_enforced",
+                "region": region,
+                "resource_id": wname,
+            })
+        res_enc = ((cfg.get("ResultConfiguration") or {}).get("EncryptionConfiguration") or {}).get("EncryptionOption")
+        if not res_enc:
+            findings.append({
+                "severity": "high",
+                "type": "aws_athena_workgroup_results_unencrypted",
+                "region": region,
+                "resource_id": wname,
+            })
+
+    det_ids = (guardduty_client.list_detectors() or {}).get("DetectorIds") or []
+    if not det_ids:
+        findings.append({
+            "severity": "critical",
+            "type": "aws_guardduty_detector_missing",
+            "region": region,
+            "resource_id": f"guardduty:{region}",
+        })
+    else:
+        for did in det_ids:
+            detectors_checked += 1
+            det = guardduty_client.get_detector(DetectorId=did) or {}
+            if str(det.get("Status") or "").upper() != "ENABLED":
+                findings.append({
+                    "severity": "critical",
+                    "type": "aws_guardduty_detector_disabled",
+                    "region": region,
+                    "resource_id": did,
+                })
+
+    crit = sum(1 for f in findings if f["severity"] == "critical")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    med = sum(1 for f in findings if f["severity"] == "medium")
+    score = max(0, 100 - crit * 30 - high * 18 - med * 8)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.server.aws_asg_athena_guardduty_posture.v1",
+        "region": region,
+        "launch_configs_checked": launch_configs_checked,
+        "workgroups_checked": workgroups_checked,
+        "detectors_checked": detectors_checked,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+    }

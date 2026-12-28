@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [35.5.0-beta.1] - 2026-12-28
+
+### Highlights
+- **Signed Landmark Release:**
+  - Published as an Ed25519-signed GitHub prerelease with signed checksums and a signed CycloneDX software bill of materials, and re-ran the upgrade and migration safety gate.
+- **GovCon security checklist and SCAP/OVAL auditor:**
+  - Added the NIST SP 800-70 Rev 4 and DISA STIG enterprise security checklist, SCAP/OVAL baseline compliance and waiver governance auditor, and registered its table in the combined landmark GovCon rollup.
+- **Certification Pack v68:**
+  - Added Certification Pack v68 rollups for the NIST SP 800-131A Rev 2 and FIPS 140-3 cryptographic transition auditor, the NIST SP 800-122 and OMB M-17-12 enterprise PII privacy auditor, and the NIST SP 800-70 Rev 4 and DISA STIG security checklist and SCAP/OVAL baseline auditor, with refreshed backlog and buyer docs.
+- **Server IaC module and cloud posture auditing:**
+  - Added live, keyless official Terraform Registry Modules v1 server IaC module auditing, flagging unpinned or open-range module versions, missing metadata, and major, minor or patch version drift.
+  - Added a Moto AWS Auto Scaling, Athena and GuardDuty server compute, analytics and threat-detection posture auditor that checks launch configuration public IP assignment, Athena workgroup configuration enforcement and result encryption, and GuardDuty detector enablement.
+- **Firewall auditors:**
+  - Added FWV235A-FWV235D: live Cloudflare DNS-over-HTTPS PTR and FCrDNS mail reputation checks, and AWS EKS cluster endpoint CIDR, EC2 DHCP options DNS and NTP, and dangling Elastic IP hijack sandbox firewall auditors.
+
 ## [35.4.0-beta.1] - 2026-12-28
 
 ### Highlights
