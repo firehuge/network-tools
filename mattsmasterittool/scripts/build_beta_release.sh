@@ -10,8 +10,8 @@
 # Verify (users, from the download folder, after unpacking the .tar.gz):
 #   sha256sum -c --ignore-missing SHA256SUMS.txt ; sha256sum -c --ignore-missing SHA256SUMS
 #   python3 mattsmasterittool-<version>/scripts/sign_sums.py --pubfile mmit-release-ed25519.pub verify SHA256SUMS SHA256SUMS.sig
-#   (SHA256SUMS and SHA256SUMS.txt are identical: both installer archives, mmit-src, SBOM, OpenAPI json, release.json
-#   and the public key in a signed build. Signature files and the checksum files themselves are not listed.)
+#   (SHA256SUMS and SHA256SUMS.txt are identical: both installer archives, mmit-src, SBOM, OpenAPI json, release.json,
+#   the user guide PDF and the public key in a signed build. Signature files and the checksum files themselves are not listed.)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SIGN=0; [ "$#" -gt 0 ] && [ "$1" = "--sign" ] && SIGN=1
@@ -82,6 +82,44 @@ tar -C "$STAGE" --owner=0 --group=0 --sort=name -czf "$OUT/mattsmasterittool-$VE
 (cd "$STAGE" && python3 -c "import shutil,sys; shutil.make_archive(sys.argv[1], 'zip', '.', sys.argv[2])" "$ABS/mattsmasterittool-$VERSION" "mattsmasterittool-$VERSION")
 cp install/keys/mmit-release-ed25519.pub "$OUT/"
 python3 scripts/gen_sbom.py --output "$OUT/mmit-$VERSION.cdx.json" --version "$VERSION" --git-sha "$SHA" --build-date "$DATE" --dep-check
+
+# User guide PDF. Built from the staged public tree so the module index uses the public MODULES list.
+GUIDE_WORK=$(mktemp -d "${TMPDIR:-/tmp}/mmit-guide.XXXXXX")
+trap 'rm -rf "$STAGE" "$GUIDE_WORK"' EXIT
+GUIDE_IMG="$GUIDE_WORK/img"
+mkdir -p "$GUIDE_IMG"
+if [ -n "${MMIT_GUIDE_BASE_URL-}" ]; then
+  GUIDE_PY="${MMIT_GUIDE_PYTHON:-}"
+  if [ -z "$GUIDE_PY" ] && [ -x /workspace/guidevenv/bin/python ]; then GUIDE_PY=/workspace/guidevenv/bin/python; fi
+  if [ -z "$GUIDE_PY" ]; then GUIDE_PY="${MMIT_PYTHON:-python3}"; fi
+  set +e
+  "$GUIDE_PY" scripts/capture_user_guide_screens.py --img-dir "$GUIDE_IMG" > "$GUIDE_WORK/capture.log" 2>&1
+  cap_rc=$?
+  set -e
+  # Never keep the capture log: a failure message could include the target address.
+  if grep -q "Screenshot capture failed" "$GUIDE_WORK/capture.log"; then
+    rm -f "$GUIDE_WORK/capture.log"
+    echo "user guide: screenshot capture failed" >&2
+    exit 1
+  fi
+  if [ "$cap_rc" -eq 2 ] || [ "$cap_rc" -eq 3 ]; then
+    rm -f "$GUIDE_WORK/capture.log"
+    echo "user guide: screenshot capture could not run" >&2
+    exit 1
+  fi
+  if [ "$cap_rc" -ne 0 ]; then
+    echo "user guide: some screenshots were skipped"
+  fi
+  rm -f "$GUIDE_WORK/capture.log"
+  echo "user guide: captured $(find "$GUIDE_IMG" -type f | wc -l) screenshot file(s)"
+else
+  echo "user guide: MMIT_GUIDE_BASE_URL is not set; building the PDF with no screenshots"
+fi
+GUIDE_PDF="$GUIDE_WORK/mmit-user-guide-$VERSION.pdf"
+GUIDE_BUILD_PY="${MMIT_PYTHON:-python3}"
+"$GUIDE_BUILD_PY" "$D/scripts/build_user_guide.py" --out "$GUIDE_PDF" --img-dir "$GUIDE_IMG"
+"$GUIDE_BUILD_PY" scripts/check_user_guide_pdf.py "$GUIDE_PDF" --modules "$D/app/p4/__init__.py"
+cp "$GUIDE_PDF" "$OUT/mmit-user-guide-$VERSION.pdf"
 (
   cd "$OUT"
   list=$(ls | grep -v '^SHA256SUMS' | grep -v '\.sig$')
@@ -92,7 +130,7 @@ python3 scripts/gen_sbom.py --output "$OUT/mmit-$VERSION.cdx.json" --version "$V
 if [ "$SIGN" = 1 ]; then
   REL_OUT=dist/release/"$VERSION"
   if [ -n "${MMIT_RELEASE_OUT_DIR-}" ]; then REL_OUT="$MMIT_RELEASE_OUT_DIR"; fi
-  MMIT_PUBLIC_TREE="$PUBLIC_TREE" MMIT_INSTALLER_DIR="$ABS" scripts/release.sh
+  MMIT_PUBLIC_TREE="$PUBLIC_TREE" MMIT_INSTALLER_DIR="$ABS" MMIT_GUIDE_PDF="$OUT/mmit-user-guide-$VERSION.pdf" scripts/release.sh
   cp "$REL_OUT"/* "$OUT"/
   python3 scripts/sign_sums.py verify --pubfile install/keys/mmit-release-ed25519.pub "$OUT/SHA256SUMS" "$OUT/SHA256SUMS.sig"
   cmp -s "$OUT/SHA256SUMS" "$OUT/SHA256SUMS.txt" || { echo "SHA256SUMS.txt differs from SHA256SUMS" >&2; exit 1; }

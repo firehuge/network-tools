@@ -14,3 +14,6 @@ lab-secrets/
 servicenow-pdi.env
 
 syslog-tls/
+docs/user-guide/img/*.png
+docs/user-guide/img/*.jpg
+docs/user-guide/img/*.webp

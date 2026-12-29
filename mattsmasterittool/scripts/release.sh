@@ -99,6 +99,10 @@ import json, sys
 p, v, sha, d = sys.argv[1:]
 json.dump({"name": "mmit", "version": v, "git_sha": sha, "build_date": d, "prerelease": "-" in v, "sbom": f"mmit-{v}.cdx.json"}, open(p, "w"), indent=2)
 PY
+if [ -n "${MMIT_GUIDE_PDF-}" ]; then
+  [ -f "$MMIT_GUIDE_PDF" ] || { echo "missing user guide PDF" >&2; exit 1; }
+  cp "$MMIT_GUIDE_PDF" "$OUT/mmit-user-guide-$VERSION.pdf"
+fi
 if [ -n "${MMIT_INSTALLER_DIR-}" ]; then
   for f in "mattsmasterittool-$VERSION.tar.gz" "mattsmasterittool-$VERSION.zip"; do
     [ -f "$MMIT_INSTALLER_DIR/$f" ] || { echo "missing installer archive: $MMIT_INSTALLER_DIR/$f" >&2; exit 1; }
